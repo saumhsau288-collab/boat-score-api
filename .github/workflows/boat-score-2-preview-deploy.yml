@@ -420,31 +420,74 @@ jobs:
           main().catch(e=>console.log('::warning::Replay metadata probe unavailable: '+String(e.name)));
           NODE
 
-      - name: Check public replay player readiness in browser
+      - name: Diagnose public replay loading and playback initiation in browser
         continue-on-error: true
         timeout-minutes: 5
         shell: bash
         run: |
+          set -euo pipefail
           npm install --no-save --prefix /tmp/replay-browser playwright
           /tmp/replay-browser/node_modules/.bin/playwright install chromium
           node <<'NODE'
           const {chromium}=require('/tmp/replay-browser/node_modules/playwright');
+          const target='https://livebb.jlc.ne.jp/bb_top/sp_bb/streamer/streamer.php?tenji=1&jo=01&race=01&date=20261129';
           (async()=>{
             const browser=await chromium.launch({headless:true});
+            const events=[];
+            const safeURL=url=>{try{const u=new URL(url);return u.origin+u.pathname;}catch{return '<unavailable>';}}; 
+            const keep=(kind,entry)=>{if(events.length<90)events.push({kind,...entry});};
             try{
-              const page=await browser.newPage();
-              const response=await page.goto('https://livebb.jlc.ne.jp/bb_top/sp_bb/streamer/streamer.php?tenji=1&jo=01&race=01&date=20261129',{waitUntil:'domcontentloaded',timeout:30000});
-              await page.waitForTimeout(12000);
-              const frames=[];
-              for(const frame of page.frames()){
-                try{
-                  const state=await frame.evaluate(()=>({videoElements:[...document.querySelectorAll('video')].map(v=>({readyState:v.readyState,networkState:v.networkState,paused:v.paused,errorCode:v.error?.code??null})),iframeCount:document.querySelectorAll('iframe').length}));
-                  frames.push(state);
-                }catch{}
+              const page=await browser.newPage({acceptDownloads:false});
+              page.on('request',req=>{
+                if(/vod|json|api|m3u8|mp4|manifest/i.test(req.url()))keep('request',{method:req.method(),resource:req.resourceType(),url:safeURL(req.url())});
+              });
+              page.on('response',res=>{
+                if(/vod|json|api|m3u8|mp4|manifest/i.test(res.url()))keep('response',{status:res.status(),contentType:(res.headers()['content-type']||'').split(';')[0],url:safeURL(res.url())});
+              });
+              page.on('requestfailed',req=>keep('failed',{url:safeURL(req.url()),failure:req.failure()?.errorText||null}));
+              page.on('pageerror',err=>keep('pageerror',{message:String(err.message).slice(0,180)}));
+              const response=await page.goto(target,{waitUntil:'domcontentloaded',timeout:30000});
+              await page.waitForTimeout(5000);
+              async function snapshot(stage){
+                const frames=[];
+                for(const frame of page.frames()){
+                  try{
+                    const state=await frame.evaluate(()=>({
+                      videos:[...document.querySelectorAll('video')].map(v=>({
+                        readyState:v.readyState,networkState:v.networkState,paused:v.paused,
+                        errorCode:v.error?.code??null,srcPresent:!!v.getAttribute('src'),
+                        currentSrcPresent:!!v.currentSrc,srcObjectPresent:!!v.srcObject,
+                        hasPoster:!!v.poster
+                      })),
+                      iframeCount:document.querySelectorAll('iframe').length,
+                      buttons:[...document.querySelectorAll('button,[role="button"],input[type="button"],input[type="submit"]')].slice(0,15).map(b=>({tag:b.tagName,id:(b.id||'').slice(0,60),label:(b.getAttribute('aria-label')||b.value||b.textContent||'').trim().slice(0,60)}))
+                    }));
+                    frames.push({url:safeURL(frame.url()),...state});
+                  }catch(e){frames.push({url:safeURL(frame.url()),error:String(e.name)});}
+                }
+                return {stage,frames,mediaReady:frames.some(f=>f.videos?.some(v=>v.readyState>=2))};
               }
-              console.log('PUBLIC_PLAYER_PROBE '+JSON.stringify({http:response?.status()??null,frames,mediaReady:frames.some(f=>f.videoElements.some(v=>v.readyState>=2)),framesExtracted:0}));
+              const before=await snapshot('before');
+              let playResult='not_attempted';
+              for(const frame of page.frames()){
+                const hasVideo=await frame.evaluate(()=>!!document.querySelector('video')).catch(()=>false);
+                if(!hasVideo)continue;
+                playResult=await frame.evaluate(async()=>{
+                  const v=document.querySelector('video');
+                  try{
+                    const p=v.play();
+                    if(p&&typeof p.then==='function')await Promise.race([p,new Promise((_,reject)=>setTimeout(()=>reject(Error('play_timeout')),5000))]);
+                    return 'play_resolved';
+                  }catch(e){return String(e.name||'Error')+': '+String(e.message||'').slice(0,140);}
+                }).catch(e=>'frame_error: '+String(e.message).slice(0,130));
+                break;
+              }
+              await page.waitForTimeout(4000);
+              const after=await snapshot('after_play_attempt');
+              console.log('PUBLIC_PLAYER_DIAGNOSTIC '+JSON.stringify({http:response?.status()??null,before,playResult,after,events,framesExtracted:0}));
+              if(!after.mediaReady)console.log('::warning::Public replay video did not reach readyState >= 2; do not infer replay availability or count frames');
             }finally{await browser.close();}
-          })().catch(e=>console.log('::warning::Public player probe unavailable: '+e.name));
+          })().catch(e=>console.log('::warning::Public player probe unavailable: '+String(e.name||e)));
           NODE
 
       - name: Verify combined exhibition rows on isolated preview
