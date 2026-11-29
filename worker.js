@@ -775,7 +775,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!date)return reply(request,{status:'ready',storage:'MORNING_KV'});
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   const prefix='yellow-final:v2:'+date+':';
-  const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0}));
+  const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0}));
   let cursor,unknownKeys=0;
   try{
     const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
@@ -794,8 +794,13 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
           m.read++;
           let p;try{p=JSON.parse(raw);}catch{m.invalid++;return;}
           const saved=Date.parse(p?.savedAt),deadline=Date.parse(p?.deadlineAt),morning=Date.parse(p?.morningCapturedAt);
-          if(p?.date===date&&String(p.venue)===venue&&String(p.race)===race&&p.mode===Number(mode)&&saved>=morning&&saved<deadline&&p.picks?.predictionVersion==='yellow_10_4_kado_proxy_v2'&&p.picks.main?.length===10&&p.picks.upset?.length===4)m.valid++;
-          else m.invalid++;
+          if(p?.date===date&&String(p.venue)===venue&&String(p.race)===race&&p.mode===Number(mode)&&saved>=morning&&saved<deadline&&p.picks?.predictionVersion==='yellow_10_4_kado_proxy_v2'&&p.picks.main?.length===10&&p.picks.upset?.length===4){
+            m.valid++;
+            const result=resultRecords[venue+':'+race];
+            const order=result?.finishOrder;
+            if(result?.verified===true&&result.date===date&&String(result.venue)===venue&&String(result.race)===race&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)&&Date.now()>=deadline)m.matched++;
+            else m.unmatched++;
+          }else m.invalid++;
         }));
       }
       if(page.list_complete)break;
