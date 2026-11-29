@@ -3671,6 +3671,23 @@ if (u.pathname === '/api/official/race-data') {
     dataReadyForPrediction:false
   });
 }
+if (u.pathname === '/api/research/replay-response') {
+  if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
+  const date=u.searchParams.get('date')||'',venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
+  if(!/^20\d{6}$/.test(date)||!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12)return reply(request,{error:'Invalid parameters'},400);
+  const source='https://livebb.jlc.ne.jp/bb_top/sp_bb/streamer/streamer.php?tenji=1&jo='+String(venue).padStart(2,'0')+'&race='+String(race).padStart(2,'0')+'&date='+date;
+  try{
+    const res=await fetch(source,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+    const type=res.headers.get('content-type')||'';
+    let responseKind='unknown';
+    if(res.status>=300&&res.status<400)responseKind='redirect';
+    else if(/video|mpegurl/i.test(type))responseKind='media';
+    else if(/text|json/i.test(type)){const reader=res.body?.getReader();if(reader){const chunk=await reader.read();await reader.cancel();const body=new TextDecoder().decode(chunk.value||new Uint8Array()).trim();responseKind=/^https?:\/\//i.test(body)?'url':!body?'empty':/\.m3u8/i.test(body)?'hls_reference':/\.mp4/i.test(body)?'mp4_reference':'other_text';}}
+    else await res.body?.cancel();
+    if(responseKind==='media'||responseKind==='redirect')await res.body?.cancel();
+    return reply(request,{status:'diagnostic',upstreamStatus:res.status,contentType:type,responseKind,videoFetched:false});
+  }catch(e){return reply(request,{status:'unavailable',reason:String(e?.message||e).slice(0,160)},502);}
+}
 if (u.pathname === '/api/research/replay-layout') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
   const venue=Number(u.searchParams.get('venue'));
