@@ -402,6 +402,24 @@ jobs:
             note:legacyMissingOrder||legacyMissingCapture?'Legacy morning snapshot: missing fields were NOT backfilled and must not be used for pre-race accuracy.':'Observed snapshot only; not a historical accuracy test.'}));
           NODE
 
+      - name: Check replay metadata on isolated preview
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          async function main(){
+           const res=await fetch(base+'/api/research/replay-response?date=20261129&venue=1&race=1&player=1&scripts=1',{signal:AbortSignal.timeout(90000)});
+           const d=await res.json();
+           const vod=d.player?.scriptDiagnostics?.find(x=>x.path==='/js/vod.js');
+           const templates=(vod?.dynamicRequestAnalysis||[]).flatMap(x=>x.templates||[]).map(x=>({interpolationCount:x.interpolationCount,pathVariableCount:x.pathVariableCount,queryVariableCount:x.queryVariableCount,relativePath:x.relativePath,hasQuery:x.hasQuery}));
+           console.log('REPLAY_PROBE '+JSON.stringify({http:res.status,upstream:d.upstreamStatus,playerInspected:d.player?.inspected===true,scriptStatus:vod?.status??null,templates,videoFetched:d.videoFetched===true}));
+           if(!res.ok||!templates.length||templates.some(x=>!Number.isInteger(x.pathVariableCount)||!Number.isInteger(x.queryVariableCount)))console.log('::warning::Replay metadata probe incomplete; no media requested');
+          }
+          main().catch(e=>console.log('::warning::Replay metadata probe unavailable: '+String(e.name)));
+          NODE
+
   research-two-days:
     if: ${{ inputs.research_only && !inputs.course_data_only }}
     permissions:
