@@ -3671,6 +3671,21 @@ if (u.pathname === '/api/official/race-data') {
     dataReadyForPrediction:false
   });
 }
+if (u.pathname === '/api/research/replay-layout') {
+  if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
+  const venue=Number(u.searchParams.get('venue'));
+  if(!Number.isInteger(venue)||venue<1||venue>24)return reply(request,{error:'Invalid venue'},400);
+  const source='https://livebb.jlc.ne.jp/bb_top/sp_bb/tvod_'+String(venue).padStart(2,'0')+'.php';
+  try{
+    const res=await fetch(source,{signal:AbortSignal.timeout(15000)});
+    if(!res.ok)return reply(request,{status:'unavailable',upstreamStatus:res.status,source},502);
+    const html=await res.text();
+    if(html.length>1000000)return reply(request,{error:'Response too large'},502);
+    const scripts=[...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(m=>m[0].slice(0,1500)).slice(0,20);
+    const controls=[...html.matchAll(/<(?:a|button|input|img|form)\b[^>]*>/gi)].map(m=>m[0]).filter(t=>/onclick|onchange|tvod|replay|\.mp4|\.m3u8|action=/i.test(t)).slice(0,80).map(t=>t.slice(0,500));
+    return reply(request,{status:'diagnostic',source,scripts,controls,videoFetched:false});
+  }catch(e){return reply(request,{status:'unavailable',source,reason:String(e?.message||e).slice(0,160)},502);}
+}
 if (u.pathname === '/api/official/beforeinfo') {
   if (request.method !== 'GET') return reply(request,{error:'Method not allowed'},405);
   const date=u.searchParams.get('date')||'',venue=u.searchParams.get('venue')||'',race=u.searchParams.get('race')||'';
