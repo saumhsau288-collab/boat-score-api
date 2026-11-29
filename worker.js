@@ -3704,7 +3704,7 @@ if (u.pathname === '/api/research/replay-response') {
             if(p.ok&&/text\/html/i.test(ct)&&p.body){
               const rd=p.body.getReader();let html='',n=0;const dec=new TextDecoder();
               try{while(n<65536){const c=await rd.read();if(c.done)break;const v=c.value.subarray(0,65536-n);n+=v.length;html+=dec.decode(v,{stream:true});}html+=dec.decode();}finally{await rd.cancel();}
-              player={...player,inspected:true,bytes:n,videoTag:/<video\b/i.test(html),scriptCount:[...html.matchAll(/<script\b/gi)].length,hlsMention:/\.m3u8/i.test(html),mp4Mention:/\.mp4/i.test(html),title:(html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]||'').slice(0,100)};
+              player={...player,inspected:true,bytes:n,videoTag:/<video\b/i.test(html),scriptCount:[...html.matchAll(/<script\b/gi)].length,scriptSources:[...html.matchAll(/<script\b[^>]*>/gi)].slice(0,20).map(m=>{const raw=m[0].match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);if(!raw)return {inline:true};try{const x=new URL(raw[1]||raw[2]||raw[3],dest.href);return {host:x.hostname,path:x.pathname,sameOrigin:x.origin===dest.origin};}catch{return {invalid:true};}}),hlsMention:/\.m3u8/i.test(html),mp4Mention:/\.mp4/i.test(html),title:(html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]||'').slice(0,100)};
             }else await p.body?.cancel();
             break;
           }
