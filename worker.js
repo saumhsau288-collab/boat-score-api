@@ -778,6 +778,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
   const conditions=['both','beforeOnly','recentOnly','morning','unknown'];
   for(const m of modes)m.conditions=Object.fromEntries(conditions.map(k=>[k,{valid:0,matched:0,unmatched:0,invalidPicks:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0}]));
+  for(const m of modes)for(const c of [m,...Object.values(m.conditions)])c.mainPointComparison=Object.fromEntries([6,8,10].map(n=>[n,{hits:0,eitherHits:0}]));
   let cursor,unknownKeys=0;
   try{
     const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
@@ -809,6 +810,10 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
               if(!picks.every(validPick)||new Set(picks.map(x=>x.join('-'))).size!==14){m.invalidPicks++;c.invalidPicks++;return;}
               const actual=order.slice(0,3).join('-');
               const main=p.picks.main.some(x=>x.join('-')===actual),upset=p.picks.upset.some(x=>x.join('-')===actual);
+              for(const n of [6,8,10]){
+                const hit=p.picks.main.slice(0,n).some(x=>x.join('-')===actual);
+                for(const group of [m,c]){const q=group.mainPointComparison[n];if(hit)q.hits++;if(hit||upset)q.eitherHits++;}
+              }
               if(main){m.mainHits++;c.mainHits++;}
               if(upset){m.upsetHits++;c.upsetHits++;}
               if(main||upset){m.eitherHits++;c.eitherHits++;}else{m.misses++;c.misses++;}
@@ -823,6 +828,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     for(const m of modes.flatMap(m=>[m,...Object.values(m.conditions)])){
       m.evaluated=m.matched-m.invalidPicks;
       const rate=n=>m.evaluated?Math.round(n*10000/m.evaluated)/100:null;
+      for(const q of Object.values(m.mainPointComparison)){q.rate=rate(q.hits);q.eitherRate=rate(q.eitherHits);}
       m.mainRate=rate(m.mainHits);m.upsetRate=rate(m.upsetHits);m.eitherRate=rate(m.eitherHits);
     }
     return reply(request,{status:'ok',date,modes,unknownKeys,officialResults,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'});
