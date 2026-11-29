@@ -3715,7 +3715,7 @@ if (u.pathname === '/api/research/replay-response') {
                     if(js.ok&&js.body&&/javascript|ecmascript|text\/plain/i.test(info.contentType)){
                       const rd=js.body.getReader();let content='',bytes=0;const dec=new TextDecoder();
                       try{while(bytes<131072){const c=await rd.read();if(c.done)break;const v=c.value.subarray(0,131072-bytes);bytes+=v.length;content+=dec.decode(v,{stream:true});}content+=dec.decode();}finally{await rd.cancel();}
-                      Object.assign(info,{bytes,hlsMention:/\.m3u8|\bhls\b/i.test(content),mp4Mention:/\.mp4/i.test(content),dashMention:/\.mpd|mpeg-dash/i.test(content),drmMention:/widevine|fairplay|playready|\bdrm\b/i.test(content),playerLibrary:/streaks/i.test(content)});
+                      Object.assign(info,{bytes,hlsMention:/\.m3u8|\bhls\b/i.test(content),mp4Mention:/\.mp4/i.test(content),dashMention:/\.mpd|mpeg-dash/i.test(content),drmMention:/widevine|fairplay|playready|\bdrm\b/i.test(content),playerLibrary:/streaks/i.test(content),usesFetch:/\bfetch\s*\(/i.test(content),usesAjax:/\bajax\s*\(|XMLHttpRequest/i.test(content),usesPlayerSetup:/\b(?:setup|initialize|init|load)\s*\(/i.test(content),usesMediaSource:/\bMediaSource\b/i.test(content)});
                     }else await js.body?.cancel();
                     player.scriptDiagnostics.push(info);
                   }catch{player.scriptDiagnostics.push({path,error:'unavailable'});}
