@@ -20,3 +20,5 @@ jobs:
       - run: node --test research/adjacent-exhibition.test.mjs
 
       - run: node research/adjacent-archive-audit.mjs 20261126 20261127 20261128
+
+      - run: node research/adjacent-score-audit.mjs 20261126 20261127 20261128 20261129
