@@ -3692,8 +3692,25 @@ if (u.pathname === '/api/research/replay-response') {
         const title=(body.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]||'').slice(0,160);
         const visible=body.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/https?:\/\/\S+/gi,'[URL]').replace(/\s+/g,' ').trim();
         const frames=[...body.matchAll(/<iframe\b[^>]*>/gi)].slice(0,8).map(m=>{const raw=m[0].match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);if(!raw)return {hasSrc:false};try{const dest=new URL((raw[1]||raw[2]||raw[3]).replace(/&amp;/g,'&'),source);return {hasSrc:true,protocol:dest.protocol,host:dest.hostname,path:dest.pathname,queryKeys:[...dest.searchParams.keys()]};}catch{return {hasSrc:true,invalid:true};}});
+        let player=null;
+        if(u.searchParams.get('player')==='1'){
+          const match=[...body.matchAll(/<iframe\b[^>]*>/gi)].map(m=>m[0].match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i)).filter(Boolean);
+          for(const raw of match){
+            let dest;try{dest=new URL((raw[1]||raw[2]||raw[3]).replace(/&amp;/g,'&'),source);}catch{continue;}
+            if(dest.origin!=='https://front.player.boatrace-cdn.jp'||dest.pathname!=='/player/vod'||dest.username||dest.password)continue;
+            const p=await fetch(dest.href,{redirect:'manual',signal:AbortSignal.timeout(10000)});
+            const ct=p.headers.get('content-type')||'';
+            player={http:p.status,contentType:ct,inspected:false};
+            if(p.ok&&/text\/html/i.test(ct)&&p.body){
+              const rd=p.body.getReader();let html='',n=0;const dec=new TextDecoder();
+              try{while(n<65536){const c=await rd.read();if(c.done)break;const v=c.value.subarray(0,65536-n);n+=v.length;html+=dec.decode(v,{stream:true});}html+=dec.decode();}finally{await rd.cancel();}
+              player={...player,inspected:true,bytes:n,videoTag:/<video\b/i.test(html),scriptCount:[...html.matchAll(/<script\b/gi)].length,hlsMention:/\.m3u8/i.test(html),mp4Mention:/\.mp4/i.test(html),title:(html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]||'').slice(0,100)};
+            }else await p.body?.cancel();
+            break;
+          }
+        }
         const signals={videoTag:/<video\b/i.test(body),iframe:/<iframe\b/i.test(body),script:/<script\b/i.test(body),hls:/\.m3u8/i.test(body),mp4:/\.mp4/i.test(body)};
-        return reply(request,{status:'diagnostic',upstreamStatus:res.status,contentType:type,responseKind,bytes,complete,title,visibleText:responseKind==='other_text'?visible.slice(0,300):'',signals,frames,videoFetched:false});
+        return reply(request,{status:'diagnostic',upstreamStatus:res.status,contentType:type,responseKind,bytes,complete,title,visibleText:responseKind==='other_text'?visible.slice(0,300):'',signals,frames,player,videoFetched:false});
       }
     }
     else await res.body?.cancel();
