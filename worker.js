@@ -764,7 +764,19 @@ if(u.pathname==='/api/morning/race-predictions'){
  }
  return reply(request,{date,venue,race,localRates,deadlineAt:validBefore?before.deadlineAt:row?.deadlineAt||null,average:row?.averageMorning||null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowActual:actual,yellowStart:validBefore&&before.start?.verified===true?before.start:null});
 }
-if(u.pathname==='/api/research/four-prediction-comparison'){
+if (u.pathname === '/api/research/yellow-daily-summary') {
+  if (request.method !== 'GET') {
+    return reply(request, {error:'Method not allowed'},405);
+  }
+  if (!env?.MORNING_KV) {
+    return reply(request, {error:'Storage unavailable'},503);
+  }
+  return reply(request, {
+    status:'ready',
+    storage:'MORNING_KV'
+  });
+}
+    if(u.pathname==='/api/research/four-prediction-comparison'){
  const date=u.searchParams.get('date')||'';
  if(request.method!=='GET'||!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid request'},400);
  if(!env?.MORNING_KV)return reply(request,{error:'Storage unavailable'},503);
