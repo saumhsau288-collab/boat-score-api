@@ -53,6 +53,29 @@ jobs:
       - name: Validate Worker syntax and ranking
         run: |
           node --input-type=module --check < worker.js
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          import assert from 'node:assert/strict';
+          const source=fs.readFileSync('worker.js','utf8');
+          const start=source.indexOf('function extractGamagoriStartExhibition(');
+          const end=source.indexOf('function combineExhibitionRows(',start);
+          assert.ok(start>=0&&end>start);
+          const parse=vm.runInNewContext(source.slice(start,end)+'\nextractGamagoriStartExhibition');
+          const fixture=(order,styles,times)=>'<table>'+order.map((boat,i)=>'<tr>'+[i+1,boat,'name','',styles[i],'',times[i]].map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table>';
+          const times=['.07','F.02','L.01','.10','.15','.19'];
+          for(const styles of ['SSSDDD','SSSSDD']){
+            const result=parse(fixture([1,3,2,4,6,5],styles,times));
+            assert.equal(result.verified,true);
+            assert.equal(result.rows[1].boat,3);
+            assert.equal(result.rows[1].startTiming,'F.02');
+            assert.equal(result.rows[2].startTiming,'L.01');
+            assert.equal(result.rows.map(x=>x.startStyle).join(''),styles);
+          }
+          assert.equal(parse(fixture([1,2,3,4,5,6],'SS DDD',times)).verified,false);
+          assert.equal(parse(fixture([1,2,3,4,5,5],'SSSDDD',times)).verified,false);
+          console.log('GAMAGORI_SD_FIXTURE_TEST passed (synthetic data only)');
+          NODE
           node scripts/test-preview-integration.mjs
           node scripts/test-rank-audit-windows.mjs
           node --check generate-twelve-independent-methods.mjs
