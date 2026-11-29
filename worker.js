@@ -2308,7 +2308,7 @@ if (u.pathname === '/api/predict/selected-race') {
           if(html.length<=1000000){
             const fetchedExhibition=extractOfficialExhibition(html);
             const fetchedStart=extractOfficialStartExhibition(html);
-            if(fetchedExhibition.verified===true||(!exhibition.verified&&fetchedExhibition.partialVerified===true))exhibition=fetchedExhibition;
+            exhibition=mergeBeforeinfoExhibition(exhibition,fetchedExhibition);
             if(fetchedStart.verified===true)startExhibition=fetchedStart;
             saveVerifiedBeforeinfo(date,venue,race,exhibition,startExhibition);
             await writeSharedVerifiedBeforeinfo(env,date,venue,race,exhibition,startExhibition);
