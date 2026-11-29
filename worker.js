@@ -775,7 +775,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!date)return reply(request,{status:'ready',storage:'MORNING_KV'});
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   const prefix='yellow-final:v2:'+date+':';
-  const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0}));
+  const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
   let cursor,unknownKeys=0;
   try{
     const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
@@ -798,8 +798,17 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
             m.valid++;
             const result=resultRecords[venue+':'+race];
             const order=result?.finishOrder;
-            if(result?.verified===true&&result.date===date&&String(result.venue)===venue&&String(result.race)===race&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)&&Date.now()>=deadline)m.matched++;
-            else m.unmatched++;
+            if(result?.verified===true&&result.date===date&&String(result.venue)===venue&&String(result.race)===race&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)&&Date.now()>=deadline){
+              m.matched++;
+              const validPick=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+              const picks=[...p.picks.main,...p.picks.upset];
+              if(!picks.every(validPick)||new Set(picks.map(x=>x.join('-'))).size!==14){m.invalidPicks++;return;}
+              const actual=order.slice(0,3).join('-');
+              const main=p.picks.main.some(x=>x.join('-')===actual),upset=p.picks.upset.some(x=>x.join('-')===actual);
+              if(main)m.mainHits++;
+              if(upset)m.upsetHits++;
+              if(main||upset)m.eitherHits++;else m.misses++;
+            }else m.unmatched++;
           }else m.invalid++;
         }));
       }
@@ -807,7 +816,12 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       if(!page.cursor||page.cursor===cursor)throw new Error('Invalid KV cursor');
       cursor=page.cursor;
     }while(true);
-    return reply(request,{status:'ok',date,modes,unknownKeys,officialResults});
+    for(const m of modes){
+      m.evaluated=m.matched-m.invalidPicks;
+      const rate=n=>m.evaluated?Math.round(n*10000/m.evaluated)/100:null;
+      m.mainRate=rate(m.mainHits);m.upsetRate=rate(m.upsetHits);m.eitherRate=rate(m.eitherHits);
+    }
+    return reply(request,{status:'ok',date,modes,unknownKeys,officialResults,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'});
   }catch{return reply(request,{error:'Storage read failed'},503);}
 }
     if(u.pathname==='/api/research/four-prediction-comparison'){
