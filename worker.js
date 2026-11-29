@@ -4203,18 +4203,19 @@ function applyVerifiedExhibitionAdjustment(baseScores, exhibition) {
   if(!Array.isArray(baseScores)||baseScores.length!==6||
      !baseScores.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))||
      new Set(baseScores.map(x=>x.boat)).size!==6||
-     exhibition?.verified!==true||!Array.isArray(exhibition.rows)||exhibition.rows.length!==6)
-    return {applied:false,rankedScores:baseScores,reason:'six_verified_exhibition_rows_required'};
+     exhibition?.verified!==true||!Array.isArray(exhibition.rows))
+    return {applied:false,rankedScores:baseScores,reason:'verified_exhibition_required'};
   const rows=exhibition.rows;
-  if(new Set(rows.map(x=>x.boat)).size!==6||
-     !rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&
-       Number.isFinite(x.exhibitionTime)&&x.exhibitionTime>=5&&x.exhibitionTime<=9))
-    return {applied:false,rankedScores:baseScores,reason:'invalid_exhibition_metrics'};
-  const sorted=rows.slice().sort((a,b)=>a.exhibitionTime-b.exhibitionTime||a.boat-b.boat);
-  const ranks=new Map(sorted.map((x,i)=>[x.boat,6-i]));
-  // Maximum correction is 1.5 points versus base scores typically ranging 10-60.
-  return {applied:true,rankedScores:baseScores.map(x=>({...x,score:x.score+(ranks.get(x.boat)-3.5)*0.6})),
-    reason:null,method:'verified_exhibition_time_small_rank_adjustment_unvalidated'};
+  const valid=baseScores.flatMap(x=>{
+    const matches=rows.filter(y=>y?.boat===x.boat);
+    return matches.length===1&&Number.isFinite(matches[0].exhibitionTime)&&matches[0].exhibitionTime>=5&&matches[0].exhibitionTime<=9?matches:[];
+  });
+  const excludedBoats=baseScores.filter(x=>!valid.some(y=>y.boat===x.boat)).map(x=>x.boat);
+  if(valid.length<2)return {applied:false,rankedScores:baseScores,excludedBoats,reason:'insufficient_valid_exhibition_times'};
+  const sorted=valid.slice().sort((a,b)=>a.exhibitionTime-b.exhibitionTime||a.boat-b.boat);
+  const ranks=new Map(sorted.map((x,i)=>[x.boat,sorted.length-i]));
+  return {applied:true,excludedBoats,rankedScores:baseScores.map(x=>({...x,score:x.score+(ranks.has(x.boat)?(ranks.get(x.boat)-(sorted.length+1)/2)*0.6:0)})),
+    reason:null,method:'verified_exhibition_time_partial_rank_v2_unvalidated'};
 }
 
 // Start-exhibition timing and course are applied only when all six boats are
