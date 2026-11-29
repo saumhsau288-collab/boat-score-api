@@ -22,38 +22,55 @@ function getVerifiedBeforeinfo(date,venue,race){
   if(Date.now()-item.savedAt>120000){verifiedBeforeinfoCache.delete(key);return null;}
   return item;
 }
-function saveVerifiedBeforeinfo(date,venue,race,exhibition,start,weather=null){
-  const exhibitionOK=exhibition?.verified===true&&exhibition.rows?.length===6;
-  const startOK=start?.verified===true&&start.rows?.length===6;
-  if(!exhibitionOK&&!startOK)return;
-  if(verifiedBeforeinfoCache.size>=30)verifiedBeforeinfoCache.delete(verifiedBeforeinfoCache.keys().next().value);
-  verifiedBeforeinfoCache.set(beforeinfoCacheKey(date,venue,race),{savedAt:Date.now(),
-    exhibition:exhibitionOK?exhibition:{verified:false,rows:[]},
-    start:startOK?start:{verified:false,rows:[]},weather:weather?.verified===true?weather:null});
+function mergeBeforeinfoExhibition(oldValue,newValue){
+  const rows=new Map();
+  for(const value of [oldValue,newValue]){
+    if(value?.verified!==true&&value?.partialVerified!==true)continue;
+    if(!Array.isArray(value.rows))continue;
+    for(const row of value.rows){
+      if(!Number.isInteger(row?.boat)||row.boat<1||row.boat>6||value.rows.filter(x=>x?.boat===row.boat).length!==1)continue;
+      const prev=rows.get(row.boat)||{boat:row.boat};
+      if(prev.name&&row.name&&prev.name!==row.name)continue;
+      rows.set(row.boat,{...prev,name:row.name||prev.name,exhibitionTime:Number.isFinite(row.exhibitionTime)&&row.exhibitionTime>=5&&row.exhibitionTime<=9?row.exhibitionTime:prev.exhibitionTime??null,tilt:Number.isFinite(row.tilt)&&row.tilt>=-2&&row.tilt<=3?row.tilt:prev.tilt??null});
+    }
+  }
+  const list=[...rows.values()].sort((a,b)=>a.boat-b.boat);
+  return {rows:list,verified:list.length===6&&list.every(x=>x.exhibitionTime!==null&&x.tilt!==null),partialVerified:list.some(x=>x.exhibitionTime!==null),candidateCount:list.length};
 }
-// Cross-isolate reuse where the existing MORNING_KV binding is available.
-// Never trust a KV entry without the exact race key, freshness and six-row checks.
+function validBeforeinfoStart(x){
+  return x?.verified===true&&Array.isArray(x.rows)&&x.rows.length===6&&new Set(x.rows.map(r=>r.boat)).size===6&&x.rows.every(r=>Number.isInteger(r.boat)&&r.boat>=1&&r.boat<=6);
+}
+function mergeBeforeinfo(old,exhibition,start,weather){
+  const ex=mergeBeforeinfoExhibition(old?.exhibition,exhibition);
+  const st=validBeforeinfoStart(start)?start:validBeforeinfoStart(old?.start)?old.start:{verified:false,rows:[]};
+  return {savedAt:Date.now(),exhibition:ex,start:st,weather:weather?.verified===true?weather:old?.weather??null};
+}
+function saveVerifiedBeforeinfo(date,venue,race,exhibition,start,weather=null){
+  const key=beforeinfoCacheKey(date,venue,race);
+  const old=verifiedBeforeinfoCache.get(key);
+  const item=mergeBeforeinfo(old&&Date.now()-old.savedAt<=120000?old:null,exhibition,start,weather);
+  if(!item.exhibition.partialVerified&&!validBeforeinfoStart(item.start))return;
+  if(verifiedBeforeinfoCache.size>=30&&!verifiedBeforeinfoCache.has(key))verifiedBeforeinfoCache.delete(verifiedBeforeinfoCache.keys().next().value);
+  verifiedBeforeinfoCache.set(key,item);
+}
 async function readSharedVerifiedBeforeinfo(env,date,venue,race){
   if(!env?.MORNING_KV)return null;
   try{
     const item=JSON.parse(await env.MORNING_KV.get('verified-beforeinfo:'+beforeinfoCacheKey(date,venue,race))||'null');
-    if(item?.date!==date||item?.venue!==Number(venue)||item?.race!==Number(race)||
-       !Number.isFinite(item.savedAt)||Date.now()-item.savedAt>120000||Date.now()<item.savedAt)return null;
-    const valid=x=>x?.verified===true&&Array.isArray(x.rows)&&x.rows.length===6&&
-      new Set(x.rows.map(r=>r.boat)).size===6&&x.rows.every(r=>Number.isInteger(r.boat)&&r.boat>=1&&r.boat<=6);
-    if(!valid(item.exhibition)&&!valid(item.start))return null;
-    return {savedAt:item.savedAt,exhibition:valid(item.exhibition)?item.exhibition:{verified:false,rows:[]},
-      start:valid(item.start)?item.start:{verified:false,rows:[]},weather:item.weather?.verified===true?item.weather:null};
+    if(item?.date!==date||item?.venue!==Number(venue)||item?.race!==Number(race)||!Number.isFinite(item.savedAt)||Date.now()-item.savedAt>120000||Date.now()<item.savedAt)return null;
+    const ex=mergeBeforeinfoExhibition(null,item.exhibition);
+    if(!ex.partialVerified&&!validBeforeinfoStart(item.start))return null;
+    return {savedAt:item.savedAt,exhibition:ex,start:validBeforeinfoStart(item.start)?item.start:{verified:false,rows:[]},weather:item.weather?.verified===true?item.weather:null};
   }catch{return null;}
 }
 async function writeSharedVerifiedBeforeinfo(env,date,venue,race,exhibition,start,weather=null){
   if(!env?.MORNING_KV)return;
-  const valid=x=>x?.verified===true&&Array.isArray(x.rows)&&x.rows.length===6&&
-    new Set(x.rows.map(r=>r.boat)).size===6&&x.rows.every(r=>Number.isInteger(r.boat)&&r.boat>=1&&r.boat<=6);
-  if(!valid(exhibition)&&!valid(start))return;
-  try{await env.MORNING_KV.put('verified-beforeinfo:'+beforeinfoCacheKey(date,venue,race),
-    JSON.stringify({date,venue:Number(venue),race:Number(race),savedAt:Date.now(),
-      exhibition:valid(exhibition)?exhibition:null,start:valid(start)?start:null,weather:weather?.verified===true?weather:null}),{expirationTtl:180});}catch{}
+  try{
+    const old=await readSharedVerifiedBeforeinfo(env,date,venue,race);
+    const item=mergeBeforeinfo(old,exhibition,start,weather);
+    if(!item.exhibition.partialVerified&&!validBeforeinfoStart(item.start))return;
+    await env.MORNING_KV.put('verified-beforeinfo:'+beforeinfoCacheKey(date,venue,race),JSON.stringify({date,venue:Number(venue),race:Number(race),...item}),{expirationTtl:180});
+  }catch{}
 }
 // Short-lived per-isolate deduplication reduces repeated official-site traffic.
 // Failures and unverified data are never persisted across requests.
