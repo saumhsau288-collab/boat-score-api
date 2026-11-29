@@ -485,6 +485,16 @@ jobs:
               await page.waitForTimeout(4000);
               const after=await snapshot('after_play_attempt');
               console.log('PUBLIC_PLAYER_DIAGNOSTIC '+JSON.stringify({http:response?.status()??null,before,playResult,after,events,framesExtracted:0}));
+              const playbackResponses=events.filter(x=>x.kind==='response'&&x.url?.startsWith('https://playback.api.streaks.jp/'));
+              const playbackBlocked=playbackResponses.some(x=>x.status===401||x.status===403);
+              const settingLoaded=events.some(x=>x.kind==='response'&&x.status===200&&/\\/setting\\/vod\\//.test(x.url||''));
+              console.log('PUBLIC_PLAYER_OUTCOME '+JSON.stringify({
+                settingLoaded,playbackBlocked,playbackHttp:playbackResponses.map(x=>x.status),
+                accessibleReplay:after.mediaReady&&!playbackBlocked,
+                frameExtractionAllowed:after.mediaReady&&!playbackBlocked,
+                diagnosis:playbackBlocked?'upstream_access_denied':after.mediaReady?'media_ready':'media_unavailable_or_not_loaded'
+              }));
+              if(playbackBlocked)console.log('::warning::Upstream playback API returned 401/403; do not retry through alternate identities, proxy, or inferred media URLs');
               if(!after.mediaReady)console.log('::warning::Public replay video did not reach readyState >= 2; do not infer replay availability or count frames');
             }finally{await browser.close();}
           })().catch(e=>console.log('::warning::Public player probe unavailable: '+String(e.name||e)));
