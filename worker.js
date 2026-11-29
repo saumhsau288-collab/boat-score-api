@@ -3691,8 +3691,9 @@ if (u.pathname === '/api/research/replay-response') {
         responseKind=/^https?:\/\//i.test(body)?'url':!body?'empty':/\.m3u8/i.test(body)?'hls_reference':/\.mp4/i.test(body)?'mp4_reference':'other_text';
         const title=(body.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]||'').slice(0,160);
         const visible=body.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/https?:\/\/\S+/gi,'[URL]').replace(/\s+/g,' ').trim();
+        const frames=[...body.matchAll(/<iframe\b[^>]*>/gi)].slice(0,8).map(m=>{const raw=m[0].match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);if(!raw)return {hasSrc:false};try{const dest=new URL((raw[1]||raw[2]||raw[3]).replace(/&amp;/g,'&'),source);return {hasSrc:true,protocol:dest.protocol,host:dest.hostname,path:dest.pathname,queryKeys:[...dest.searchParams.keys()]};}catch{return {hasSrc:true,invalid:true};}});
         const signals={videoTag:/<video\b/i.test(body),iframe:/<iframe\b/i.test(body),script:/<script\b/i.test(body),hls:/\.m3u8/i.test(body),mp4:/\.mp4/i.test(body)};
-        return reply(request,{status:'diagnostic',upstreamStatus:res.status,contentType:type,responseKind,bytes,complete,title,visibleText:responseKind==='other_text'?visible.slice(0,300):'',signals,videoFetched:false});
+        return reply(request,{status:'diagnostic',upstreamStatus:res.status,contentType:type,responseKind,bytes,complete,title,visibleText:responseKind==='other_text'?visible.slice(0,300):'',signals,frames,videoFetched:false});
       }
     }
     else await res.body?.cancel();
