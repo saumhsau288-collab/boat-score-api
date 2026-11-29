@@ -3817,7 +3817,7 @@ if (u.pathname === '/api/official/beforeinfo') {
     }
     const capturedAt=new Date().toISOString();
     const exhibition=extractOfficialExhibition(html);
-    const start=extractOfficialStartExhibition(html);
+    const start=await enrichGamagoriStart(date,venue,race,extractOfficialStartExhibition(html));
     const weather=extractOfficialWeather(html);
     saveVerifiedBeforeinfo(date,venue,race,exhibition,start,weather);
     await writeSharedVerifiedBeforeinfo(env,date,venue,race,exhibition,start,weather);
@@ -4703,6 +4703,19 @@ function extractGamagoriStartExhibition(html){
   }
   const verified=rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&new Set(rows.map(x=>x.course)).size===6;
   return {verified,rows:verified?rows.sort((a,b)=>a.course-b.course):[],candidateCount:rows.length};
+}
+async function enrichGamagoriStart(date,venue,race,start){
+  if(Number(venue)!==7||!/^20\d{6}$/.test(date)||!Number.isInteger(Number(race))||Number(race)<1||Number(race)>12||!start?.verified||start.rows.every(x=>x.startStyleVerified))return start;
+  const source='https://www.gamagori-kyotei.com/asp/gamagori/sp/kyogi/kyogihtml/recomend/recomend'+date+'07'+String(race).padStart(2,'0')+'.htm';
+  try{
+    const response=await fetch(source,{signal:AbortSignal.timeout(4000)});
+    if(!response.ok)return start;
+    const bytes=await response.arrayBuffer();
+    if(bytes.byteLength>1000000)return start;
+    const parsed=extractGamagoriStartExhibition(new TextDecoder('shift_jis').decode(bytes));
+    if(!parsed.verified||!start.rows.every(x=>parsed.rows.some(y=>y.boat===x.boat&&y.course===x.course&&y.startTiming===x.startTiming)))return start;
+    return {...start,rows:start.rows.map(x=>({...x,startStyle:parsed.rows.find(y=>y.boat===x.boat).startStyle,startStyleVerified:true,startStyleSource:source}))};
+  }catch{return start;}
 }
 function combineExhibitionRows(exhibition,start){
   return Array.from({length:6},(_,i)=>{
