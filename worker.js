@@ -776,6 +776,8 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
+  const conditions=['both','beforeOnly','recentOnly','morning','unknown'];
+  for(const m of modes)m.conditions=Object.fromEntries(conditions.map(k=>[k,{valid:0,matched:0,unmatched:0,invalidPicks:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0}]));
   let cursor,unknownKeys=0;
   try{
     const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
@@ -796,19 +798,21 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
           const saved=Date.parse(p?.savedAt),deadline=Date.parse(p?.deadlineAt),morning=Date.parse(p?.morningCapturedAt);
           if(p?.date===date&&String(p.venue)===venue&&String(p.race)===race&&p.mode===Number(mode)&&saved>=morning&&saved<deadline&&p.picks?.predictionVersion==='yellow_10_4_kado_proxy_v2'&&p.picks.main?.length===10&&p.picks.upset?.length===4){
             m.valid++;
+            const k=typeof p.before!=='boolean'||typeof p.recent!=='boolean'?'unknown':p.before?(p.recent?'both':'beforeOnly'):(p.recent?'recentOnly':'morning');
+            const c=m.conditions[k];c.valid++;
             const result=resultRecords[venue+':'+race];
             const order=result?.finishOrder;
             if(result?.verified===true&&result.date===date&&String(result.venue)===venue&&String(result.race)===race&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)&&Date.now()>=deadline){
-              m.matched++;
+              m.matched++;c.matched++;
               const validPick=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
               const picks=[...p.picks.main,...p.picks.upset];
-              if(!picks.every(validPick)||new Set(picks.map(x=>x.join('-'))).size!==14){m.invalidPicks++;return;}
+              if(!picks.every(validPick)||new Set(picks.map(x=>x.join('-'))).size!==14){m.invalidPicks++;c.invalidPicks++;return;}
               const actual=order.slice(0,3).join('-');
               const main=p.picks.main.some(x=>x.join('-')===actual),upset=p.picks.upset.some(x=>x.join('-')===actual);
-              if(main)m.mainHits++;
-              if(upset)m.upsetHits++;
-              if(main||upset)m.eitherHits++;else m.misses++;
-            }else m.unmatched++;
+              if(main){m.mainHits++;c.mainHits++;}
+              if(upset){m.upsetHits++;c.upsetHits++;}
+              if(main||upset){m.eitherHits++;c.eitherHits++;}else{m.misses++;c.misses++;}
+            }else{m.unmatched++;c.unmatched++;}
           }else m.invalid++;
         }));
       }
@@ -816,7 +820,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       if(!page.cursor||page.cursor===cursor)throw new Error('Invalid KV cursor');
       cursor=page.cursor;
     }while(true);
-    for(const m of modes){
+    for(const m of modes.flatMap(m=>[m,...Object.values(m.conditions)])){
       m.evaluated=m.matched-m.invalidPicks;
       const rate=n=>m.evaluated?Math.round(n*10000/m.evaluated)/100:null;
       m.mainRate=rate(m.mainHits);m.upsetRate=rate(m.upsetHits);m.eitherRate=rate(m.eitherHits);
