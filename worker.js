@@ -778,6 +778,9 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0}));
   let cursor,unknownKeys=0;
   try{
+    const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
+    const resultRecords=resultArchive?.records||{};
+    const officialResults={archivePresent:resultArchive!==null,records:Object.keys(resultRecords).length,verified:Object.values(resultRecords).filter(r=>r?.verified===true&&r.date===date&&Array.isArray(r.finishOrder)&&r.finishOrder.length>=3&&new Set(r.finishOrder.slice(0,3)).size===3&&r.finishOrder.slice(0,3).every(n=>Number.isInteger(n)&&n>=1&&n<=6)).length};
     do{
       const page=await env.MORNING_KV.list({prefix,limit:1000,...(cursor?{cursor}:{})});
       for(let i=0;i<page.keys.length;i+=20){
@@ -799,7 +802,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       if(!page.cursor||page.cursor===cursor)throw new Error('Invalid KV cursor');
       cursor=page.cursor;
     }while(true);
-    return reply(request,{status:'ok',date,modes,unknownKeys});
+    return reply(request,{status:'ok',date,modes,unknownKeys,officialResults});
   }catch{return reply(request,{error:'Storage read failed'},503);}
 }
     if(u.pathname==='/api/research/four-prediction-comparison'){
