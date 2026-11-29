@@ -22,3 +22,5 @@ jobs:
       - run: node research/adjacent-archive-audit.mjs 20261126 20261127 20261128
 
       - run: node research/adjacent-score-audit.mjs 20261126 20261127 20261128 20261129
+
+      - run: node research/kado-conditional-audit.mjs 20261126 20261127 20261128 20261129
