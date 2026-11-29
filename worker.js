@@ -771,10 +771,36 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if (!env?.MORNING_KV) {
     return reply(request, {error:'Storage unavailable'},503);
   }
-  return reply(request, {
-    status:'ready',
-    storage:'MORNING_KV'
-  });
+  const date=u.searchParams.get('date')||'';
+  if(!date)return reply(request,{status:'ready',storage:'MORNING_KV'});
+  if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
+  const prefix='yellow-final:v2:'+date+':';
+  const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0}));
+  let cursor,unknownKeys=0;
+  try{
+    do{
+      const page=await env.MORNING_KV.list({prefix,limit:1000,...(cursor?{cursor}:{})});
+      for(let i=0;i<page.keys.length;i+=20){
+        await Promise.all(page.keys.slice(i,i+20).map(async key=>{
+          const parts=key.name.slice(prefix.length).split(':');
+          const [venue,race,mode]=parts;
+          if(parts.length!==3||!['0','1'].includes(mode)){unknownKeys++;return;}
+          const m=modes[Number(mode)];m.stored++;
+          const raw=await env.MORNING_KV.get(key.name);
+          if(!raw){m.invalid++;return;}
+          m.read++;
+          let p;try{p=JSON.parse(raw);}catch{m.invalid++;return;}
+          const saved=Date.parse(p?.savedAt),deadline=Date.parse(p?.deadlineAt),morning=Date.parse(p?.morningCapturedAt);
+          if(p?.date===date&&String(p.venue)===venue&&String(p.race)===race&&p.mode===Number(mode)&&saved>=morning&&saved<deadline&&p.picks?.predictionVersion==='yellow_10_4_kado_proxy_v2'&&p.picks.main?.length===10&&p.picks.upset?.length===4)m.valid++;
+          else m.invalid++;
+        }));
+      }
+      if(page.list_complete)break;
+      if(!page.cursor||page.cursor===cursor)throw new Error('Invalid KV cursor');
+      cursor=page.cursor;
+    }while(true);
+    return reply(request,{status:'ok',date,modes,unknownKeys});
+  }catch{return reply(request,{error:'Storage read failed'},503);}
 }
     if(u.pathname==='/api/research/four-prediction-comparison'){
  const date=u.searchParams.get('date')||'';
