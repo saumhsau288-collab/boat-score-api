@@ -3734,7 +3734,7 @@ if (u.pathname === '/api/research/replay-response') {
                             const candidates=[...content.matchAll(/(?:^|[;,({}\s])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*([^;,\n]{1,500})/g)].filter(d=>d[1]===v);
                             const fields=publicFields.filter(k=>candidates.some(d=>new RegExp('\\b'+k+'\\b').test(d[2])));
                             const indirectFields=publicFields.filter(k=>candidates.some(d=>[...d[2].matchAll(/\b[A-Za-z_$][\w$]*\b/g)].some(t=>[...content.matchAll(/(?:^|[;,({}\s])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*([^;,\n]{1,500})/g)].some(a=>a[1]===t[0]&&new RegExp('\\b'+k+'\\b').test(a[2])))));
-                            return {identifier:v,assignmentCount:candidates.length,publicFieldCandidates:fields,indirectPublicFieldCandidates:indirectFields,assignmentKinds:candidates.map(d=>/\b(?:URLSearchParams|URL)\b/.test(d[2])?'url_object':/\(/.test(d[2])?'call':/^[\w$]+$/.test(d[2].trim())?'alias':'other')};
+                            return {identifier:v,assignmentCount:candidates.length,publicFieldCandidates:fields,indirectPublicFieldCandidates:indirectFields,assignmentKinds:candidates.map(d=>/\b(?:URLSearchParams|URL)\b/.test(d[2])?'url_object':/\(/.test(d[2])?'call':/^[\w$]+$/.test(d[2].trim())?'alias':'other'),assignmentCallNames:candidates.map(d=>{const calls=[...d[2].matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)].map(m=>m[1]);return calls.slice(0,4);})};
                           });
                           return {identifier:name,definitions,assignments,templates,publicFieldReferences:fieldReferences,variableMetadata};
                         });
