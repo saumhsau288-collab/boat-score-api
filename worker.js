@@ -4238,22 +4238,22 @@ function applyVerifiedStartAdjustment(baseScores,start,verifiedStats=[]){
   const excludedBoats=[];
   for(const row of rows){
     let timing=row.startTiming;
-    if(typeof timing==='string'&&/^[FL]\.\d{1,2}$/i.test(timing)){
-      const avg=stats.get(row.boat)?.averageST;
-      if(typeof avg!=='number'||!Number.isFinite(avg)||avg<0||avg>0.5)
-        {excludedBoats.push(row.boat);continue;}
+    const avg=stats.get(row.boat)?.averageST;
+    const validAvg=typeof avg==='number'&&Number.isFinite(avg)&&avg>=0&&avg<=0.5;
+    const validTiming=typeof timing==='number'&&Number.isFinite(timing)&&timing>=0&&timing<=1;
+    if(validAvg&&(!validTiming||timing>avg)){
+      substitutions.push({boat:row.boat,original:timing,averageST:avg,reason:validTiming?'exhibition_slower_than_average':'invalid_or_missing_exhibition_st'});
       timing=avg;
-      substitutions.push({boat:row.boat,original:row.startTiming,averageST:avg});
+    }else if(!validTiming){
+      excludedBoats.push(row.boat);continue;
     }
-    if(typeof timing!=='number'||!Number.isFinite(timing)||timing<0||timing>1)
-      {excludedBoats.push(row.boat);continue;}
     timed.push({boat:row.boat,timing});
   }
   if(timed.length<2)return {applied:false,rankedScores:baseScores,reason:'insufficient_valid_start_timings',averageSTSubstitutions:substitutions,excludedBoats};
   const sorted=timed.sort((a,b)=>a.timing-b.timing||a.boat-b.boat);
   const rank=new Map(sorted.map((x,i)=>[x.boat,sorted.length-i]));
   return {applied:true,excludedBoats,rankedScores:baseScores.map(x=>({...x,score:x.score+(rank.has(x.boat)?(rank.get(x.boat)-(sorted.length+1)/2)*0.3:0)})),
-    reason:null,averageSTSubstitutions:substitutions,method:'verified_start_timing_or_official_average_st_small_adjustment_unvalidated'};
+    reason:null,averageSTSubstitutions:substitutions,method:'verified_faster_exhibition_or_average_st_v2_unvalidated'};
 }
 
 function rankTrifectaCandidates(rankedScores, bonus=18) {
