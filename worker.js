@@ -3722,6 +3722,11 @@ if (u.pathname === '/api/research/replay-response') {
                           if(!literal)return {kind:'dynamic'};
                           try{const x=new URL(literal[2],dest.origin);return {kind:'literal',host:x.hostname,path:x.pathname,queryKeys:[...x.searchParams.keys()]};}catch{return {kind:'unresolved'};}
                         });
+                        info.dynamicRequestAnalysis=[...content.matchAll(/\bfetch\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)].slice(0,12).map(m=>{
+                          const name=m[1];
+                          const definitions=[...content.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]{1,500})/g)].filter(d=>d[1]===name).slice(0,8).map(d=>({template:d[2].includes(String.fromCharCode(96)),concatenation:d[2].includes('+'),urlConstructor:/\b(?:URL|URLSearchParams)\s*\(/.test(d[2]),functionCall:/\w+\s*\(/.test(d[2])}));
+                          return {identifier:name,definitions};
+                        });
                         info.responseReaders={json:/\.json\s*\(/.test(content),text:/\.text\s*\(/.test(content),blob:/\.blob\s*\(/.test(content),arrayBuffer:/\.arrayBuffer\s*\(/.test(content)};
                       }
                     }else await js.body?.cancel();
