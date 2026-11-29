@@ -3726,7 +3726,8 @@ if (u.pathname === '/api/research/replay-response') {
                           const name=m[1];
                           const definitions=[...content.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]{1,500})/g)].filter(d=>d[1]===name).slice(0,8).map(d=>({template:d[2].includes(String.fromCharCode(96)),concatenation:d[2].includes('+'),urlConstructor:/\b(?:URL|URLSearchParams)\s*\(/.test(d[2]),functionCall:/\w+\s*\(/.test(d[2])}));
                           const assignments=[...content.matchAll(/(?:^|[;,({}\s])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*([^;,\n]{1,500})/g)].filter(d=>d[1]===name).slice(0,8).map(d=>({template:d[2].includes(String.fromCharCode(96)),concatenation:d[2].includes('+'),urlConstructor:/\b(?:URL|URLSearchParams)\s*\(/.test(d[2]),functionCall:/\w+\s*\(/.test(d[2])}));
-                          return {identifier:name,definitions,assignments};
+                          const templates=[...content.matchAll(/(?:^|[;,({}\s])([A-Za-z_$][\w$]*)\s*=\s*\x60([^\x60]{0,2000})\x60/g)].filter(d=>d[1]===name).slice(0,8).map(d=>({interpolationCount:[...d[2].matchAll(/\$\{[^}]*\}/g)].length,absoluteHttps:/^https:\/\//i.test(d[2]),relativePath:/^\//.test(d[2]),hasQuery:d[2].includes('?')}));
+                          return {identifier:name,definitions,assignments,templates};
                         });
                         info.responseReaders={json:/\.json\s*\(/.test(content),text:/\.text\s*\(/.test(content),blob:/\.blob\s*\(/.test(content),arrayBuffer:/\.arrayBuffer\s*\(/.test(content)};
                       }
