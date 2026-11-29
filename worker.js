@@ -3682,7 +3682,7 @@ if (u.pathname === '/api/research/replay-layout') {
     const html=await res.text();
     if(html.length>1000000)return reply(request,{error:'Response too large'},502);
     const scripts=[...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(m=>m[0].slice(0,1500)).slice(0,20);
-    const controls=[...html.matchAll(/<(?:a|button|input|img|form)\b[^>]*>/gi)].map(m=>m[0]).filter(t=>/onclick|onchange|tvod|replay|\.mp4|\.m3u8|action=/i.test(t)).slice(0,80).map(t=>t.slice(0,500));
+    const controls=[...html.matchAll(/<(?:a|button|input|img|form|div|span|li)\b[^>]*>/gi)].map(m=>m[0]).filter(t=>/onclick|onchange|tvod|replay|\.mp4|\.m3u8|action=|\bparam\s*=|stream_a/i.test(t)).slice(0,80).map(t=>t.slice(0,500));
     return reply(request,{status:'diagnostic',source,scripts,controls,videoFetched:false});
   }catch(e){return reply(request,{status:'unavailable',source,reason:String(e?.message||e).slice(0,160)},502);}
 }
