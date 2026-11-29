@@ -3682,7 +3682,19 @@ if (u.pathname === '/api/research/replay-response') {
     let responseKind='unknown';
     if(res.status>=300&&res.status<400)responseKind='redirect';
     else if(/video|mpegurl/i.test(type))responseKind='media';
-    else if(/text|json/i.test(type)){const reader=res.body?.getReader();if(reader){const chunk=await reader.read();await reader.cancel();const body=new TextDecoder().decode(chunk.value||new Uint8Array()).trim();responseKind=/^https?:\/\//i.test(body)?'url':!body?'empty':/\.m3u8/i.test(body)?'hls_reference':/\.mp4/i.test(body)?'mp4_reference':'other_text';}}
+    else if(/text|json/i.test(type)){
+      const reader=res.body?.getReader();
+      if(reader){
+        const decoder=new TextDecoder();let body='',bytes=0,complete=false;
+        try{while(bytes<65536){const chunk=await reader.read();if(chunk.done){complete=true;break;}const part=chunk.value.subarray(0,65536-bytes);bytes+=part.length;body+=decoder.decode(part,{stream:true});}body+=decoder.decode();}finally{await reader.cancel();}
+        body=body.trim();
+        responseKind=/^https?:\/\//i.test(body)?'url':!body?'empty':/\.m3u8/i.test(body)?'hls_reference':/\.mp4/i.test(body)?'mp4_reference':'other_text';
+        const title=(body.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]||'').slice(0,160);
+        const visible=body.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/https?:\/\/\S+/gi,'[URL]').replace(/\s+/g,' ').trim();
+        const signals={videoTag:/<video\b/i.test(body),iframe:/<iframe\b/i.test(body),script:/<script\b/i.test(body),hls:/\.m3u8/i.test(body),mp4:/\.mp4/i.test(body)};
+        return reply(request,{status:'diagnostic',upstreamStatus:res.status,contentType:type,responseKind,bytes,complete,title,visibleText:responseKind==='other_text'?visible.slice(0,300):'',signals,videoFetched:false});
+      }
+    }
     else await res.body?.cancel();
     if(responseKind==='media'||responseKind==='redirect')await res.body?.cancel();
     return reply(request,{status:'diagnostic',upstreamStatus:res.status,contentType:type,responseKind,videoFetched:false});
