@@ -6,6 +6,7 @@ on:
       - fix-boat-score-2-syntax-20261115
     paths:
       - 'research/adjacent-exhibition*.mjs'
+      - 'research/kado-conditional-audit.mjs'
       - '.github/workflows/adjacent-exhibition-test.yml'
 permissions:
   contents: read
