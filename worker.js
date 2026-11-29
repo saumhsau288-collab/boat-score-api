@@ -1225,7 +1225,7 @@ function trialPicks(rows,bonus=0){
  const upset=comb.filter(x=>(bonus===18?x.boats[0]!==firstPlaceOrder[0]:x.boats[0]>=4)&&!used.has(x.boats.join('-'))).slice(0,6).map(x=>x.boats);
  return {main,upset,firstPlaceBonus:bonus,predictionVersion:bonus===18?'boat_one_first_bonus18_v1':'legacy_v1',firstPlaceOrder};
 }
-function rankYellowTrifectaCandidates(rows,bonus=0){
+function rankYellowTrifectaCandidates(rows,bonus=0,start=null){
  if(!Array.isArray(rows)||rows.length!==6||new Set(rows.map(x=>x.boat)).size!==6||!rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score)))return {main:[],upset:[],ready:false};
  const scores=new Map(rows.map(x=>[x.boat,x.score])),comb=[];
  for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++){
@@ -1233,10 +1233,22 @@ function rankYellowTrifectaCandidates(rows,bonus=0){
   comb.push({boats:[a,b,c],strength:(scores.get(a)+(a===1?bonus:0))*.56+scores.get(b)*.29+scores.get(c)*.15});
  }
  comb.sort((a,b)=>b.strength-a.strength||a.boats.join('').localeCompare(b.boats.join('')));
- const main=comb.slice(0,10).map(x=>x.boats),used=new Set(main.map(x=>x.join('-')));
+ const main=comb.slice(0,10).map(x=>x.boats);
+ const sr=start?.rows;
+ let kadoCandidate=null,kadoAdded=false;
+ if(start?.verified===true&&Array.isArray(sr)&&sr.length===6&&new Set(sr.map(x=>x.boat)).size===6&&new Set(sr.map(x=>x.course)).size===6&&sr.every(x=>scores.has(x.boat)&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6)){
+  const kado=sr.find(x=>x.course===4).boat;
+  const strongest=rows.filter(x=>x.boat!==kado).sort((a,b)=>b.score-a.score||a.boat-b.boat)[0];
+  const course=sr.find(x=>x.boat===strongest.boat).course;
+  if(strongest.score>scores.get(kado)&&course===3){
+   const candidate=comb.find(x=>x.boats[0]===strongest.boat&&x.boats[2]===kado);
+   if(candidate){kadoCandidate=candidate.boats; if(!main.some(x=>x.join('-')===kadoCandidate.join('-'))){main[9]=kadoCandidate;kadoAdded=true;}}
+  }
+ }
+ const used=new Set(main.map(x=>x.join('-')));
  const firstPlaceOrder=[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b);
  const upset=comb.filter(x=>(bonus===18?x.boats[0]!==firstPlaceOrder[0]:x.boats[0]>=4)&&!used.has(x.boats.join('-'))).slice(0,4).map(x=>x.boats);
- return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_v1',firstPlaceOrder};
+ return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_proxy_v2',firstPlaceOrder,kadoCandidate,kadoAdded};
 }
 function compactPredictionText(full){
  const t=String(full||'').trim();
