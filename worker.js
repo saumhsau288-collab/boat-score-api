@@ -3738,7 +3738,7 @@ if (u.pathname === '/api/research/replay-response') {
                           });
                           return {identifier:name,definitions,assignments,templates,publicFieldReferences:fieldReferences,variableMetadata};
                         });
-                        info.playbackFlow={jsonReader:/\.json\s*\(/.test(content),promiseChain:/\.then\s*\(/.test(content),playerSetup:/\.\s*(?:setup|load|setSource|setMedia|play)\s*\(/i.test(content),mediaFieldNames:['sources','source','file','url','playlist','media','video','contentId'].filter(k=>new RegExp('\\b'+k+'\\b','i').test(content))};
+                        info.playbackFlow={jsonReader:/\.json\s*\(/.test(content),asyncAwait:/\bawait\s+/.test(content),awaitFetch:/\bawait\s+fetch\s*\(/.test(content),awaitJson:/\bawait\s+[\w$.]+\.json\s*\(/.test(content),promiseChain:/\.then\s*\(/.test(content),playerSetup:/\.\s*(?:setup|load|setSource|setMedia|play)\s*\(/i.test(content),mediaFieldNames:['sources','source','file','url','playlist','media','video','contentId'].filter(k=>new RegExp('\\b'+k+'\\b','i').test(content))};
                         info.responseReaders={json:/\.json\s*\(/.test(content),text:/\.text\s*\(/.test(content),blob:/\.blob\s*\(/.test(content),arrayBuffer:/\.arrayBuffer\s*\(/.test(content)};
                       }
                     }else await js.body?.cancel();
