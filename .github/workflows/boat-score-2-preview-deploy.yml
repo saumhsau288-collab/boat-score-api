@@ -420,6 +420,22 @@ jobs:
           main().catch(e=>console.log('::warning::Replay metadata probe unavailable: '+String(e.name)));
           NODE
 
+      - name: Verify combined exhibition rows on isolated preview
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          async function main(){
+           const res=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/official/beforeinfo?date=20261129&venue=1&race=1',{signal:AbortSignal.timeout(35000)});
+           const d=await res.json(), rows=d.combinedByBoat||[];
+           const matched=rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&rows.every(x=>{const e=d.exhibitionByBoat?.find(y=>y.boat===x.boat),t=d.startByCourse?.find(y=>y.boat===x.boat);return x.exhibitionCourse===(d.startVerified?t?.course??null:null)&&x.exhibitionST===(d.startVerified?t?.startTiming??null:null)&&x.exhibitionTime===(e?.exhibitionTime??null)&&x.tilt===(e?.tilt??null)&&x.startStyle===null&&x.startStyleVerified===false;});
+           console.log('COMBINED_BEFORE_PROBE '+JSON.stringify({http:res.status,status:d.status,matched,startVerified:d.startVerified,exhibitionVerified:d.exhibitionVerified,weatherVerified:d.weatherVerified,rows}));
+           if(!res.ok||!matched||!d.startVerified||!d.exhibitionVerified)console.log('::warning::Combined exhibition verification incomplete');
+          }
+          main().catch(e=>console.log('::warning::Combined exhibition probe unavailable: '+e.name));
+          NODE
+
   research-two-days:
     if: ${{ inputs.research_only && !inputs.course_data_only }}
     permissions:
