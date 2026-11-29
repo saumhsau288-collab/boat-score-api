@@ -4682,12 +4682,13 @@ function extractOfficialStartExhibition(html) {
   const candidates=[];
   for(const [,row] of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
     const text=row.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim();
-    const match=text.match(/^([1-6])\s+([FfLl]?\s*\.?\d{1,2})$/);
+    const match=text.match(/^([1-6])\s+(?:(S|D|スロー|ダッシュ)\s+)?([FfLl]?\s*\.?\d{1,2})$/);
     if(!match) continue;
-    const boat=Number(match[1]),stText=match[2].replace(/\s/g,'');
+    const boat=Number(match[1]),stText=match[3].replace(/\s/g,'');
     const st=stText.startsWith('F')||stText.startsWith('L') ? stText.toUpperCase() : Number(stText);
     if(typeof st==='number' && (st<0 || st>1)) continue;
-    candidates.push({boat,course:candidates.length+1,startTiming:st});
+    const style=match[2]==='S'||match[2]==='スロー'?'S':match[2]==='D'||match[2]==='ダッシュ'?'D':null;
+    candidates.push({boat,course:candidates.length+1,startTiming:st,startStyle:style,startStyleVerified:style!==null});
   }
   const verified=candidates.length===6 && new Set(candidates.map(x=>x.boat)).size===6;
   return {verified,rows:verified?candidates:[],candidateCount:candidates.length};
@@ -4698,7 +4699,7 @@ function combineExhibitionRows(exhibition,start){
     const boat=i+1;
     const e=exhibition?.rows?.find(x=>x.boat===boat);
     const t=start?.verified===true?start.rows.find(x=>x.boat===boat):null;
-    return {boat,name:e?.name??null,exhibitionCourse:t?.course??null,exhibitionST:t?.startTiming??null,exhibitionTime:e?.exhibitionTime??null,tilt:e?.tilt??null,startStyle:null,startStyleVerified:false};
+    return {boat,name:e?.name??null,exhibitionCourse:t?.course??null,exhibitionST:t?.startTiming??null,exhibitionTime:e?.exhibitionTime??null,tilt:e?.tilt??null,startStyle:t?.startStyleVerified===true?t.startStyle:null,startStyleVerified:t?.startStyleVerified===true};
   });
 }
 function extractOfficialExhibition(html) {
