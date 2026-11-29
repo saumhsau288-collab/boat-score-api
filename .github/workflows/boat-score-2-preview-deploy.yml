@@ -414,7 +414,7 @@ jobs:
            const d=await res.json();
            const vod=d.player?.scriptDiagnostics?.find(x=>x.path==='/js/vod.js');
            const templates=(vod?.dynamicRequestAnalysis||[]).flatMap(x=>x.templates||[]).map(x=>({interpolationCount:x.interpolationCount,pathVariableCount:x.pathVariableCount,queryVariableCount:x.queryVariableCount,pathExpressionKinds:x.pathExpressionKinds,queryExpressionKinds:x.queryExpressionKinds,relativePath:x.relativePath,hasQuery:x.hasQuery}));
-           console.log('REPLAY_PROBE '+JSON.stringify({http:res.status,upstream:d.upstreamStatus,playerInspected:d.player?.inspected===true,scriptStatus:vod?.status??null,publicFieldReferences:[...new Set((vod?.dynamicRequestAnalysis||[]).flatMap(x=>x.publicFieldReferences||[]))],templates,videoFetched:d.videoFetched===true}));
+           console.log('REPLAY_PROBE '+JSON.stringify({http:res.status,upstream:d.upstreamStatus,playerInspected:d.player?.inspected===true,scriptStatus:vod?.status??null,publicFieldReferences:[...new Set((vod?.dynamicRequestAnalysis||[]).flatMap(x=>x.publicFieldReferences||[]))],variableMetadata:(vod?.dynamicRequestAnalysis||[]).flatMap(x=>x.variableMetadata||[]),templates,videoFetched:d.videoFetched===true}));
            if(!res.ok||!templates.length||templates.some(x=>!Number.isInteger(x.pathVariableCount)||!Number.isInteger(x.queryVariableCount)))console.log('::warning::Replay metadata probe incomplete; no media requested');
           }
           main().catch(e=>console.log('::warning::Replay metadata probe unavailable: '+String(e.name)));
