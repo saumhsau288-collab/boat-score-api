@@ -3681,7 +3681,7 @@ if (u.pathname === '/api/official/beforeinfo') {
   // Reuse verified speed/wave and six-boat data even if compass direction is unknown.
   // Explicit refresh bypasses this short-lived cache.
   const cached=getVerifiedBeforeinfo(date,venue,race)||await readSharedVerifiedBeforeinfo(env,date,venue,race);
-  if(u.searchParams.get('refresh')!=='1'&&cached?.exhibition?.verified===true&&cached?.start?.verified===true&&cached?.weather?.verified===true){
+  if(u.searchParams.get('startLayout')!=='1'&&u.searchParams.get('refresh')!=='1'&&cached?.exhibition?.verified===true&&cached?.start?.verified===true&&cached?.weather?.verified===true){
     return reply(request,{status:'verified',source:'verified_recent_cache',capturedAt:new Date(cached.savedAt).toISOString(),
       exhibitionVerified:cached.exhibition.verified===true,startVerified:cached.start.verified===true,weatherVerified:true,windDirectionVerified:cached.weather.windDirectionVerified===true,
       exhibitionByBoat:cached.exhibition.rows,startByCourse:cached.start.rows,
@@ -3706,6 +3706,11 @@ if (u.pathname === '/api/official/beforeinfo') {
     if(!res.ok)return reply(request,{status:'unavailable',reason:'upstream_http_'+res.status,dataReadyForPrediction:false},502);
     const html=await res.text();
     if(html.length>1000000)return reply(request,{status:'unavailable',reason:'response_too_large',dataReadyForPrediction:false},502);
+    if(u.searchParams.get('startLayout')==='1'){
+      const table=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(m=>m[0]).find(t=>/スタート展示/.test(t));
+      const layoutRows=table?[...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(m=>({text:m[1].replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim(),tags:[...m[1].matchAll(/<(?:td|div|span|img)\b[^>]*>/gi)].map(t=>t[0]).slice(0,30)})).slice(0,12):[];
+      return reply(request,{status:table?'diagnostic':'table_not_found',layoutRows,styleVerified:false});
+    }
     const capturedAt=new Date().toISOString();
     const exhibition=extractOfficialExhibition(html);
     const start=extractOfficialStartExhibition(html);
