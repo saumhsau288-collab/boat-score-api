@@ -3729,7 +3729,13 @@ if (u.pathname === '/api/research/replay-response') {
                           const templates=[...content.matchAll(/(?:^|[;,({}\s])([A-Za-z_$][\w$]*)\s*=\s*\x60([^\x60]{0,2000})\x60/g)].filter(d=>d[1]===name).slice(0,8).map(d=>({interpolationCount:[...d[2].matchAll(/\$\{[^}]*\}/g)].length,absoluteHttps:/^https:\/\//i.test(d[2]),relativePath:/^\//.test(d[2]),hasQuery:d[2].includes('?'),pathVariableCount:[...d[2].split('?')[0].matchAll(/\$\{[^}]*\}/g)].length,pathExpressionKinds:[...d[2].split('?')[0].matchAll(/\$\{([^}]*)\}/g)].map(x=>/^[\w$]+$/.test(x[1].trim())?'identifier':/^[\w$]+(?:\.[\w$]+)+$/.test(x[1].trim())?'property':/\(/.test(x[1])?'call':'other'),queryExpressionKinds:[...d[2].split('?').slice(1).join('?').matchAll(/\$\{([^}]*)\}/g)].map(x=>/^[\w$]+$/.test(x[1].trim())?'identifier':/\(/.test(x[1])?'call':'other'),queryVariableCount:[...(d[2].split('?').slice(1).join('?')).matchAll(/\$\{[^}]*\}/g)].length,fixedPath:/^\/[A-Za-z0-9_./-]+\?/.test(d[2])?d[2].split('?')[0]:null,queryKeys:[...d[2].matchAll(/[?&]([A-Za-z][A-Za-z0-9_-]{0,63})=/g)].map(x=>x[1]).slice(0,16)}));
                           const publicFields=['stadium','raceDate','raceNumber','raceType','service'];
                           const fieldReferences=publicFields.filter(k=>new RegExp('\\b'+k+'\\b').test(content));
-                          return {identifier:name,definitions,assignments,templates,publicFieldReferences:fieldReferences};
+                          const templateVars=[...new Set([...content.matchAll(/(?:^|[;,({}\s])([A-Za-z_$][\w$]*)\s*=\s*\x60([^\x60]{0,2000})\x60/g)].filter(d=>d[1]===name).flatMap(d=>[...d[2].matchAll(/\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g)].map(x=>x[1])))];
+                          const variableMetadata=templateVars.map(v=>{
+                            const candidates=[...content.matchAll(/(?:^|[;,({}\s])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*([^;,\n]{1,500})/g)].filter(d=>d[1]===v);
+                            const fields=publicFields.filter(k=>candidates.some(d=>new RegExp('\\b'+k+'\\b').test(d[2])));
+                            return {identifier:v,assignmentCount:candidates.length,publicFieldCandidates:fields};
+                          });
+                          return {identifier:name,definitions,assignments,templates,publicFieldReferences:fieldReferences,variableMetadata};
                         });
                         info.responseReaders={json:/\.json\s*\(/.test(content),text:/\.text\s*\(/.test(content),blob:/\.blob\s*\(/.test(content),arrayBuffer:/\.arrayBuffer\s*\(/.test(content)};
                       }
