@@ -109,6 +109,27 @@ jobs:
           node --test test-generate-twelve-independent-methods.mjs
           node history-analysis.test.mjs
           node ranking.test.mjs
+      - name: Verify Gamagori public S/D source
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          const s=fs.readFileSync('worker.js','utf8');
+          const a=s.indexOf('function extractGamagoriStartExhibition('),b=s.indexOf('function combineExhibitionRows(',a);
+          if(a<0||b<=a)throw Error('Parser missing');
+          const parse=vm.runInNewContext(s.slice(a,b)+'\nextractGamagoriStartExhibition');
+          const url='https://www.gamagori-kyotei.com/asp/gamagori/sp/kyogi/kyogihtml/recomend/recomend202611110707.htm';
+          try {
+            const res=await fetch(url,{signal:AbortSignal.timeout(15000)});
+            if(!res.ok){console.log('GAMAGORI_PUBLIC_PROBE '+JSON.stringify({http:res.status,verified:false}));}
+            else {
+              const bytes=await res.arrayBuffer();
+              const html=new TextDecoder('shift_jis').decode(bytes);
+              const result=parse(html);
+              console.log('GAMAGORI_PUBLIC_PROBE '+JSON.stringify({http:res.status,...result,expectedStyles:'SSSDDD',matchesExpected:result.verified&&result.rows.map(x=>x.startStyle).join('')==='SSSDDD'&&result.rows.map(x=>x.startTiming).join(',')==='0.17,0,0.05,0.08,0.2,0.05'}));
+            }
+          } catch(e){console.log('GAMAGORI_PUBLIC_PROBE '+JSON.stringify({verified:false,reason:String(e.message)}));}
+          NODE
       - name: Check required review handlers before deploy
         shell: bash
         run: |
