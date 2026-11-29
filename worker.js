@@ -4694,6 +4694,16 @@ function extractOfficialStartExhibition(html) {
   return {verified,rows:verified?candidates:[],candidateCount:candidates.length};
 }
 
+function extractGamagoriStartExhibition(html){
+  const rows=[];
+  for(const [,row] of html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+    const cells=[...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>m[1].replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').trim().normalize('NFKC'));
+    if(cells.length!==7||! /^[1-6]$/.test(cells[0])||! /^[1-6]$/.test(cells[1])||! /^[SD]$/.test(cells[4])||! /^[FL]?\.\d{2}$/.test(cells[6]))continue;
+    rows.push({course:Number(cells[0]),boat:Number(cells[1]),startTiming:/^[FL]/.test(cells[6])?cells[6]:Number(cells[6]),startStyle:cells[4],startStyleVerified:true});
+  }
+  const verified=rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&new Set(rows.map(x=>x.course)).size===6;
+  return {verified,rows:verified?rows.sort((a,b)=>a.course-b.course):[],candidateCount:rows.length};
+}
 function combineExhibitionRows(exhibition,start){
   return Array.from({length:6},(_,i)=>{
     const boat=i+1;
