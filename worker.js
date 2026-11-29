@@ -2291,7 +2291,7 @@ if (u.pathname === '/api/predict/selected-race') {
           if(html.length<=1000000){
             const fetchedExhibition=extractOfficialExhibition(html);
             const fetchedStart=extractOfficialStartExhibition(html);
-            if(fetchedExhibition.verified===true)exhibition=fetchedExhibition;
+            if(fetchedExhibition.verified===true||(!exhibition.verified&&fetchedExhibition.partialVerified===true))exhibition=fetchedExhibition;
             if(fetchedStart.verified===true)startExhibition=fetchedStart;
             saveVerifiedBeforeinfo(date,venue,race,exhibition,startExhibition);
             await writeSharedVerifiedBeforeinfo(env,date,venue,race,exhibition,startExhibition);
@@ -4203,7 +4203,7 @@ function applyVerifiedExhibitionAdjustment(baseScores, exhibition) {
   if(!Array.isArray(baseScores)||baseScores.length!==6||
      !baseScores.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))||
      new Set(baseScores.map(x=>x.boat)).size!==6||
-     exhibition?.verified!==true||!Array.isArray(exhibition.rows))
+     (exhibition?.verified!==true&&exhibition?.partialVerified!==true)||!Array.isArray(exhibition.rows))
     return {applied:false,rankedScores:baseScores,reason:'verified_exhibition_required'};
   const rows=exhibition.rows;
   const valid=baseScores.flatMap(x=>{
@@ -4445,11 +4445,12 @@ function extractOfficialExhibition(html) {
     const boat=Number(cells[0]),name=cells[2];
     const time=/^\d\.\d{2}$/.test(cells[4])?Number(cells[4]):null;
     const tilt=/^-?\d+(?:\.\d+)?$/.test(cells[5])?Number(cells[5]):null;
-    if(!name || time===null || time<5 || time>9 || tilt===null || tilt< -2 || tilt>3) continue;
-    rows.push({boat,name,exhibitionTime:time,tilt});
+    if(!name) continue;
+    rows.push({boat,name,exhibitionTime:time!==null&&time>=5&&time<=9?time:null,tilt:tilt!==null&&tilt>=-2&&tilt<=3?tilt:null});
   }
-  const verified=rows.length===6 && new Set(rows.map(r=>r.boat)).size===6;
-  return {verified,rows:verified?rows.sort((a,b)=>a.boat-b.boat):[],candidateCount:rows.length};
+  const unique=rows.filter(x=>rows.filter(y=>y.boat===x.boat).length===1).sort((a,b)=>a.boat-b.boat);
+  const verified=unique.length===6&&unique.every(x=>x.exhibitionTime!==null&&x.tilt!==null);
+  return {verified,partialVerified:unique.some(x=>x.exhibitionTime!==null),rows:unique,candidateCount:unique.length};
 }
 
 function extractOfficialBoatStats(html) {
