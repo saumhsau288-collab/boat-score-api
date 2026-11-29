@@ -4235,22 +4235,24 @@ function applyVerifiedStartAdjustment(baseScores,start,verifiedStats=[]){
   const stats=new Map(Array.isArray(verifiedStats)?verifiedStats.map(x=>[x.boat,x]):[]);
   const substitutions=[];
   const timed=[];
+  const excludedBoats=[];
   for(const row of rows){
     let timing=row.startTiming;
     if(typeof timing==='string'&&/^[FL]\.\d{1,2}$/i.test(timing)){
       const avg=stats.get(row.boat)?.averageST;
       if(typeof avg!=='number'||!Number.isFinite(avg)||avg<0||avg>0.5)
-        return {applied:false,rankedScores:baseScores,reason:'official_average_st_unverified',averageSTSubstitutions:[]};
+        {excludedBoats.push(row.boat);continue;}
       timing=avg;
       substitutions.push({boat:row.boat,original:row.startTiming,averageST:avg});
     }
     if(typeof timing!=='number'||!Number.isFinite(timing)||timing<0||timing>1)
-      return {applied:false,rankedScores:baseScores,reason:'non_numeric_start_timing',averageSTSubstitutions:[]};
+      {excludedBoats.push(row.boat);continue;}
     timed.push({boat:row.boat,timing});
   }
+  if(timed.length<2)return {applied:false,rankedScores:baseScores,reason:'insufficient_valid_start_timings',averageSTSubstitutions:substitutions,excludedBoats};
   const sorted=timed.sort((a,b)=>a.timing-b.timing||a.boat-b.boat);
-  const rank=new Map(sorted.map((x,i)=>[x.boat,6-i]));
-  return {applied:true,rankedScores:baseScores.map(x=>({...x,score:x.score+(rank.get(x.boat)-3.5)*0.3})),
+  const rank=new Map(sorted.map((x,i)=>[x.boat,sorted.length-i]));
+  return {applied:true,excludedBoats,rankedScores:baseScores.map(x=>({...x,score:x.score+(rank.has(x.boat)?(rank.get(x.boat)-(sorted.length+1)/2)*0.3:0)})),
     reason:null,averageSTSubstitutions:substitutions,method:'verified_start_timing_or_official_average_st_small_adjustment_unvalidated'};
 }
 
