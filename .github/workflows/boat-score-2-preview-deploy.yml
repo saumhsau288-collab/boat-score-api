@@ -487,7 +487,7 @@ jobs:
               console.log('PUBLIC_PLAYER_DIAGNOSTIC '+JSON.stringify({http:response?.status()??null,before,playResult,after,events,framesExtracted:0}));
               const playbackResponses=events.filter(x=>x.kind==='response'&&x.url?.startsWith('https://playback.api.streaks.jp/'));
               const playbackBlocked=playbackResponses.some(x=>x.status===401||x.status===403);
-              const settingLoaded=events.some(x=>x.kind==='response'&&x.status===200&&/\\/setting\\/vod\\//.test(x.url||''));
+              const settingLoaded=events.some(x=>x.kind==='response'&&x.status===200&&(x.url||'').includes('/setting/vod/'));
               console.log('PUBLIC_PLAYER_OUTCOME '+JSON.stringify({
                 settingLoaded,playbackBlocked,playbackHttp:playbackResponses.map(x=>x.status),
                 accessibleReplay:after.mediaReady&&!playbackBlocked,
