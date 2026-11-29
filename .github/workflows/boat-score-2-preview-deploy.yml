@@ -421,14 +421,13 @@ jobs:
           NODE
 
       - name: Diagnose public replay loading and playback initiation in browser
-        continue-on-error: true
         timeout-minutes: 5
         shell: bash
         run: |
           set -euo pipefail
           npm install --no-save --prefix /tmp/replay-browser playwright
           /tmp/replay-browser/node_modules/.bin/playwright install chromium
-          node <<'NODE'
+          cat > /tmp/replay-browser/public-player-check.cjs <<'NODE'
           const {chromium}=require('/tmp/replay-browser/node_modules/playwright');
           const target='https://livebb.jlc.ne.jp/bb_top/sp_bb/streamer/streamer.php?tenji=1&jo=01&race=01&date=20261129';
           (async()=>{
@@ -497,8 +496,10 @@ jobs:
               if(playbackBlocked)console.log('::warning::Upstream playback API returned 401/403; do not retry through alternate identities, proxy, or inferred media URLs');
               if(!after.mediaReady)console.log('::warning::Public replay video did not reach readyState >= 2; do not infer replay availability or count frames');
             }finally{await browser.close();}
-          })().catch(e=>console.log('::warning::Public player probe unavailable: '+String(e.name||e)));
+          })().catch(e=>{console.error('::error::Public player diagnostic failed: '+String(e.stack||e));process.exitCode=1;});
           NODE
+          node --check /tmp/replay-browser/public-player-check.cjs
+          node /tmp/replay-browser/public-player-check.cjs
 
       - name: Verify combined exhibition rows on isolated preview
         continue-on-error: true
