@@ -1359,32 +1359,19 @@ async function renderSavedMorningBlue(){
  el.appendChild(line);
  }
  };
- const recent=recent50SupplementForSelection();
  const yellow=['combinedCompact','localCombinedPrediction'].map(id=>document.getElementById(id));
  for(const [i,base] of [data.average,data.local].entries()){
  const before=[data.beforeAverage,data.beforeLocal][i], source=before||base, el=yellow[i];
  if(!el)continue;el.style.whiteSpace='pre-wrap';
- if(!source?.rankedScores){el.textContent='基礎予想未取得';continue;}
- const hasRecent=!source.makulaboApplied&&Number.isFinite(Date.parse(data.deadlineAt))&&Date.now()<Date.parse(data.deadlineAt)&&Array.isArray(recent)&&recent.length===6&&new Set(recent.map(x=>x.boat)).size===6&&source.rankedScores.every(x=>recent.some(y=>y.boat===x.boat&&Number.isFinite(y.points)));
- const rows=source.rankedScores.map(x=>({boat:x.boat,score:x.score+(hasRecent?recent.find(y=>y.boat===x.boat).points:0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat);
- let picks=rankYellowTrifectaCandidates(rows,source.firstPlaceBonus===18?18:0,before?data.yellowStart:null);
- if(!picks.ready){el.textContent='新方式の予想生成不可';continue;}
- let displayRows=rows, appliedRecent=hasRecent||source.makulaboApplied===true, appliedBefore=Boolean(before);
- const modelVersion=picks.predictionVersion+':'+picks.firstPlaceBonus;
- const storageKey='four-prediction-final:v3:'+modelVersion+':'+key+':'+i;
  const cutoff=Date.parse(data.deadlineAt),closed=Number.isFinite(cutoff)&&Date.now()>=cutoff;
- let saved=null;
- try{saved=JSON.parse(localStorage.getItem(storageKey)||'null');}catch{}
- const validSaved=saved?.key===key&&saved?.mode===i&&saved?.modelVersion===modelVersion&&Date.parse(saved.capturedAt)>=Date.parse(base?.capturedAt)&&Date.parse(saved.capturedAt)<cutoff&&saved?.morningCapturedAt===base?.capturedAt&&Array.isArray(saved.rows)&&saved.rows.length===6&&saved.picks?.main?.length===10&&saved.picks?.upset?.length===4;
- if(closed&&validSaved){picks=saved.picks;displayRows=saved.rows;appliedRecent=saved.recent;appliedBefore=saved.before;}
- else if(closed){el.textContent='締切済／新方式の保存予想なし';continue;}
- else if(!closed&&Number.isFinite(cutoff)&&base?.capturedAt){
-  if(validSaved&&saved.recent&&!hasRecent&&(!before||saved.before)){picks=saved.picks;displayRows=saved.rows;appliedRecent=saved.recent;appliedBefore=saved.before;}
-  else try{localStorage.setItem(storageKey,JSON.stringify({key,mode:i,modelVersion,capturedAt:new Date().toISOString(),morningCapturedAt:base.capturedAt,rows,picks,recent:appliedRecent,before:Boolean(before)}));}catch{}
- }
+ const snapshot=data.yellowSnapshots?.[i];
+ const validSaved=snapshot?.date===dateCode()&&snapshot.venue===Number(venue.value)&&snapshot.race===Number(race.value)&&snapshot.mode===i&&snapshot.deadlineAt===data.deadlineAt&&snapshot.morningCapturedAt===base?.capturedAt&&Date.parse(snapshot.savedAt)>=Date.parse(base?.capturedAt)&&Date.parse(snapshot.savedAt)<cutoff&&snapshot.picks?.predictionVersion==='yellow_10_4_kado_proxy_v2'&&snapshot.picks.main?.length===10&&snapshot.picks.upset?.length===4&&Array.isArray(snapshot.rows)&&snapshot.rows.length===6;
+ if(!validSaved){el.textContent=closed?'締切済／新方式の保存予想なし':'新方式のサーバー保存待ち';continue;}
+ const picks=snapshot.picks,displayRows=snapshot.rows,appliedRecent=snapshot.recent===true,appliedBefore=snapshot.before===true;
+ try{localStorage.setItem('four-prediction-final:v4:'+key+':'+i,JSON.stringify(snapshot));}catch{}
  el.style.color=appliedBefore&&appliedRecent?'':'#fbbf24';
- el.textContent=(closed?'締切済／':'')+(appliedBefore?'直前情報反映':'直前情報未取得・基礎予想')+(appliedRecent?'／まくらぼ反映（端末保存）':'／まくらぼ未取得')+(String.fromCharCode(10)+'【本命10点】'+String.fromCharCode(10))+picks.main.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'【穴4点】'+String.fromCharCode(10))+picks.upset.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'予想順位：')+displayRows.map(x=>x.boat).join('-')+(picks.firstPlaceBonus===18&&Array.isArray(picks.firstPlaceOrder)?String.fromCharCode(10)+'1着評価順位（1号艇＋18）：'+picks.firstPlaceOrder.join('-'):'');
- if(closed&&validSaved&&data.yellowActual){const actual=data.yellowActual;const main=picks.main.some(x=>x.join('-')===actual),upset=picks.upset.some(x=>x.join('-')===actual);el.textContent+=String.fromCharCode(10)+(main?'🎯 本命':upset?'🎯 穴':'不的中');}
+ el.textContent=(closed?'締切済／':'')+(appliedBefore?'直前情報反映':'直前情報未取得・基礎予想')+(appliedRecent?'／まくらぼ反映（サーバー保存）':'／まくらぼ未取得')+(String.fromCharCode(10)+'【本命10点】'+String.fromCharCode(10))+picks.main.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'【穴4点】'+String.fromCharCode(10))+picks.upset.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'予想順位：')+displayRows.map(x=>x.boat).join('-')+(picks.firstPlaceBonus===18&&Array.isArray(picks.firstPlaceOrder)?String.fromCharCode(10)+'1着評価順位（1号艇＋18）：'+picks.firstPlaceOrder.join('-'):'');
+ if(closed&&snapshot.hit){const {main,upset}=snapshot.hit;el.textContent+=String.fromCharCode(10)+(main?'🎯 本命':upset?'🎯 穴':'不的中');}
  if(picks.kadoCandidate)el.textContent+=String.fromCharCode(10)+'4コース仮カド候補：'+picks.kadoCandidate.join('-');
  if(i===1)appendLocalRates(el,displayRows.map(x=>x.boat));
  }
