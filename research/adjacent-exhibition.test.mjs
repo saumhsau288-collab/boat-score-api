@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {aggregate} from './adjacent-exhibition.mjs';
+const rows=Array.from({length:6},(_,i)=>({boat:i+1,course:i+1,startTiming:.2-i*.01,turnTime:6-i*.1,straightTime:7-i*.05,lapTime:38-i*.1}));
+const record={date:'20261128',venue:'07',race:1,capturedAt:'2026-11-28T15:10:00+09:00',deadlineAt:'2026-11-28T15:20:00+09:00',rows,finishOrder:[4,6,3,1,2,5],verifiedResult:true,incident:false};
+const a=aggregate([record,record]);
+assert.equal(a.accepted,1);assert.equal(a.rejected,1);
+assert.equal(a.groups['3-4/triple:yes'].first,1);
+assert.equal(a.groups['5-6/baseline'].top2,1);
+assert.equal(a.groups['5-6/baseline'].nextN,0);
+assert.equal(a.groups['4-5/baseline'].nextTop3,1);
+assert.equal(aggregate([{...record,incident:true}]).accepted,0);
+assert.equal(aggregate([{...record,capturedAt:record.deadlineAt}]).accepted,0);
+const b=aggregate([{...record,rows:rows.map(x=>({...x,straightTime:null}))}]);
+assert.equal(b.groups['3-4/triple:missing'].n,1);
+assert.equal(b.groups['3-4/startTiming:better'].n,1);
+console.log('adjacent exhibition tests passed');
