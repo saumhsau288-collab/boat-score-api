@@ -3705,6 +3705,22 @@ if (u.pathname === '/api/research/replay-response') {
               const rd=p.body.getReader();let html='',n=0;const dec=new TextDecoder();
               try{while(n<65536){const c=await rd.read();if(c.done)break;const v=c.value.subarray(0,65536-n);n+=v.length;html+=dec.decode(v,{stream:true});}html+=dec.decode();}finally{await rd.cancel();}
               player={...player,inspected:true,bytes:n,videoTag:/<video\b/i.test(html),scriptCount:[...html.matchAll(/<script\b/gi)].length,scriptSources:[...html.matchAll(/<script\b[^>]*>/gi)].slice(0,20).map(m=>{const raw=m[0].match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);if(!raw)return {inline:true};try{const x=new URL(raw[1]||raw[2]||raw[3],dest.href);return {host:x.hostname,path:x.pathname,sameOrigin:x.origin===dest.origin};}catch{return {invalid:true};}}),hlsMention:/\.m3u8/i.test(html),mp4Mention:/\.mp4/i.test(html),title:(html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]||'').slice(0,100)};
+              if(u.searchParams.get('scripts')==='1'){
+                player.scriptDiagnostics=[];
+                for(const path of ['/js/vod.js','/js/player.js','/js/config/config.js']){
+                  if(!player.scriptSources.some(x=>x.sameOrigin&&x.path===path))continue;
+                  try{
+                    const js=await fetch(dest.origin+path,{redirect:'manual',signal:AbortSignal.timeout(5000)});
+                    const info={path,http:js.status,contentType:js.headers.get('content-type')||''};
+                    if(js.ok&&js.body&&/javascript|ecmascript|text\/plain/i.test(info.contentType)){
+                      const rd=js.body.getReader();let content='',bytes=0;const dec=new TextDecoder();
+                      try{while(bytes<131072){const c=await rd.read();if(c.done)break;const v=c.value.subarray(0,131072-bytes);bytes+=v.length;content+=dec.decode(v,{stream:true});}content+=dec.decode();}finally{await rd.cancel();}
+                      Object.assign(info,{bytes,hlsMention:/\.m3u8|\bhls\b/i.test(content),mp4Mention:/\.mp4/i.test(content),dashMention:/\.mpd|mpeg-dash/i.test(content),drmMention:/widevine|fairplay|playready|\bdrm\b/i.test(content),playerLibrary:/streaks/i.test(content)});
+                    }else await js.body?.cancel();
+                    player.scriptDiagnostics.push(info);
+                  }catch{player.scriptDiagnostics.push({path,error:'unavailable'});}
+                }
+              }
             }else await p.body?.cancel();
             break;
           }
