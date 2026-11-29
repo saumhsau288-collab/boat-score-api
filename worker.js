@@ -3780,6 +3780,7 @@ if (u.pathname === '/api/official/beforeinfo') {
     return reply(request,{status:'verified',source:'verified_recent_cache',capturedAt:new Date(cached.savedAt).toISOString(),
       exhibitionVerified:cached.exhibition.verified===true,startVerified:cached.start.verified===true,weatherVerified:true,windDirectionVerified:cached.weather.windDirectionVerified===true,
       exhibitionByBoat:cached.exhibition.rows,startByCourse:cached.start.rows,
+      combinedByBoat:combineExhibitionRows(cached.exhibition,cached.start),
       weather:cached.weather,dataReadyForPrediction:false});
   }
   const url=new URL('https://www.boatrace.jp/owpc/pc/race/beforeinfo');
@@ -3818,6 +3819,7 @@ if (u.pathname === '/api/official/beforeinfo') {
       exhibitionVerified:exhibition.verified,startVerified:start.verified,
       weatherVerified:weather.verified===true,windDirectionVerified:weather.windDirectionVerified===true,
       exhibitionByBoat:exhibition.rows,startByCourse:start.rows,
+      combinedByBoat:combineExhibitionRows(exhibition,start),
       weather, dataReadyForPrediction:false
     });
   } catch(e) {
@@ -4683,6 +4685,14 @@ function extractOfficialStartExhibition(html) {
   return {verified,rows:verified?candidates:[],candidateCount:candidates.length};
 }
 
+function combineExhibitionRows(exhibition,start){
+  return Array.from({length:6},(_,i)=>{
+    const boat=i+1;
+    const e=exhibition?.rows?.find(x=>x.boat===boat);
+    const t=start?.verified===true?start.rows.find(x=>x.boat===boat):null;
+    return {boat,name:e?.name??null,exhibitionCourse:t?.course??null,exhibitionST:t?.startTiming??null,exhibitionTime:e?.exhibitionTime??null,tilt:e?.tilt??null,startStyle:null,startStyleVerified:false};
+  });
+}
 function extractOfficialExhibition(html) {
   const table=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)]
     .map(m=>m[0]).find(t=>/展示\s*タイム/.test(t.replace(/<[^>]*>/g,' ')) && /チルト/.test(t));
