@@ -420,6 +420,33 @@ jobs:
           main().catch(e=>console.log('::warning::Replay metadata probe unavailable: '+String(e.name)));
           NODE
 
+      - name: Check public replay player readiness in browser
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          npm install --no-save --prefix /tmp/replay-browser playwright
+          /tmp/replay-browser/node_modules/.bin/playwright install chromium
+          node <<'NODE'
+          const {chromium}=require('/tmp/replay-browser/node_modules/playwright');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try{
+              const page=await browser.newPage();
+              const response=await page.goto('https://livebb.jlc.ne.jp/bb_top/sp_bb/streamer/streamer.php?tenji=1&jo=01&race=01&date=20261129',{waitUntil:'domcontentloaded',timeout:30000});
+              await page.waitForTimeout(12000);
+              const frames=[];
+              for(const frame of page.frames()){
+                try{
+                  const state=await frame.evaluate(()=>({videoElements:[...document.querySelectorAll('video')].map(v=>({readyState:v.readyState,networkState:v.networkState,paused:v.paused,errorCode:v.error?.code??null})),iframeCount:document.querySelectorAll('iframe').length}));
+                  frames.push(state);
+                }catch{}
+              }
+              console.log('PUBLIC_PLAYER_PROBE '+JSON.stringify({http:response?.status()??null,frames,mediaReady:frames.some(f=>f.videoElements.some(v=>v.readyState>=2)),framesExtracted:0}));
+            }finally{await browser.close();}
+          })().catch(e=>console.log('::warning::Public player probe unavailable: '+e.name));
+          NODE
+
       - name: Verify combined exhibition rows on isolated preview
         continue-on-error: true
         timeout-minutes: 2
