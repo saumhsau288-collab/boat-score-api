@@ -4223,15 +4223,13 @@ function applyVerifiedExhibitionAdjustment(baseScores, exhibition) {
 function applyVerifiedStartAdjustment(baseScores,start,verifiedStats=[]){
   if(!Array.isArray(baseScores)||baseScores.length!==6||
      !baseScores.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))||
-     new Set(baseScores.map(x=>x.boat)).size!==6||
-     start?.verified!==true||!Array.isArray(start.rows)||start.rows.length!==6)
-    return {applied:false,rankedScores:baseScores,reason:'six_verified_start_rows_required',averageSTSubstitutions:[]};
-  const rows=start.rows;
-  if(new Set(rows.map(x=>x.boat)).size!==6||
-     new Set(rows.map(x=>x.course)).size!==6||
-     !rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&
-       Number.isInteger(x.course)&&x.course>=1&&x.course<=6))
-    return {applied:false,rankedScores:baseScores,reason:'invalid_start_course_rows',averageSTSubstitutions:[]};
+     new Set(baseScores.map(x=>x.boat)).size!==6)
+    return {applied:false,rankedScores:baseScores,reason:'six_verified_scores_required',averageSTSubstitutions:[]};
+  const candidates=start?.verified===true&&Array.isArray(start.rows)?start.rows:[];
+  const rows=baseScores.map(x=>{
+    const matches=candidates.filter(y=>y?.boat===x.boat);
+    return {boat:x.boat,startTiming:matches.length===1?matches[0].startTiming:null};
+  });
   const stats=new Map(Array.isArray(verifiedStats)?verifiedStats.map(x=>[x.boat,x]):[]);
   const substitutions=[];
   const timed=[];
