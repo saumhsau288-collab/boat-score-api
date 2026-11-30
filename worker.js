@@ -1205,7 +1205,7 @@ document.getElementById('checkBeforeinfo').onclick=async function(){
   }
   if(d.startVerified){
    const entries=Array.isArray(d.startByCourse)?d.startByCourse:[];
-   for(const x of entries)lines.push(show(x.boat)+'号艇：進入 '+show(x.course)+'コース / 展示ST '+show(x.startTiming));
+   for(const x of entries)lines.push(show(x.boat)+'号艇：進入 '+show(x.course)+'コース / 展示ST '+show(x.startTiming)+' / S・D '+(x.startStyleVerified===true?show(x.startStyle):'未確認'));
    if(entries.length!==6)lines.push('注意：展示進入データは6艇分そろっていません。');
   }
   if(d.weatherVerified){
@@ -2414,7 +2414,7 @@ if (u.pathname === '/api/predict/selected-race') {
           const html=await response.text();
           if(html.length<=1000000){
             const fetchedExhibition=extractOfficialExhibition(html);
-            const fetchedStart=extractOfficialStartExhibition(html);
+            const fetchedStart=await enrichGamagoriStart(date,venue,race,extractOfficialStartExhibition(html));
             exhibition=mergeBeforeinfoExhibition(exhibition,fetchedExhibition);
             if(fetchedStart.verified===true)startExhibition=fetchedStart;
             saveVerifiedBeforeinfo(date,venue,race,exhibition,startExhibition);
