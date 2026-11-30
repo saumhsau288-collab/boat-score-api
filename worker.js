@@ -1042,6 +1042,27 @@ if (u.pathname === '/api/morning/snapshot') {
     raceStatuses[id]={deadlineAt,status,deadlineSource:displayDeadlines[id]?'official_retrieved_schedule':archivedDeadline?'archived':'unverified',reason:status==='pending'?(!deadlineAt?'deadline_unverified':!validCandidate(pick)?'prediction_evidence_missing':!result?.verified?'result_pending':'comparison_unverified'):null};
   }
 
+  // Read-only diagnostics; never repair historical evidence by inference.
+  const diagnosticCounts={};
+  const count=(key)=>{diagnosticCounts[key]=(diagnosticCounts[key]||0)+1;};
+  for(const link of candidateLinks){
+    if(link.categoryVerified)continue;
+    if(!link.identityMatched)count('candidate_identity_missing_or_duplicate');
+    if(!link.originalRowVerified)count('candidate_original_unverified');
+    for(const key of link.missing)count('candidate_missing_'+key);
+    for(const key of link.mismatch)count('candidate_mismatch_'+key);
+  }
+  for(const row of (Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords:[])){
+    const c=Date.parse(row?.capturedAt||''),d=Date.parse(row?.deadlineAt||'');
+    if(row?.quarantineReason)count('quarantine_'+row.quarantineReason);
+    if(!Number.isFinite(c))count('quarantine_missing_capture');
+    if(!Number.isFinite(d))count('quarantine_missing_deadline');
+    if(Number.isFinite(c)&&Number.isFinite(d)&&c>=d)count('quarantine_late_capture');
+    if(!Array.isArray(row?.predictedOrder)||row.predictedOrder.length!==6)count('quarantine_missing_order');
+    if(!Array.isArray(row?.rankedScores)||row.rankedScores.length!==6)count('quarantine_missing_scores');
+    if(row?.officialVerified!==true||row?.statsVerified!==true)count('quarantine_unverified_source');
+    if(!validSavedMorningRecord(row,date))count('quarantine_invalid_record');
+  }
   // Legacy candidates remain immutable. Report missing evidence separately from mismatches.
   const candidateEvidenceIssues={missingRecord:0,missingFields:0,mismatch:0};
   for(const pick of rankedCandidates){
@@ -1052,7 +1073,7 @@ if (u.pathname === '/api/morning/snapshot') {
     else candidateEvidenceIssues.mismatch++;
   }
 
-  return reply(request,{date,status:state.status,evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,categoryEvidenceVersion:state.categoryEvidenceVersion||null},updatedAt:state.updatedAt||null,venues:state.venues||[],
+  return reply(request,{date,status:state.status,evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null},updatedAt:state.updatedAt||null,venues:state.venues||[],
     completedVenues:state.completedVenues||[],failedVenues:state.failedVenues||[],exhaustedVenues:state.exhaustedVenues||[],
     scheduleLastCheck:state.scheduleLastCheck||'unknown',
     verifiedRacesByVenue:Object.fromEntries((state.venues||[]).map(v=>[v,(state.records||[]).filter(r=>r.venue===v&&evidenceValid(r)).length])),
@@ -1106,7 +1127,7 @@ if (u.pathname === '/api/official/source-diagnostics') {
   }
   return reply(request,{date,venue,race,checks,verified:false,note:'Connectivity diagnostics only. HTTP 200 does not verify six racers.'});
 }
-if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261130-morning-evidence-v5',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
+if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261130-morning-diagnostics-v6',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
 
 if (u.pathname === '/' || u.pathname === '/index.html') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
