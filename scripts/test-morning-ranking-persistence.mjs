@@ -129,6 +129,7 @@ const collectBefore=vm.runInNewContext(src.slice(beforeStart,beforeEnd)+'\nrunSc
  extractOfficialRaceDeadline:()=>cutoff,extractOfficialBoatRows:()=>({verified:true}),
  extractOfficialExhibition:()=>({verified:true,rows:boats,candidateCount:6}),
  extractOfficialStartExhibition:()=>({verified:fullCapture,rows:fullCapture?boats:[],candidateCount:fullCapture?6:0}),
+ enrichGamagoriStart:async(_date,_venue,_race,start)=>start,
  extractOfficialWeather:()=>({verified:true}),
   validSavedMorningRecord:()=>false
 });
