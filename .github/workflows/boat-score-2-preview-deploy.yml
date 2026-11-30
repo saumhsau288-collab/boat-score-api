@@ -176,6 +176,12 @@ jobs:
           main = "worker.js"
           compatibility_date = "2026-11-01"
           workers_dev = true
+          [[durable_objects.bindings]]
+          name = "YELLOW_RACE_LOCK"
+          class_name = "YellowRaceLock"
+          [[migrations]]
+          tag = "yellow-race-lock-v1"
+          new_sqlite_classes = ["YellowRaceLock"]
           [triggers]
           crons = ["*/5 23 * * *", "*/5 15-22 * * *", "*/5 0-14 * * *"]
           TOML
