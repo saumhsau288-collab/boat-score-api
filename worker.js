@@ -249,7 +249,7 @@ async function runScheduledMorning(env,scheduledTime) {
       const rows=await mapOfficialLimited(missingRaces,3,async race=>{
         const official=await fetchOfficialRacers(date,venue,race);
         const row=buildMorningRaceInputs(date,venue,race,official);
-        if(row.ready!==true)return row;
+        if(row.ready!==true)return {...row,date,venue,race};
         const capturedAt=new Date().toISOString();
         const deadline=Date.parse(row.deadlineAt||'');
         const predictedOrder=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat);
@@ -990,7 +990,7 @@ if (u.pathname === '/api/morning/snapshot') {
   const evidenceValid=row=>validSavedMorningRecord(row,date);
   const verifiedEvidence=records.filter(evidenceValid).length;
   const rankedCandidates=['main','upset','chaos'].flatMap(k=>Array.isArray(state.categories?.[k])?state.categories[k]:[]);
-  const validCandidate=x=>{const row=records.find(y=>y.venue===x?.venue&&y.race===x?.race);return !!(row&&evidenceValid(row)&&x.date===date&&x.capturedAt===row.capturedAt&&x.deadlineAt===row.deadlineAt&&JSON.stringify(x.predictedOrder)===JSON.stringify(row.predictedOrder));};
+  const validCandidate=x=>{const row=records.find(y=>y.venue===x?.venue&&y.race===x?.race);return !!(row&&evidenceValid(row)&&x.date===date&&x.capturedAt===row.capturedAt&&x.deadlineAt===row.deadlineAt&&JSON.stringify(x.predictedOrder)===JSON.stringify(row.predictedOrder)&&JSON.stringify(x.rankedScores)===JSON.stringify(row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(y=>({boat:y.boat,score:y.score}))));};
   const verifiedCategories=Object.fromEntries(['main','upset','chaos'].map(k=>[k,(Array.isArray(state.categories?.[k])?state.categories[k]:[]).filter(validCandidate)]));
   const validCandidateCount=Object.values(verifiedCategories).reduce((n,rows)=>n+rows.length,0);
   // Read-only linkage for legacy lists. Identity alone is not prediction evidence.
@@ -1106,7 +1106,7 @@ if (u.pathname === '/api/official/source-diagnostics') {
   }
   return reply(request,{date,venue,race,checks,verified:false,note:'Connectivity diagnostics only. HTTP 200 does not verify six racers.'});
 }
-if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261130-kado-follow-v4',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
+if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261130-morning-evidence-v5',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
 
 if (u.pathname === '/' || u.pathname === '/index.html') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
