@@ -190,7 +190,35 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 deploy --config wrangler.toml
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fxq 'name = "boat-score-2-preview"' wrangler.toml
+          test "$(grep -c '^name = "boat-score-2-preview"$' wrangler.toml)" -eq 1
+          for attempt in 1 2 3 4; do
+            echo "Preview deployment attempt ${attempt}/4"
+            if npx --yes wrangler@4.169.1 deploy --config wrangler.toml > deploy-attempt.log 2>&1; then
+              cat deploy-attempt.log
+              exit 0
+            fi
+            cat deploy-attempt.log
+            # A transport interruption may occur after the upload was accepted.
+            # Check the preview build before retrying; never deploy to another Worker.
+            if curl --fail --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' "https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version?check=${GITHUB_RUN_ID}-${attempt}" -o deploy-version.json &&
+              node -e "const fs=require('fs');const d=require('./deploy-version.json');const m=fs.readFileSync('worker.js','utf8').match(/build:'([^']+)'/);if(!m||d.app!=='Boat Score 2 preview'||d.build!==m[1]||d.sourceBranch!=='fix-boat-score-2-syntax-20261115')process.exit(1)"; then
+              echo "Expected preview build already visible; continue with independent verification"
+              exit 0
+            fi
+            if ! grep -Eiq '10002|connection termination|connection reset|malformed response from the API|upstream connect error|ECONNRESET|ETIMEDOUT|socket hang up|HTTP (502|503|504)' deploy-attempt.log; then
+              echo "::error::Deployment failed without a recognized transient error; not retrying."
+              exit 1
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              sleep "$((attempt * 15))"
+            fi
+          done
+          echo "::error::Preview deployment failed after four attempts; check Cloudflare API health."
+          exit 1
       - name: Verify deployed preview version
         shell: bash
         run: |
