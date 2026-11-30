@@ -989,9 +989,16 @@ if (u.pathname === '/api/morning/snapshot') {
   const records=Array.isArray(state.records)?state.records:[];
   const evidenceValid=row=>validSavedMorningRecord(row,date);
   const verifiedEvidence=records.filter(evidenceValid).length;
-  const rankedCandidates=['main','upset','chaos'].flatMap(k=>Array.isArray(state.categories?.[k])?state.categories[k]:[]);
+  // Use archived pre-deadline predictions for a read-only, independently verified view.
+  // Retain legacy category lists unchanged in KV; never invent missing prediction evidence.
+  const legacyCandidates=['main','upset','chaos'].flatMap(k=>Array.isArray(state.categories?.[k])?state.categories[k]:[]);
+  const verifiedSourceRecords=records.filter(evidenceValid);
+  const derivedCategories=buildVerifiedMorningCategories(verifiedSourceRecords,date);
+  const derivedCandidates=['main','upset','chaos'].flatMap(k=>derivedCategories[k]);
+  const legacyNeedsVerification=legacyCandidates.some(p=>!p?.capturedAt||!p?.deadlineAt||!Array.isArray(p.predictedOrder)||!Array.isArray(p.rankedScores));
+  const rankedCandidates=legacyNeedsVerification?derivedCandidates:legacyCandidates;
   const validCandidate=x=>{const row=records.find(y=>y.venue===x?.venue&&y.race===x?.race);return !!(row&&evidenceValid(row)&&x.date===date&&x.capturedAt===row.capturedAt&&x.deadlineAt===row.deadlineAt&&JSON.stringify(x.predictedOrder)===JSON.stringify(row.predictedOrder)&&JSON.stringify(x.rankedScores)===JSON.stringify(row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(y=>({boat:y.boat,score:y.score}))));};
-  const verifiedCategories=Object.fromEntries(['main','upset','chaos'].map(k=>[k,(Array.isArray(state.categories?.[k])?state.categories[k]:[]).filter(validCandidate)]));
+  const verifiedCategories=Object.fromEntries(['main','upset','chaos'].map(k=>[k,(legacyNeedsVerification?derivedCategories[k]:(Array.isArray(state.categories?.[k])?state.categories[k]:[])).filter(validCandidate)]));
   const validCandidateCount=Object.values(verifiedCategories).reduce((n,rows)=>n+rows.length,0);
   // Read-only linkage for legacy lists. Identity alone is not prediction evidence.
   const candidateLinks=rankedCandidates.map(pick=>{
@@ -1073,7 +1080,7 @@ if (u.pathname === '/api/morning/snapshot') {
     else candidateEvidenceIssues.mismatch++;
   }
 
-  return reply(request,{date,status:state.status,evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null},updatedAt:state.updatedAt||null,venues:state.venues||[],
+  return reply(request,{date,status:state.status,evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null,categoryViewSource:legacyNeedsVerification?'read_only_verified_archived_records':'saved_categories',legacyCandidateCount:legacyCandidates.length},updatedAt:state.updatedAt||null,venues:state.venues||[],
     completedVenues:state.completedVenues||[],failedVenues:state.failedVenues||[],exhaustedVenues:state.exhaustedVenues||[],
     scheduleLastCheck:state.scheduleLastCheck||'unknown',
     verifiedRacesByVenue:Object.fromEntries((state.venues||[]).map(v=>[v,(state.records||[]).filter(r=>r.venue===v&&evidenceValid(r)).length])),
@@ -1127,7 +1134,7 @@ if (u.pathname === '/api/official/source-diagnostics') {
   }
   return reply(request,{date,venue,race,checks,verified:false,note:'Connectivity diagnostics only. HTTP 200 does not verify six racers.'});
 }
-if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261130-morning-diagnostics-v6',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
+if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261130-morning-verified-view-v7',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
 
 if (u.pathname === '/' || u.pathname === '/index.html') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
