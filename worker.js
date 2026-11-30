@@ -834,7 +834,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       cursor=page.cursor;
     }while(true);
     for(const m of modes.flatMap(m=>[m,...Object.values(m.conditions)])){
-      m.evaluated=m.matched-m.invalidPicks;
+      m.evaluated=m.matched;
       const rate=n=>m.evaluated?Math.round(n*10000/m.evaluated)/100:null;
       for(const q of Object.values(m.mainPointComparison)){q.rate=rate(q.hits);q.eitherRate=rate(q.eitherHits);}
       m.mainRate=rate(m.mainHits);m.upsetRate=rate(m.upsetHits);m.eitherRate=rate(m.eitherHits);
