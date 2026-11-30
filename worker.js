@@ -920,6 +920,42 @@ if(u.pathname==='/api/morning/race-predictions'){
  const yellowSnapshots=snapshots.map((snapshot,i)=>{if(yellowSaveStatuses[i]!=='save_failed')yellowSaveStatuses[i]=snapshot?'saved':'not_saved';const hit=snapshot&&actual&&Date.now()>=yellowCutoff?{main:snapshot.picks.main.some(x=>x.join('-')===actual),upset:snapshot.picks.upset.some(x=>x.join('-')===actual)}:null;return snapshot?{...snapshot,hit}:null;});
  return reply(request,{date,venue,race,localRates,deadlineAt:yellowDeadline,average:row?.averageMorning||null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
 }
+if(u.pathname==='/api/research/white-yellow-paired'){
+ if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
+ if(!env?.MORNING_KV)return reply(request,{error:'Storage unavailable'},503);
+ const date=u.searchParams.get('date')||'';
+ if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
+ const totals=()=>({matched:0,mainHits:0,upsetHits:0,eitherHits:0});
+ const report={date,left:totals(),right:totals(),bothHit:0,leftOnly:0,rightOnly:0,bothMiss:0,missingLeft:0,missingRight:0,missingResult:0,invalid:0,versions:{},details:[]};
+ const validPicks=(p,a,b)=>p?.main?.length===a&&p?.upset?.length===b&&[...p.main,...p.upset].every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===a+b;
+ const assess=(p,actual,t)=>{const main=p.main.some(x=>x.join('-')===actual),upset=p.upset.some(x=>x.join('-')===actual);t.matched++;t.mainHits+=Number(main);t.upsetHits+=Number(upset);t.eitherHits+=Number(main||upset);return main||upset;};
+ try{
+  const [morning,result]=await Promise.all(['morning:','result-archive:v1:'].map(async k=>JSON.parse(await env.MORNING_KV.get(k+date)||'null')));
+  const rows=(morning?.records||[]).filter(x=>validSavedMorningRecord(x,date));
+  await mapOfficialLimited(rows,12,async row=>{
+   const id=row.venue+':'+row.race,deadline=Date.parse(row.deadlineAt),capture=Date.parse(row.capturedAt);
+   const left=row.averageMorning;
+   if(!validPicks(left,6,6)||Date.parse(left.capturedAt)!==capture){report.missingLeft++;return;}
+   const prefix='yellow-final:v2:'+date+':'+id+':';
+   const pair=JSON.parse(await env.MORNING_KV.get(prefix+'pair')||'null');
+   const right=pair?pair.snapshots?.[1]:JSON.parse(await env.MORNING_KV.get(prefix+'1')||'null');
+   if(!right){report.missingRight++;return;}
+   if(right.date!==date||right.venue!==row.venue||right.race!==row.race||right.mode!==1||Date.parse(right.deadlineAt)!==deadline||Date.parse(right.morningCapturedAt)!==capture||!(Date.parse(right.savedAt)>=capture&&Date.parse(right.savedAt)<deadline)||!validPicks(right.picks,10,4)){report.invalid++;return;}
+   const actualRow=result?.records?.[id],order=actualRow?.finishOrder;
+   if(actualRow?.verified!==true||actualRow.date!==date||actualRow.venue!==row.venue||actualRow.race!==row.race||!Array.isArray(order)||order.length!==6||new Set(order).size!==6||!order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)||Date.now()<deadline){report.missingResult++;return;}
+   const actual=order.slice(0,3).join('-'),l=assess(left,actual,report.left),r=assess(right.picks,actual,report.right);
+   report[l?(r?'bothHit':'leftOnly'):(r?'rightOnly':'bothMiss')]++;
+   const version=String(right.picks.predictionVersion||'unknown');
+   const v=report.versions[version]||(report.versions[version]={left:totals(),right:totals()});
+   assess(left,actual,v.left);assess(right.picks,actual,v.right);
+   report.details.push({venue:row.venue,race:row.race,actual,leftHit:l,rightHit:r,version,savedAt:right.savedAt});
+  });
+  const rates=t=>{for(const k of ['main','upset','either'])t[k+'Rate']=t.matched?Math.round(t[k+'Hits']*10000/t.matched)/100:null;};
+  rates(report.left);rates(report.right);for(const v of Object.values(report.versions)){rates(v.left);rates(v.right);}
+  report.details.sort((a,b)=>a.venue-b.venue||a.race-b.race);
+  return reply(request,{...report,status:'ok',morningRecords:rows.length,note:'Paired original predeadline saved tickets; no retrospective regeneration. Verified six-boat finish only; refund and accident flags not independently available.'});
+ }catch(e){return reply(request,{error:'Storage read failed'},503);}
+}
 if (u.pathname === '/api/research/yellow-daily-summary') {
   if (request.method !== 'GET') {
     return reply(request, {error:'Method not allowed'},405);
@@ -1300,7 +1336,7 @@ if (u.pathname === '/api/official/source-diagnostics') {
   }
   return reply(request,{date,venue,race,checks,verified:false,note:'Connectivity diagnostics only. HTTP 200 does not verify six racers.'});
 }
-if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-yellow-available-sd-v13',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
+if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-white-yellow-paired-v14',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
 
 if (u.pathname === '/' || u.pathname === '/index.html') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
