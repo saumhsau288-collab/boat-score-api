@@ -228,6 +228,12 @@ jobs:
           if(inventory.status!==200||inv.source!=='worker_kv_automatic_only'||!inv.counts||!Array.isArray(inv.rows)||!Array.isArray(inv.venues))throw Error('Invalid daily archive inventory');
           if(inv.expected!==null&&(inv.rows.length!==inv.expected||Object.values(inv.counts).some(n=>!Number.isInteger(n)||n<0||n>inv.expected)))throw Error('Inconsistent daily archive counts');
           console.log('ARCHIVE_INVENTORY '+JSON.stringify({date,expected:inv.expected,counts:inv.counts,lastScan:inv.lastScan,updatedAt:inv.updatedAt}));
+          function checkYellow(d){if(!Array.isArray(d.modes)||d.modes.length!==2)throw Error('Missing yellow modes');for(const m of d.modes){for(const g of [m,...Object.values(m.conditions||{})]){if(!['matched','evaluated','eitherHits','misses','invalidPicks'].every(k=>Number.isInteger(g[k])&&g[k]>=0)||g.evaluated!==g.matched||g.eitherHits+g.misses!==g.matched)throw Error('Yellow count mismatch');const expected=g.matched?Math.round(g.eitherHits*10000/g.matched)/100:null;if(g.eitherRate!==expected)throw Error('Yellow rate mismatch');}}}
+          const yellow=await read('/api/research/yellow-daily-summary');
+          if(yellow.status!==200)throw Error('Yellow summary HTTP '+yellow.status);
+          checkYellow(yellow.data);
+          console.log('YELLOW_REAL_DATA '+JSON.stringify({date,officialResults:yellow.data.officialResults,modes:yellow.data.modes}));
+          if(!yellow.data.modes.some(m=>m.matched>0))console.log('YELLOW_REAL_DATA_NO_MATCHES');
 
           NODE
       - name: Smoke-test screenshot tool HTML and controls
