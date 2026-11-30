@@ -768,9 +768,9 @@ if(u.pathname==='/api/morning/race-predictions'){
   const enriched=[beforeAverage,beforeLocal][mode],source=enriched||base;
   const storage='yellow-final:v2:'+date+':'+venue+':'+race+':'+mode;
   let snapshot=JSON.parse(await env.MORNING_KV.get(storage)||'null');
-  const valid=p=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===mode&&p.deadlineAt===yellowDeadline&&p.morningCapturedAt===row?.capturedAt&&Date.parse(p.savedAt)>=Date.parse(row?.capturedAt)&&Date.parse(p.savedAt)<yellowCutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4'].includes(p.picks?.predictionVersion)&&p.picks.main?.length===10&&p.picks.upset?.length===4;
+  const valid=p=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===mode&&p.deadlineAt===yellowDeadline&&p.morningCapturedAt===row?.capturedAt&&Date.parse(p.savedAt)>=Date.parse(row?.capturedAt)&&Date.parse(p.savedAt)<yellowCutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5'].includes(p.picks?.predictionVersion)&&p.picks.main?.length===10&&p.picks.upset?.length===4;
   if(!valid(snapshot))snapshot=null;
-  if(snapshot&&Date.now()<yellowCutoff&&snapshot.picks.predictionVersion!=='yellow_10_4_kado_follow_v4')snapshot=null;
+  if(snapshot&&Date.now()<yellowCutoff&&snapshot.picks.predictionVersion!=='yellow_10_4_kado_follow_v5')snapshot=null;
   if(source&&Number.isFinite(yellowCutoff)&&Date.now()<yellowCutoff&&(!snapshot||(!snapshot.recent||source.makulaboApplied===true)&&(!snapshot.before||enriched))){
    const picks=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus===18?18:0,enriched&&validBefore?before.start:null);
    const savedAt=new Date().toISOString();
@@ -817,7 +817,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
           m.read++;
           let p;try{p=JSON.parse(raw);}catch{m.invalid++;return;}
           const saved=Date.parse(p?.savedAt),deadline=Date.parse(p?.deadlineAt),morning=Date.parse(p?.morningCapturedAt);
-          if(p?.date===date&&String(p.venue)===venue&&String(p.race)===race&&p.mode===Number(mode)&&saved>=morning&&saved<deadline&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4'].includes(p.picks?.predictionVersion)&&p.picks.main?.length===10&&p.picks.upset?.length===4){
+          if(p?.date===date&&String(p.venue)===venue&&String(p.race)===race&&p.mode===Number(mode)&&saved>=morning&&saved<deadline&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5'].includes(p.picks?.predictionVersion)&&p.picks.main?.length===10&&p.picks.upset?.length===4){
             m.valid++;
             const k=typeof p.before!=='boolean'||typeof p.recent!=='boolean'?'unknown':p.before?(p.recent?'both':'beforeOnly'):(p.recent?'recentOnly':'morning');
             const c=m.conditions[k];c.valid++;
@@ -1380,6 +1380,24 @@ function rankYellowTrifectaCandidates(rows,bonus=0,start=null){
   if(a===b||a===c||b===c)continue;
   comb.push({boats:[a,b,c],strength:(scores.get(a)+(a===1?bonus:0))*.56+scores.get(b)*.29+scores.get(c)*.15});
  }
+ // Experimental conditional placement adjustment; verified exhibition course only.
+ const courseRows=start?.rows;
+ if(start?.verified===true&&Array.isArray(courseRows)&&courseRows.length===6&&new Set(courseRows.map(x=>x.boat)).size===6&&new Set(courseRows.map(x=>x.course)).size===6&&courseRows.every(x=>scores.has(x.boat)&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6)&&courseRows.some(x=>x.boat===1&&x.course===1)){
+  const ordered=courseRows.slice().sort((a,b)=>a.course-b.course);
+  const outer=rows.filter(x=>x.boat!==1).sort((a,b)=>b.score-a.score||a.boat-b.boat);
+  const high=[[6,2,10],[5,5,16],[2,4,13],[3,3,20],[1,3,13]];
+  const low=[[5,5,21],[6,2,15],[3,5,18],[0,1,11],[0,1,18]];
+  const adjustment=(boat,pos)=>{
+   const i=ordered.findIndex(x=>x.boat===boat);
+   if(i<1)return 0;
+   const higher=scores.get(boat)>scores.get(ordered[i-1].boat);
+   const sample=(higher?high:low)[i-1];
+   const rate=(sample[pos]+3)/(sample[2]+15);
+   const top=outer[0].boat===boat&&outer[0].score>outer[1].score;
+   return 4*(rate-.2)+(top?.5:0);
+  };
+  for(const x of comb)if(x.boats[0]===1)x.strength+=adjustment(x.boats[1],0)+adjustment(x.boats[2],1);
+ }
  comb.sort((a,b)=>b.strength-a.strength||a.boats.join('').localeCompare(b.boats.join('')));
  const main=comb.slice(0,10).map(x=>x.boats);
  const sr=start?.rows;
@@ -1406,7 +1424,7 @@ function rankYellowTrifectaCandidates(rows,bonus=0,start=null){
  const used=new Set(main.map(x=>x.join('-')));
  const firstPlaceOrder=[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b);
  const upset=comb.filter(x=>(bonus===18?x.boats[0]!==firstPlaceOrder[0]:x.boats[0]>=4)&&!used.has(x.boats.join('-'))).slice(0,4).map(x=>x.boats);
- return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v4',firstPlaceOrder,kadoCandidate,kadoAdded};
+ return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v5',firstPlaceOrder,kadoCandidate,kadoAdded};
 }
 function compactPredictionText(full){
  const t=String(full||'').trim();
@@ -1501,7 +1519,7 @@ async function renderSavedMorningBlue(){
  if(!el)continue;el.style.whiteSpace='pre-wrap';
  const cutoff=Date.parse(data.deadlineAt),closed=Number.isFinite(cutoff)&&Date.now()>=cutoff;
  const snapshot=data.yellowSnapshots?.[i];
- const validSaved=snapshot?.date===dateCode()&&snapshot.venue===Number(venue.value)&&snapshot.race===Number(race.value)&&snapshot.mode===i&&snapshot.deadlineAt===data.deadlineAt&&snapshot.morningCapturedAt===base?.capturedAt&&Date.parse(snapshot.savedAt)>=Date.parse(base?.capturedAt)&&Date.parse(snapshot.savedAt)<cutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4'].includes(snapshot.picks?.predictionVersion)&&snapshot.picks.main?.length===10&&snapshot.picks.upset?.length===4&&Array.isArray(snapshot.rows)&&snapshot.rows.length===6;
+ const validSaved=snapshot?.date===dateCode()&&snapshot.venue===Number(venue.value)&&snapshot.race===Number(race.value)&&snapshot.mode===i&&snapshot.deadlineAt===data.deadlineAt&&snapshot.morningCapturedAt===base?.capturedAt&&Date.parse(snapshot.savedAt)>=Date.parse(base?.capturedAt)&&Date.parse(snapshot.savedAt)<cutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5'].includes(snapshot.picks?.predictionVersion)&&snapshot.picks.main?.length===10&&snapshot.picks.upset?.length===4&&Array.isArray(snapshot.rows)&&snapshot.rows.length===6;
  if(!validSaved){el.textContent=closed?'締切済／新方式の保存予想なし':'新方式のサーバー保存待ち';continue;}
  const picks=snapshot.picks,displayRows=snapshot.rows,appliedRecent=snapshot.recent===true,appliedBefore=snapshot.before===true;
  try{localStorage.setItem('four-prediction-final:v4:'+key+':'+i,JSON.stringify(snapshot));}catch{}
@@ -4562,6 +4580,24 @@ function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null){
   if(a===b||a===c||b===c)continue;
   comb.push({boats:[a,b,c],strength:(scores.get(a)+(a===1?bonus:0))*.56+scores.get(b)*.29+scores.get(c)*.15});
  }
+ // Experimental conditional placement adjustment; verified exhibition course only.
+ const courseRows=start?.rows;
+ if(start?.verified===true&&Array.isArray(courseRows)&&courseRows.length===6&&new Set(courseRows.map(x=>x.boat)).size===6&&new Set(courseRows.map(x=>x.course)).size===6&&courseRows.every(x=>scores.has(x.boat)&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6)&&courseRows.some(x=>x.boat===1&&x.course===1)){
+  const ordered=courseRows.slice().sort((a,b)=>a.course-b.course);
+  const outer=rows.filter(x=>x.boat!==1).sort((a,b)=>b.score-a.score||a.boat-b.boat);
+  const high=[[6,2,10],[5,5,16],[2,4,13],[3,3,20],[1,3,13]];
+  const low=[[5,5,21],[6,2,15],[3,5,18],[0,1,11],[0,1,18]];
+  const adjustment=(boat,pos)=>{
+   const i=ordered.findIndex(x=>x.boat===boat);
+   if(i<1)return 0;
+   const higher=scores.get(boat)>scores.get(ordered[i-1].boat);
+   const sample=(higher?high:low)[i-1];
+   const rate=(sample[pos]+3)/(sample[2]+15);
+   const top=outer[0].boat===boat&&outer[0].score>outer[1].score;
+   return 4*(rate-.2)+(top?.5:0);
+  };
+  for(const x of comb)if(x.boats[0]===1)x.strength+=adjustment(x.boats[1],0)+adjustment(x.boats[2],1);
+ }
  comb.sort((a,b)=>b.strength-a.strength||a.boats.join('').localeCompare(b.boats.join('')));
  const main=comb.slice(0,10).map(x=>x.boats);
  const sr=start?.rows;
@@ -4588,7 +4624,7 @@ function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null){
  const used=new Set(main.map(x=>x.join('-')));
  const firstPlaceOrder=[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b);
  const upset=comb.filter(x=>(bonus===18?x.boats[0]!==firstPlaceOrder[0]:x.boats[0]>=4)&&!used.has(x.boats.join('-'))).slice(0,4).map(x=>x.boats);
- return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v4',firstPlaceOrder,kadoCandidate,kadoAdded};
+ return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v5',firstPlaceOrder,kadoCandidate,kadoAdded};
 }
 
 function rankTrifectaCandidates(rankedScores, bonus=18) {
