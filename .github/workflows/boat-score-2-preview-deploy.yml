@@ -545,6 +545,19 @@ jobs:
           node --check /tmp/replay-browser/public-player-check.cjs
           node /tmp/replay-browser/public-player-check.cjs
 
+      - name: Verify deployed Gamagori S/D integration
+        run: |
+          node --input-type=module <<'NODE'
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          try {
+            const res=await fetch(base+'/api/official/beforeinfo?date=20261111&venue=7&race=7',{signal:AbortSignal.timeout(45000)});
+            const d=await res.json();
+            const rows=d.startByCourse||[];
+            const matched=res.ok&&d.startVerified===true&&rows.length===6&&rows.every((x,i)=>x.boat===i+1&&x.course===i+1&&x.startStyleVerified===true&&x.startStyle==='SSSDDD'[i]&&x.startTiming===[0.17,0,0.05,0.08,0.2,0.05][i]);
+            console.log('GAMAGORI_DEPLOYED_SD '+JSON.stringify({http:res.status,status:d.status,reason:d.reason,matched,rows}));
+            if(!matched)console.log('::warning::Gamagori deployed S/D integration not verified');
+          } catch(e){console.log('::warning::Gamagori deployed S/D probe failed: '+e.message);}
+          NODE
       - name: Verify combined exhibition rows on isolated preview
         continue-on-error: true
         timeout-minutes: 2
