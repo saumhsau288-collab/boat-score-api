@@ -65,6 +65,7 @@ async function readSharedVerifiedBeforeinfo(env,date,venue,race){
 }
 async function writeSharedVerifiedBeforeinfo(env,date,venue,race,exhibition,start,weather=null){
   if(!env?.MORNING_KV)return;
+  if(exhibition?.partialVerified||exhibition?.verified||validBeforeinfoStart(start)||weather?.verified)await sendYellowEvidence(env,date,venue,race,'before',{capturedAt:new Date().toISOString(),exhibition,start,weather});
   try{
     const old=await readSharedVerifiedBeforeinfo(env,date,venue,race);
     const item=mergeBeforeinfo(old,exhibition,start,weather);
@@ -571,6 +572,10 @@ async function runScheduledBeforeArchive(env,scheduledTime){
    }
   }catch(e){finalArchiveStats.failed++;console.error('automatic_final_archive_failed',id,String(e?.message||e));}
  });
+ if(env.YELLOW_RACE_LOCK){
+  const yellowCandidates=[...morningByRace.values()].filter(b=>Date.parse(b.deadlineAt)>Date.now()+5000&&Date.parse(b.deadlineAt)-Date.now()<=900000).sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)).slice(0,18);
+  await mapOfficialLimited(yellowCandidates,2,async b=>{try{const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});await workerFetchForArchive(new Request('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/morning/race-predictions?'+params),env);}catch(e){console.warn('yellow_fallback_archive_failed',b.venue+':'+b.race,String(e?.message||e));}});
+ }
  const archiveSummary={date,status:accessDenied?'access_denied':'finished',cooldownUntil:state.cooldownUntil||null,scanAt:new Date().toISOString(),eligible:finalCandidates.length,...finalArchiveStats};
  console.log('automatic_final_archive_scan',JSON.stringify(archiveSummary));
  return archiveSummary;
@@ -617,6 +622,84 @@ function buildArchiveInventory(date,morning,before,result,now=Date.now()){
  const stamp=x=>Number.isFinite(Date.parse(x||''))?x:null;
  return {date,expected:venues.length?venues.length*12:null,venues,counts,rows,updatedAt:{morning:stamp(morning?.updatedAt),before:stamp(before?.updatedAt),result:stamp(result?.updatedAt)},lastScan:before?.lastScan||null,archivesPresent:{morning:!!morning,before:!!before,result:!!result},source:'worker_kv_automatic_only',note:'予定枠数は実開催確定数ではありません。研究用GitHub保存・事後展示・例外着順の集計は含みません。未確認は中止・返還・不的中を意味しません。'};
 }
+
+async function sendYellowEvidence(env,date,venue,race,kind,payload){
+ try{
+  if(!env?.YELLOW_RACE_LOCK||!['before','recent'].includes(kind)||date!==new Date(Date.now()+9*3600000).toISOString().slice(0,10).replace(/-/g,''))return;
+  const v=Number(venue),r=Number(race);
+  if(!Number.isInteger(v)||v<1||v>24||!Number.isInteger(r)||r<1||r>12)return;
+  const q=new URLSearchParams({date,venue:String(v),race:String(r)});
+  await env.YELLOW_RACE_LOCK.get(env.YELLOW_RACE_LOCK.idFromName(date+':'+v+':'+r)).fetch(new Request('https://yellow.internal/internal/yellow-evidence?'+q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,...payload})}));
+ }catch(e){console.warn('yellow_evidence_delivery_failed',kind,String(e?.message||e).slice(0,100));}
+}
+function yellowScoresValid(rows){
+ return Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x?.boat)).size===6&&rows.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score));
+}
+function yellowStartValid(x){
+ return validBeforeinfoStart(x)&&new Set(x.rows.map(r=>r.course)).size===6&&x.rows.every(r=>Number.isInteger(r.course)&&r.course>=1&&r.course<=6);
+}
+function yellowStylesComplete(x){return yellowStartValid(x)&&x.rows.every(r=>r.startStyleVerified===true&&['S','D'].includes(r.startStyle));}
+function yellowMergeStart(old,next){
+ if(!yellowStartValid(next))return old;
+ if(!yellowStartValid(old)||!next.rows.every(x=>old.rows.some(y=>x.boat===y.boat&&x.course===y.course)))return next;
+ return {...next,rows:next.rows.map(x=>{const y=old.rows.find(z=>z.boat===x.boat);return x.startStyleVerified===true&&['S','D'].includes(x.startStyle)?x:y?.startStyleVerified===true&&['S','D'].includes(y.startStyle)?{...x,startStyle:y.startStyle,startStyleVerified:true,startStyleSource:y.startStyleSource}:x;})};
+}
+function yellowRecentRows(rows,base){
+ const racers=base?.raceCard?.racers;
+ return !Array.isArray(rows)?[]:rows.filter(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&rows.filter(y=>y?.boat===x.boat).length===1&&Number.isInteger(x.runs)&&x.runs>=1&&x.runs<=50&&Array.isArray(x.counts)&&x.counts.length===6&&x.counts.every(n=>Number.isInteger(n)&&n>=0)&&x.counts.reduce((a,b)=>a+b,0)===x.runs&&(!Array.isArray(racers)||racers.length!==6||racers.some(y=>y.boat===x.boat&&typeof x.name==='string'&&last50RacerNamesMatch(y.name,x.name)))).map(x=>({boat:x.boat,name:x.name??null,runs:x.runs,counts:x.counts}));
+}
+function yellowCollectEvidence(base,deadline,previous,archive,partial,events,recentArchive,shared){
+ const end=Date.parse(deadline),valid=(x,windowMs)=>{const t=Date.parse(x?.capturedAt);return Number.isFinite(t)&&t<end&&t<=Date.now()&&end-t<=windowMs&&(!x.deadlineAt||Date.parse(x.deadlineAt)===end);};
+ const list=[previous?.before,archive].filter(x=>valid(x,900000));
+ for(const k of ['exhibition','start','weather']){const p=partial?.[k];if(valid(p,900000))list.push({capturedAt:p.capturedAt,deadlineAt:p.deadlineAt,[k]:p.data});}
+ if(Number.isFinite(shared?.savedAt)){const p={capturedAt:new Date(shared.savedAt).toISOString(),exhibition:shared.exhibition,start:shared.start,weather:shared.weather};if(valid(p,900000))list.push(p);}
+ for(const x of events||[])if(x.kind==='before'&&valid(x,900000))list.push(x);
+ list.sort((a,b)=>Date.parse(a.capturedAt)-Date.parse(b.capturedAt));
+ let before=null;
+ for(const x of list){
+  let ex=x.exhibition;const racers=base?.raceCard?.racers;
+  if(Array.isArray(racers)&&racers.length===6&&Array.isArray(ex?.rows)){
+   const rows=ex.rows.filter(y=>racers.some(z=>z.boat===y.boat&&typeof y.name==='string'&&last50RacerNamesMatch(z.name,y.name)));
+   ex={...ex,rows,verified:ex.verified===true&&rows.length===6,partialVerified:rows.some(y=>Number.isFinite(y.exhibitionTime))};
+  }
+  const exhibition=mergeBeforeinfoExhibition(before?.exhibition,ex),start=yellowMergeStart(before?.start,x.start),weather=x.weather?.verified===true?x.weather:before?.weather??null;
+  if(exhibition.partialVerified||yellowStartValid(start)||weather)before={capturedAt:x.capturedAt,deadlineAt:deadline,exhibition,start:start??null,weather};
+ }
+ const recentList=[previous?.recent,...(events||[]).filter(x=>x.kind==='recent')];
+ if(recentArchive?.morningCapturedAt===base.capturedAt)recentList.push(recentArchive);
+ const map=new Map();let capturedAt=null;
+ for(const e of recentList.filter(x=>valid(x,86400000)).sort((a,b)=>Date.parse(a.capturedAt)-Date.parse(b.capturedAt)))for(const row of yellowRecentRows(e.rows,base)){map.set(row.boat,row);capturedAt=e.capturedAt;}
+ return {before,recent:map.size?{capturedAt,deadlineAt:deadline,rows:[...map.values()].sort((a,b)=>a.boat-b.boat)}:null};
+}
+function yellowModels(base,evidence){
+ if(!base||!yellowScoresValid(base.rankedScores))return [];
+ const avg=yellowScoresValid(base.averageMorning?.rankedScores)?base.averageMorning:{...rankTrifectaCandidates(base.rankedScores),rankedScores:base.rankedScores};
+ let local=yellowScoresValid(base.localMorning?.rankedScores)?base.localMorning:null,localFallback=false;
+ if(!local){
+  const validLocal=v=>v!=null&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=10;
+  const stats=(base.raceCard?.statsByBoat||[]).map(x=>({...x,local:{...x.local,winRate:validLocal(x.local?.winRate)?x.local.winRate:x.nationwide?.winRate}}));
+  const derived=buildMorningRaceInputs(base.date,base.venue,base.race,{verified:true,statsVerified:true,statsByBoat:stats,deadlineAt:base.deadlineAt});
+  local=yellowScoresValid(derived.localMorning?.rankedScores)?derived.localMorning:avg;localFallback=true;
+ }
+ const b=evidence.before,recent=evidence.recent?.rows||[],byBoat=new Map(recent.map(x=>[x.boat,x]));
+ return [avg,local].map((p,i)=>{
+  const ex=applyVerifiedExhibitionAdjustment(p.rankedScores,b?.exhibition);
+  const st=yellowStartValid(b?.start)?applyVerifiedStartAdjustment(ex.rankedScores,b.start,base.raceCard?.statsByBoat||[]):{applied:false,rankedScores:ex.rankedScores};
+  const rankedScores=st.rankedScores.map(x=>({...x,score:x.score+(byBoat.has(x.boat)?Math.round(byBoat.get(x.boat).counts[0]/byBoat.get(x.boat).runs*1000)/100:0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat);
+  return {rankedScores,firstPlaceBonus:p.firstPlaceBonus===18?18:0,before:ex.applied||st.applied||yellowStartValid(b?.start),beforeComplete:ex.applied&&b?.exhibition?.verified===true&&!(ex.excludedBoats||[]).length&&st.applied&&!(st.excludedBoats||[]).length&&yellowStartValid(b?.start)&&b?.weather?.verified===true,exhibitionApplied:ex.applied,startApplied:st.applied,weatherAvailable:b?.weather?.verified===true,recent:recent.length>0,recentCount:recent.length,localFallback:i===1&&localFallback};
+ });
+}
+async function yellowFallbackBase(date,venue,race){
+ if(date!==new Date(Date.now()+9*3600000).toISOString().slice(0,10).replace(/-/g,''))return null;
+ try{
+  const official=await fetchOfficialRacers(date,venue,race,{interactive:true}),base=buildMorningRaceInputs(date,venue,race,official),capturedAt=new Date().toISOString();
+  if(!base.ready||!yellowScoresValid(base.rankedScores)||!(Date.parse(capturedAt)<Date.parse(base.deadlineAt)))return null;
+  const predictedOrder=base.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat);
+  const row={...base,capturedAt,predictedOrder,averageMorning:{...rankTrifectaCandidates(base.rankedScores),rankedScores:base.rankedScores,predictedOrder,capturedAt},localMorning:base.localMorning?{...base.localMorning,capturedAt}:null,raceCard:{racers:official.racers,statsByBoat:official.statsByBoat},baseSource:'official_fallback'};
+  return validSavedMorningRecord(row,date)?row:null;
+ }catch{return null;}
+}
+
 const yellowInternalEnvironments = new WeakSet();
 const workerHandler = {
   async scheduled(event,env,ctx) {
@@ -737,7 +820,8 @@ if(u.pathname==='/api/morning/race-predictions'){
  if(!env?.MORNING_KV)return reply(request,{error:'Storage unavailable'},503);
  const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
  const row=(state?.records||[]).find(x=>x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));
- const before=JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null')?.records?.[venue+':'+race];
+ const beforeArchive=JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');
+ const before=beforeArchive?.records?.[venue+':'+race];
  const validBefore=before?.date===date&&before.venue===venue&&before.race===race&&Date.parse(before.capturedAt)<Date.parse(before.deadlineAt)&&Date.parse(before.deadlineAt)-Date.parse(before.capturedAt)<=900000;
  const verified=p=>validBefore&&p?.morningCapturedAt===row?.capturedAt&&p?.capturedAt===before.capturedAt?p:null;
  const evidence=JSON.parse(await env.MORNING_KV.get('recent50-evidence:v1:'+date+':'+venue+':'+race)||'null');
@@ -776,51 +860,65 @@ if(u.pathname==='/api/morning/race-predictions'){
  if(!Number.isFinite(local)||!Number.isFinite(national)||local<0||local>10||national<0||national>10)return [];
  return [{boat:x.boat,local:local===0?national:local,national,substituted:local===0}];
  });
- const yellowDeadline=validBefore?before.deadlineAt:row?.deadlineAt||null;
- const yellowCutoff=Date.parse(yellowDeadline);
+
  const manualKey='yellow-manual:v1:'+date+':'+venue+':'+race;
  const pairKey='yellow-final:v2:'+date+':'+venue+':'+race+':pair';
- const valid=(p,mode)=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===mode&&p.deadlineAt===yellowDeadline&&p.morningCapturedAt===row?.capturedAt&&Date.parse(p.savedAt)>=Date.parse(row?.capturedAt)&&Date.parse(p.savedAt)<yellowCutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5','yellow_10_4_kado_follow_v6','yellow_10_4_kado_follow_v7'].includes(p.picks?.predictionVersion)&&p.picks.main?.length===10&&p.picks.upset?.length===4;
- const validManual=m=>m?.date===date&&m.venue===venue&&m.race===race&&m.deadlineAt===yellowDeadline&&m.morningCapturedAt===row?.capturedAt&&Date.parse(m.savedAt)<yellowCutoff&&manualYellowFormation(m.boats,m.styles);
  const storedPair=JSON.parse(await env.MORNING_KV.get(pairKey)||'null');
+ const fallback=storedPair?.base?.baseSource==='official_fallback'&&storedPair.base.venue===venue&&storedPair.base.race===race&&validSavedMorningRecord(storedPair.base,date)?storedPair.base:null;
+ let yellowRow=fallback||row;
+ if(!yellowRow&&request.method==='GET')yellowRow=await yellowFallbackBase(date,venue,race);
+ const yellowDeadline=validBefore?before.deadlineAt:yellowRow?.deadlineAt||null;
+ const yellowCutoff=Date.parse(yellowDeadline);
+ const valid=(p,mode)=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===mode&&p.deadlineAt===yellowDeadline&&p.morningCapturedAt===yellowRow?.capturedAt&&Date.parse(p.savedAt)>=Date.parse(yellowRow?.capturedAt)&&Date.parse(p.savedAt)<yellowCutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5','yellow_10_4_kado_follow_v6','yellow_10_4_kado_follow_v7','yellow_10_4_kado_follow_v8'].includes(p.picks?.predictionVersion)&&p.picks.main?.length===10&&p.picks.upset?.length===4;
+ const validManual=m=>m?.date===date&&m.venue===venue&&m.race===race&&m.deadlineAt===yellowDeadline&&m.morningCapturedAt===yellowRow?.capturedAt&&Date.parse(m.savedAt)<yellowCutoff&&manualYellowFormation(m.boats,m.styles);
  const pairValid=storedPair?.snapshots?.length===2&&storedPair.snapshots.every((p,i)=>valid(p,i)&&p.manualRevision===(storedPair.manual?.revision??null))&&(!storedPair.manual||validManual(storedPair.manual));
  let manual=pairValid?storedPair.manual:JSON.parse(await env.MORNING_KV.get(manualKey)||'null');
  if(!validManual(manual))manual=null;
  let snapshots=pairValid?storedPair.snapshots:await Promise.all([0,1].map(async mode=>{const p=JSON.parse(await env.MORNING_KV.get('yellow-final:v2:'+date+':'+venue+':'+race+':'+mode)||'null');return valid(p,mode)?p:null;}));
- // Legacy mismatched manual revisions must not be presented as one consistent pair.
  if(!pairValid&&snapshots.every(Boolean)&&((snapshots[0].manualRevision??null)!==(snapshots[1].manualRevision??null)))snapshots=[null,null];
  const previousManual=manual;
  if(request.method==='POST'){
   if(request.headers.get('Origin')!==u.origin)return reply(request,{error:'同一サイトから操作してください'},403);
-  if(!row||!Number.isFinite(yellowCutoff)||Date.now()>=yellowCutoff)return reply(request,{error:'締切済み、または締切・朝の予想未確認'},409);
+  if(!yellowRow||!Number.isFinite(yellowCutoff)||Date.now()>=yellowCutoff)return reply(request,{error:'締切済み、または締切・基礎情報未確認'},409);
   let input;try{input=await request.json();}catch{return reply(request,{error:'入力不正'},400);}
   if(!Object.prototype.hasOwnProperty.call(input||{},'expectedRevision')||input.expectedRevision!==(previousManual?.revision??null))return reply(request,{error:'他の画面で手動設定が更新されました。再読み込みして入力し直してください',code:'manual_revision_conflict'},409);
   if(!manualYellowFormation(input?.boats,input?.styles))return reply(request,{error:'6艇の進入・S/Dの並びを確認してください'},400);
   const savedAt=new Date().toISOString();
   if(Date.parse(savedAt)>=yellowCutoff)return reply(request,{error:'締切済み'},409);
-  manual={date,venue,race,boats:input.boats,styles:input.styles,deadlineAt:yellowDeadline,morningCapturedAt:row.capturedAt,savedAt,revision:crypto.randomUUID()};
+  manual={date,venue,race,boats:input.boats,styles:input.styles,deadlineAt:yellowDeadline,morningCapturedAt:yellowRow.capturedAt,savedAt,revision:crypto.randomUUID()};
  }
- const manualStart=manual?manualYellowFormation(manual.boats,manual.styles):null;
- const yellowSaveStatuses=['not_saved','not_saved'];
- const sources=[beforeAverage||row?.averageMorning,beforeLocal||row?.localMorning];
- const enriched=[beforeAverage,beforeLocal];
- const needsUpdate=request.method==='POST'||!pairValid||snapshots.some((p,i)=>!p||p.manualRevision!==(manual?.revision??null)||p.picks.predictionVersion!=='yellow_10_4_kado_follow_v7'||(!p.before&&enriched[i])||(!p.recent&&sources[i]?.makulaboApplied===true));
- if(needsUpdate&&row&&Number.isFinite(yellowCutoff)&&Date.now()<yellowCutoff){
-  const savedAt=new Date().toISOString();
-  const next=sources.map((source,mode)=>{
-   if(!source)return null;
-   const picks=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus===18?18:0,manualStart||(enriched[mode]&&validBefore?before.start:null));
-   return picks.ready?{date,venue,race,mode,deadlineAt:yellowDeadline,morningCapturedAt:row.capturedAt,savedAt,picks,rows:source.rankedScores,before:Boolean(enriched[mode]),recent:source.makulaboApplied===true,manualRevision:manual?.revision??null,manualInput:manual?{boats:manual.boats,styles:manual.styles,savedAt:manual.savedAt}:null}:null;
+ const yellowSaveStatuses=['not_saved','not_saved'];let yellowDrafts=[null,null],yellowEvidence=pairValid?storedPair.evidence??null:null;
+ if(yellowRow&&Number.isFinite(yellowCutoff)&&Date.now()<yellowCutoff){
+  const shared=await readSharedVerifiedBeforeinfo(env,date,venue,race);
+  yellowEvidence=yellowCollectEvidence(yellowRow,yellowDeadline,pairValid?storedPair.evidence:null,validBefore?before:null,beforeArchive?.partialRecords?.[venue+':'+race],env.YELLOW_LIVE_EVIDENCE||[],evidence,shared);
+  const observed=yellowEvidence.before?.start;
+  const formation=manual?manualYellowFormation(manual.boats,manual.styles):yellowStartValid(observed)?observed:{...manualYellowFormation([1,2,3,4,5,6],Array(6).fill(null)),manual:false,assumedCourse:true};
+  const ordered=formation.rows.slice().sort((a,b)=>a.course-b.course);
+  const startInfo={source:manual?'manual':yellowStartValid(observed)?'official':'provisional_frame_order',boats:ordered.map(x=>x.boat),styles:ordered.map(x=>x.startStyleVerified===true?x.startStyle:null),styleComplete:yellowStylesComplete(formation)};
+  const models=yellowModels(yellowRow,yellowEvidence),savedAt=new Date().toISOString();
+  const next=[0,1].map(mode=>{
+   let source=models[mode];if(!source)return null;
+   const old=snapshots[mode],oldCount=old?.recentCount??(old?.recent?6:0);
+   if(old&&yellowScoresValid(old.rows)&&((old.before&&!source.before)||oldCount>source.recentCount||(old.beforeComplete&&!source.beforeComplete)))source={...source,rankedScores:old.rows,before:old.before===true,recent:old.recent===true,recentCount:oldCount,beforeComplete:false,legacyScoreRetained:true};
+   const picks=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation);
+   const flags={beforeComplete:source.beforeComplete===true,exhibitionApplied:source.exhibitionApplied===true,startApplied:source.startApplied===true,weatherAvailable:source.weatherAvailable===true,recentCount:source.recentCount,localFallback:source.localFallback===true,legacyScoreRetained:source.legacyScoreRetained===true};
+   const signature=JSON.stringify({rows:source.rankedScores,bonus:source.firstPlaceBonus,before:source.before,recent:source.recent,flags,startInfo,manualRevision:manual?.revision??null});
+   return picks.ready?{date,venue,race,mode,deadlineAt:yellowDeadline,morningCapturedAt:yellowRow.capturedAt,savedAt,picks,rows:source.rankedScores,before:source.before===true,recent:source.recent===true,...flags,startInfo,signature,baseSource:yellowRow.baseSource||'morning_saved',manualRevision:manual?.revision??null,manualInput:manual?{boats:manual.boats,styles:manual.styles,savedAt:manual.savedAt}:null}:null;
   });
-  if(next.every(Boolean)&&Date.parse(savedAt)>=Date.parse(row.capturedAt)&&Date.now()<yellowCutoff){
-   try{await env.MORNING_KV.put(pairKey,JSON.stringify({date,venue,race,manual,snapshots:next}),{expirationTtl:31536000});snapshots=next;}catch{manual=previousManual;yellowSaveStatuses.fill('save_failed');if(request.method==='POST')return reply(request,{error:'左右の一括保存失敗。以前の保存予想を維持しました'},503);}
-  }else if(request.method==='POST')return reply(request,{error:'左右の予想に必要なデータ不足、または締切済み'},409);
+  const needsUpdate=request.method==='POST'||!pairValid||next.some((p,i)=>p&&p.signature!==snapshots[i]?.signature)||snapshots.some(p=>p?.picks?.predictionVersion!=='yellow_10_4_kado_follow_v8');
+  if(needsUpdate){
+   if(next.every(Boolean)&&Date.parse(savedAt)>=Date.parse(yellowRow.capturedAt)&&Date.now()<yellowCutoff){
+    try{await env.MORNING_KV.put(pairKey,JSON.stringify({date,venue,race,manual,snapshots:next,evidence:yellowEvidence,base:yellowRow.baseSource==='official_fallback'?yellowRow:null}),{expirationTtl:31536000});snapshots=next;}
+    catch{manual=previousManual;yellowSaveStatuses.fill('save_failed');if(request.method==='POST')return reply(request,{error:'左右の一括保存失敗。以前の保存予想を維持しました'},503);yellowDrafts=next;}
+   }else if(request.method==='POST')return reply(request,{error:'左右の予想に必要な6艇の基礎情報不足、または締切済み'},409);
+   else if(Date.now()<yellowCutoff)yellowDrafts=next;
+  }
  }else if(request.method==='POST')return reply(request,{error:'締切済み'},409);
   const resultRow=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null')?.records?.[venue+':'+race];
  const actual=resultRow?.verified===true&&resultRow.date===date&&resultRow.venue===venue&&resultRow.race===race&&Array.isArray(resultRow.finishOrder)&&resultRow.finishOrder.length>=3&&new Set(resultRow.finishOrder.slice(0,3)).size===3&&resultRow.finishOrder.slice(0,3).every(n=>Number.isInteger(n)&&n>=1&&n<=6)?resultRow.finishOrder.slice(0,3).join('-'):null;
 
  const yellowSnapshots=snapshots.map((snapshot,i)=>{if(yellowSaveStatuses[i]!=='save_failed')yellowSaveStatuses[i]=snapshot?'saved':'not_saved';const hit=snapshot&&actual&&Date.now()>=yellowCutoff?{main:snapshot.picks.main.some(x=>x.join('-')===actual),upset:snapshot.picks.upset.some(x=>x.join('-')===actual)}:null;return snapshot?{...snapshot,hit}:null;});
- return reply(request,{date,venue,race,localRates,deadlineAt:validBefore?before.deadlineAt:row?.deadlineAt||null,average:row?.averageMorning||null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowSaveStatuses,manualEntry:manual,yellowActual:actual,yellowStart:validBefore&&before.start?.verified===true?before.start:null});
+ return reply(request,{date,venue,race,localRates,deadlineAt:yellowDeadline,average:row?.averageMorning||null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
 }
 if (u.pathname === '/api/research/yellow-daily-summary') {
   if (request.method !== 'GET') {
@@ -858,7 +956,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
           if(!p){m.invalid++;continue;}
           m.read++;
           const saved=Date.parse(p?.savedAt),deadline=Date.parse(p?.deadlineAt),morning=Date.parse(p?.morningCapturedAt);
-          if(p?.date===date&&String(p.venue)===venue&&String(p.race)===race&&p.mode===Number(mode)&&saved>=morning&&saved<deadline&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5','yellow_10_4_kado_follow_v6','yellow_10_4_kado_follow_v7'].includes(p.picks?.predictionVersion)&&p.picks.main?.length===10&&p.picks.upset?.length===4){
+          if(p?.date===date&&String(p.venue)===venue&&String(p.race)===race&&p.mode===Number(mode)&&saved>=morning&&saved<deadline&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5','yellow_10_4_kado_follow_v6','yellow_10_4_kado_follow_v7','yellow_10_4_kado_follow_v8'].includes(p.picks?.predictionVersion)&&p.picks.main?.length===10&&p.picks.upset?.length===4){
             m.valid++;
             const k=typeof p.before!=='boolean'||typeof p.recent!=='boolean'?'unknown':p.before?(p.recent?'both':'beforeOnly'):(p.recent?'recentOnly':'morning');
             const c=m.conditions[k];c.valid++;
@@ -1202,7 +1300,7 @@ if (u.pathname === '/api/official/source-diagnostics') {
   }
   return reply(request,{date,venue,race,checks,verified:false,note:'Connectivity diagnostics only. HTTP 200 does not verify six racers.'});
 }
-if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261130-manual-yellow-v12',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
+if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-yellow-available-sd-v13',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
 
 if (u.pathname === '/' || u.pathname === '/index.html') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
@@ -1320,6 +1418,7 @@ document.getElementById('checkBeforeinfo').onclick=async function(){
   }
   lines.push('※この確認画面は直前情報の表示用です。予想ボタンを押すと、公式照合済みの展示タイム・展示STを6艇分確認できた場合に限り小幅補正します。F・Lは公式平均STが確認できた艇だけ代用します。進入・チルト・風・波は点数に未反映です。');
   lines.push('照合したレース: '+date+' / '+v+'場 / '+r+'R');
+  void renderSavedMorningBlue();
   output.textContent=lines.join('\n');
  }catch(e){output.textContent='直前情報を確認できません: '+e.message+'。未確認の値は使用しません。';}
  finally{this.disabled=false;}
@@ -1571,17 +1670,31 @@ async function renderSavedMorningBlue(){
  const before=[data.beforeAverage,data.beforeLocal][i], source=before||base, el=yellow[i];
  if(!el)continue;el.style.whiteSpace='pre-wrap';
  const cutoff=Date.parse(data.deadlineAt),closed=Number.isFinite(cutoff)&&Date.now()>=cutoff;
- const snapshot=data.yellowSnapshots?.[i];
- const validSaved=snapshot?.date===dateCode()&&snapshot.venue===Number(venue.value)&&snapshot.race===Number(race.value)&&snapshot.mode===i&&snapshot.deadlineAt===data.deadlineAt&&snapshot.morningCapturedAt===base?.capturedAt&&Date.parse(snapshot.savedAt)>=Date.parse(base?.capturedAt)&&Date.parse(snapshot.savedAt)<cutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5','yellow_10_4_kado_follow_v6','yellow_10_4_kado_follow_v7'].includes(snapshot.picks?.predictionVersion)&&snapshot.picks.main?.length===10&&snapshot.picks.upset?.length===4&&Array.isArray(snapshot.rows)&&snapshot.rows.length===6;
- if(!validSaved){el.textContent=data.yellowSaveStatuses?.[i]==='save_failed'?'予想保存失敗／再取得してください':closed?'締切済／新方式の保存予想なし':'新方式のサーバー保存待ち';continue;}
+ const savedSnapshot=data.yellowSnapshots?.[i];
+ const snapshot=savedSnapshot||(!closed?data.yellowDrafts?.[i]:null),provisional=!savedSnapshot&&!!snapshot;
+ const validSaved=snapshot?.date===dateCode()&&snapshot.venue===Number(venue.value)&&snapshot.race===Number(race.value)&&snapshot.mode===i&&snapshot.deadlineAt===data.deadlineAt&&snapshot.morningCapturedAt===(data.yellowBaseCapturedAt||base?.capturedAt)&&Date.parse(snapshot.savedAt)>=Date.parse(data.yellowBaseCapturedAt||base?.capturedAt)&&Date.parse(snapshot.savedAt)<cutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5','yellow_10_4_kado_follow_v6','yellow_10_4_kado_follow_v7','yellow_10_4_kado_follow_v8'].includes(snapshot.picks?.predictionVersion)&&snapshot.picks.main?.length===10&&snapshot.picks.upset?.length===4&&Array.isArray(snapshot.rows)&&snapshot.rows.length===6;
+ if(!validSaved){el.style.color='#facc15';el.textContent=data.yellowSaveStatuses?.[i]==='save_failed'?'予想保存失敗／再取得してください':closed?'締切済／締切前の保存予想なし':!data.yellowBaseCapturedAt?'公式6艇の基礎評価点または締切未確認':'基礎情報確認中／予想未保存';continue;}
  const picks=snapshot.picks,displayRows=snapshot.rows,appliedRecent=snapshot.recent===true,appliedBefore=snapshot.before===true;
- try{localStorage.setItem('four-prediction-final:v4:'+key+':'+i,JSON.stringify(snapshot));}catch{}
- el.style.color=appliedBefore&&appliedRecent?'':'#fbbf24';
- el.textContent=(closed?'締切済／':'')+(appliedBefore?'直前情報反映':'直前情報未取得・基礎予想')+(appliedRecent?'／まくらぼ反映（サーバー保存）':'／まくらぼ未取得')+(String.fromCharCode(10)+'【本命10点】'+String.fromCharCode(10))+picks.main.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'【穴4点】'+String.fromCharCode(10))+picks.upset.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'予想順位：')+displayRows.map(x=>x.boat).join('-')+(picks.firstPlaceBonus===18&&Array.isArray(picks.firstPlaceOrder)?String.fromCharCode(10)+'1着評価順位（1号艇＋18）：'+picks.firstPlaceOrder.join('-'):'');
- if(snapshot.manualInput)el.textContent+=String.fromCharCode(10)+'手動進入：'+snapshot.manualInput.boats.join('-')+' ／ S/D '+snapshot.manualInput.styles.map(x=>x||'?').join('');
+ if(!provisional)try{localStorage.setItem('four-prediction-final:v4:'+key+':'+i,JSON.stringify(snapshot));}catch{}
+ const recentCount=snapshot.recentCount??(appliedRecent?6:0),beforeComplete=snapshot.beforeComplete??appliedBefore;
+ const styleComplete=snapshot.startInfo?.styleComplete??['verified','no_kado'].includes(picks.kadoStatus);
+ const complete=beforeComplete&&recentCount===6&&styleComplete&&!snapshot.localFallback&&!provisional;
+ el.style.color=complete?'#ffffff':'#facc15';
+ el.textContent=(closed?'締切済／':'')+(provisional?'未保存の暫定予想／':'')+(beforeComplete?'直前情報取得済み':appliedBefore?'直前情報一部反映':'直前情報未取得・基礎予想')+'／まくらぼ '+recentCount+'/6艇'+(snapshot.baseSource==='official_fallback'?'／公式出走表から基礎評価':'')+(snapshot.localFallback?'／当地不足・全国等で代用':'')+(String.fromCharCode(10)+'【本命10点】'+String.fromCharCode(10))+picks.main.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'【穴4点】'+String.fromCharCode(10))+picks.upset.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'予想順位：')+displayRows.map(x=>x.boat).join('-')+(picks.firstPlaceBonus===18&&Array.isArray(picks.firstPlaceOrder)?String.fromCharCode(10)+'1着評価順位（1号艇＋18）：'+picks.firstPlaceOrder.join('-'):'');
+ if(snapshot.startInfo){const si=snapshot.startInfo;el.textContent+=String.fromCharCode(10)+(si.source==='manual'?'手動進入':si.source==='official'?'公式展示進入':'進入未確認・枠順仮定')+'：'+si.boats.join('-')+' ／ S/D '+si.styles.map(x=>x||'?').join('');}
+ else if(snapshot.manualInput)el.textContent+=String.fromCharCode(10)+'手動進入：'+snapshot.manualInput.boats.join('-')+' ／ S/D '+snapshot.manualInput.styles.map(x=>x||'?').join('');
+ if(snapshot.exhibitionApplied!==undefined)el.textContent+=String.fromCharCode(10)+'展示タイム '+(snapshot.exhibitionApplied?'反映':'未反映')+' ／ 展示ST '+(snapshot.startApplied?'反映':'未反映')+' ／ 風波 '+(snapshot.weatherAvailable?'取得済・点数未反映':'未取得');
+ if(snapshot.legacyScoreRetained)el.textContent+=String.fromCharCode(10)+'保存済みの評価点を維持（元情報再照合待ち）';
+ if(picks.tiedUpset)el.textContent+=String.fromCharCode(10)+'穴：最高評価同点艇の2・3着を含む';
  if(data.yellowSaveStatuses?.[i]==='save_failed')el.textContent+=String.fromCharCode(10)+'更新保存失敗／以前の保存予想を表示';
  if(closed&&snapshot.hit){const {main,upset}=snapshot.hit;el.textContent+=String.fromCharCode(10)+(main?'🎯 本命':upset?'🎯 穴':'不的中');}
- if(picks.kadoStatus==='provisional_course4'){const note=document.createElement('span');note.style.color='#b45309';note.textContent=String.fromCharCode(10)+'角艇暫定：S/D未確認・4コース仮定';el.appendChild(note);}else if(picks.kadoStatus==='verified'){el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇：S/D確認済み'));}if(picks.kadoCandidate)el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇連動候補：'+picks.kadoCandidate.join('-')));
+ if(picks.kadoStatus==='provisional_course4')el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇暫定：S/D未確認・4コース仮定'));
+ else if(picks.kadoStatus==='verified')el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇：S/D反映済み'));
+ else if(picks.kadoStatus==='no_kado')el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇：S/D確認済み・境界なし'));
+ if(picks.kadoBoat)el.appendChild(document.createTextNode(' '+picks.kadoBoat+'号艇'+(picks.kadoFollower?' ／ 外隣 '+picks.kadoFollower+'号艇':'')));
+ const linked=picks.kadoCandidates?.length?picks.kadoCandidates:picks.kadoCandidate?[picks.kadoCandidate]:[];
+ if(linked.length)el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇連動候補：'+linked.map(x=>x.join('-')).join('、')));
+ else if(picks.kadoBoat&&picks.kadoFollower)el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇連動：評価条件を満たさず追加なし'));
  if(i===1)appendLocalRates(el,displayRows.map(x=>x.boat));
  }
  for(const [i,p] of [data.average,data.local].entries()){
@@ -3777,14 +3890,15 @@ if (u.pathname === '/api/official/race-data') {
     })()
   ]);
   const exhibition=before?extractOfficialExhibition(before):{verified:false,rows:[]};
-  const start=before?extractOfficialStartExhibition(before):{verified:false,rows:[]};
+  const start=before?await enrichGamagoriStart(date,venue,race,extractOfficialStartExhibition(before)):{verified:false,rows:[]};
   const weather=before?extractOfficialWeather(before):{verified:false,reason:'beforeinfo_unavailable'};
   const normalize=name=>String(name||'').replace(/\s/g,'');
   const exhibitionMatches=official.verified&&exhibition.verified&&
     exhibition.rows.every((row,i)=>row.boat===official.racers[i].boat&&normalize(row.name)===normalize(official.racers[i].name));
   const startMatches=official.verified&&start.verified&&start.rows.every(row=>official.racers.some(r=>r.boat===row.boat)) && new Set(start.rows.map(row=>row.course)).size===6;
-  if(exhibitionMatches||startMatches){
-    const verifiedExhibition=exhibitionMatches?exhibition:{verified:false,rows:[]};
+  const partialExhibitionRows=official.verified&&(exhibition.verified||exhibition.partialVerified)?exhibition.rows.filter(x=>official.racers.some(y=>y.boat===x.boat&&normalize(x.name)===normalize(y.name))):[];
+  if(exhibitionMatches||partialExhibitionRows.length||startMatches){
+    const verifiedExhibition=exhibitionMatches?exhibition:{verified:false,partialVerified:partialExhibitionRows.some(x=>Number.isFinite(x.exhibitionTime)),rows:partialExhibitionRows};
     const verifiedStart=startMatches?start:{verified:false,rows:[]};
     saveVerifiedBeforeinfo(date,venue,race,verifiedExhibition,verifiedStart,weather);
     await writeSharedVerifiedBeforeinfo(env,date,venue,race,verifiedExhibition,verifiedStart,weather);
@@ -4029,6 +4143,10 @@ const htmlLength = html.length;
        verifiedRows.every(row => row.verified === true) &&
        new Set(verifiedRows.map(row => row.boat)).size === 6;
 let recentArchiveStatus='not_verified';
+if(officialRacers.verified===true&&env?.YELLOW_RACE_LOCK){
+ const verifiedPartial=parsedLast50.rows.filter(x=>parsedLast50.rows.filter(y=>y.boat===x.boat).length===1&&officialRacers.racers.some(y=>y.boat===x.boat&&last50RacerNamesMatch(y.name,x.name)));
+ if(verifiedPartial.length)await sendYellowEvidence(env,date,venue,race,'recent',{capturedAt:new Date().toISOString(),rows:verifiedPartial});
+}
 if(last50MatchesOfficial&&allSixVerified&&env?.MORNING_KV){
  try{
  const v=Number(venue),rr=Number(race),id=v+':'+rr;
@@ -4111,7 +4229,17 @@ export class YellowRaceLock {
  }
  async handle(request){
   const u=new URL(request.url),date=u.searchParams.get('date')||'',venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
-  if(u.pathname!=='/api/morning/race-predictions'||!/^20[0-9]{6}$/.test(date)||!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12)return reply(request,{error:'Invalid race'},400);
+  if(!['/api/morning/race-predictions','/internal/yellow-evidence'].includes(u.pathname)||!/^20[0-9]{6}$/.test(date)||!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12)return reply(request,{error:'Invalid race'},400);
+  if(u.pathname==='/internal/yellow-evidence'){
+   if(request.method!=='POST')return reply(request,{error:'Method not allowed'},405);
+   const event=await request.json(),t=Date.parse(event?.capturedAt);
+   if(!['before','recent'].includes(event?.kind)||!Number.isFinite(t)||t>Date.now()||Date.now()-t>180000||date!==new Date(Date.now()+9*3600000).toISOString().slice(0,10).replace(/-/g,''))return reply(request,{error:'Invalid evidence'},400);
+   const stored=await this.state.storage.get('pair'),known=stored?JSON.parse(stored):null;
+   if(known?.snapshots?.length&&Date.now()>=Date.parse(known.snapshots[0].deadlineAt))return reply(request,{status:'closed'});
+   const events=await this.state.storage.get('liveEvidence')||[];
+   await this.state.storage.put('liveEvidence',[...events.filter(x=>x.kind!==event.kind),...[...events.filter(x=>x.kind===event.kind),event].slice(-8)]);
+   return reply(request,{status:'received'});
+  }
   const key='yellow-final:v2:'+date+':'+venue+':'+race+':pair',kv=this.env.MORNING_KV,storage=this.state.storage;
   if(!kv)return reply(request,{error:'Storage unavailable'},503);
   let current=await storage.get('pair');
@@ -4130,7 +4258,7 @@ export class YellowRaceLock {
    },
    list:(...args)=>kv.list(...args)
   };
-  const internalEnv={...this.env,MORNING_KV:proxy};
+  const internalEnv={...this.env,MORNING_KV:proxy,YELLOW_LIVE_EVIDENCE:await storage.get('liveEvidence')||[]};
   yellowInternalEnvironments.add(internalEnv);
   return workerHandler.fetch(request,internalEnv);
  }
@@ -4672,7 +4800,7 @@ function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null){
  }
  // Experimental conditional placement adjustment; verified exhibition course only.
  const courseRows=start?.rows;
- if(start?.verified===true&&Array.isArray(courseRows)&&courseRows.length===6&&new Set(courseRows.map(x=>x.boat)).size===6&&new Set(courseRows.map(x=>x.course)).size===6&&courseRows.every(x=>scores.has(x.boat)&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6)&&courseRows.some(x=>x.boat===1&&x.course===1)){
+ if(!start?.assumedCourse&&start?.verified===true&&Array.isArray(courseRows)&&courseRows.length===6&&new Set(courseRows.map(x=>x.boat)).size===6&&new Set(courseRows.map(x=>x.course)).size===6&&courseRows.every(x=>scores.has(x.boat)&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6)&&courseRows.some(x=>x.boat===1&&x.course===1)){
   const ordered=courseRows.slice().sort((a,b)=>a.course-b.course);
   const outer=rows.filter(x=>x.boat!==1).sort((a,b)=>b.score-a.score||a.boat-b.boat);
   const high=[[6,2,10],[5,5,16],[2,4,13],[3,3,20],[1,3,13]];
@@ -4691,7 +4819,7 @@ function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null){
  comb.sort((a,b)=>b.strength-a.strength||a.boats.join('').localeCompare(b.boats.join('')));
  const main=comb.slice(0,10).map(x=>x.boats);
  const sr=start?.rows;
- let kadoCandidate=null,kadoAdded=false,kadoStatus='course_unverified';
+ let kadoCandidate=null,kadoAdded=false,kadoStatus='course_unverified',kadoBoat=null,kadoFollower=null,kadoCandidates=[];
  if(start?.verified===true&&Array.isArray(sr)&&sr.length===6&&new Set(sr.map(x=>x.boat)).size===6&&new Set(sr.map(x=>x.course)).size===6&&sr.every(x=>scores.has(x.boat)&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6)){
   const ordered=sr.slice().sort((a,b)=>a.course-b.course);
   const verifiedStyles=ordered.every(x=>x.startStyleVerified===true&&['S','D'].includes(x.startStyle));
@@ -4699,11 +4827,12 @@ function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null){
   const kadoCourse=verifiedStyles?(/^S+D+$/.test(styles)?styles.indexOf('D')+1:0):4;
   kadoStatus=verifiedStyles?(kadoCourse?'verified':'no_kado'):'provisional_course4';
   const kado=ordered.find(x=>x.course===kadoCourse)?.boat;
-  const follower=ordered.find(x=>x.course===kadoCourse+1)?.boat;
+  const follower=kadoCourse?ordered.find(x=>x.course===kadoCourse+1)?.boat:null;
+  kadoBoat=kado??null;kadoFollower=follower??null;
   const inner=ordered.filter(x=>x.course<kadoCourse).map(x=>scores.get(x.boat));
   if(kado&&follower&&inner.length&&scores.get(kado)>=inner.reduce((a,b)=>a+b,0)/inner.length){
    const candidates=[0,1].map(position=>comb.find(x=>x.boats[position]===kado&&x.boats.indexOf(follower)>position)).filter(Boolean);
-   kadoCandidate=candidates[0]?.boats||null;
+   kadoCandidate=candidates[0]?.boats||null;kadoCandidates=candidates.map(x=>x.boats);
    const protectedKeys=new Set(candidates.map(x=>x.boats.join('-')));
    for(const candidate of candidates){
     if(main.some(x=>x.join('-')===candidate.boats.join('-')))continue;
@@ -4716,7 +4845,12 @@ function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null){
  const firstPlaceOrder=[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b);
  const highestScore=Math.max(...scores.values());
  const upset=comb.filter(x=>scores.get(x.boats[0])<highestScore&&x.boats.slice(1).some(b=>scores.get(b)===highestScore)&&!used.has(x.boats.join('-'))).slice(0,4).map(x=>x.boats);
- return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v7',firstPlaceOrder,kadoCandidate,kadoAdded,kadoStatus};
+ let tiedUpset=false;
+ if(upset.length<4&&rows.filter(x=>x.score===highestScore).length>1){
+  const all=new Set([...main,...upset].map(x=>x.join('-')));
+  for(const x of comb){if(upset.length>=4)break;if(all.has(x.boats.join('-'))||!x.boats.slice(1).some(b=>scores.get(b)===highestScore))continue;upset.push(x.boats);all.add(x.boats.join('-'));tiedUpset=true;}
+ }
+ return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v8',firstPlaceOrder,kadoCandidate,kadoAdded,kadoStatus,kadoBoat,kadoFollower,kadoCandidates,tiedUpset};
 }
 
 function rankTrifectaCandidates(rankedScores, bonus=18) {
