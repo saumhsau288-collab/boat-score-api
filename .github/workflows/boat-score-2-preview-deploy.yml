@@ -545,6 +545,22 @@ jobs:
           node --check /tmp/replay-browser/public-player-check.cjs
           node /tmp/replay-browser/public-player-check.cjs
 
+      - name: Audit saved predeadline S/D coverage
+        run: |
+          node --input-type=module <<'NODE'
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const date=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
+          for(const endpoint of ['scheduler-health','before-observations']){
+            try{
+              const res=await fetch(base+'/api/research/'+endpoint+'?date='+date,{signal:AbortSignal.timeout(25000)});
+              const d=await res.json();
+              if(endpoint==='scheduler-health'){console.log('SD_SCHEDULER_HEALTH '+JSON.stringify({date,http:res.status,before:d.modes?.before??null}));continue;}
+              const starts=(d.records||[]).filter(x=>x.kind==='start');
+              const venues=Array.from({length:24},(_,i)=>{const venue=i+1;const rows=starts.filter(x=>x.venue===venue);return {venue,saved:rows.length,verifiedSD:rows.filter(x=>x.data?.rows?.length===6&&x.data.rows.every(y=>y.startStyleVerified===true&&['S','D'].includes(y.startStyle))).length};});
+              console.log('SD_ARCHIVE_COVERAGE '+JSON.stringify({date,http:res.status,status:d.status,venues}));
+            }catch(e){console.log('::warning::S/D archive audit unavailable: '+e.message);}
+          }
+          NODE
       - name: Verify deployed Gamagori S/D integration
         run: |
           node --input-type=module <<'NODE'
