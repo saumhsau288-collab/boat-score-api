@@ -765,13 +765,14 @@ if(u.pathname==='/api/morning/race-predictions'){
  });
  const yellowDeadline=validBefore?before.deadlineAt:row?.deadlineAt||null;
  const yellowCutoff=Date.parse(yellowDeadline);
- const yellowSnapshots=[];
+ const yellowSnapshots=[],yellowSaveStatuses=[];
  const resultRow=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null')?.records?.[venue+':'+race];
  const actual=resultRow?.verified===true&&resultRow.date===date&&resultRow.venue===venue&&resultRow.race===race&&Array.isArray(resultRow.finishOrder)&&resultRow.finishOrder.length>=3&&new Set(resultRow.finishOrder.slice(0,3)).size===3&&resultRow.finishOrder.slice(0,3).every(n=>Number.isInteger(n)&&n>=1&&n<=6)?resultRow.finishOrder.slice(0,3).join('-'):null;
  for(const [mode,base] of [row?.averageMorning,row?.localMorning].entries()){
   const enriched=[beforeAverage,beforeLocal][mode],source=enriched||base;
   const storage='yellow-final:v2:'+date+':'+venue+':'+race+':'+mode;
   let snapshot=JSON.parse(await env.MORNING_KV.get(storage)||'null');
+  let yellowSaveStatus='not_saved';
   const valid=p=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===mode&&p.deadlineAt===yellowDeadline&&p.morningCapturedAt===row?.capturedAt&&Date.parse(p.savedAt)>=Date.parse(row?.capturedAt)&&Date.parse(p.savedAt)<yellowCutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5','yellow_10_4_kado_follow_v6','yellow_10_4_kado_follow_v7'].includes(p.picks?.predictionVersion)&&p.picks.main?.length===10&&p.picks.upset?.length===4;
   if(!valid(snapshot))snapshot=null;
   if(snapshot&&Date.now()<yellowCutoff&&snapshot.picks.predictionVersion!=='yellow_10_4_kado_follow_v7')snapshot=null;
@@ -780,13 +781,14 @@ if(u.pathname==='/api/morning/race-predictions'){
    const savedAt=new Date().toISOString();
    if(picks.ready&&Date.parse(savedAt)<yellowCutoff&&Date.parse(savedAt)>=Date.parse(row?.capturedAt)){
     const next={date,venue,race,mode,deadlineAt:yellowDeadline,morningCapturedAt:row.capturedAt,savedAt,picks,rows:source.rankedScores,before:Boolean(enriched),recent:source.makulaboApplied===true};
-    try{await env.MORNING_KV.put(storage,JSON.stringify(next),{expirationTtl:31536000});snapshot=next;}catch{}
+    try{await env.MORNING_KV.put(storage,JSON.stringify(next),{expirationTtl:31536000});snapshot=next;}catch{yellowSaveStatus='save_failed';}
    }
   }
   const hit=snapshot&&actual&&Date.now()>=yellowCutoff?{main:snapshot.picks.main.some(x=>x.join('-')===actual),upset:snapshot.picks.upset.some(x=>x.join('-')===actual)}:null;
   yellowSnapshots.push(snapshot?{...snapshot,hit}:null);
+  yellowSaveStatuses.push(yellowSaveStatus==='save_failed'?'save_failed':snapshot?'saved':'not_saved');
  }
- return reply(request,{date,venue,race,localRates,deadlineAt:validBefore?before.deadlineAt:row?.deadlineAt||null,average:row?.averageMorning||null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowActual:actual,yellowStart:validBefore&&before.start?.verified===true?before.start:null});
+ return reply(request,{date,venue,race,localRates,deadlineAt:validBefore?before.deadlineAt:row?.deadlineAt||null,average:row?.averageMorning||null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowSaveStatuses,yellowActual:actual,yellowStart:validBefore&&before.start?.verified===true?before.start:null});
 }
 if (u.pathname === '/api/research/yellow-daily-summary') {
   if (request.method !== 'GET') {
@@ -1501,6 +1503,8 @@ async function renderSavedMorningBlue(){
  const generation=++morningBlueGeneration,key=dateCode()+':'+venue.value+':'+race.value;
  const targets=['predictCompact','localBasePrediction'].map(id=>document.getElementById(id));
  for(const el of targets)if(el)el.textContent='朝の保存予想を確認中…';
+ const yellow=['combinedCompact','localCombinedPrediction'].map(id=>document.getElementById(id));
+ for(const el of yellow)if(el)el.textContent='選択レースの保存予想を確認中…';
  try{
  const res=await fetch('/api/morning/race-predictions?'+new URLSearchParams({date:dateCode(),venue:venue.value,race:race.value}));
  if(!res.ok)throw Error('HTTP '+res.status);
@@ -1519,18 +1523,18 @@ async function renderSavedMorningBlue(){
  el.appendChild(line);
  }
  };
- const yellow=['combinedCompact','localCombinedPrediction'].map(id=>document.getElementById(id));
  for(const [i,base] of [data.average,data.local].entries()){
  const before=[data.beforeAverage,data.beforeLocal][i], source=before||base, el=yellow[i];
  if(!el)continue;el.style.whiteSpace='pre-wrap';
  const cutoff=Date.parse(data.deadlineAt),closed=Number.isFinite(cutoff)&&Date.now()>=cutoff;
  const snapshot=data.yellowSnapshots?.[i];
  const validSaved=snapshot?.date===dateCode()&&snapshot.venue===Number(venue.value)&&snapshot.race===Number(race.value)&&snapshot.mode===i&&snapshot.deadlineAt===data.deadlineAt&&snapshot.morningCapturedAt===base?.capturedAt&&Date.parse(snapshot.savedAt)>=Date.parse(base?.capturedAt)&&Date.parse(snapshot.savedAt)<cutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5','yellow_10_4_kado_follow_v6','yellow_10_4_kado_follow_v7'].includes(snapshot.picks?.predictionVersion)&&snapshot.picks.main?.length===10&&snapshot.picks.upset?.length===4&&Array.isArray(snapshot.rows)&&snapshot.rows.length===6;
- if(!validSaved){el.textContent=closed?'締切済／新方式の保存予想なし':'新方式のサーバー保存待ち';continue;}
+ if(!validSaved){el.textContent=data.yellowSaveStatuses?.[i]==='save_failed'?'予想保存失敗／再取得してください':closed?'締切済／新方式の保存予想なし':'新方式のサーバー保存待ち';continue;}
  const picks=snapshot.picks,displayRows=snapshot.rows,appliedRecent=snapshot.recent===true,appliedBefore=snapshot.before===true;
  try{localStorage.setItem('four-prediction-final:v4:'+key+':'+i,JSON.stringify(snapshot));}catch{}
  el.style.color=appliedBefore&&appliedRecent?'':'#fbbf24';
  el.textContent=(closed?'締切済／':'')+(appliedBefore?'直前情報反映':'直前情報未取得・基礎予想')+(appliedRecent?'／まくらぼ反映（サーバー保存）':'／まくらぼ未取得')+(String.fromCharCode(10)+'【本命10点】'+String.fromCharCode(10))+picks.main.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'【穴4点】'+String.fromCharCode(10))+picks.upset.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'予想順位：')+displayRows.map(x=>x.boat).join('-')+(picks.firstPlaceBonus===18&&Array.isArray(picks.firstPlaceOrder)?String.fromCharCode(10)+'1着評価順位（1号艇＋18）：'+picks.firstPlaceOrder.join('-'):'');
+ if(data.yellowSaveStatuses?.[i]==='save_failed')el.textContent+=String.fromCharCode(10)+'更新保存失敗／以前の保存予想を表示';
  if(closed&&snapshot.hit){const {main,upset}=snapshot.hit;el.textContent+=String.fromCharCode(10)+(main?'🎯 本命':upset?'🎯 穴':'不的中');}
  if(picks.kadoStatus==='provisional_course4'){const note=document.createElement('span');note.style.color='#b45309';note.textContent=String.fromCharCode(10)+'角艇暫定：S/D未確認・4コース仮定';el.appendChild(note);}else if(picks.kadoStatus==='verified'){el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇：S/D確認済み'));}if(picks.kadoCandidate)el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇連動候補：'+picks.kadoCandidate.join('-')));
  if(i===1)appendLocalRates(el,displayRows.map(x=>x.boat));
@@ -1540,7 +1544,7 @@ async function renderSavedMorningBlue(){
  el.textContent=p?.ready?'朝の保存予想 '+new Date(p.capturedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+(String.fromCharCode(10)+'【本命6点】'+String.fromCharCode(10))+p.main.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'【穴6点】'+String.fromCharCode(10))+p.upset.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'予想順位：')+p.predictedOrder.join('-')+(p.firstPlaceBonus===18&&Array.isArray(p.firstPlaceOrder)?String.fromCharCode(10)+'1着評価順位（1号艇＋18）：'+p.firstPlaceOrder.join('-'):''):'朝の保存予想なし';
  if(i===1&&p?.ready)appendLocalRates(el,p.predictedOrder);
  }
- }catch(e){if(generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value)for(const el of targets)if(el)el.textContent='朝予想の取得失敗';}
+ }catch(e){if(generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value)for(const el of [...targets,...yellow])if(el)el.textContent='選択レースの予想取得失敗／再取得してください';}
 }
 function renderLocalPredictions(){void renderSavedMorningBlue();}
 // Independent constrained ranking. The existing four prediction panels are not modified.
