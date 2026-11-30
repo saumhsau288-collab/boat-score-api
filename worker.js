@@ -145,15 +145,26 @@ function validMorningNewPrediction(row){
  const p=row?.morningNew;
  return p?.ready===true&&p.method==='morning_new_local_10_4_v1'&&p.capturedAt===row.capturedAt&&Date.parse(p.capturedAt)<Date.parse(row.deadlineAt)&&yellowScoresValid(p.rankedScores)&&JSON.stringify(p.predictedOrder)===JSON.stringify(p.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat))&&p.main?.length===10&&p.upset?.length===4&&[...p.main,...p.upset].every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===14;
 }
+function morningRankingSource(row,method){
+ if(method==='morning_new_local_10_4_v1')return validMorningNewPrediction(row)?row.morningNew:null;
+ return row;
+}
+function morningRankingRows(records){
+ return records.map(row=>validMorningNewPrediction(row)?{...row,rankedScores:row.morningNew.rankedScores,predictedOrder:row.morningNew.predictedOrder,rankingMethod:'morning_new_local_10_4_v1'}:row);
+}
+function morningRankingEvidenceMatches(pick,row){
+ const source=morningRankingSource(row,pick.rankingMethod);
+ return !!(source&&Array.isArray(source.rankedScores)&&JSON.stringify(pick.predictedOrder)===JSON.stringify(source.predictedOrder)&&JSON.stringify(pick.rankedScores)===JSON.stringify(source.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score}))));
+}
 function buildVerifiedMorningCategories(records,date){
   const valid=records.filter(row=>validSavedMorningRecord(row,date));
   const byKey=new Map(valid.map(row=>[row.venue+':'+row.race,row]));
-  const ranking=classifyDailyRaceCandidates(valid);
+  const ranking=classifyDailyRaceCandidates(morningRankingRows(valid));
   const categories={main:ranking.main,upset:ranking.upset,chaos:ranking.chaos};
   for(const [category,picks] of Object.entries(categories)){
     for(const pick of picks){
       const row=byKey.get(pick.venue+':'+pick.race);
-      if(!row||pick.date!==date||pick.category!==category||pick.capturedAt!==row.capturedAt||pick.deadlineAt!==row.deadlineAt||JSON.stringify(pick.predictedOrder)!==JSON.stringify(row.predictedOrder)||!Array.isArray(pick.rankedScores)||JSON.stringify(pick.rankedScores)!==JSON.stringify(row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score}))))
+      if(!row||pick.date!==date||pick.category!==category||pick.capturedAt!==row.capturedAt||pick.deadlineAt!==row.deadlineAt||!morningRankingEvidenceMatches(pick,row))
         throw Error('Morning ranking evidence mismatch: '+category+':'+pick.venue+':'+pick.race);
     }
   }
@@ -1213,7 +1224,7 @@ if (u.pathname === '/api/morning/snapshot') {
   const derivedCandidates=['main','upset','chaos'].flatMap(k=>derivedCategories[k]);
   const legacyNeedsVerification=legacyCandidates.some(p=>!p?.capturedAt||!p?.deadlineAt||!Array.isArray(p.predictedOrder)||!Array.isArray(p.rankedScores));
   const rankedCandidates=legacyNeedsVerification?derivedCandidates:legacyCandidates;
-  const validCandidate=x=>{const row=records.find(y=>y.venue===x?.venue&&y.race===x?.race);return !!(row&&evidenceValid(row)&&x.date===date&&x.capturedAt===row.capturedAt&&x.deadlineAt===row.deadlineAt&&JSON.stringify(x.predictedOrder)===JSON.stringify(row.predictedOrder)&&JSON.stringify(x.rankedScores)===JSON.stringify(row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(y=>({boat:y.boat,score:y.score}))));};
+  const validCandidate=x=>{const row=records.find(y=>y.venue===x?.venue&&y.race===x?.race);return !!(row&&evidenceValid(row)&&x.date===date&&x.capturedAt===row.capturedAt&&x.deadlineAt===row.deadlineAt&&morningRankingEvidenceMatches(x,row));};
   const verifiedCategories=Object.fromEntries(['main','upset','chaos'].map(k=>[k,(legacyNeedsVerification?derivedCategories[k]:(Array.isArray(state.categories?.[k])?state.categories[k]:[])).filter(validCandidate)]));
   const validCandidateCount=Object.values(verifiedCategories).reduce((n,rows)=>n+rows.length,0);
   // Read-only linkage for legacy lists. Identity alone is not prediction evidence.
@@ -1221,7 +1232,7 @@ if (u.pathname === '/api/morning/snapshot') {
     const matches=records.filter(row=>row.date===date&&row.venue===pick.venue&&row.race===pick.race);
     const row=matches.length===1?matches[0]:null;
     const missing=['date','capturedAt','deadlineAt','predictedOrder','rankedScores'].filter(k=>pick[k]==null);
-    const mismatch=row?['date','capturedAt','deadlineAt','predictedOrder','rankedScores'].filter(k=>pick[k]!=null&&JSON.stringify(pick[k])!==JSON.stringify(k==='rankedScores'?row.rankedScores?.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score})):row[k])):[];
+    const rankingSource=row?morningRankingSource(row,pick.rankingMethod):null;const mismatch=row?['date','capturedAt','deadlineAt','predictedOrder','rankedScores'].filter(k=>pick[k]!=null&&JSON.stringify(pick[k])!==JSON.stringify(k==='rankedScores'?rankingSource?.rankedScores?.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score})):k==='predictedOrder'?rankingSource?.predictedOrder:row[k])):[];
     return {date,venue:pick.venue,race:pick.race,category:pick.category??null,identityMatched:!!row,matchingRows:matches.length,missing,mismatch,originalRowVerified:!!row&&evidenceValid(row),originalTicketsPresent:!!row&&row.averageMorning?.ready===true&&row.averageMorning.capturedAt===row.capturedAt,linkedOriginal:row&&evidenceValid(row)?{capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,predictedOrder:row.predictedOrder,rankedScores:row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score})),averageMorning:row.averageMorning??null,localMorning:row.localMorning??null,linkType:'identity_only_not_category_evidence'}:null,categoryVerified:!!row&&validCandidate(pick)&&mismatch.length===0};
   });
   let resultArchive=null;try{resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');}catch{}
@@ -1296,7 +1307,7 @@ if (u.pathname === '/api/morning/snapshot') {
     else candidateEvidenceIssues.mismatch++;
   }
 
-  return reply(request,{date,status:state.status,evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null,categoryViewSource:legacyNeedsVerification?'read_only_verified_archived_records':'saved_categories',legacyCandidateCount:legacyCandidates.length,categoryCandidateCounts:classifyDailyRaceCandidates(verifiedSourceRecords).categoryCandidateCounts},updatedAt:state.updatedAt||null,venues:state.venues||[],
+  return reply(request,{date,status:state.status,evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null,categoryViewSource:legacyNeedsVerification?'read_only_verified_archived_records':'saved_categories',legacyCandidateCount:legacyCandidates.length,categoryCandidateCounts:classifyDailyRaceCandidates(morningRankingRows(verifiedSourceRecords)).categoryCandidateCounts},updatedAt:state.updatedAt||null,venues:state.venues||[],
     completedVenues:state.completedVenues||[],failedVenues:state.failedVenues||[],exhaustedVenues:state.exhaustedVenues||[],
     scheduleLastCheck:state.scheduleLastCheck||'unknown',
     verifiedRacesByVenue:Object.fromEntries((state.venues||[]).map(v=>[v,(state.records||[]).filter(r=>r.venue===v&&evidenceValid(r)).length])),
@@ -1350,7 +1361,7 @@ if (u.pathname === '/api/official/source-diagnostics') {
   }
   return reply(request,{date,venue,race,checks,verified:false,note:'Connectivity diagnostics only. HTTP 200 does not verify six racers.'});
 }
-if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-manual-sd-ui-v16',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
+if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-morning-ranking-v17',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
 
 if (u.pathname === '/' || u.pathname === '/index.html') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
@@ -4749,7 +4760,7 @@ function classifyDailyRaceCandidates(races) {
     // Do not reconstruct these metrics retrospectively from revised race pages.
     const innerRanked=ordered.filter(x=>x.boat<=3);
     const innerTopTwoCount=ordered.slice(0,2).filter(x=>x.boat<=3).length;
-    const item={date:race.date,venue:race.venue,race:race.race,lead,spread,outerGap:outer-inner,
+    const item={date:race.date,venue:race.venue,race:race.race,lead,spread,outerGap:outer-inner,...(race.rankingMethod?{rankingMethod:race.rankingMethod}:{}),
       capturedAt:race.capturedAt||null,
       deadlineAt:race.deadlineAt||null,
       rankedScores:ordered.map(x=>({boat:x.boat,score:x.score})),
