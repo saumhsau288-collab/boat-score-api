@@ -356,6 +356,18 @@ async function readRankAuditWindows(env,endDate){
  return {endDate,windows:[7,14,30].map(days=>summarizeRankAuditWindow(endDate,days,audits.slice(0,days))),note:'Descriptive archived rank statistics only; missing days excluded, no automatic model changes.'};
 }
 // Descriptive pre-race measurements paired with verified results, not a forecast.
+function summarizeBoatOneOuter(records){
+ const make=()=>({sample:0,courses:Array.from({length:5},(_,i)=>({course:i+2,second:0,third:0}))});
+ const overall=make(),byVenue={};let excluded=0;
+ for(const r of records){const s=r.start,o=r.finishOrder;const valid=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+ if(!Array.isArray(s)||!valid(s.map(x=>x.boat))||!valid(s.map(x=>x.course))||!valid(o)){excluded++;continue;}
+ if(o[0]!==1||s.find(x=>x.boat===1).course!==1)continue;
+ const second=s.find(x=>x.boat===o[1]).course,third=s.find(x=>x.boat===o[2]).course;
+ for(const g of [overall,byVenue[r.venue]||(byVenue[r.venue]=make())]){g.sample++;g.courses[second-2].second++;g.courses[third-2].third++;}
+ }
+ for(const g of [overall,...Object.values(byVenue)])for(const x of g.courses){x.secondRate=g.sample?x.second/g.sample:null;x.thirdRate=g.sample?x.third/g.sample:null;x.placeRate=g.sample?(x.second+x.third)/g.sample:null;}
+ return {overall,byVenue,excluded,courseSource:'verified_predeadline_exhibition_not_actual_race_entry'};
+}
 function summarizeBeforeArchive(date,before,archive){
  const summary={date,version:1,matched:0,missingResult:0,excluded:0,records:[],model:'observation-only-v1'};
  const validBoats=rows=>Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x?.boat)).size===6&&rows.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6);
@@ -918,6 +930,14 @@ if(u.pathname==='/api/research/scheduler-health'){
  const modes=['morning','before','result'];
  const raw=await Promise.all(modes.map(mode=>env.MORNING_KV.get('scheduler-health:v1:'+mode+':'+date)));
  return reply(request,{date,modes:Object.fromEntries(modes.map((mode,i)=>[mode,raw[i]?JSON.parse(raw[i]):null])),note:'Latest recorded execution for each mode; finished does not imply data collection succeeded.'});
+}
+if(u.pathname==='/api/research/boat-one-outer'){
+ const date=u.searchParams.get('date')||'';
+ if(request.method!=='GET'||!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid request'},400);
+ if(!env?.MORNING_KV)return reply(request,{error:'Storage unavailable'},503);
+ const [before,result]=await Promise.all(['before-archive:v1:','result-archive:v1:'].map(async k=>JSON.parse(await env.MORNING_KV.get(k+date)||'null')));
+ const audit=summarizeBeforeArchive(date,before,result);
+ return reply(request,{date,...summarizeBoatOneOuter(audit.records)});
 }
 if(u.pathname==='/api/research/morning-boat-one-audit'){
  if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
