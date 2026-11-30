@@ -369,6 +369,7 @@ function summarizeBeforeArchive(date,before,archive){
  }
  return summary;
 }
+function summarizeResultScan(targets,due,pending,rows,today){const failures={};for(const row of rows){if(!row.record){const key=row.reason||'unknown';failures[key]=(failures[key]||0)+1;}}return {targets:targets.length,due:today?due.size:targets.length,attempted:pending.length,saved:rows.filter(row=>row.record).length,failures};}
 async function runScheduledResultArchive(env,scheduledTime,today=false){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
  const date=jstDateFromUtc(new Date(scheduledTime-(today?0:86400000)));
@@ -408,6 +409,8 @@ async function runScheduledResultArchive(env,scheduledTime,today=false){
  for(const row of rows){state.attempts[row.id]=(state.attempts[row.id]||0)+1;if(row.record){state.records[row.id]=row.record;delete state.failures[row.id];}else state.failures[row.id]=row.reason;}
  state.venues=venues;state.targetCount=targets.length;state.updatedAt=new Date().toISOString();
  state.verifiedCount=Object.keys(state.records).length;
+ state.lastScan=summarizeResultScan(targets,due,pending,rows,today);
+ console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
  state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>state.records[venue+':'+race]||(state.attempts[venue+':'+race]||0)>=6)?'incomplete':'partial';
  await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});
  const audit=summarizeArchivedRanks(date,morning,state);await env.MORNING_KV.put('rank-audit:v1:'+date,JSON.stringify(audit),{expirationTtl:31536000});
