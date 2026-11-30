@@ -173,7 +173,7 @@ async function persistMorningState(env,key,state){
   // KV reads may be eventually consistent: report a mismatch without rewriting the archive.
   const readback=await env.MORNING_KV.get(key);
   if(readback!==payload)console.warn('Morning KV readback not yet confirmed',key);
-  else console.log('Morning KV readback confirmed',key,state.records?.length??0);
+  else if(typeof console?.log==='function')console.log('Morning KV readback confirmed',key,state.records?.length??0);
 }
 async function runScheduledMorning(env,scheduledTime) {
   const date=jstDateFromUtc(new Date(scheduledTime));
