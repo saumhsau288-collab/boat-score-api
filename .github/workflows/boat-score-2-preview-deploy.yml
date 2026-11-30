@@ -427,6 +427,10 @@ jobs:
           console.log('MORNING_EVIDENCE '+JSON.stringify({verifiedCandidates:verifiedCandidateCount,
             unverifiedCandidates:d.evidence.unverifiedCandidates,quarantinedRecords:d.evidence.quarantinedRecords,
             invalidRawOrder,invalidRawCapture,coverage:d.categoryCoverage}));
+          if(!d.evidence.diagnosticCounts||typeof d.evidence.diagnosticCounts!=='object'||Array.isArray(d.evidence.diagnosticCounts)||!Object.values(d.evidence.diagnosticCounts).every(n=>Number.isInteger(n)&&n>=0))
+            throw Error('Missing or invalid morning diagnostic counts');
+          console.log('MORNING_DIAGNOSTIC_COUNTS '+JSON.stringify(d.evidence.diagnosticCounts));
+          console.log('MORNING_LINK_SUMMARY '+JSON.stringify(d.candidateLinkSummary||{}));
           if(!Array.isArray(d.boatOneRanking)||d.boatOneRanking.length>20||d.boatOneRankingProbabilityVerified!==false)throw Error('Invalid independent boat-one ranking');
           const oneKeys=new Set();
           let previous=Infinity;
