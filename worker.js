@@ -386,7 +386,10 @@ async function runScheduledResultArchive(env,scheduledTime,today=false){
  if(today){
   for(const venue of venues){
    let table=null;try{table=JSON.parse(await env.MORNING_KV.get('display-timetable:v1:'+date+':'+venue)||'null');}catch{}
-   if(table?.date!==date||table.venue!==venue||!Array.isArray(table.times)||table.times.length!==12||!table.times.every((t,i)=>Number.isFinite(Date.parse(t))&&jstDateFromUtc(new Date(t))===date&&(i===0||Date.parse(t)>Date.parse(table.times[i-1]))))continue;
+   if(table?.date!==date||table.venue!==venue||!Array.isArray(table.times)||table.times.length!==12||!table.times.every((t,i)=>Number.isFinite(Date.parse(t))&&jstDateFromUtc(new Date(t))===date&&(i===0||Date.parse(t)>Date.parse(table.times[i-1])))){
+    for(const row of (Array.isArray(morning?.records)?morning.records:[])){if(row.venue===venue&&validSavedMorningRecord(row,date)&&Date.parse(row.deadlineAt)+15*60000<=scheduledTime)due.add(venue+':'+row.race);}
+    continue;
+   }
    table.times.forEach((t,i)=>{if(Date.parse(t)+15*60000<=scheduledTime)due.add(venue+':'+(i+1));});
   }
  }
@@ -806,10 +809,10 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
             const result=resultRecords[venue+':'+race];
             const order=result?.finishOrder;
             if(result?.verified===true&&result.date===date&&String(result.venue)===venue&&String(result.race)===race&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)&&Date.now()>=deadline){
-              m.matched++;c.matched++;
               const validPick=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
               const picks=[...p.picks.main,...p.picks.upset];
               if(!picks.every(validPick)||new Set(picks.map(x=>x.join('-'))).size!==14){m.invalidPicks++;c.invalidPicks++;return;}
+              m.matched++;c.matched++;
               const actual=order.slice(0,3).join('-');
               const main=p.picks.main.some(x=>x.join('-')===actual),upset=p.picks.upset.some(x=>x.join('-')===actual);
               for(const n of [6,8,10]){
@@ -4524,7 +4527,7 @@ function applyVerifiedStartAdjustment(baseScores,start,verifiedStats=[]){
   }
   if(timed.length<2)return {applied:false,rankedScores:baseScores,reason:'insufficient_valid_start_timings',averageSTSubstitutions:substitutions,excludedBoats};
   const sorted=timed.sort((a,b)=>a.timing-b.timing||a.boat-b.boat);
-  const rank=new Map(sorted.map((x,i)=>[x.boat,sorted.length-i]));
+  const rank=new Map(sorted.map(x=>{const tied=sorted.map((y,i)=>y.timing===x.timing?sorted.length-i:null).filter(v=>v!==null);return [x.boat,tied.reduce((a,b)=>a+b,0)/tied.length];}));
   return {applied:true,excludedBoats,rankedScores:baseScores.map(x=>({...x,score:x.score+(rank.has(x.boat)?(rank.get(x.boat)-(sorted.length+1)/2)*0.3:0)})),
     reason:null,averageSTSubstitutions:substitutions,method:'verified_faster_exhibition_or_average_st_v2_unvalidated'};
 }
