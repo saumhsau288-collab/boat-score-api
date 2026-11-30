@@ -617,6 +617,7 @@ function buildArchiveInventory(date,morning,before,result,now=Date.now()){
  const stamp=x=>Number.isFinite(Date.parse(x||''))?x:null;
  return {date,expected:venues.length?venues.length*12:null,venues,counts,rows,updatedAt:{morning:stamp(morning?.updatedAt),before:stamp(before?.updatedAt),result:stamp(result?.updatedAt)},lastScan:before?.lastScan||null,archivesPresent:{morning:!!morning,before:!!before,result:!!result},source:'worker_kv_automatic_only',note:'予定枠数は実開催確定数ではありません。研究用GitHub保存・事後展示・例外着順の集計は含みません。未確認は中止・返還・不的中を意味しません。'};
 }
+const yellowInternalEnvironments = new WeakSet();
 const workerHandler = {
   async scheduled(event,env,ctx) {
     // Route using the scheduled UTC hour rather than the provider's cron-string formatting.
@@ -646,7 +647,8 @@ const workerHandler = {
       finally{status.finishedAt=new Date().toISOString();await report();}
     })());
   },
-  async fetch(request,env,yellowInternal=false) {
+  async fetch(request,env) {
+    const yellowInternal=yellowInternalEnvironments.has(env);
     const u = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, {status:204,headers:{...cors(request),'Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600'}});
     
@@ -1200,7 +1202,7 @@ if (u.pathname === '/api/official/source-diagnostics') {
   }
   return reply(request,{date,venue,race,checks,verified:false,note:'Connectivity diagnostics only. HTTP 200 does not verify six racers.'});
 }
-if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261130-manual-yellow-v11',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
+if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261130-manual-yellow-v12',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
 
 if (u.pathname === '/' || u.pathname === '/index.html') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
@@ -4128,7 +4130,9 @@ export class YellowRaceLock {
    },
    list:(...args)=>kv.list(...args)
   };
-  return workerHandler.fetch(request,{...this.env,MORNING_KV:proxy},true);
+  const internalEnv={...this.env,MORNING_KV:proxy};
+  yellowInternalEnvironments.add(internalEnv);
+  return workerHandler.fetch(request,internalEnv);
  }
 }
 export default workerHandler;
