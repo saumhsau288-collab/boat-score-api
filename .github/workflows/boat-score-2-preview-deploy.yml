@@ -558,6 +558,38 @@ jobs:
             if(!matched)console.log('::warning::Gamagori deployed S/D integration not verified');
           } catch(e){console.log('::warning::Gamagori deployed S/D probe failed: '+e.message);}
           NODE
+      - name: Verify S/D display in preview browser
+        timeout-minutes: 3
+        run: |
+          node <<'NODE'
+          const {chromium}=require('/tmp/replay-browser/node_modules/playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try{
+              const page=await browser.newPage({viewport:{width:390,height:844}});
+              const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+              await page.goto(base+'/',{waitUntil:'domcontentloaded',timeout:30000});
+              await page.locator('#day').fill('2026-11-11');
+              await page.locator('#venue').selectOption('7');
+              await page.locator('#race').selectOption('7');
+              await page.locator('#beforeinfoDetails').evaluate(el=>el.open=true);
+              await page.locator('#checkBeforeinfo').click();
+              await page.waitForFunction(()=>!document.getElementById('checkBeforeinfo').disabled,{},{timeout:30000});
+              const output=await page.locator('#beforeinfoStatus').innerText();
+              const rows=output.split('\n').filter(x=>x.includes(' / S・D '));
+              const matched=rows.length===6&&rows.every((x,i)=>x.startsWith((i+1)+'号艇：')&&x.endsWith('S・D '+'SSSDDD'[i]));
+              console.log('GAMAGORI_UI_SD '+JSON.stringify({matched,rows,output}));
+              if(!matched)console.log('::warning::Live S/D UI not verified');
+              await page.route('**/api/official/beforeinfo?*',route=>route.fulfill({json:{startVerified:true,startByCourse:Array.from({length:6},(_,i)=>({boat:i+1,course:i+1,startTiming:0.1,startStyle:null,startStyleVerified:false}))}}));
+              await page.locator('#checkBeforeinfo').click();
+              await page.waitForFunction(()=>!document.getElementById('checkBeforeinfo').disabled);
+              const unknown=(await page.locator('#beforeinfoStatus').innerText()).split('\n').filter(x=>x.endsWith('S・D 未確認'));
+              assert.equal(unknown.length,6);
+              console.log('SD_UI_UNKNOWN_FIXTURE passed');
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          NODE
       - name: Verify combined exhibition rows on isolated preview
         continue-on-error: true
         timeout-minutes: 2
