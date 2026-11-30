@@ -483,8 +483,9 @@ async function runScheduledBeforeArchive(env,scheduledTime){
    if(!res.ok){noteDenied(res);return {id,reason:'http_'+res.status};}const html=await res.text();if(html.length>1000000)return {id,reason:'response_too_large'};
    const capturedAt=new Date().toISOString();if(Date.parse(capturedAt)>=deadline)return {id,reason:'deadline_passed'};
    if(deadline-Date.parse(capturedAt)>900000)return {id,deferred:true};
-   const exhibition=extractOfficialExhibition(html),start=extractOfficialStartExhibition(html),weather=extractOfficialWeather(html);
-   const observation={date,venue:row.venue,race:row.race,deadlineAt:new Date(deadline).toISOString(),capturedAt,source,exhibition,start,weather,model:'observation-only-v1'};
+   const exhibition=extractOfficialExhibition(html),start=await enrichGamagoriStart(date,row.venue,row.race,extractOfficialStartExhibition(html)),weather=extractOfficialWeather(html);
+   const verifiedAt=new Date().toISOString();if(Date.parse(verifiedAt)>=deadline)return {id,reason:'deadline_passed_during_verification'};
+   const observation={date,venue:row.venue,race:row.race,deadlineAt:new Date(deadline).toISOString(),capturedAt:verifiedAt,source,exhibition,start,weather,model:'observation-only-v1'};
    if(exhibition.verified!==true||start.verified!==true||exhibition.rows?.length!==6||start.rows?.length!==6)return {id,reason:'exhibition_or_start_unverified',details:{exhibition:exhibition.verified===true,start:start.verified===true,weather:weather.verified===true,exhibitionRows:exhibition.candidateCount??0,startRows:start.candidateCount??0},partial:observation};
    const savedBase=morningByRace.get(id);
    const base=savedBase&&Date.parse(savedBase.capturedAt)<Date.parse(capturedAt)&&Date.parse(savedBase.deadlineAt)===deadline?savedBase:null;
