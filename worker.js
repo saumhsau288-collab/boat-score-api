@@ -750,7 +750,7 @@ if(u.pathname==='/api/morning/race-predictions'){
   const enriched=[beforeAverage,beforeLocal][mode],source=enriched||base;
   const storage='yellow-final:v2:'+date+':'+venue+':'+race+':'+mode;
   let snapshot=JSON.parse(await env.MORNING_KV.get(storage)||'null');
-  const valid=p=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===mode&&p.deadlineAt===yellowDeadline&&p.morningCapturedAt===row?.capturedAt&&Date.parse(p.savedAt)>=Date.parse(row?.capturedAt)&&Date.parse(p.savedAt)<yellowCutoff&&p.picks?.predictionVersion==='yellow_10_4_kado_proxy_v2'&&p.picks.main?.length===10&&p.picks.upset?.length===4;
+  const valid=p=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===mode&&p.deadlineAt===yellowDeadline&&p.morningCapturedAt===row?.capturedAt&&Date.parse(p.savedAt)>=Date.parse(row?.capturedAt)&&Date.parse(p.savedAt)<yellowCutoff&&p.picks?.predictionVersion==='yellow_10_4_kado_follow_v3'&&p.picks.main?.length===10&&p.picks.upset?.length===4;
   if(!valid(snapshot))snapshot=null;
   if(source&&Number.isFinite(yellowCutoff)&&Date.now()<yellowCutoff&&(!snapshot||(!snapshot.recent||source.makulaboApplied===true)&&(!snapshot.before||enriched))){
    const picks=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus===18?18:0,enriched&&validBefore?before.start:null);
@@ -798,7 +798,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
           m.read++;
           let p;try{p=JSON.parse(raw);}catch{m.invalid++;return;}
           const saved=Date.parse(p?.savedAt),deadline=Date.parse(p?.deadlineAt),morning=Date.parse(p?.morningCapturedAt);
-          if(p?.date===date&&String(p.venue)===venue&&String(p.race)===race&&p.mode===Number(mode)&&saved>=morning&&saved<deadline&&p.picks?.predictionVersion==='yellow_10_4_kado_proxy_v2'&&p.picks.main?.length===10&&p.picks.upset?.length===4){
+          if(p?.date===date&&String(p.venue)===venue&&String(p.race)===race&&p.mode===Number(mode)&&saved>=morning&&saved<deadline&&p.picks?.predictionVersion==='yellow_10_4_kado_follow_v3'&&p.picks.main?.length===10&&p.picks.upset?.length===4){
             m.valid++;
             const k=typeof p.before!=='boolean'||typeof p.recent!=='boolean'?'unknown':p.before?(p.recent?'both':'beforeOnly'):(p.recent?'recentOnly':'morning');
             const c=m.conditions[k];c.valid++;
@@ -1331,17 +1331,17 @@ function rankYellowTrifectaCandidates(rows,bonus=0,start=null){
  let kadoCandidate=null,kadoAdded=false;
  if(start?.verified===true&&Array.isArray(sr)&&sr.length===6&&new Set(sr.map(x=>x.boat)).size===6&&new Set(sr.map(x=>x.course)).size===6&&sr.every(x=>scores.has(x.boat)&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6)){
   const kado=sr.find(x=>x.course===4).boat;
-  const strongest=rows.filter(x=>x.boat!==kado).sort((a,b)=>b.score-a.score||a.boat-b.boat)[0];
-  const course=sr.find(x=>x.boat===strongest.boat).course;
-  if(strongest.score>scores.get(kado)&&course===3){
-   const candidate=comb.find(x=>x.boats[0]===strongest.boat&&x.boats[2]===kado);
+  const follower=sr.find(x=>x.course===5).boat;
+  const inner=sr.filter(x=>x.course<4).map(x=>scores.get(x.boat));
+  if(scores.get(kado)>=Math.max(...inner)){
+   const candidate=comb.find(x=>x.boats.indexOf(kado)>=0&&x.boats.indexOf(kado)<2&&x.boats.indexOf(follower)>x.boats.indexOf(kado));
    if(candidate){kadoCandidate=candidate.boats; if(!main.some(x=>x.join('-')===kadoCandidate.join('-'))){main[9]=kadoCandidate;kadoAdded=true;}}
   }
  }
  const used=new Set(main.map(x=>x.join('-')));
  const firstPlaceOrder=[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b);
  const upset=comb.filter(x=>(bonus===18?x.boats[0]!==firstPlaceOrder[0]:x.boats[0]>=4)&&!used.has(x.boats.join('-'))).slice(0,4).map(x=>x.boats);
- return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_proxy_v2',firstPlaceOrder,kadoCandidate,kadoAdded};
+ return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v3',firstPlaceOrder,kadoCandidate,kadoAdded};
 }
 function compactPredictionText(full){
  const t=String(full||'').trim();
@@ -1436,7 +1436,7 @@ async function renderSavedMorningBlue(){
  if(!el)continue;el.style.whiteSpace='pre-wrap';
  const cutoff=Date.parse(data.deadlineAt),closed=Number.isFinite(cutoff)&&Date.now()>=cutoff;
  const snapshot=data.yellowSnapshots?.[i];
- const validSaved=snapshot?.date===dateCode()&&snapshot.venue===Number(venue.value)&&snapshot.race===Number(race.value)&&snapshot.mode===i&&snapshot.deadlineAt===data.deadlineAt&&snapshot.morningCapturedAt===base?.capturedAt&&Date.parse(snapshot.savedAt)>=Date.parse(base?.capturedAt)&&Date.parse(snapshot.savedAt)<cutoff&&snapshot.picks?.predictionVersion==='yellow_10_4_kado_proxy_v2'&&snapshot.picks.main?.length===10&&snapshot.picks.upset?.length===4&&Array.isArray(snapshot.rows)&&snapshot.rows.length===6;
+ const validSaved=snapshot?.date===dateCode()&&snapshot.venue===Number(venue.value)&&snapshot.race===Number(race.value)&&snapshot.mode===i&&snapshot.deadlineAt===data.deadlineAt&&snapshot.morningCapturedAt===base?.capturedAt&&Date.parse(snapshot.savedAt)>=Date.parse(base?.capturedAt)&&Date.parse(snapshot.savedAt)<cutoff&&snapshot.picks?.predictionVersion==='yellow_10_4_kado_follow_v3'&&snapshot.picks.main?.length===10&&snapshot.picks.upset?.length===4&&Array.isArray(snapshot.rows)&&snapshot.rows.length===6;
  if(!validSaved){el.textContent=closed?'締切済／新方式の保存予想なし':'新方式のサーバー保存待ち';continue;}
  const picks=snapshot.picks,displayRows=snapshot.rows,appliedRecent=snapshot.recent===true,appliedBefore=snapshot.before===true;
  try{localStorage.setItem('four-prediction-final:v4:'+key+':'+i,JSON.stringify(snapshot));}catch{}
@@ -4503,17 +4503,17 @@ function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null){
  let kadoCandidate=null,kadoAdded=false;
  if(start?.verified===true&&Array.isArray(sr)&&sr.length===6&&new Set(sr.map(x=>x.boat)).size===6&&new Set(sr.map(x=>x.course)).size===6&&sr.every(x=>scores.has(x.boat)&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6)){
   const kado=sr.find(x=>x.course===4).boat;
-  const strongest=rows.filter(x=>x.boat!==kado).sort((a,b)=>b.score-a.score||a.boat-b.boat)[0];
-  const course=sr.find(x=>x.boat===strongest.boat).course;
-  if(strongest.score>scores.get(kado)&&course===3){
-   const candidate=comb.find(x=>x.boats[0]===strongest.boat&&x.boats[2]===kado);
+  const follower=sr.find(x=>x.course===5).boat;
+  const inner=sr.filter(x=>x.course<4).map(x=>scores.get(x.boat));
+  if(scores.get(kado)>=Math.max(...inner)){
+   const candidate=comb.find(x=>x.boats.indexOf(kado)>=0&&x.boats.indexOf(kado)<2&&x.boats.indexOf(follower)>x.boats.indexOf(kado));
    if(candidate){kadoCandidate=candidate.boats; if(!main.some(x=>x.join('-')===kadoCandidate.join('-'))){main[9]=kadoCandidate;kadoAdded=true;}}
   }
  }
  const used=new Set(main.map(x=>x.join('-')));
  const firstPlaceOrder=[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b);
  const upset=comb.filter(x=>(bonus===18?x.boats[0]!==firstPlaceOrder[0]:x.boats[0]>=4)&&!used.has(x.boats.join('-'))).slice(0,4).map(x=>x.boats);
- return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_proxy_v2',firstPlaceOrder,kadoCandidate,kadoAdded};
+ return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v3',firstPlaceOrder,kadoCandidate,kadoAdded};
 }
 
 function rankTrifectaCandidates(rankedScores, bonus=18) {
