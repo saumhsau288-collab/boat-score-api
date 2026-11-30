@@ -166,13 +166,14 @@ async function persistMorningState(env,key,state){
       if(JSON.stringify(picks)!==JSON.stringify(expected[category]))throw Error('Morning persistence evidence mismatch: '+category);
       counts[category]={saved:picks.length,target:20,shortfall:Math.max(0,20-picks.length)};
     }
-    state.persistenceAudit={version:1,checkedAt:new Date().toISOString(),counts,recordCount:state.records.length,status:Object.values(counts).every(x=>x.shortfall===0)?'complete':'shortfall'};
+    state.persistenceAudit={version:1,checkedAt:new Date().toISOString(),counts,recordCount:state.records.length,collectionFailureCount:Object.keys(state.collectionFailures||{}).length,status:Object.values(counts).every(x=>x.shortfall===0)?'complete':'shortfall'};
   }
   const payload=JSON.stringify(state);
   await env.MORNING_KV.put(key,payload,{expirationTtl:31536000});
   // KV reads may be eventually consistent: report a mismatch without rewriting the archive.
   const readback=await env.MORNING_KV.get(key);
   if(readback!==payload)console.warn('Morning KV readback not yet confirmed',key);
+  else console.log('Morning KV readback confirmed',key,state.records?.length??0);
 }
 async function runScheduledMorning(env,scheduledTime) {
   const date=jstDateFromUtc(new Date(scheduledTime));
@@ -244,9 +245,10 @@ async function runScheduledMorning(env,scheduledTime) {
     state.attempts[venue]=(state.attempts[venue]||0)+1;
     try{
       // Retry only missing races; never mark a venue complete after a partial scan.
-      const completedRaces=new Set(state.records.filter(x=>x.date===date&&x.venue===venue&&x.ready===true).map(x=>x.race));
+      const completedRaces=new Set(state.records.filter(x=>x.venue===venue&&validSavedMorningRecord(x,date)).map(x=>x.race));
       const missingRaces=Array.from({length:12},(_,i)=>i+1).filter(r=>!completedRaces.has(r));
       const rows=await mapOfficialLimited(missingRaces,3,async race=>{
+        try {
         const official=await fetchOfficialRacers(date,venue,race);
         const row=buildMorningRaceInputs(date,venue,race,official);
         if(row.ready!==true)return {...row,date,venue,race};
@@ -258,6 +260,7 @@ async function runScheduledMorning(env,scheduledTime) {
         const averageMorning={...rankTrifectaCandidates(row.rankedScores),rankedScores:row.rankedScores,predictedOrder,method:row.method,capturedAt};
         const localMorning=row.localMorning?.ready?{...row.localMorning,capturedAt}:null;
         return {...row,averageMorning,localMorning,capturedAt,predictedOrder,evidenceVersion:2,raceCard:{racers:official.racers,statsByBoat:official.statsByBoat},courseStats:matchOfficialCourseStats(officialCourseData,date,official,null)};
+        } catch(e) { return {date,venue,race,ready:false,reason:'race_fetch_or_build_failed:'+String(e?.message||e).slice(0,160)}; }
       });
       const existing=new Set(state.records.map(x=>x.date+':'+x.venue+':'+x.race));
       const incoming=rows.filter(x=>validSavedMorningRecord(x,date));
@@ -269,6 +272,7 @@ async function runScheduledMorning(env,scheduledTime) {
       }
       const conflicts=conflictingDeadlines([...state.records,...incoming]);
       for(const row of incoming.filter(x=>conflicts.has(x.venue+':'+x.race))){
+        state.collectionFailures[venue+':'+row.race]={reason:'deadline_order_conflict',attempt:state.attempts[venue],at:new Date().toISOString()};
         const id=row.date+':'+row.venue+':'+row.race;
         if(!invalidKeys.has(id)){state.invalidMorningRecords.push({...row,quarantineReason:'deadline_order_conflict'});invalidKeys.add(id);}
       }
