@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   yellow-three-day-audit:
-    if: ${{ inputs.yellow_audit_only }}
+    if: ${{ !inputs.research_only && !inputs.course_data_only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
