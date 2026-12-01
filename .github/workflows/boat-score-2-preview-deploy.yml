@@ -54,12 +54,23 @@ jobs:
       - name: Daily point-count comparison
         run: |
           node --input-type=module <<'NODE'
+          const groups=new Map();
           for(const date of ['20261129','20261130','20261201']){
             const r=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/yellow-daily-summary?date='+date,{signal:AbortSignal.timeout(60000)});
             if(!r.ok)throw Error(date+' HTTP '+r.status);
             const d=await r.json();if(d.date!==date||d.status!=='ok')throw Error('Invalid summary '+date);
-            console.log(JSON.stringify({date,modes:d.modes.map(m=>({mode:m.mode,matched:m.matched,mainHits:m.mainHits,upsetHits:m.upsetHits,eitherHits:m.eitherHits,mainPointComparison:m.mainPointComparison}))}));
+            console.log(JSON.stringify({date,modes:d.modes.map(m=>({mode:m.mode,matched:m.matched,mainHits:m.mainHits,upsetHits:m.upsetHits,eitherHits:m.eitherHits,mainPointComparison:m.mainPointComparison,comparisonB:m.comparisonB,comparisonF:m.comparisonF}))}));
+            for(const m of d.modes){
+              if(!m.confidenceGroups)throw Error('Confidence groups missing');
+              for(const [key,g] of Object.entries(m.confidenceGroups)){
+                const ns=[3,4,6,8,10],hits=ns.map(n=>g.pointHits?.[n]);
+                if(!Number.isInteger(g.matched)||g.matched<0||hits.some((h,i)=>!Number.isInteger(h)||h<0||h>g.matched||(i>0&&h<hits[i-1])))throw Error('Invalid nested counts '+key);
+                const id=m.mode+'|'+key,q=groups.get(id)||{matched:0,hits:[0,0,0,0,0]};
+                q.matched+=g.matched;hits.forEach((h,i)=>q.hits[i]+=h);groups.set(id,q);
+              }
+            }
           }
+          console.log('YELLOW_POINT_COHORTS '+JSON.stringify([...groups].map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?100*h/q.matched:null)}))));
           NODE
   deploy-preview:
     if: ${{ !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
