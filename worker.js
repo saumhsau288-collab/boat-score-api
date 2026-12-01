@@ -150,7 +150,7 @@ function buildMorningNewPrediction(row,capturedAt){
  if(!model)return null;
  const formation={verified:true,assumedCourse:true,rows:[1,2,3,4,5,6].map(boat=>({boat,course:boat,startStyle:null,startStyleVerified:false}))};
  const picks=rankServerYellowTrifectaCandidates(model.rankedScores,model.firstPlaceBonus,formation);
- return picks.ready?{...picks,capturedAt,rankedScores:model.rankedScores,predictedOrder:model.rankedScores.map(x=>x.boat),method:'morning_new_local_10_4_v1',localFallback:model.localFallback,formationProvisional:true,before:false,recent:false}:null;
+ return picks.ready?{...picks,capturedAt,rankedScores:model.rankedScores,predictedOrder:model.rankedScores.map(x=>x.boat),method:'morning_new_local_10_4_v1',localFallback:model.localFallback,nationalFallbackBoats:model.nationalFallbackBoats,formationProvisional:true,before:false,recent:false}:null;
 }
 function validMorningNewPrediction(row){
  const p=row?.morningNew;
@@ -715,11 +715,14 @@ function yellowModels(base,evidence,formation=null){
  if(!base||!yellowScoresValid(base.rankedScores))return [];
  const avg=yellowScoresValid(base.averageMorning?.rankedScores)?base.averageMorning:{...rankTrifectaCandidates(base.rankedScores),rankedScores:base.rankedScores};
  let local=yellowScoresValid(base.localMorning?.rankedScores)?base.localMorning:null,localFallback=false;
+ const statsFallback=(base.raceCard?.statsByBoat||[]).filter(x=>x.local?.winRate==null||String(x.local.winRate).trim()===''||!Number.isFinite(Number(x.local.winRate))||Number(x.local.winRate)<=0||Number(x.local.winRate)>10).map(x=>x.boat);
+ let nationalFallbackBoats=[...new Set([...(base.nationalFallbackBoats||[]),...(local?.nationalFallbackBoats||[]),...statsFallback])].sort((a,b)=>a-b);
  if(!local){
   const validLocal=v=>v!=null&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=10;
-  const stats=(base.raceCard?.statsByBoat||[]).map(x=>({...x,local:{...x.local,winRate:validLocal(x.local?.winRate)?x.local.winRate:x.nationwide?.winRate}}));
+  const stats=base.raceCard?.statsByBoat||[];
   const derived=buildMorningRaceInputs(base.date,base.venue,base.race,{verified:true,statsVerified:true,statsByBoat:stats,deadlineAt:base.deadlineAt});
   local=yellowScoresValid(derived.localMorning?.rankedScores)?derived.localMorning:avg;localFallback=true;
+  nationalFallbackBoats=[...new Set([...nationalFallbackBoats,...(derived.nationalFallbackBoats||[])])].sort((a,b)=>a-b);
  }
  const b=evidence.before,recent=evidence.recent?.rows||[],byBoat=new Map(recent.map(x=>[x.boat,x]));
  return [avg,local].map((p,i)=>{
@@ -727,7 +730,7 @@ function yellowModels(base,evidence,formation=null){
   const scoringStart=yellowManualStartForScoring(formation,b?.start);
   const st=yellowStartValid(scoringStart)?applyVerifiedStartAdjustment(ex.rankedScores,scoringStart,base.raceCard?.statsByBoat||[]):{applied:false,rankedScores:ex.rankedScores};
   const rankedScores=st.rankedScores.map(x=>({...x,score:x.score+(byBoat.has(x.boat)?Math.round(byBoat.get(x.boat).counts[0]/byBoat.get(x.boat).runs*1000)/100:0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat);
-  return {rankedScores,firstPlaceBonus:p.firstPlaceBonus===18?18:0,before:ex.applied||st.applied||yellowStartValid(b?.start),beforeComplete:ex.applied&&b?.exhibition?.verified===true&&!(ex.excludedBoats||[]).length&&st.applied&&!(st.excludedBoats||[]).length&&yellowStartValid(b?.start)&&b?.weather?.verified===true,exhibitionApplied:ex.applied,startApplied:st.applied,weatherAvailable:b?.weather?.verified===true,recent:recent.length>0,recentCount:recent.length,localFallback:i===1&&localFallback};
+  return {rankedScores,firstPlaceBonus:p.firstPlaceBonus===18?18:0,before:ex.applied||st.applied||yellowStartValid(b?.start),beforeComplete:ex.applied&&b?.exhibition?.verified===true&&!(ex.excludedBoats||[]).length&&st.applied&&!(st.excludedBoats||[]).length&&yellowStartValid(b?.start)&&b?.weather?.verified===true,exhibitionApplied:ex.applied,startApplied:st.applied,weatherAvailable:b?.weather?.verified===true,recent:recent.length>0,recentCount:recent.length,localFallback:localFallback&&i===1||nationalFallbackBoats.length>0,nationalFallbackBoats};
  });
 }
 async function yellowFallbackBase(date,venue,race){
@@ -942,7 +945,7 @@ if(u.pathname==='/api/morning/race-predictions'){
    const old=snapshots[mode],oldCount=old?.recentCount??(old?.recent?6:0);
    if(old&&yellowScoresValid(old.rows)&&((old.before&&!source.before)||oldCount>source.recentCount||(old.beforeComplete&&!source.beforeComplete)))source={...source,rankedScores:old.rows,before:old.before===true,recent:old.recent===true,recentCount:oldCount,beforeComplete:false,legacyScoreRetained:true};
    const picks=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation);
-   const flags={beforeComplete:source.beforeComplete===true,exhibitionApplied:source.exhibitionApplied===true,startApplied:source.startApplied===true,weatherAvailable:source.weatherAvailable===true,recentCount:source.recentCount,localFallback:source.localFallback===true,legacyScoreRetained:source.legacyScoreRetained===true};
+   const flags={beforeComplete:source.beforeComplete===true,exhibitionApplied:source.exhibitionApplied===true,startApplied:source.startApplied===true,weatherAvailable:source.weatherAvailable===true,recentCount:source.recentCount,localFallback:source.localFallback===true,nationalFallbackBoats:source.nationalFallbackBoats||[],legacyScoreRetained:source.legacyScoreRetained===true};
    const signature=JSON.stringify({rows:source.rankedScores,bonus:source.firstPlaceBonus,before:source.before,recent:source.recent,flags,startInfo,manualRevision:manual?.revision??null});
    return picks.ready?{date,venue,race,mode,deadlineAt:yellowDeadline,morningCapturedAt:yellowRow.capturedAt,savedAt,picks,rows:source.rankedScores,before:source.before===true,recent:source.recent===true,...flags,startInfo,signature,baseSource:yellowRow.baseSource||'morning_saved',manualRevision:manual?.revision??null,manualInput:manual?{boats:manual.boats,styles:manual.styles,savedAt:manual.savedAt}:null}:null;
   });
@@ -1381,7 +1384,7 @@ if (u.pathname === '/api/official/source-diagnostics') {
   }
   return reply(request,{date,venue,race,checks,verified:false,note:'Connectivity diagnostics only. HTTP 200 does not verify six racers.'});
 }
-if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-morning-hit-v20',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
+if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-local-fallback-v21',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
 
 if (u.pathname === '/' || u.pathname === '/index.html') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
@@ -1761,7 +1764,7 @@ async function renderSavedMorningBlue(){
  const styleComplete=snapshot.startInfo?.styleComplete??['verified','no_kado'].includes(picks.kadoStatus);
  const complete=beforeComplete&&recentCount===6&&styleComplete&&!snapshot.localFallback&&!provisional&&data.yellowSaveStatuses?.[i]!=='save_failed';
  el.style.color=complete?'#ffffff':'#facc15';
- el.textContent=(closed?'締切済／':'')+(provisional?'未保存の暫定予想／':'')+(beforeComplete?'直前情報取得済み':appliedBefore?'直前情報一部反映':'直前情報未取得・基礎予想')+'／まくらぼ '+recentCount+'/6艇'+(snapshot.baseSource==='official_fallback'?'／公式出走表から基礎評価':'')+(snapshot.localFallback?'／当地不足・全国等で代用':'')+(String.fromCharCode(10)+'【本命10点】'+String.fromCharCode(10))+picks.main.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'【穴4点】'+String.fromCharCode(10))+picks.upset.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'予想順位：')+displayRows.map(x=>x.boat).join('-')+(picks.firstPlaceBonus===18&&Array.isArray(picks.firstPlaceOrder)?String.fromCharCode(10)+'1着評価順位（1号艇＋18）：'+picks.firstPlaceOrder.join('-'):'');
+ el.textContent=(closed?'締切済／':'')+(provisional?'未保存の暫定予想／':'')+(beforeComplete?'直前情報取得済み':appliedBefore?'直前情報一部反映':'直前情報未取得・基礎予想')+'／まくらぼ '+recentCount+'/6艇'+(snapshot.baseSource==='official_fallback'?'／公式出走表から基礎評価':'')+(snapshot.localFallback?'／当地不足・全国等で代用'+(snapshot.nationalFallbackBoats?.length?'（'+snapshot.nationalFallbackBoats.join('・')+'号艇）':''):'')+(String.fromCharCode(10)+'【本命10点】'+String.fromCharCode(10))+picks.main.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'【穴4点】'+String.fromCharCode(10))+picks.upset.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'予想順位：')+displayRows.map(x=>x.boat).join('-')+(picks.firstPlaceBonus===18&&Array.isArray(picks.firstPlaceOrder)?String.fromCharCode(10)+'1着評価順位（1号艇＋18）：'+picks.firstPlaceOrder.join('-'):'');
  if(snapshot.startInfo){const si=snapshot.startInfo;el.textContent+=String.fromCharCode(10)+(si.source==='manual'?'手動進入':si.source==='official'?'公式展示進入':'進入未確認・枠順仮定')+'：'+si.boats.join('-')+' ／ S/D '+si.styles.map(x=>x||'?').join('');}
  else if(snapshot.manualInput)el.textContent+=String.fromCharCode(10)+'手動進入：'+snapshot.manualInput.boats.join('-')+' ／ S/D '+snapshot.manualInput.styles.map(x=>x||'?').join('');
  if(snapshot.exhibitionApplied!==undefined)el.textContent+=String.fromCharCode(10)+'展示タイム '+(snapshot.exhibitionApplied?'反映':'未反映')+' ／ 展示ST '+(snapshot.startApplied?'反映':'未反映')+' ／ 風波 '+(snapshot.weatherAvailable?'取得済・点数未反映':'未取得');
@@ -4688,16 +4691,19 @@ function buildMorningRaceInputs(date,venue,race,official) {
   const localVerified=scoreRows.every(x=>Number.isFinite(x.local)&&x.local>=0&&x.local<=10);
   // A verified local win rate of 0.00 means use the national rate as fallback,
   // never penalize the racer by averaging against a zero sample.
-  const averageWinRates=new Map(scoreRows.map(x=>[x.boat,localVerified?(x.win+(x.local===0?x.win:x.local))/2:x.win]));
+  const localUsable=x=>Number.isFinite(x.local)&&x.local>0&&x.local<=10;
+  const nationalFallbackBoats=scoreRows.filter(x=>!localUsable(x)).map(x=>x.boat);
+  const effectiveLocal=x=>localUsable(x)?x.local:x.win;
+  const averageWinRates=new Map(scoreRows.map(x=>[x.boat,(x.win+effectiveLocal(x))/2]));
   const averageRanks=new Map(scoreRows.slice().sort((a,b)=>averageWinRates.get(b.boat)-averageWinRates.get(a.boat)||a.boat-b.boat).map((x,i)=>[x.boat,6-i]));
   const placesVerified=scoreRows.every(x=>Number.isFinite(x.top2)&&x.top2>=0&&x.top2<=100&&Number.isFinite(x.top3)&&x.top3>=x.top2&&x.top3<=100);
   const top2Ranks=placesVerified?ranks('top2'):null,top3Ranks=placesVerified?ranks('top3'):null;
-  const localRanks=localVerified?new Map(scoreRows.slice().sort((a,b)=>(b.local===0?b.win:b.local)-(a.local===0?a.win:a.local)||a.boat-b.boat).map((x,i)=>[x.boat,6-i])):null;
+  const localRanks=new Map(scoreRows.slice().sort((a,b)=>effectiveLocal(b)-effectiveLocal(a)||a.boat-b.boat).map((x,i)=>[x.boat,6-i]));
   const localScores=localRanks?scoreRows.map(x=>({boat:x.boat,score:7*localRanks.get(x.boat)+3*motorRanks.get(x.boat)+(placesVerified?(top2Ranks.get(x.boat)+top3Ranks.get(x.boat))/100:0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat):null;
-  const localMorning=localScores?{...rankTrifectaCandidates(localScores),method:'local_winrate70_motor30_unvalidated',rankedScores:localScores,predictedOrder:localScores.map(x=>x.boat),nationalFallbackBoats:scoreRows.filter(x=>x.local===0).map(x=>x.boat)}:null;
+  const localMorning=localScores?{...rankTrifectaCandidates(localScores),method:'local_winrate70_motor30_unvalidated',rankedScores:localScores,predictedOrder:localScores.map(x=>x.boat),nationalFallbackBoats}:null;
   return {ready:true,date,venue,race,officialVerified:true,statsVerified:true,deadlineAt:official.deadlineAt||null,localMorning,
     rankedScores:scoreRows.map(x=>({boat:x.boat,score:(7*averageRanks.get(x.boat)+3*motorRanks.get(x.boat))+(placesVerified?(top2Ranks.get(x.boat)+top3Ranks.get(x.boat))/100:0)})),
-    method:localVerified?'average_national_local_winrate70_motor30_unvalidated':'national_winrate70_motor30_screening_unvalidated',placeRateTieBreakVerified:placesVerified,missingInputs:[...(!localVerified?['local']:[]),...(!placesVerified?['placeRates']:[]),'last50','course','exhibition','start','weather']};
+    method:nationalFallbackBoats.length===6?'national_winrate70_motor30_screening_unvalidated':'average_national_local_winrate70_motor30_unvalidated',nationalFallbackBoats,placeRateTieBreakVerified:placesVerified,missingInputs:[...(!localVerified?['local']:[]),...(!placesVerified?['placeRates']:[]),'last50','course','exhibition','start','weather']};
 }
 
 // Independent screening for boat 1 winning. Scores are relative indices, not probabilities.
