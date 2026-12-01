@@ -1153,7 +1153,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
                 const gapBand=x=>x===null?'unknown':x<=3?'0-3':x<=5?'3-5':'>5';
                 const firstCount=new Set(v.main.slice(0,6).map(x=>x[0])).size;
                 m.pointFeatures??={};
-                for(const feature of ['firstCount:'+firstCount,'gap12:'+gapBand(gap),'gap23:'+gapBand(scores?scores[1]-scores[2]:null),'gap34:'+gapBand(scores?scores[2]-scores[3]:null)]){
+                for(const feature of ['firstCount:'+firstCount,'gap12:'+gapBand(gap),'gap23:'+gapBand(scores?scores[1]-scores[2]:null),'gap34:'+gapBand(scores?scores[2]-scores[3]:null),'joint:firstCount='+firstCount+',gap12='+gapBand(gap)]){
                   const q=m.pointFeatures[method+'|'+version+'|'+k+'|'+feature]??={matched:0,pointHits:{3:0,4:0,6:0,8:0,10:0}};
                   q.matched++;for(const n of [3,4,6,8,10])q.pointHits[n]+=Number(v.main.slice(0,n).some(x=>x.join('-')===actual));
                 }
