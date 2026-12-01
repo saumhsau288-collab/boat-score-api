@@ -1150,6 +1150,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
                 if((method!=='A'&&v.version!==version)||!Array.isArray(v.main)||!Array.isArray(v.upset)||v.main.length!==10||v.upset.length!==4||![...v.main,...v.upset].every(validPick)||new Set([...v.main,...v.upset].map(x=>x.join('-'))).size!==14){if(f)f.invalid++;continue;}
                 const mh=v.main.some(x=>x.join('-')===actual),uh=v.upset.some(x=>x.join('-')===actual);
                 const g=m.confidenceGroups[method+'|'+version+'|'+group]??={matched:0,mainHits:0,upsetHits:0,eitherHits:0};
+                g.pointHits??=Object.fromEntries([3,4,6,8,10].map(n=>[n,0]));for(const n of [3,4,6,8,10])g.pointHits[n]+=Number(v.main.slice(0,n).some(x=>x.join('-')===actual));
                 for(const q of f?[g,f]:[g]){q.matched++;q.mainHits+=Number(mh);q.upsetHits+=Number(uh);q.eitherHits+=Number(mh||uh);}
               }
               for(const n of [6,8,10]){
@@ -1175,7 +1176,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       m.mainRate=rate(m.mainHits);m.upsetRate=rate(m.upsetHits);m.eitherRate=rate(m.eitherHits);
     }
     for(const m of modes){const q=m.comparisonB;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;q.baselineRate=q.matched?100*q.baselineHits/q.matched:null;}
-    for(const m of modes)for(const q of [m.comparisonF,...Object.values(m.confidenceGroups)]){q.mainRate=q.matched?100*q.mainHits/q.matched:null;q.upsetRate=q.matched?100*q.upsetHits/q.matched:null;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;}
+    for(const m of modes)for(const q of [m.comparisonF,...Object.values(m.confidenceGroups)]){q.mainRate=q.matched?100*q.mainHits/q.matched:null;q.upsetRate=q.matched?100*q.upsetHits/q.matched:null;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;if(q.pointHits)q.pointRates=Object.fromEntries(Object.entries(q.pointHits).map(([n,h])=>[n,q.matched?100*h/q.matched:null]));}
     return reply(request,{status:'ok',date,modes,unknownKeys,officialResults,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'});
   }catch{return reply(request,{error:'Storage read failed'},503);}
 }
