@@ -1150,6 +1150,13 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
                 if((method!=='A'&&v.version!==version)||!Array.isArray(v.main)||!Array.isArray(v.upset)||v.main.length!==10||v.upset.length!==4||![...v.main,...v.upset].every(validPick)||new Set([...v.main,...v.upset].map(x=>x.join('-'))).size!==14){if(f)f.invalid++;continue;}
                 const mh=v.main.some(x=>x.join('-')===actual),uh=v.upset.some(x=>x.join('-')===actual);
                 const g=m.confidenceGroups[method+'|'+version+'|'+group]??={matched:0,mainHits:0,upsetHits:0,eitherHits:0};
+                const gapBand=x=>x===null?'unknown':x<=3?'0-3':x<=5?'3-5':'>5';
+                const firstCount=new Set(v.main.slice(0,6).map(x=>x[0])).size;
+                m.pointFeatures??={};
+                for(const feature of ['firstCount:'+firstCount,'gap12:'+gapBand(gap),'gap23:'+gapBand(scores?scores[1]-scores[2]:null),'gap34:'+gapBand(scores?scores[2]-scores[3]:null)]){
+                  const q=m.pointFeatures[method+'|'+version+'|'+k+'|'+feature]??={matched:0,pointHits:{3:0,4:0,6:0,8:0,10:0}};
+                  q.matched++;for(const n of [3,4,6,8,10])q.pointHits[n]+=Number(v.main.slice(0,n).some(x=>x.join('-')===actual));
+                }
                 g.pointHits??=Object.fromEntries([3,4,6,8,10].map(n=>[n,0]));for(const n of [3,4,6,8,10])g.pointHits[n]+=Number(v.main.slice(0,n).some(x=>x.join('-')===actual));
                 for(const q of f?[g,f]:[g]){q.matched++;q.mainHits+=Number(mh);q.upsetHits+=Number(uh);q.eitherHits+=Number(mh||uh);}
               }
