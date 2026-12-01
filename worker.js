@@ -990,8 +990,17 @@ if(u.pathname==='/api/morning/race-predictions'){
   if(date===jstDateFromUtc(new Date())&&(!yellowEvidence.before?.exhibition?.verified||!yellowStartValid(yellowEvidence.before?.start)||!yellowEvidence.before?.weather?.verified)){
    try{
     const url=new URL('https://www.boatrace.jp/owpc/pc/race/beforeinfo');url.search=new URLSearchParams({hd:date,jcd:String(venue).padStart(2,'0'),rno:String(race)}).toString();
-    const response=await fetch(url.toString(),{headers:{Accept:'text/html'},signal:AbortSignal.timeout(6000)});
-    if(response.ok){const html=await response.text();const capturedAt=new Date().toISOString();if(html.length<=1000000&&Date.parse(capturedAt)<yellowCutoff){
+    let html=null;
+    for(const timeoutMs of [10000,15000]){
+     if(Date.now()+1000>=yellowCutoff)break;
+     try{
+      const response=await fetch(url.toString(),{headers:{Accept:'text/html'},signal:AbortSignal.timeout(Math.min(timeoutMs,yellowCutoff-Date.now()))});
+      if(response.ok){html=await response.text();break;}
+      if(![408,429,500,502,503,504].includes(response.status))break;
+      if(response.status===429)break;
+     }catch(error){if(!['TimeoutError','AbortError','TypeError'].includes(error?.name))break;}
+    }
+    if(html!==null){const capturedAt=new Date().toISOString();if(html.length<=1000000&&Date.parse(capturedAt)<yellowCutoff){
      const live={kind:'before',capturedAt,deadlineAt:yellowDeadline,exhibition:extractOfficialExhibition(html),start:extractOfficialStartExhibition(html),weather:extractOfficialWeather(html)};
      yellowEvidence=yellowCollectEvidence(yellowRow,yellowDeadline,yellowEvidence,null,null,[live],evidence,null);
     }}
