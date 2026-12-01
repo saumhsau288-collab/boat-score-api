@@ -951,7 +951,7 @@ if(u.pathname==='/api/research/white-yellow-paired'){
  const date=u.searchParams.get('date')||'';
  if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
  const totals=()=>({matched:0,mainHits:0,upsetHits:0,eitherHits:0});
- const report={date,left:totals(),right:totals(),bothHit:0,leftOnly:0,rightOnly:0,bothMiss:0,missingLeft:0,missingRight:0,missingResult:0,invalid:0,versions:{},details:[]};
+ const report={date,left:totals(),right:totals(),bothHit:0,leftOnly:0,rightOnly:0,bothMiss:0,missingLeft:0,missingRight:0,missingResult:0,invalid:0,versions:{},leftMethods:{},details:[]};
  const validPicks=(p,a,b)=>p?.main?.length===a&&p?.upset?.length===b&&[...p.main,...p.upset].every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===a+b;
  const assess=(p,actual,t)=>{const main=p.main.some(x=>x.join('-')===actual),upset=p.upset.some(x=>x.join('-')===actual);t.matched++;t.mainHits+=Number(main);t.upsetHits+=Number(upset);t.eitherHits+=Number(main||upset);return main||upset;};
  try{
@@ -959,8 +959,8 @@ if(u.pathname==='/api/research/white-yellow-paired'){
   const rows=(morning?.records||[]).filter(x=>validSavedMorningRecord(x,date));
   await mapOfficialLimited(rows,12,async row=>{
    const id=row.venue+':'+row.race,deadline=Date.parse(row.deadlineAt),capture=Date.parse(row.capturedAt);
-   const left=row.averageMorning;
-   if(!validPicks(left,6,6)||Date.parse(left.capturedAt)!==capture){report.missingLeft++;return;}
+   const isNew=validMorningNewPrediction(row),leftMethod=isNew?'morning_new_10_4':'legacy_6_6',left=isNew?row.morningNew:row.averageMorning;
+   if(!validPicks(left,isNew?10:6,isNew?4:6)||Date.parse(left.capturedAt)!==capture){report.missingLeft++;return;}
    const prefix='yellow-final:v2:'+date+':'+id+':';
    const pair=JSON.parse(await env.MORNING_KV.get(prefix+'pair')||'null');
    const right=pair?pair.snapshots?.[1]:JSON.parse(await env.MORNING_KV.get(prefix+'1')||'null');
@@ -973,12 +973,14 @@ if(u.pathname==='/api/research/white-yellow-paired'){
    const version=String(right.picks.predictionVersion||'unknown');
    const v=report.versions[version]||(report.versions[version]={left:totals(),right:totals()});
    assess(left,actual,v.left);assess(right.picks,actual,v.right);
-   report.details.push({venue:row.venue,race:row.race,actual,leftHit:l,rightHit:r,version,savedAt:right.savedAt});
+   const m=report.leftMethods[leftMethod]||(report.leftMethods[leftMethod]={left:totals(),right:totals(),bothHit:0,leftOnly:0,rightOnly:0,bothMiss:0});
+   assess(left,actual,m.left);assess(right.picks,actual,m.right);m[l?(r?'bothHit':'leftOnly'):(r?'rightOnly':'bothMiss')]++;
+   report.details.push({venue:row.venue,race:row.race,actual,leftHit:l,rightHit:r,leftMethod,version,savedAt:right.savedAt});
   });
   const rates=t=>{for(const k of ['main','upset','either'])t[k+'Rate']=t.matched?Math.round(t[k+'Hits']*10000/t.matched)/100:null;};
-  rates(report.left);rates(report.right);for(const v of Object.values(report.versions)){rates(v.left);rates(v.right);}
+  rates(report.left);rates(report.right);for(const v of [...Object.values(report.versions),...Object.values(report.leftMethods)]){rates(v.left);rates(v.right);}
   report.details.sort((a,b)=>a.venue-b.venue||a.race-b.race);
-  return reply(request,{...report,status:'ok',morningRecords:rows.length,note:'Paired original predeadline saved tickets; no retrospective regeneration. Verified six-boat finish only; refund and accident flags not independently available.'});
+  return reply(request,{...report,status:'ok',morningRecords:rows.length,note:'Paired original predeadline saved tickets; leftMethods separates old 6+6 and new 10+4; overall totals may mix methods. No retrospective regeneration. Verified six-boat finish only; refund and accident flags not independently available.'});
  }catch(e){return reply(request,{error:'Storage read failed'},503);}
 }
 if (u.pathname === '/api/research/yellow-daily-summary') {
@@ -1233,7 +1235,7 @@ if (u.pathname === '/api/morning/snapshot') {
     const row=matches.length===1?matches[0]:null;
     const missing=['date','capturedAt','deadlineAt','predictedOrder','rankedScores'].filter(k=>pick[k]==null);
     const rankingSource=row?morningRankingSource(row,pick.rankingMethod):null;const mismatch=row?['date','capturedAt','deadlineAt','predictedOrder','rankedScores'].filter(k=>pick[k]!=null&&JSON.stringify(pick[k])!==JSON.stringify(k==='rankedScores'?rankingSource?.rankedScores?.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score})):k==='predictedOrder'?rankingSource?.predictedOrder:row[k])):[];
-    return {date,venue:pick.venue,race:pick.race,category:pick.category??null,identityMatched:!!row,matchingRows:matches.length,missing,mismatch,originalRowVerified:!!row&&evidenceValid(row),originalTicketsPresent:!!row&&row.averageMorning?.ready===true&&row.averageMorning.capturedAt===row.capturedAt,linkedOriginal:row&&evidenceValid(row)?{capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,predictedOrder:row.predictedOrder,rankedScores:row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score})),averageMorning:row.averageMorning??null,localMorning:row.localMorning??null,linkType:'identity_only_not_category_evidence'}:null,categoryVerified:!!row&&validCandidate(pick)&&mismatch.length===0};
+    return {date,venue:pick.venue,race:pick.race,category:pick.category??null,rankingMethod:pick.rankingMethod??'legacy',identityMatched:!!row,matchingRows:matches.length,missing,mismatch,originalRowVerified:!!row&&evidenceValid(row),originalTicketsPresent:!!row&&row.averageMorning?.ready===true&&row.averageMorning.capturedAt===row.capturedAt,linkedOriginal:row&&evidenceValid(row)&&rankingSource?{capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,predictedOrder:rankingSource.predictedOrder,rankedScores:rankingSource.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score})),averageMorning:row.averageMorning??null,localMorning:row.localMorning??null,morningNew:validMorningNewPrediction(row)?row.morningNew:null,linkType:'identity_only_not_category_evidence'}:null,categoryVerified:!!row&&validCandidate(pick)&&mismatch.length===0};
   });
   let resultArchive=null;try{resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');}catch{}
   const displayDeadlines={};
@@ -1361,7 +1363,7 @@ if (u.pathname === '/api/official/source-diagnostics') {
   }
   return reply(request,{date,venue,race,checks,verified:false,note:'Connectivity diagnostics only. HTTP 200 does not verify six racers.'});
 }
-if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-morning-ranking-v17',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
+if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-morning-audit-v18',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
 
 if (u.pathname === '/' || u.pathname === '/index.html') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
@@ -1390,7 +1392,7 @@ resetButton.onclick=()=>{if(!locked&&!busy){dirty=true;reset();}};for(const id o
 <tr><td>評価6位・5号艇</td><td>1着</td><td>0/22</td></tr></tbody></table>
 <p style="font-size:12px;margin:10px 0 0"><strong>研究用・自動除外なし。</strong> 事前に保存した予想による的中率ではありません。検証日は1日で、将来の入着を保証しません。実際の買い目や12方式の点数は変更しません。</p>
 </section>
-<section><details><summary>開発用：朝8時の全国事前評価・保存結果</summary><h2>朝8時の全国事前評価</h2><p>当日開催場の公式日程を先に確認します。予想・ランキングはデータ確認が完了するまで表示しません。</p><button id="morningSaved">朝8時のサーバー保存結果</button><details><summary>朝8時の手動確認・再集計（開発用）</summary><button id="morningCheck">選択日の開催場を確認</button><button id="morningVenue">選択場の12Rを事前評価</button><button id="morningNational">全国の開催候補を集計</button></details><p id="morningStatus" role="status">未確認</p><pre id="morningOutput"></pre><small>本命20R・穴20R・大荒れ20R・1号艇1着期待度20R／本命6点・穴6点は公式6艇と基礎成績が確認できた場合のみ暫定表示します。展示・ST・進入・風・直近50走は予想点数に未反映です。</small></details></section>
+<section><details><summary>開発用：朝8時の全国事前評価・保存結果</summary><h2>朝8時の全国事前評価</h2><p>当日開催場の公式日程を先に確認します。予想・ランキングはデータ確認が完了するまで表示しません。</p><button id="morningSaved">朝8時のサーバー保存結果</button><details><summary>朝8時の手動確認・再集計（開発用）</summary><button id="morningCheck">選択日の開催場を確認</button><button id="morningVenue">選択場の12Rを事前評価</button><button id="morningNational">全国の開催候補を集計</button></details><p id="morningStatus" role="status">未確認</p><pre id="morningOutput"></pre><small>本命20R・穴20R・大荒れ20R・1号艇1着期待度20R／朝の新方式は本命10点・穴4点、過去の保存分は旧方式6点・6点。朝は展示・ST・S/D・風・直近50走を使用しない暫定予想です。</small></details></section>
 </details></main><script>
 // Switch existing DOM panels without resetting selection, data, or issuing requests.
 (function(){const tabs=document.getElementById('previewTabs');const buttons=Array.from(tabs.querySelectorAll('button[data-panel]'));tabs.addEventListener('click',event=>{const target=event.target.closest('button[data-panel]');if(!target||!buttons.includes(target))return;for(const button of buttons){const active=button===target;button.setAttribute('aria-pressed',String(active));button.style.background=active?'#1768a6':'#354760';document.getElementById(button.dataset.panel).hidden=!active;}if(target.dataset.panel==='researchPanel')document.getElementById('researchPanel').open=true;});})();
@@ -1739,7 +1741,7 @@ async function renderSavedMorningBlue(){
  if(!provisional)try{localStorage.setItem('four-prediction-final:v4:'+key+':'+i,JSON.stringify(snapshot));}catch{}
  const recentCount=snapshot.recentCount??(appliedRecent?6:0),beforeComplete=snapshot.beforeComplete??appliedBefore;
  const styleComplete=snapshot.startInfo?.styleComplete??['verified','no_kado'].includes(picks.kadoStatus);
- const complete=beforeComplete&&recentCount===6&&styleComplete&&!snapshot.localFallback&&!provisional;
+ const complete=beforeComplete&&recentCount===6&&styleComplete&&!snapshot.localFallback&&!provisional&&data.yellowSaveStatuses?.[i]!=='save_failed';
  el.style.color=complete?'#ffffff':'#facc15';
  el.textContent=(closed?'締切済／':'')+(provisional?'未保存の暫定予想／':'')+(beforeComplete?'直前情報取得済み':appliedBefore?'直前情報一部反映':'直前情報未取得・基礎予想')+'／まくらぼ '+recentCount+'/6艇'+(snapshot.baseSource==='official_fallback'?'／公式出走表から基礎評価':'')+(snapshot.localFallback?'／当地不足・全国等で代用':'')+(String.fromCharCode(10)+'【本命10点】'+String.fromCharCode(10))+picks.main.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'【穴4点】'+String.fromCharCode(10))+picks.upset.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'予想順位：')+displayRows.map(x=>x.boat).join('-')+(picks.firstPlaceBonus===18&&Array.isArray(picks.firstPlaceOrder)?String.fromCharCode(10)+'1着評価順位（1号艇＋18）：'+picks.firstPlaceOrder.join('-'):'');
  if(snapshot.startInfo){const si=snapshot.startInfo;el.textContent+=String.fromCharCode(10)+(si.source==='manual'?'手動進入':si.source==='official'?'公式展示進入':'進入未確認・枠順仮定')+'：'+si.boats.join('-')+' ／ S/D '+si.styles.map(x=>x||'?').join('');}
