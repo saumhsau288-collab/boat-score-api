@@ -1,0 +1,36 @@
+name: Boat Score 2 yellow three-day audit (read-only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit-yellow-three-days:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout isolated development branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix-boat-score-2-syntax-20261115
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Three-day verified saved prediction summary
+        run: node scripts/yellow-multiday-audit.mjs 20261129 20261130 20261201
+      - name: Daily main 6, 8, 10 plus upset 4 comparisons
+        run: |
+          node --input-type=module <<'NODE'
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          for(const date of ['20261129','20261130','20261201']){
+            const response=await fetch(base+'/api/research/yellow-daily-summary?date='+date,{signal:AbortSignal.timeout(60000)});
+            if(!response.ok)throw Error(date+' HTTP '+response.status);
+            const day=await response.json();
+            if(day.date!==date||day.status!=='ok'||!Array.isArray(day.modes))throw Error('Invalid summary '+date);
+            console.log('YELLOW_DAILY_POINTS '+JSON.stringify({date,modes:day.modes.map(m=>({mode:m.mode,matched:m.matched,mainHits:m.mainHits,upsetHits:m.upsetHits,eitherHits:m.eitherHits,mainPointComparison:m.mainPointComparison}))}));
+          }
+          NODE
