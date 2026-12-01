@@ -339,7 +339,7 @@ jobs:
           const fixture={diagnostic:true,manualEntry:{revision,boats:[1,3,2,4,5,6],styles:['S','S','D','D','D','D']},yellowSnapshots:[0,1].map(mode=>({mode,manualRevision:revision,picks:{main:picks.slice(0,10),upset:picks.slice(10,14)}}))};
           try{
             const before=await call('GET');assert.equal(before.status,404,'Diagnostic key must not exist');
-            const write=await call('PUT',JSON.stringify(fixture));assert.ok(write.ok,'Preview KV write HTTP '+write.status);
+            const write=await call('PUT',JSON.stringify(fixture));if(!write.ok){const detail=(await write.text()).slice(0,350);console.error('::warning::Preview KV diagnostic write rejected: HTTP '+write.status+' '+detail);throw Error('Preview KV diagnostic write failed with HTTP '+write.status);}
             let restored=null;
             for(let i=0;i<36;i++){const r=await call('GET');console.log('KV readback attempt '+(i+1)+' HTTP '+r.status);if(r.ok){restored=await r.json();break;}assert.equal(r.status,404);if(i<35)await new Promise(r=>setTimeout(r,5000));}
             assert.deepEqual(restored,fixture,'Real KV readback mismatch');
@@ -350,6 +350,7 @@ jobs:
           }
           NODE
       - name: Verify yellow API handler with real isolated KV
+        if: ${{ steps.kv_persistence.outcome == 'success' }}
         id: kv_handler
         continue-on-error: true
         timeout-minutes: 5
@@ -939,7 +940,7 @@ jobs:
       - name: Report unresolved KV verification failures
         if: ${{ always() && (steps.kv_persistence.outcome == 'failure' || steps.kv_handler.outcome == 'failure') }}
         run: |
-          echo '::error::KV verification failed; inspect diagnostic logs. Other checks were allowed to continue.'
+          echo '::error::Preview KV verification did not pass; investigate rate limit before repeating diagnostic writes. Non-KV checks completed independently.'
           exit 1
 
   research-two-days:
