@@ -45,6 +45,8 @@ jobs:
         run: node scripts/morning-rank-audit.mjs 20261129 20261130 20261201
       - name: Morning boat and finishing position audit
         run: node scripts/morning-position-audit.mjs 20261129 20261130 20261201
+      - name: Morning inner outer score audit
+        run: node scripts/morning-inner-outer-audit.mjs 20261129 20261130 20261201
       - name: Morning method chronological comparison
         run: node scripts/morning-method-comparison.mjs
       - name: Observed kado and outer-neighbor archive audit
