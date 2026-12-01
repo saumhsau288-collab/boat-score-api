@@ -133,6 +133,17 @@ function validSavedMorningRecord(row,date){
  const day=t=>new Date(t+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
  return day(c)===date&&day(d)===date&&JSON.stringify(row.predictedOrder)===JSON.stringify(scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat));
 }
+function savedMorningHit(row,p,result,now=Date.now(),isNew=false){
+ if(!row||!p||p.ready!==true||p.capturedAt!==row.capturedAt)return null;
+ const capture=Date.parse(row.capturedAt),deadline=Date.parse(row.deadlineAt);
+ if(!Number.isFinite(capture)||!Number.isFinite(deadline)||capture>=deadline||now<deadline)return null;
+ const order=result?.finishOrder;
+ if(result?.verified!==true||result.date!==row.date||result.venue!==row.venue||result.race!==row.race||!Array.isArray(order)||order.length!==6||new Set(order).size!==6||!order.every(n=>Number.isInteger(n)&&n>=1&&n<=6))return null;
+ const valid=(x,n)=>Array.isArray(x)&&x.length===n&&x.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
+ if(!valid(p.main,isNew?10:6)||!valid(p.upset,isNew?4:6)||new Set([...p.main,...p.upset].map(x=>x.join('-'))).size!==(isNew?14:12))return null;
+ const actual=order.slice(0,3).join('-');
+ return {main:p.main.some(x=>x.join('-')===actual),upset:p.upset.some(x=>x.join('-')===actual),actual,method:isNew?'morning_new_10_4':'legacy_6_6'};
+}
 function buildMorningNewPrediction(row,capturedAt){
  if(!yellowScoresValid(row?.rankedScores)||!Number.isFinite(Date.parse(capturedAt))||!(Date.parse(capturedAt)<Date.parse(row.deadlineAt)))return null;
  const model=yellowModels(row,{before:null,recent:null})[1];
@@ -948,7 +959,9 @@ if(u.pathname==='/api/morning/race-predictions'){
  const actual=resultRow?.verified===true&&resultRow.date===date&&resultRow.venue===venue&&resultRow.race===race&&Array.isArray(resultRow.finishOrder)&&resultRow.finishOrder.length>=3&&new Set(resultRow.finishOrder.slice(0,3)).size===3&&resultRow.finishOrder.slice(0,3).every(n=>Number.isInteger(n)&&n>=1&&n<=6)?resultRow.finishOrder.slice(0,3).join('-'):null;
 
  const yellowSnapshots=snapshots.map((snapshot,i)=>{if(yellowSaveStatuses[i]!=='save_failed')yellowSaveStatuses[i]=snapshot?'saved':'not_saved';const hit=snapshot&&actual&&Date.now()>=yellowCutoff?{main:snapshot.picks.main.some(x=>x.join('-')===actual),upset:snapshot.picks.upset.some(x=>x.join('-')===actual)}:null;return snapshot?{...snapshot,hit}:null;});
- return reply(request,{date,venue,race,localRates,deadlineAt:yellowDeadline,average:row?.averageMorning||null,morningNew:validMorningNewPrediction(row)?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
+ const useNewMorning=validMorningNewPrediction(row);
+ const morningHits=[savedMorningHit(row,useNewMorning?row.morningNew:row?.averageMorning,resultRow,Date.now(),useNewMorning),savedMorningHit(row,row?.localMorning,resultRow)];
+ return reply(request,{date,venue,race,localRates,deadlineAt:yellowDeadline,morningDeadlineAt:row?.deadlineAt??null,morningHits,average:row?.averageMorning||null,morningNew:useNewMorning?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
 }
 if(u.pathname==='/api/research/white-yellow-paired'){
  if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
@@ -1368,7 +1381,7 @@ if (u.pathname === '/api/official/source-diagnostics') {
   }
   return reply(request,{date,venue,race,checks,verified:false,note:'Connectivity diagnostics only. HTTP 200 does not verify six racers.'});
 }
-if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-partial-sd-v19',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
+if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-morning-hit-v20',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
 
 if (u.pathname === '/' || u.pathname === '/index.html') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
@@ -1772,6 +1785,9 @@ async function renderSavedMorningBlue(){
  for(const [i,p] of [data.morningNew||data.average,data.local].entries()){
  const el=targets[i];if(!el)continue;el.style.whiteSpace='pre-wrap';
  el.textContent=p?.ready?'朝の保存予想 '+new Date(p.capturedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+(String.fromCharCode(10)+(i===0&&data.morningNew?'新方式／直前・S/D未取得・角艇暫定':'従来方式（保存当時）')+String.fromCharCode(10)+'【本命'+p.main.length+'点】'+String.fromCharCode(10))+p.main.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'【穴'+p.upset.length+'点】'+String.fromCharCode(10))+p.upset.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'予想順位：')+p.predictedOrder.join('-')+(p.firstPlaceBonus===18&&Array.isArray(p.firstPlaceOrder)?String.fromCharCode(10)+'1着評価順位（1号艇＋18）：'+p.firstPlaceOrder.join('-'):''):'朝の保存予想なし';
+ const hit=data.morningHits?.[i];
+ if(p?.ready&&hit)el.textContent+=String.fromCharCode(10)+(hit.main?'🎯 本命':hit.upset?'🎯 穴':'不的中');
+ else if(p?.ready&&Number.isFinite(Date.parse(data.morningDeadlineAt))&&Date.now()>=Date.parse(data.morningDeadlineAt))el.textContent+=String.fromCharCode(10)+'締切済／結果照合待ち';
  if(i===1&&p?.ready)appendLocalRates(el,p.predictedOrder);
  }
  }catch(e){if(generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value)for(const el of [...targets,...yellow])if(el)el.textContent='選択レースの予想取得失敗／再取得してください';}
