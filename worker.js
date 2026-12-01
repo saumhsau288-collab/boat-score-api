@@ -1104,6 +1104,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   const conditions=['both','beforeOnly','recentOnly','morning','unknown'];
   for(const m of modes)m.conditions=Object.fromEntries(conditions.map(k=>[k,{valid:0,matched:0,unmatched:0,invalidPicks:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0}]));
   for(const m of modes)for(const c of [m,...Object.values(m.conditions)])c.mainPointComparison=Object.fromEntries([6,8,10].map(n=>[n,{hits:0,eitherHits:0}]));
+  for(const m of modes){m.comparisonF={matched:0,mainHits:0,upsetHits:0,eitherHits:0,missing:0,invalid:0};m.confidenceGroups={};}
   let cursor,unknownKeys=0;
   try{
     const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
@@ -1139,7 +1140,18 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
               const actual=order.slice(0,3).join('-');
               const main=p.picks.main.some(x=>x.join('-')===actual),upset=p.picks.upset.some(x=>x.join('-')===actual);
               const q=m.comparisonB,v=p.comparisonB;
-              if(!v)q.missing++;else if(v.version!=='boat_penalty8_v1'||v.main?.length!==10||v.upset?.length!==4||![...v.main,...v.upset].every(validPick)||new Set([...v.main,...v.upset].map(x=>x.join('-'))).size!==14)q.invalid++;else{const bm=v.main.some(x=>x.join('-')===actual),bu=v.upset.some(x=>x.join('-')===actual),bh=bm||bu,ah=main||upset;q.matched++;q.mainHits+=Number(bm);q.upsetHits+=Number(bu);q.eitherHits+=Number(bh);q.baselineHits+=Number(ah);q.bOnly+=Number(bh&&!ah);q.baselineOnly+=Number(ah&&!bh);}
+              if(!v)q.missing++;else if(v.version!=='boat_penalty8_v1'||!Array.isArray(v.main)||!Array.isArray(v.upset)||v.main.length!==10||v.upset.length!==4||![...v.main,...v.upset].every(validPick)||new Set([...v.main,...v.upset].map(x=>x.join('-'))).size!==14)q.invalid++;else{const bm=v.main.some(x=>x.join('-')===actual),bu=v.upset.some(x=>x.join('-')===actual),bh=bm||bu,ah=main||upset;q.matched++;q.mainHits+=Number(bm);q.upsetHits+=Number(bu);q.eitherHits+=Number(bh);q.baselineHits+=Number(ah);q.bOnly+=Number(bh&&!ah);q.baselineOnly+=Number(ah&&!bh);}
+              const scores=Array.isArray(p.rows)&&p.rows.length===6&&p.rows.every(x=>Number.isFinite(x.score))?p.rows.map(x=>x.score).sort((a,b)=>b-a):null;
+              const gap=scores?scores[0]-scores[1]:null;
+              const group=k+'|'+(gap===null?'unknown':gap<=3?'0-3':gap<=5?'3-5':'>5');
+              for(const [method,v,version] of [['A',p.picks,p.picks.predictionVersion],['B',p.comparisonB,'boat_penalty8_v1'],['F',p.comparisonF,'boat_penalty8_rank4_gap3_boost2_v1']]){
+                const f=method==='F'?m.comparisonF:null;
+                if(!v){if(f)f.missing++;continue;}
+                if((method!=='A'&&v.version!==version)||!Array.isArray(v.main)||!Array.isArray(v.upset)||v.main.length!==10||v.upset.length!==4||![...v.main,...v.upset].every(validPick)||new Set([...v.main,...v.upset].map(x=>x.join('-'))).size!==14){if(f)f.invalid++;continue;}
+                const mh=v.main.some(x=>x.join('-')===actual),uh=v.upset.some(x=>x.join('-')===actual);
+                const g=m.confidenceGroups[method+'|'+version+'|'+group]??={matched:0,mainHits:0,upsetHits:0,eitherHits:0};
+                for(const q of f?[g,f]:[g]){q.matched++;q.mainHits+=Number(mh);q.upsetHits+=Number(uh);q.eitherHits+=Number(mh||uh);}
+              }
               for(const n of [6,8,10]){
                 const hit=p.picks.main.slice(0,n).some(x=>x.join('-')===actual);
                 for(const group of [m,c]){const q=group.mainPointComparison[n];if(hit)q.hits++;if(hit||upset)q.eitherHits++;}
@@ -1163,6 +1175,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       m.mainRate=rate(m.mainHits);m.upsetRate=rate(m.upsetHits);m.eitherRate=rate(m.eitherHits);
     }
     for(const m of modes){const q=m.comparisonB;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;q.baselineRate=q.matched?100*q.baselineHits/q.matched:null;}
+    for(const m of modes)for(const q of [m.comparisonF,...Object.values(m.confidenceGroups)]){q.mainRate=q.matched?100*q.mainHits/q.matched:null;q.upsetRate=q.matched?100*q.upsetHits/q.matched:null;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;}
     return reply(request,{status:'ok',date,modes,unknownKeys,officialResults,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'});
   }catch{return reply(request,{error:'Storage read failed'},503);}
 }
