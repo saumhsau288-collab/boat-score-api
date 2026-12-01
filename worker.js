@@ -1099,6 +1099,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
+  for(const m of modes)m.comparisonB={matched:0,mainHits:0,upsetHits:0,eitherHits:0,baselineHits:0,missing:0,invalid:0,bOnly:0,baselineOnly:0};
   const conditions=['both','beforeOnly','recentOnly','morning','unknown'];
   for(const m of modes)m.conditions=Object.fromEntries(conditions.map(k=>[k,{valid:0,matched:0,unmatched:0,invalidPicks:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0}]));
   for(const m of modes)for(const c of [m,...Object.values(m.conditions)])c.mainPointComparison=Object.fromEntries([6,8,10].map(n=>[n,{hits:0,eitherHits:0}]));
@@ -1136,6 +1137,8 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
               m.matched++;c.matched++;
               const actual=order.slice(0,3).join('-');
               const main=p.picks.main.some(x=>x.join('-')===actual),upset=p.picks.upset.some(x=>x.join('-')===actual);
+              const q=m.comparisonB,v=p.comparisonB;
+              if(!v)q.missing++;else if(v.version!=='boat_penalty8_v1'||v.main?.length!==10||v.upset?.length!==4||![...v.main,...v.upset].every(validPick)||new Set([...v.main,...v.upset].map(x=>x.join('-'))).size!==14)q.invalid++;else{const bm=v.main.some(x=>x.join('-')===actual),bu=v.upset.some(x=>x.join('-')===actual),bh=bm||bu,ah=main||upset;q.matched++;q.mainHits+=Number(bm);q.upsetHits+=Number(bu);q.eitherHits+=Number(bh);q.baselineHits+=Number(ah);q.bOnly+=Number(bh&&!ah);q.baselineOnly+=Number(ah&&!bh);}
               for(const n of [6,8,10]){
                 const hit=p.picks.main.slice(0,n).some(x=>x.join('-')===actual);
                 for(const group of [m,c]){const q=group.mainPointComparison[n];if(hit)q.hits++;if(hit||upset)q.eitherHits++;}
@@ -1158,6 +1161,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       for(const q of Object.values(m.mainPointComparison)){q.rate=rate(q.hits);q.eitherRate=rate(q.eitherHits);}
       m.mainRate=rate(m.mainHits);m.upsetRate=rate(m.upsetHits);m.eitherRate=rate(m.eitherHits);
     }
+    for(const m of modes){const q=m.comparisonB;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;q.baselineRate=q.matched?100*q.baselineHits/q.matched:null;}
     return reply(request,{status:'ok',date,modes,unknownKeys,officialResults,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'});
   }catch{return reply(request,{error:'Storage read failed'},503);}
 }
