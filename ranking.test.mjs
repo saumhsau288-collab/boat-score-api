@@ -43,8 +43,14 @@ assert.equal(strength.ready,true);
 assert.ok(strength.rankedScores.find(x=>x.boat===4).score>strength.rankedScores.find(x=>x.boat===1).score,
  'High racer win-rate on boat 4 must outrank low racer win-rate on boat 1');
 result=score(date,12,1,official(Array.from({length:6},(_,i)=>row(i+1,i===0?null:6))));
-assert.equal(result.method,'national_winrate70_motor30_screening_unvalidated');
+assert.equal(result.method,'average_national_local_winrate70_motor30_unvalidated','Partial local evidence retains the average method');
 assert.ok(result.missingInputs.includes('local'));
+assert.deepEqual(Array.from(result.nationalFallbackBoats),[1]);
+assert.deepEqual(Array.from(result.localMorning.nationalFallbackBoats),[1]);
+assert.equal(result.localMorning.ready,true);
+const allLocalMissing=score(date,12,1,official(Array.from({length:6},(_,i)=>row(i+1,null))));
+assert.equal(allLocalMissing.method,'national_winrate70_motor30_screening_unvalidated','Only complete absence of local rates uses nationwide-only method');
+assert.deepEqual(Array.from(allLocalMissing.nationalFallbackBoats),[1,2,3,4,5,6]);
 result=score(date,12,1,official(Array.from({length:6},(_,i)=>({...row(i+1),nationwide:{...row(i+1).nationwide,thirdPlaceRate:i===0?null:51+i}}))));
 assert.equal(result.placeRateTieBreakVerified,false);
 assert.ok(result.missingInputs.includes('placeRates'));
