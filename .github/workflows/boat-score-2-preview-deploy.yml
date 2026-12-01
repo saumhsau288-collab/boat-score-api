@@ -98,15 +98,16 @@ jobs:
           console.log('YELLOW_JOINT_CHRONOLOGICAL '+JSON.stringify(jointValidation));
 
 
-          const venueRows=[...features].filter(([key])=>/\\|venue:\\d+(?:,|$)/.test(key)).map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?Number((100*h/q.matched).toFixed(2)):null),days:Object.keys(q.days).filter(d=>q.days[d].matched>0).length}));
+          const venueRows=[...features].filter(([key])=>/\|venue:\d+(?:,|$)/.test(key)).map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?Number((100*h/q.matched).toFixed(2)):null),days:Object.keys(q.days).filter(d=>q.days[d].matched>0).length}));
+          if(!venueRows.length)throw Error('No historical venue feature rows returned; verify deployed API version');
           const byVenue=new Map();
           for(const v of venueRows){
-            const m=v.key.match(/^(\\d+)\\|([^|]+)\\|([^|]+)\\|([^|]+)\\|venue:(\\d+)$/);if(!m)continue;
+            const m=v.key.match(/^(\d+)\|([^|]+)\|([^|]+)\|([^|]+)\|venue:(\d+)$/);if(!m)continue;
             const id=m[1]+'|'+m[2]+'|'+m[3]+'|'+m[4]+'|'+m[5];
             byVenue.set(id,v);
           }
           for(const v of venueRows.filter(x=>x.key.includes(',firstCount='))){
-            const m=v.key.match(/^(\\d+)\\|([^|]+)\\|([^|]+)\\|([^|]+)\\|venue:(\\d+),firstCount=(\\d+),gap12=(.+)$/);
+            const m=v.key.match(/^(\d+)\|([^|]+)\|([^|]+)\|([^|]+)\|venue:(\d+),firstCount=(\d+),gap12=(.+)$/);
             if(!m)continue;
             const parent=byVenue.get([m[1],m[2],m[3],m[4],m[5]].join('|'));
             if(!parent)throw Error('Venue summary missing '+v.key);
