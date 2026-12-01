@@ -920,6 +920,13 @@ jobs:
               // No live API calls, including GET endpoints that can save predictions.
               await page.route('**/api/**',async route=>{
                 const req=route.request(),u=new URL(req.url());
+                if(u.pathname==='/api/research/yellow-daily-summary'){
+                  const d=u.searchParams.get('date');
+                  assert.ok(['20261130','20261129','20261128'].includes(d));
+                  if(d==='20261128')return route.fulfill({status:503,json:{error:'fixture unavailable'}});
+                  const versions=[['A','yellow_10_4_kado_follow_v9'],['B','boat_penalty8_v1'],['F','boat_penalty8_rank4_gap3_boost2_v1']];
+                  return route.fulfill({json:{date:d,status:'ok',modes:[0,1].map(mode=>({mode,pointFeatures:Object.fromEntries(versions.map(([m,v])=>[m+'|'+v+'|unknown|joint:firstCount=1,gap12=0-3',{matched:20,pointHits:{3:2,4:4,6:6,8:8,10:10}}]))}))}});
+                }
                 if(u.pathname!=='/api/morning/race-predictions')return route.fulfill({json:{status:'fixture',records:[],venues:[]}});
                 if(u.searchParams.get('date')!==date||u.searchParams.get('venue')!=='7'||u.searchParams.get('race')!=='7')return route.fulfill({status:400,json:{error:'fixture race only'}});
                 if(req.method()==='POST'){
@@ -944,6 +951,13 @@ jobs:
                 const output=await page.locator('#'+id).innerText();
                 assert.match(output,/本命10点/);assert.match(output,/穴4点/);assert.match(output,/手動進入：1-3-2-4-5-6/);assert.match(output,/B方式・艇番別1着補正/);assert.match(output,/F方式・B＋4位艇3着補正/);
               }
+              for(const id of ['combinedCompact','localCombinedPrediction']){
+                await page.waitForFunction(id=>document.getElementById(id).textContent.includes('6点 30.0%'),id);
+                const output=await page.locator('#'+id).innerText();
+                for(const method of ['A','B','F'])assert.ok(output.includes(method+'方式：3点 10.0% ／ 4点 20.0% ／ 6点 30.0% ／ 8点 40.0% ／ 10点 50.0%（40R・2日）'));
+                assert.match(output,/本命10点/);assert.match(output,/穴4点/);
+              }
+              console.log('YELLOW_HISTORICAL_UI passed: both panels, A/B/F, exact rates, partial API failure, existing picks retained');
               await page.reload({waitUntil:'domcontentloaded'});await selectRace();
               assert.match(await page.locator('#manualEntryStatus').innerText(),/進入 1-3-2-4-5-6/);
               assert.match(await page.locator('#manualEntrySaveStatus').innerText(),/保存済みの手動設定/);
