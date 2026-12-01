@@ -41,6 +41,8 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/yellow-multiday-audit.mjs 20261129 20261130 20261201
+      - name: Morning rank versus actual finish audit
+        run: node scripts/morning-rank-audit.mjs 20261129 20261130 20261201
       - name: Observed kado and outer-neighbor archive audit
         run: node scripts/observed-kado-audit.mjs 20261129 20261130 20261201
       - name: Daily point-count comparison
