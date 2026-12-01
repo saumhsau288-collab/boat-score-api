@@ -98,6 +98,23 @@ jobs:
           console.log('YELLOW_JOINT_CHRONOLOGICAL '+JSON.stringify(jointValidation));
 
 
+          const venueRows=[...features].filter(([key])=>/\\|venue:\\d+(?:,|$)/.test(key)).map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?Number((100*h/q.matched).toFixed(2)):null),days:Object.keys(q.days).filter(d=>q.days[d].matched>0).length}));
+          const byVenue=new Map();
+          for(const v of venueRows){
+            const m=v.key.match(/^(\\d+)\\|([^|]+)\\|([^|]+)\\|([^|]+)\\|venue:(\\d+)$/);if(!m)continue;
+            const id=m[1]+'|'+m[2]+'|'+m[3]+'|'+m[4]+'|'+m[5];
+            byVenue.set(id,v);
+          }
+          for(const v of venueRows.filter(x=>x.key.includes(',firstCount='))){
+            const m=v.key.match(/^(\\d+)\\|([^|]+)\\|([^|]+)\\|([^|]+)\\|venue:(\\d+),firstCount=(\\d+),gap12=(.+)$/);
+            if(!m)continue;
+            const parent=byVenue.get([m[1],m[2],m[3],m[4],m[5]].join('|'));
+            if(!parent)throw Error('Venue summary missing '+v.key);
+          }
+          const venueSummary=[...byVenue].map(([key,v])=>({...v,key})).sort((a,b)=>a.key.localeCompare(b.key));
+          console.log('YELLOW_VENUE_SUMMARY '+JSON.stringify(venueSummary));
+          console.log('YELLOW_VENUE_CONDITIONAL '+JSON.stringify(venueRows.filter(x=>x.key.includes(',firstCount='))));
+          console.log('YELLOW_VENUE_ANALYSIS '+JSON.stringify({venues:[...new Set(venueSummary.map(x=>Number(x.key.split('|').at(-1))))].sort((a,b)=>a-b),groups:venueSummary.length,conditionalGroups:venueRows.filter(x=>x.key.includes(',firstCount=')).length,largeSamples:venueSummary.filter(x=>x.matched>=30).length}));
           console.log('YELLOW_POINT_FEATURES '+JSON.stringify([...features].map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?100*h/q.matched:null),lostBySix:q.hits[4]-q.hits[2],days:q.days}))));
           const wilson=(h,n)=>{if(!n)return null;const p=h/n,z=1.96;return 100*(p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n);};
           console.log('YELLOW_POINT_VALIDATION '+JSON.stringify([...dailyGroups].map(([key,days])=>{
