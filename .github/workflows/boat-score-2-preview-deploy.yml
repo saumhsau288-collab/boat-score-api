@@ -317,6 +317,8 @@ jobs:
           echo "::error::Preview version endpoint does not match expected Boat Score 2 development build"
           exit 1
       - name: Verify real preview KV persistence using disposable diagnostic key
+        id: kv_persistence
+        continue-on-error: true
         timeout-minutes: 4
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -348,6 +350,8 @@ jobs:
           }
           NODE
       - name: Verify yellow API handler with real isolated KV
+        id: kv_handler
+        continue-on-error: true
         timeout-minutes: 5
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -931,6 +935,12 @@ jobs:
           }
           main().catch(e=>console.log('::warning::Combined exhibition probe unavailable: '+e.name));
           NODE
+
+      - name: Report unresolved KV verification failures
+        if: ${{ always() && (steps.kv_persistence.outcome == 'failure' || steps.kv_handler.outcome == 'failure') }}
+        run: |
+          echo '::error::KV verification failed; inspect diagnostic logs. Other checks were allowed to continue.'
+          exit 1
 
   research-two-days:
     if: ${{ !inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only }}
