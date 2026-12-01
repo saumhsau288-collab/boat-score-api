@@ -54,7 +54,7 @@ jobs:
       - name: Daily point-count comparison
         run: |
           node --input-type=module <<'NODE'
-          const groups=new Map(),dailyGroups=new Map();
+          const groups=new Map(),dailyGroups=new Map(); const features=new Map();
           for(const date of ['20261129','20261130','20261201']){
             const r=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/yellow-daily-summary?date='+date,{signal:AbortSignal.timeout(60000)});
             if(!r.ok)throw Error(date+' HTTP '+r.status);
@@ -62,6 +62,12 @@ jobs:
             console.log(JSON.stringify({date,modes:d.modes.map(m=>({mode:m.mode,matched:m.matched,mainHits:m.mainHits,upsetHits:m.upsetHits,eitherHits:m.eitherHits,mainPointComparison:m.mainPointComparison,comparisonB:m.comparisonB,comparisonF:m.comparisonF}))}));
             for(const m of d.modes){
               if(!m.confidenceGroups)throw Error('Confidence groups missing');
+              for(const [key,g] of Object.entries(m.pointFeatures||{})){
+                const hits=[3,4,6,8,10].map(n=>g.pointHits?.[n]);
+                if(!Number.isInteger(g.matched)||g.matched<0||hits.some((h,i)=>!Number.isInteger(h)||h<0||h>g.matched||(i>0&&h<hits[i-1])))throw Error('Invalid feature counts '+key);
+                const id=m.mode+'|'+key,q=features.get(id)||{matched:0,hits:[0,0,0,0,0],days:{}};
+                q.matched+=g.matched;hits.forEach((h,i)=>q.hits[i]+=h);q.days[date]={matched:g.matched,hits};features.set(id,q);
+              }
               for(const [key,g] of Object.entries(m.confidenceGroups)){
                 const ns=[3,4,6,8,10],hits=ns.map(n=>g.pointHits?.[n]);
                 if(!Number.isInteger(g.matched)||g.matched<0||hits.some((h,i)=>!Number.isInteger(h)||h<0||h>g.matched||(i>0&&h<hits[i-1])))throw Error('Invalid nested counts '+key);
@@ -72,6 +78,8 @@ jobs:
             }
           }
           console.log('YELLOW_POINT_COHORTS '+JSON.stringify([...groups].map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?100*h/q.matched:null)}))));
+          if(!features.size)throw Error('No point feature records returned; verify deployed API and saved data');
+          console.log('YELLOW_POINT_FEATURES '+JSON.stringify([...features].map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?100*h/q.matched:null),lostBySix:q.hits[4]-q.hits[2],days:q.days}))));
           const wilson=(h,n)=>{if(!n)return null;const p=h/n,z=1.96;return 100*(p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n);};
           console.log('YELLOW_POINT_VALIDATION '+JSON.stringify([...dailyGroups].map(([key,days])=>{
             const train=['20261129','20261130'].reduce((q,d)=>{const v=days[d];if(v){q.n+=v.matched;q.h6+=v.hits[2];q.h10+=v.hits[4];}return q;},{n:0,h6:0,h10:0});
