@@ -409,6 +409,57 @@ function summarizeBoatOneOuter(records){
  for(const g of [overall,...Object.values(byVenue)])for(const x of g.courses){x.secondRate=g.sample?x.second/g.sample:null;x.thirdRate=g.sample?x.third/g.sample:null;x.placeRate=g.sample?(x.second+x.third)/g.sample:null;}
  return {overall,byVenue,excluded,courseSource:'verified_predeadline_exhibition_not_actual_race_entry'};
 }
+function summarizeBonusWeatherResearch(date,morning,before,results,now=Date.now()){
+ const make=()=>({matched:0,boatOneWins:0,insideBoatWins:0,outerBoatWins:0,kadoVerified:0,kadoTopThree:0,kadoFollowerTopThree:0,kadoAttackFollower:0});
+ const tally=()=>({matched:0,mainHits:0,upsetHits:0,eitherHits:0,firstRankHits:0});
+ const report={date,bonus:{without:tally(),with18:tally(),bothHit:0,withoutOnly:0,with18Only:0,bothMiss:0,missingResult:0,excluded:0,unrankable:0},weather:{overall:make(),byWindSpeed:{},byWaveHeight:{},byDirection:{},byVenue:{},missingWeather:0,missingResult:0,excluded:0}};
+ const validFinish=(f,row)=>f?.verified===true&&f.date===date&&f.venue===row.venue&&f.race===row.race&&Array.isArray(f.finishOrder)&&f.finishOrder.length===6&&new Set(f.finishOrder).size===6&&f.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+ const seen=new Set();
+ const formation={verified:true,assumedCourse:true,rows:[1,2,3,4,5,6].map(boat=>({boat,course:boat,startStyle:null,startStyleVerified:false}))};
+ for(const row of morning?.records||[]){
+  if(!validSavedMorningRecord(row,date)){report.bonus.excluded++;continue;}
+  const key=row.venue+':'+row.race;
+  if(seen.has(key)){report.bonus.excluded++;continue;}seen.add(key);
+  const f=results?.records?.[key];
+  if(now<Date.parse(row.deadlineAt)||!validFinish(f,row)){report.bonus.missingResult++;continue;}
+  const scores=validMorningNewPrediction(row)?row.morningNew.rankedScores:row.rankedScores;
+  const a=rankServerYellowTrifectaCandidates(scores,0,formation),b=rankServerYellowTrifectaCandidates(scores,18,formation);
+  if(!a.ready||!b.ready){report.bonus.unrankable++;continue;}
+  const actual=f.finishOrder.slice(0,3).join('-');
+  const count=(p,t)=>{const main=p.main.some(x=>x.join('-')===actual),upset=p.upset.some(x=>x.join('-')===actual);t.matched++;t.mainHits+=Number(main);t.upsetHits+=Number(upset);t.eitherHits+=Number(main||upset);t.firstRankHits+=Number(p.firstPlaceOrder[0]===f.finishOrder[0]);return main||upset;};
+  const x=count(a,report.bonus.without),y=count(b,report.bonus.with18);
+  report.bonus[x?(y?'bothHit':'withoutOnly'):(y?'with18Only':'bothMiss')]++;
+ }
+ const group=(map,key)=>map[key]||(map[key]=make());
+ const speedBand=n=>n<3?'0-2':n<5?'3-4':n<7?'5-6':'7+';
+ const waveBand=n=>n<3?'0-2':n<6?'3-5':n<10?'6-9':'10+';
+ for(const [id,row] of Object.entries(before?.records||{})){
+  const c=Date.parse(row?.capturedAt),d=Date.parse(row?.deadlineAt);
+  if(row?.date!==date||id!==row.venue+':'+row.race||!Number.isInteger(row.venue)||row.venue<1||row.venue>24||!Number.isInteger(row.race)||row.race<1||row.race>12||!Number.isFinite(c)||!Number.isFinite(d)||c>=d||d-c>900000){report.weather.excluded++;continue;}
+  const f=results?.records?.[id];
+  if(now<d||!validFinish(f,row)){report.weather.missingResult++;continue;}
+  const w=row.weather;
+  if(w?.verified!==true||!Number.isFinite(w.windSpeed)||w.windSpeed<0||!Number.isFinite(w.waveHeight)||w.waveHeight<0){report.weather.missingWeather++;continue;}
+  const direction=w.windDirectionVerified===true&&typeof w.windDirection==='string'&&w.windDirection.trim()?w.windDirection.trim().slice(0,80):'unknown';
+  const v=report.weather.byVenue[row.venue]||(report.weather.byVenue[row.venue]={overall:make(),byWindSpeed:{},byWaveHeight:{},byDirection:{}});
+  const sr=row.start?.rows;
+  let kado=null,follower=null;
+  if(row.start?.verified===true&&Array.isArray(sr)&&sr.length===6&&new Set(sr.map(x=>x.boat)).size===6&&new Set(sr.map(x=>x.course)).size===6&&sr.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6&&x.startStyleVerified===true&&['S','D'].includes(x.startStyle))){
+   const ordered=sr.slice().sort((a,b)=>a.course-b.course),n=ordered.findIndex(x=>x.startStyle==='D');
+   if(n>0&&ordered.slice(n).every(x=>x.startStyle==='D')){kado=ordered[n].boat;follower=ordered[n+1]?.boat??null;}
+  }
+  const o=f.finishOrder,top=o.slice(0,3);
+  for(const g of [report.weather.overall,group(report.weather.byWindSpeed,speedBand(w.windSpeed)),group(report.weather.byWaveHeight,waveBand(w.waveHeight)),group(report.weather.byDirection,direction),v.overall,group(v.byWindSpeed,speedBand(w.windSpeed)),group(v.byWaveHeight,waveBand(w.waveHeight)),group(v.byDirection,direction)]){
+   g.matched++;g.boatOneWins+=Number(o[0]===1);g.insideBoatWins+=Number(o[0]<=3);g.outerBoatWins+=Number(o[0]>=4);
+   if(kado!==null){g.kadoVerified++;g.kadoTopThree+=Number(top.includes(kado));g.kadoFollowerTopThree+=Number(follower!==null&&top.includes(follower));g.kadoAttackFollower+=Number(o.indexOf(kado)<2&&follower!==null&&top.includes(follower)&&o.indexOf(follower)>o.indexOf(kado));}
+  }
+ }
+ const pct=(n,d)=>d?Math.round(n*10000/d)/100:null;
+ for(const t of [report.bonus.without,report.bonus.with18])for(const k of ['mainHits','upsetHits','eitherHits','firstRankHits'])t[k+'Rate']=pct(t[k],t.matched);
+ const rates=g=>{g.boatOneWinRate=pct(g.boatOneWins,g.matched);g.outerBoatWinRate=pct(g.outerBoatWins,g.matched);g.kadoTopThreeRate=pct(g.kadoTopThree,g.kadoVerified);g.kadoAttackFollowerRate=pct(g.kadoAttackFollower,g.kadoVerified);};
+ for(const v of [report.weather,...Object.values(report.weather.byVenue)]){rates(v.overall);for(const g of [...Object.values(v.byWindSpeed),...Object.values(v.byWaveHeight),...Object.values(v.byDirection)])rates(g);}
+ return {...report,note:'Read-only retrospective simulation, identical archived scores and current 10+4 ranker, not actual saved tickets. Weather is predeadline observation; boat numbers are not actual race courses. Kado uses fully verified exhibition S/D only. Six-boat results do not independently establish refund, accident or F exclusions.'};
+}
 function summarizeBeforeArchive(date,before,archive){
  const summary={date,version:1,matched:0,missingResult:0,excluded:0,records:[],model:'observation-only-v1'};
  const validBoats=rows=>Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x?.boat)).size===6&&rows.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6);
@@ -966,6 +1017,16 @@ if(u.pathname==='/api/morning/race-predictions'){
  const morningHits=[savedMorningHit(row,useNewMorning?row.morningNew:row?.averageMorning,resultRow,Date.now(),useNewMorning),savedMorningHit(row,row?.localMorning,resultRow)];
  return reply(request,{date,venue,race,localRates,deadlineAt:yellowDeadline,morningDeadlineAt:row?.deadlineAt??null,morningHits,average:row?.averageMorning||null,morningNew:useNewMorning?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
 }
+if(u.pathname==='/api/research/bonus-weather'){
+ if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
+ if(!env?.MORNING_KV)return reply(request,{error:'Storage unavailable'},503);
+ const date=u.searchParams.get('date')||'';
+ if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
+ try{
+  const [morning,before,results]=await Promise.all(['morning:','before-archive:v1:','result-archive:v1:'].map(async k=>JSON.parse(await env.MORNING_KV.get(k+date)||'null')));
+  return reply(request,{status:'ok',...summarizeBonusWeatherResearch(date,morning,before,results)});
+ }catch(e){return reply(request,{error:'Research read failed'},503);}
+}
 if(u.pathname==='/api/research/white-yellow-paired'){
  if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
  if(!env?.MORNING_KV)return reply(request,{error:'Storage unavailable'},503);
@@ -1384,7 +1445,7 @@ if (u.pathname === '/api/official/source-diagnostics') {
   }
   return reply(request,{date,venue,race,checks,verified:false,note:'Connectivity diagnostics only. HTTP 200 does not verify six racers.'});
 }
-if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-local-fallback-v21',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
+if (u.pathname === '/api/version') return reply(request,{app:'Boat Score 2 preview',build:'20261201-bonus-weather-research-v22',sourceBranch:'fix-boat-score-2-syntax-20261115',features:['official-verified-venues','official-verified-races','six-racer-finish-rate-comparison','abort-obsolete-fetches','bounded-upstream-concurrency'],deployedAt:'not_reported'});
 
 if (u.pathname === '/' || u.pathname === '/index.html') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
