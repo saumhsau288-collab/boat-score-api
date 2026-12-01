@@ -114,6 +114,33 @@ jobs:
           }
           const venueSummary=[...byVenue].map(([key,v])=>({...v,key})).sort((a,b)=>a.key.localeCompare(b.key));
           console.log('YELLOW_VENUE_SUMMARY '+JSON.stringify(venueSummary));
+          const pooled=new Map();
+          for(const [key,q] of features){
+            const parts=key.split('|');
+            if(parts.length!==5||parts[1]!=='A'||!/^venue:[0-9]+$/.test(parts[4]))continue;
+            const venue=Number(parts[4].slice(6)),id=parts[0]+'|'+venue;
+            if(venue<1||venue>24)throw Error('Invalid venue '+key);
+            const v=pooled.get(id)||{mode:Number(parts[0]),venue,matched:0,hits:[0,0,0,0,0],days:{},versions:[]};
+            v.matched+=q.matched;q.hits.forEach((h,i)=>v.hits[i]+=h);
+            if(!v.versions.includes(parts[2]))v.versions.push(parts[2]);
+            for(const [date,d] of Object.entries(q.days)){
+              const day=v.days[date]||{matched:0,hits:[0,0,0,0,0]};
+              day.matched+=d.matched;d.hits.forEach((h,i)=>day.hits[i]+=h);v.days[date]=day;
+            }
+            pooled.set(id,v);
+          }
+          const venuePooled=[...pooled.values()].map(v=>{
+            const sum=Object.values(v.days).reduce((a,d)=>a+d.matched,0);
+            if(sum!==v.matched||v.hits.some((h,i)=>h!==Object.values(v.days).reduce((a,d)=>a+d.hits[i],0)))throw Error('Venue daily totals mismatch');
+            return {...v,rates:v.hits.map(h=>v.matched?100*h/v.matched:null),lostBySix:v.hits[4]-v.hits[2],sample30:v.matched>=30,exploratory:true};
+          }).sort((a,b)=>a.mode-b.mode||a.venue-b.venue);
+          for(const mode of new Set(venuePooled.map(v=>v.mode))){
+            const expected=[...groups].filter(([k])=>k.startsWith(mode+'|A|')).reduce((a,[,q])=>{a.matched+=q.matched;q.hits.forEach((h,i)=>a.hits[i]+=h);return a;},{matched:0,hits:[0,0,0,0,0]});
+            const actual=venuePooled.filter(v=>v.mode===mode);
+            if(expected.matched!==actual.reduce((a,v)=>a+v.matched,0)||expected.hits.some((h,i)=>h!==actual.reduce((a,v)=>a+v.hits[i],0)))throw Error('Pooled venue reconciliation failed '+mode);
+          }
+          if(!venuePooled.length)throw Error('No pooled venue data');
+          console.log('YELLOW_VENUE_POOLED '+JSON.stringify(venuePooled));
           console.log('YELLOW_VENUE_CONDITIONAL '+JSON.stringify(venueRows.filter(x=>x.key.includes(',firstCount='))));
           console.log('YELLOW_VENUE_ANALYSIS '+JSON.stringify({venues:[...new Set(venueSummary.map(x=>Number(x.key.split('|').at(-1))))].sort((a,b)=>a-b),groups:venueSummary.length,conditionalGroups:venueRows.filter(x=>x.key.includes(',firstCount=')).length,largeSamples:venueSummary.filter(x=>x.matched>=30).length}));
           console.log('YELLOW_POINT_FEATURES '+JSON.stringify([...features].map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?100*h/q.matched:null),lostBySix:q.hits[4]-q.hits[2],days:q.days}))));
