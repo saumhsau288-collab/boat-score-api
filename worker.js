@@ -1840,6 +1840,37 @@ function renderExperimental100PointPrediction(){
  trial.append(head,pre);document.getElementById('predictOutput')?.parentElement?.appendChild(trial);
 }
 var morningBlueGeneration=0;
+const yellowHistoricalCache=new Map();
+async function yellowHistoricalPointDisplay(snapshot,mode,el,generation,key){
+ try{
+ const date=snapshot.date;
+ if(!/^\d{8}$/.test(date))return;
+ const day=new Date(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
+ if(!Number.isFinite(day.getTime()))return;
+ const dates=[1,2,3].map(n=>new Date(day.getTime()-n*86400000).toISOString().slice(0,10).replace(/-/g,''));
+ const load=d=>{
+ const old=yellowHistoricalCache.get(d);if(old&&Date.now()-old.time<300000)return old.promise;
+ const promise=fetch('/api/research/yellow-daily-summary?date='+d,{signal:AbortSignal.timeout(60000)}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);const v=await r.json();if(v.date!==d||v.status!=='ok'||!Array.isArray(v.modes))throw Error('summary');return v;}).catch(()=>null);
+ yellowHistoricalCache.set(d,{time:Date.now(),promise});return promise;
+ };
+ const summaries=await Promise.all(dates.map(load));
+ if(generation!==morningBlueGeneration||key!==dateCode()+':'+venue.value+':'+race.value||!el.isConnected)return;
+ const scores=snapshot.rows.map(x=>x.score).sort((a,b)=>b-a);
+ if(scores.length!==6||!scores.every(Number.isFinite))return;
+ const gap=scores[0]-scores[1],band=gap<=3?'0-3':gap<=5?'3-5':'>5';
+ const evidence=typeof snapshot.before!=='boolean'||typeof snapshot.recent!=='boolean'?'unknown':snapshot.before?(snapshot.recent?'both':'beforeOnly'):(snapshot.recent?'recentOnly':'morning');
+ const lines=['本命点数別・過去3日参考実績（穴除外）'];
+ for(const [method,p,version] of [['A',snapshot.picks,snapshot.picks.predictionVersion],['B',snapshot.comparisonB,'boat_penalty8_v1'],['F',snapshot.comparisonF,'boat_penalty8_rank4_gap3_boost2_v1']]){
+ if(!Array.isArray(p?.main)||p.main.length!==10)continue;
+ const count=new Set(p.main.slice(0,6).map(x=>x[0])).size;
+ const id=method+'|'+version+'|'+evidence+'|joint:firstCount='+count+',gap12='+band;
+ let n=0,days=0;const ns=[3,4,6,8,10],hits=[0,0,0,0,0];
+ for(const summary of summaries){const q=summary?.modes.find(m=>Number(m.mode)===mode)?.pointFeatures?.[id];if(!Number.isInteger(q?.matched)||q.matched<=0)continue;const h=ns.map(x=>q.pointHits?.[x]);if(h.some((x,i)=>!Number.isInteger(x)||x<0||x>q.matched||(i>0&&x<h[i-1])))continue;n+=q.matched;days++;h.forEach((x,i)=>hits[i]+=x);}
+ lines.push(method+'方式：'+(n?ns.map((x,i)=>x+'点 '+(100*hits[i]/n).toFixed(1)+'%').join(' ／ ')+'（'+n+'R・'+days+'日）':'該当実績なし')+(n<30||days<2?'／検証中':'／過去実績・将来の保証なし'));
+ }
+ el.textContent=lines.join(String.fromCharCode(10));
+ }catch{el.textContent='本命点数別・過去実績：取得できません／検証中';}
+}
 async function renderSavedMorningBlue(){
  const generation=++morningBlueGeneration,key=dateCode()+':'+venue.value+':'+race.value;
  const targets=['predictCompact','localBasePrediction'].map(id=>document.getElementById(id));
@@ -1904,6 +1935,10 @@ async function renderSavedMorningBlue(){
  else if(picks.kadoBoat&&picks.kadoFollower)el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇連動：評価条件を満たさず追加なし'));
  if(snapshot.comparisonB?.version==='boat_penalty8_v1'&&snapshot.comparisonB.main?.length===10&&snapshot.comparisonB.upset?.length===4){const b=snapshot.comparisonB;el.appendChild(document.createTextNode(String.fromCharCode(10)+'【B方式・艇番別1着補正／検証用】'+String.fromCharCode(10)+'本命10点'+String.fromCharCode(10)+b.main.map(x=>x.join('-')).join(String.fromCharCode(10))+String.fromCharCode(10)+'穴4点'+String.fromCharCode(10)+b.upset.map(x=>x.join('-')).join(String.fromCharCode(10))));}
  if(snapshot.comparisonF?.version==='boat_penalty8_rank4_gap3_boost2_v1'&&snapshot.comparisonF.main?.length===10&&snapshot.comparisonF.upset?.length===4){const f=snapshot.comparisonF;el.appendChild(document.createTextNode(String.fromCharCode(10)+'【F方式・B＋4位艇3着補正／検証用】'+String.fromCharCode(10)+'本命10点'+String.fromCharCode(10)+f.main.map(x=>x.join('-')).join(String.fromCharCode(10))+String.fromCharCode(10)+'穴4点'+String.fromCharCode(10)+f.upset.map(x=>x.join('-')).join(String.fromCharCode(10))));}
+ const historical=document.createElement('div');
+ historical.textContent='本命点数別・過去実績：検証中';
+ el.appendChild(historical);
+ void yellowHistoricalPointDisplay(snapshot,i,historical,generation,key);
  if(i===1)appendLocalRates(el,displayRows.map(x=>x.boat));
  }
  for(const [i,p] of [data.morningNew||data.average,data.local].entries()){
