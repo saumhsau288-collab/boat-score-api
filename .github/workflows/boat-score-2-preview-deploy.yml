@@ -40,22 +40,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node scripts/yellow-multiday-audit.mjs 20261129 20261130 20261201
+      - name: Select last three completed Japan calendar days
+        run: |
+          node --input-type=module <<'NODE' >> "$GITHUB_ENV"
+          const today=new Date(Date.now()+9*3600000);
+          const dates=[3,2,1].map(n=>new Date(today.getTime()-n*86400000).toISOString().slice(0,10).replaceAll('-',''));
+          console.log('AUDIT_DATES='+dates.join(' '));
+          NODE
+      - run: node scripts/yellow-multiday-audit.mjs $AUDIT_DATES
       - name: Morning rank versus actual finish audit
-        run: node scripts/morning-rank-audit.mjs 20261129 20261130 20261201
+        run: node scripts/morning-rank-audit.mjs $AUDIT_DATES
       - name: Morning boat and finishing position audit
-        run: node scripts/morning-position-audit.mjs 20261129 20261130 20261201
+        run: node scripts/morning-position-audit.mjs $AUDIT_DATES
       - name: Morning inner outer score audit
-        run: node scripts/morning-inner-outer-audit.mjs 20261129 20261130 20261201
+        run: node scripts/morning-inner-outer-audit.mjs $AUDIT_DATES
       - name: Morning method chronological comparison
         run: node scripts/morning-method-comparison.mjs
       - name: Observed kado and outer-neighbor archive audit
-        run: node scripts/observed-kado-audit.mjs 20261129 20261130 20261201
+        run: node scripts/observed-kado-audit.mjs $AUDIT_DATES
       - name: Daily point-count comparison
         run: |
           node --input-type=module <<'NODE'
           const groups=new Map(),dailyGroups=new Map(); const features=new Map();
-          for(const date of ['20261129','20261130','20261201']){
+          const auditDates=process.env.AUDIT_DATES.split(' '),testDate=auditDates.at(-1);
+          console.log('YELLOW_AUDIT_DATES '+JSON.stringify(auditDates));
+          for(const date of auditDates){
             const r=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/yellow-daily-summary?date='+date,{signal:AbortSignal.timeout(60000)});
             if(!r.ok)throw Error(date+' HTTP '+r.status);
             const d=await r.json();if(d.date!==date||d.status!=='ok')throw Error('Invalid summary '+date);
@@ -89,7 +98,7 @@ jobs:
           const jointValidation=[...features].filter(([key])=>key.includes('|joint:')).map(([key,q])=>{
             const train={n:0,h6:0,h10:0},test={n:0,h6:0,h10:0};
             for(const [date,v] of Object.entries(q.days)){
-              const target=date==='20261201'?test:train;
+              const target=date===testDate?test:train;
               target.n+=v.matched;target.h6+=v.hits[2];target.h10+=v.hits[4];
             }
             const rates=v=>({six:v.n?100*v.h6/v.n:null,ten:v.n?100*v.h10/v.n:null,additional:v.h10-v.h6});
@@ -146,8 +155,8 @@ jobs:
           console.log('YELLOW_POINT_FEATURES '+JSON.stringify([...features].map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?100*h/q.matched:null),lostBySix:q.hits[4]-q.hits[2],days:q.days}))));
           const wilson=(h,n)=>{if(!n)return null;const p=h/n,z=1.96;return 100*(p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n);};
           console.log('YELLOW_POINT_VALIDATION '+JSON.stringify([...dailyGroups].map(([key,days])=>{
-            const train=['20261129','20261130'].reduce((q,d)=>{const v=days[d];if(v){q.n+=v.matched;q.h6+=v.hits[2];q.h10+=v.hits[4];}return q;},{n:0,h6:0,h10:0});
-            const v=days['20261201'],test={n:v?.matched||0,h6:v?.hits[2]||0,h10:v?.hits[4]||0};
+            const train=auditDates.slice(0,-1).reduce((q,d)=>{const v=days[d];if(v){q.n+=v.matched;q.h6+=v.hits[2];q.h10+=v.hits[4];}return q;},{n:0,h6:0,h10:0});
+            const v=days[testDate],test={n:v?.matched||0,h6:v?.hits[2]||0,h10:v?.hits[4]||0};
             return {key,train,test,train6Lower95:wilson(train.h6,train.n),test6Lower95:wilson(test.h6,test.n),test6Rate:test.n?100*test.h6/test.n:null,testLostBySix:test.h10-test.h6,adequateSample:train.n>=30&&test.n>=30};
           })));
           NODE
