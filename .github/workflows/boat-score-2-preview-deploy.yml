@@ -372,6 +372,7 @@ jobs:
           DATE=$(TZ=Asia/Tokyo date +%Y%m%d)
           BASE="https://boat-score-2-preview.saumh-sau-288.workers.dev"
           status=$(curl --silent --show-error --max-time 25 -o morning-snapshot.json -w '%{http_code}' "$BASE/api/morning/snapshot?date=$DATE")
+          curl --silent --show-error --fail --max-time 25 "$BASE/api/research/morning-records?date=$DATE" -o morning-records.json || printf '{"records":[]}' > morning-records.json
           node - "$status" "$DATE" <<'NODE'
           const fs=require('node:fs');
           const status=Number(process.argv[2]),date=process.argv[3];
@@ -438,31 +439,58 @@ jobs:
           // the server's pre-deadline verified subset rather than rewriting past predictions.
           if(!d.verifiedCategories||!d.categoryCoverage||!d.evidence)
             throw Error('Missing verified morning snapshot coverage API');
+          const derived=d.evidence.categoryViewSource==='read_only_verified_archived_records';
+          if(!derived&&d.evidence.categoryViewSource!=='saved_categories')throw Error('Unknown ranking evidence source');
+          const archived=JSON.parse(fs.readFileSync('morning-records.json','utf8'));
+          const byKey=new Map((archived.records||[]).map(x=>[x.venue+':'+x.race,x]));
+          const links=new Map((d.candidateLinks||[]).map(x=>[x.venue+':'+x.race,x]));
+          const ordered=scores=>scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score}));
+          const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
           let verifiedCandidateCount=0;
           const verifiedKeys=new Set();
           for(const category of ['main','upset','chaos']){
             const verified=d.verifiedCategories[category],raw=d.categories[category],coverage=d.categoryCoverage[category];
-            if(!Array.isArray(verified)||verified.length>raw.length||verified.length>20||
+            if(!Array.isArray(verified)||(!derived&&verified.length>raw.length)||verified.length>20||
                coverage?.target!==20||coverage?.verified!==verified.length||
                coverage?.shortfall!==20-verified.length)
               throw Error('Invalid verified category coverage: '+category);
             const rawKeys=new Set(raw.map(x=>x.venue+':'+x.race));
             for(const pick of verified){
               const key=pick.venue+':'+pick.race,order=pick.predictedOrder;
-              if(pick.date!==date||pick.category!==category||!rawKeys.has(key)||verifiedKeys.has(key)||
+              const link=links.get(key),original=link?.linkedOriginal,record=byKey.get(key);
+              if(pick.date!==date||pick.category!==category||(!derived&&!rawKeys.has(key))||verifiedKeys.has(key)||
                  !Number.isInteger(pick.venue)||!venueSet.has(pick.venue)||
                  !Number.isInteger(pick.race)||pick.race<1||pick.race>12||
                  !Array.isArray(order)||order.length!==6||new Set(order).size!==6||
                  !order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)||
                  !Number.isFinite(Date.parse(pick.capturedAt))||
                  !Number.isFinite(Date.parse(pick.deadlineAt))||
-                 Date.parse(pick.capturedAt)>=Date.parse(pick.deadlineAt))
+                 Date.parse(pick.capturedAt)>=Date.parse(pick.deadlineAt)||
+                 !record||record.date!==date||record.capturedAt!==pick.capturedAt||record.deadlineAt!==pick.deadlineAt||
+                 !link?.categoryVerified||link.category!==category||!link.originalRowVerified||link.matchingRows!==1||
+                 !original||original.capturedAt!==pick.capturedAt||original.deadlineAt!==pick.deadlineAt)
                 throw Error('Invalid verified morning ranking: '+key);
+              const isNew=pick.rankingMethod==='morning_new_local_10_4_v1';
+              if(pick.rankingMethod&&!isNew)throw Error('Unknown ranking method: '+key);
+              const source=isNew?original.morningNew:record;
+              if(!source||!Array.isArray(source.rankedScores)||source.rankedScores.length!==6||
+                 !source.rankedScores.every(x=>Number.isInteger(x.boat)&&Number.isFinite(x.score))||
+                 !eq(ordered(source.rankedScores),pick.rankedScores)||!eq(ordered(source.rankedScores).map(x=>x.boat),order)||
+                 !eq(original.rankedScores,pick.rankedScores)||!eq(original.predictedOrder,order))
+                throw Error('Archived ranking score mismatch: '+key);
+              if(isNew){
+                const p=source,all=[...(p.main||[]),...(p.upset||[])];
+                if(p.method!=='morning_new_local_10_4_v1'||p.ready!==true||p.capturedAt!==record.capturedAt||
+                   p.main?.length!==10||p.upset?.length!==4||!eq(pick.morningNew,p)||
+                   new Set(all.map(x=>x.join('-'))).size!==14||!all.every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6)))
+                  throw Error('Invalid saved new morning tickets: '+key);
+              }
               verifiedKeys.add(key);verifiedCandidateCount++;
             }
           }
+          const expectedTotal=derived?d.candidateLinks?.length:seenRaceKeys.size;
           if(verifiedCandidateCount!==d.evidence.verifiedCandidates||
-             d.evidence.unverifiedCandidates!==seenRaceKeys.size-verifiedCandidateCount)
+             !Number.isInteger(expectedTotal)||d.evidence.unverifiedCandidates!==expectedTotal-verifiedCandidateCount)
             throw Error('Morning verified candidate count mismatch');
           console.log('MORNING_EVIDENCE '+JSON.stringify({verifiedCandidates:verifiedCandidateCount,
             unverifiedCandidates:d.evidence.unverifiedCandidates,quarantinedRecords:d.evidence.quarantinedRecords,
