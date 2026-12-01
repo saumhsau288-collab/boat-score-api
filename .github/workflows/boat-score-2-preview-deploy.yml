@@ -150,6 +150,37 @@ jobs:
           }
           if(!venuePooled.length)throw Error('No pooled venue data');
           console.log('YELLOW_VENUE_POOLED '+JSON.stringify(venuePooled));
+          const longDates=Array.from({length:14},(_,i)=>{const d=new Date(testDate.slice(0,4)+'-'+testDate.slice(4,6)+'-'+testDate.slice(6,8)+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-(13-i));return d.toISOString().slice(0,10).replaceAll('-','');});
+          const history=new Map(),coverage=[];
+          for(const date of longDates){
+            try{
+              const r=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/yellow-daily-summary?date='+date,{signal:AbortSignal.timeout(60000)});
+              if(!r.ok)throw Error('HTTP '+r.status);
+              const d=await r.json();if(d.date!==date||d.status!=='ok'||!Array.isArray(d.modes))throw Error('Invalid response');
+              const rows=[];
+              for(const m of d.modes){
+                for(const [key,g] of Object.entries(m.pointFeatures||{})){
+                  const p=key.split('|');if(p.length!==4||p[0]!=='A'||!/^venue:[0-9]+$/.test(p[3]))continue;
+                  const hits=[3,4,6,8,10].map(n=>g.pointHits?.[n]),venue=Number(p[3].slice(6));
+                  if(venue<1||venue>24||!Number.isInteger(g.matched)||g.matched<0||hits.some((h,i)=>!Number.isInteger(h)||h<0||h>g.matched||(i&&h<hits[i-1])))throw Error('Invalid counts '+key);
+                  rows.push({mode:m.mode,venue,version:p[1],source:p[2],matched:g.matched,hits});
+                }
+              }
+              history.set(date,rows);coverage.push({date,status:rows.some(x=>x.matched>0)?'available':'no_saved_matches'});
+            }catch(e){coverage.push({date,status:'error',reason:String(e)});}
+          }
+          for(const window of [3,7,14]){
+            const dates=longDates.slice(-window),map=new Map();
+            for(const date of dates)for(const x of history.get(date)||[]){
+              const key=x.mode+'|'+x.venue,v=map.get(key)||{mode:x.mode,venue:x.venue,matched:0,hits:[0,0,0,0,0],days:{},versions:[]};
+              v.matched+=x.matched;x.hits.forEach((h,i)=>v.hits[i]+=h);
+              const day=v.days[date]||{matched:0,hits:[0,0,0,0,0]};day.matched+=x.matched;x.hits.forEach((h,i)=>day.hits[i]+=h);v.days[date]=day;
+              if(!v.versions.includes(x.version))v.versions.push(x.version);map.set(key,v);
+            }
+            const rows=[...map.values()].map(v=>({...v,rates:v.hits.map(h=>v.matched?100*h/v.matched:null),sample30:v.matched>=30}));
+            if(window===3){for(const v of venuePooled){const q=map.get(v.mode+'|'+v.venue);if(!q||q.matched!==v.matched||q.hits.some((h,i)=>h!==v.hits[i]))throw Error('Rolling 3-day reconciliation failed');}if(map.size!==venuePooled.length)throw Error('Rolling venue count mismatch');}
+            console.log('YELLOW_VENUE_WINDOW '+JSON.stringify({window,dates,coverage:coverage.filter(x=>dates.includes(x.date)),rows}));
+          }
           console.log('YELLOW_VENUE_CONDITIONAL '+JSON.stringify(venueRows.filter(x=>x.key.includes(',firstCount='))));
           console.log('YELLOW_VENUE_ANALYSIS '+JSON.stringify({venues:[...new Set(venueSummary.map(x=>Number(x.key.split('|').at(-1))))].sort((a,b)=>a-b),groups:venueSummary.length,conditionalGroups:venueRows.filter(x=>x.key.includes(',firstCount=')).length,largeSamples:venueSummary.filter(x=>x.matched>=30).length}));
           console.log('YELLOW_POINT_FEATURES '+JSON.stringify([...features].map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?100*h/q.matched:null),lostBySix:q.hits[4]-q.hits[2],days:q.days}))));
