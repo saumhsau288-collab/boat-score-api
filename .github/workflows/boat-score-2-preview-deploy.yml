@@ -3,6 +3,12 @@ name: Deploy Boat Score 2 isolated preview
 on:
   workflow_dispatch:
     inputs:
+      yellow_audit_only:
+        description: 'Read-only yellow audit Nov 29 to Dec 1; skip deployment'
+        type: boolean
+        required: false
+        default: false
+
       research_only:
         description: 'Read-only research: Nov 24 and 25; skip deployment'
         type: boolean
@@ -23,8 +29,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  yellow-three-day-audit:
+    if: ${{ inputs.yellow_audit_only }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix-boat-score-2-syntax-20261115
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/yellow-multiday-audit.mjs 20261129 20261130 20261201
+      - name: Daily point-count comparison
+        run: |
+          node --input-type=module <<'NODE'
+          for(const date of ['20261129','20261130','20261201']){
+            const r=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/yellow-daily-summary?date='+date,{signal:AbortSignal.timeout(60000)});
+            if(!r.ok)throw Error(date+' HTTP '+r.status);
+            const d=await r.json();if(d.date!==date||d.status!=='ok')throw Error('Invalid summary '+date);
+            console.log(JSON.stringify({date,modes:d.modes.map(m=>({mode:m.mode,matched:m.matched,mainHits:m.mainHits,upsetHits:m.upsetHits,eitherHits:m.eitherHits,mainPointComparison:m.mainPointComparison}))}));
+          }
+          NODE
   deploy-preview:
-    if: ${{ !inputs.research_only && !inputs.course_data_only }}
+    if: ${{ !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     steps:
@@ -903,7 +931,7 @@ jobs:
           NODE
 
   research-two-days:
-    if: ${{ inputs.research_only && !inputs.course_data_only }}
+    if: ${{ !inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -1197,7 +1225,7 @@ jobs:
           git push origin HEAD:refs/heads/fix-boat-score-2-syntax-20261115
 
   import-course-data:
-    if: ${{ inputs.course_data_only }}
+    if: ${{ !inputs.yellow_audit_only && inputs.course_data_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
