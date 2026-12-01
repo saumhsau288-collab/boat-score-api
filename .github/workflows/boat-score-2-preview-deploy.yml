@@ -890,7 +890,7 @@ jobs:
               let deadlineAt=new Date(Date.now()+600000).toISOString(),manual=null,posts=0;
               const rows=[1,2,3,4,5,6].map(boat=>({boat,score:100-boat}));
               const tickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
-              const payload=()=>({date,venue:7,race:7,deadlineAt,yellowBaseCapturedAt:capturedAt,manualEntry:manual,yellowSaveStatuses:['saved','saved'],yellowSnapshots:[0,1].map(mode=>({date,venue:7,race:7,mode,deadlineAt,morningCapturedAt:capturedAt,savedAt:capturedAt,rows,manualRevision:manual?.revision??null,startInfo:{source:manual?'manual':'provisional_frame_order',boats:manual?.boats??[1,2,3,4,5,6],styles:manual?.styles??Array(6).fill(null)},picks:{predictionVersion:'yellow_10_4_kado_follow_v9',main:tickets.slice(0,10),upset:tickets.slice(10,14),kadoBoat:manual?2:4,kadoFollower:manual?4:5,kadoStatus:manual?'verified':'provisional_course4'}}))});
+              const payload=()=>({date,venue:7,race:7,deadlineAt,yellowBaseCapturedAt:capturedAt,manualEntry:manual,yellowSaveStatuses:['saved','saved'],yellowSnapshots:[0,1].map(mode=>({date,venue:7,race:7,mode,deadlineAt,morningCapturedAt:capturedAt,savedAt:capturedAt,rows,manualRevision:manual?.revision??null,startInfo:{source:manual?'manual':'provisional_frame_order',boats:manual?.boats??[1,2,3,4,5,6],styles:manual?.styles??Array(6).fill(null)},comparisonB:{version:'boat_penalty8_v1',main:tickets.slice(0,10),upset:tickets.slice(10,14)},comparisonF:{version:'boat_penalty8_rank4_gap3_boost2_v1',main:tickets.slice(0,10),upset:tickets.slice(10,14)},picks:{predictionVersion:'yellow_10_4_kado_follow_v9',main:tickets.slice(0,10),upset:tickets.slice(10,14),kadoBoat:manual?2:4,kadoFollower:manual?4:5,kadoStatus:manual?'verified':'provisional_course4'}}))});
               // No live API calls, including GET endpoints that can save predictions.
               await page.route('**/api/**',async route=>{
                 const req=route.request(),u=new URL(req.url());
@@ -916,7 +916,7 @@ jobs:
               assert.equal(posts,1);
               for(const id of ['combinedCompact','localCombinedPrediction']){
                 const output=await page.locator('#'+id).innerText();
-                assert.match(output,/本命10点/);assert.match(output,/穴4点/);assert.match(output,/手動進入：1-3-2-4-5-6/);
+                assert.match(output,/本命10点/);assert.match(output,/穴4点/);assert.match(output,/手動進入：1-3-2-4-5-6/);assert.match(output,/B方式・艇番別1着補正/);assert.match(output,/F方式・B＋4位艇3着補正/);
               }
               await page.reload({waitUntil:'domcontentloaded'});await selectRace();
               assert.match(await page.locator('#manualEntryStatus').innerText(),/進入 1-3-2-4-5-6/);
@@ -925,7 +925,7 @@ jobs:
               assert.equal(await page.locator('#manualEntryApply').isDisabled(),true);
               assert.equal(await grid.locator('[data-entry-index="0"]').isDisabled(),true);
               assert.equal(posts,1);
-              console.log('YELLOW_MOBILE_UI passed: touch swap, S/D, POST payload, both panels, reload, deadline lock (mock API; no live writes)');
+              console.log('YELLOW_MOBILE_UI passed: B/F panels, touch swap, S/D, POST payload, both panels, reload, deadline lock (mock API; no live writes)');
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           NODE
