@@ -994,7 +994,7 @@ if(u.pathname==='/api/morning/race-predictions'){
   const next=[0,1].map(mode=>{
    let source=models[mode];if(!source)return null;
    const old=snapshots[mode],oldCount=old?.recentCount??(old?.recent?6:0);
-   if(old&&yellowScoresValid(old.rows)&&((old.before&&!source.before)||oldCount>source.recentCount||(old.beforeComplete&&!source.beforeComplete)))source={...source,rankedScores:old.rows,before:old.before===true,recent:old.recent===true,recentCount:oldCount,beforeComplete:false,legacyScoreRetained:true};
+   if(old&&(old.manualRevision??null)===(manual?.revision??null)&&yellowScoresValid(old.rows)&&((old.before&&!source.before)||oldCount>source.recentCount||(old.beforeComplete&&!source.beforeComplete)))source={...source,rankedScores:old.rows,before:old.before===true,recent:old.recent===true,recentCount:oldCount,beforeComplete:false,legacyScoreRetained:true};
    const picks=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation);
    const flags={beforeComplete:source.beforeComplete===true,exhibitionApplied:source.exhibitionApplied===true,startApplied:source.startApplied===true,weatherAvailable:source.weatherAvailable===true,recentCount:source.recentCount,localFallback:source.localFallback===true,nationalFallbackBoats:source.nationalFallbackBoats||[],legacyScoreRetained:source.legacyScoreRetained===true};
    const signature=JSON.stringify({rows:source.rankedScores,bonus:source.firstPlaceBonus,before:source.before,recent:source.recent,flags,startInfo,manualRevision:manual?.revision??null});
