@@ -316,6 +316,74 @@ jobs:
             console.log('YELLOW_REAL_KV_CLEANUP accepted; diagnostic key also expires after 600 seconds');
           }
           NODE
+      - name: Verify yellow API handler with real isolated KV
+        timeout-minutes: 5
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KV_NAMESPACE_ID: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {randomUUID} from 'node:crypto';
+          import {pathToFileURL} from 'node:url';
+          // Import the actual Worker without changing its source or using Cloudflare.
+          const temp='.yellow-manual-test-'+process.pid+'.mjs';
+          fs.copyFileSync('worker.js',temp);
+          const originalNow=Date.now, originalFetch=globalThis.fetch;
+          const {CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account,KV_NAMESPACE_ID:namespace}=process.env;
+          assert.ok(token&&account&&namespace);
+          const prefix='diagnostic:yellow-api:v1:'+randomUUID()+':',keys=new Set();
+          const endpoint=k=>'https://api.cloudflare.com/client/v4/accounts/'+encodeURIComponent(account)+'/storage/kv/namespaces/'+encodeURIComponent(namespace)+'/values/'+encodeURIComponent(prefix+k);
+          const remote=(k,method,body)=>originalFetch(endpoint(k)+(method==='PUT'?'?expiration_ttl=600':''),{method,body,headers:{Authorization:'Bearer '+token,'Content-Type':'application/octet-stream'},signal:AbortSignal.timeout(15000)});
+          const write=async(k,v)=>{keys.add(k);const r=await remote(k,'PUT',v);assert.ok(r.ok,'Diagnostic KV write HTTP '+r.status);};
+          const read=async k=>{const r=await remote(k,'GET');if(r.status===404)return null;assert.ok(r.ok,'Diagnostic KV read HTTP '+r.status);return r.text();};
+          try {
+            globalThis.fetch=async()=>{throw Error('Network forbidden in yellow fixture');};
+            const {default:worker,YellowRaceLock}=await import(pathToFileURL(process.cwd()+'/'+temp).href);
+            const now=Date.now(), date=new Date(now+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
+            // Fixed future deadline within the same JST day; use a synthetic clock.
+            const dayStart=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00+09:00');
+            const clock=dayStart+12*3600000, deadline=clock+600000;
+            const RealDate=globalThis.Date;
+            globalThis.Date=class extends RealDate {constructor(...a){super(...(a.length?a:[Date.now()]));} static now(){return clock;}};
+            try {
+              const capturedAt=new Date(clock-3600000).toISOString(),deadlineAt=new Date(deadline).toISOString();
+              const rankedScores=[1,2,3,4,5,6].map(boat=>({boat,score:100-boat*5}));
+              const row={date,venue:1,race:1,ready:true,officialVerified:true,statsVerified:true,capturedAt,deadlineAt,rankedScores,predictedOrder:[1,2,3,4,5,6],averageMorning:{rankedScores},localMorning:{rankedScores},raceCard:{statsByBoat:[]}};
+              const data=new Map([['morning:'+date,JSON.stringify({records:[row]})]]);
+              const durable=new Map();
+              const storage={get:async k=>durable.get(k),put:async(k,v)=>{if(typeof k==='string')durable.set(k,v);else for(const [a,b] of Object.entries(k))durable.set(a,b);},delete:async k=>durable.delete(k)};
+              const kv={get:async k=>data.get(k)??null,put:async(k,v)=>{await write(k,v);data.set(k,v);}};
+              const env={MORNING_KV:kv};
+              let lock=new YellowRaceLock({storage},env);
+              env.YELLOW_RACE_LOCK={idFromName:k=>k,get:()=>lock};
+              const origin='https://fixture.invalid',url=origin+'/api/morning/race-predictions?date='+date+'&venue=1&race=1';
+              const call=async(input)=>{const r=await worker.fetch(new Request(url,input===undefined?{}:{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(input)}),env);return {status:r.status,body:await r.json()};};
+              const check=(r,boats,styles,kado,follower)=>{assert.equal(r.status,200);assert.deepEqual(r.body.yellowSaveStatuses,['saved','saved']);for(const p of r.body.yellowSnapshots){assert.equal(p.picks.main.length,10);assert.equal(p.picks.upset.length,4);assert.equal(new Set([...p.picks.main,...p.picks.upset].map(x=>x.join('-'))).size,14);assert.deepEqual(p.startInfo.boats,boats);assert.deepEqual(p.startInfo.styles,styles);assert.equal(p.picks.kadoBoat,kado);assert.equal(p.picks.kadoFollower,follower);assert.equal(p.manualRevision,r.body.manualEntry.revision);}};
+              const boats=[1,3,2,5,4,6],styles=['S','S','D','D','D','D'];
+              const first=await call({boats,styles,expectedRevision:null});check(first,boats,styles,2,5);
+              const nextBoats=[1,2,3,4,6,5],nextStyles=['S','S','S','D','D','D'];
+              const second=await call({boats:nextBoats,styles:nextStyles,expectedRevision:first.body.manualEntry.revision});check(second,nextBoats,nextStyles,4,6);
+              assert.notEqual(first.body.manualEntry.revision,second.body.manualEntry.revision);
+              const pairKey='yellow-final:v2:'+date+':1:1:pair',saved=data.get(pairKey);
+              assert.equal(saved,durable.get('pair'));
+              assert.equal((await call({boats,styles,expectedRevision:first.body.manualEntry.revision})).status,409);
+              assert.equal((await call({boats:[1,1,2,3,4,5],styles,expectedRevision:second.body.manualEntry.revision})).status,400);
+              lock=new YellowRaceLock({storage},env);
+              const restored=await call();check(restored,nextBoats,nextStyles,4,6);
+              assert.equal(restored.body.manualEntry.revision,second.body.manualEntry.revision);
+              globalThis.Date=class extends RealDate {constructor(...a){super(...(a.length?a:[Date.now()]));} static now(){return deadline+1;}};
+              assert.equal((await call({boats,styles,expectedRevision:second.body.manualEntry.revision})).status,409);
+              const closed=await call();check(closed,nextBoats,nextStyles,4,6);
+              let actual=null;for(let i=0;i<15;i++){actual=await read(pairKey);if(actual===saved)break;await new Promise(r=>setTimeout(r,5000));}
+              assert.equal(actual,saved,'Remote paired snapshot differs from API output');
+              assert.equal(data.get(pairKey),saved);
+              console.log('YELLOW_API_REAL_KV passed: actual Worker handler, remote paired snapshot readback, revision and deadline guards (local Durable Object instance)');
+            } finally {globalThis.Date=RealDate;}
+          } finally {globalThis.fetch=originalFetch;Date.now=originalNow;fs.unlinkSync(temp);for(const k of keys){const r=await remote(k,'DELETE');assert.ok(r.ok,'Diagnostic cleanup HTTP '+r.status);}}
+          NODE
       - name: Verify deployed archive research endpoints
         shell: bash
         run: |
