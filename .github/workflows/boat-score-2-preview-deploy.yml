@@ -158,6 +158,7 @@ jobs:
           node scripts/test-official-course-stats.mjs
           node --check scripts/collect-morning-official-results.mjs
           node --test test-generate-twelve-independent-methods.mjs
+          node --test scripts/research-audits.test.mjs
           node history-analysis.test.mjs
           node ranking.test.mjs
       - name: Verify Gamagori public S/D source
