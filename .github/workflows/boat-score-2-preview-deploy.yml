@@ -79,6 +79,14 @@ jobs:
           }
           console.log('YELLOW_POINT_COHORTS '+JSON.stringify([...groups].map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?100*h/q.matched:null)}))));
           if(!features.size)throw Error('No point feature records returned; verify deployed API and saved data');
+          for(const [id,q] of groups){
+            const joint=[...features].filter(([key])=>key.startsWith(id.slice(0,id.lastIndexOf('|')+1)+'joint:')&&key.endsWith(',gap12='+id.slice(id.lastIndexOf('|')+1)));
+            const n=joint.reduce((sum,[,v])=>sum+v.matched,0);
+            const hits=q.hits.map((_,i)=>joint.reduce((sum,[,v])=>sum+v.hits[i],0));
+            if(n!==q.matched||hits.some((h,i)=>h!==q.hits[i]))throw Error('Joint cohort reconciliation failed '+id);
+          }
+          console.log('YELLOW_REAL_COHORT_RECONCILIATION passed: '+groups.size+' historical groups, all five point counts');
+
           console.log('YELLOW_POINT_FEATURES '+JSON.stringify([...features].map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?100*h/q.matched:null),lostBySix:q.hits[4]-q.hits[2],days:q.days}))));
           const wilson=(h,n)=>{if(!n)return null;const p=h/n,z=1.96;return 100*(p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n);};
           console.log('YELLOW_POINT_VALIDATION '+JSON.stringify([...dailyGroups].map(([key,days])=>{
