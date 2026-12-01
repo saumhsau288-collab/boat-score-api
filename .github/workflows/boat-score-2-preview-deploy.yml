@@ -54,7 +54,7 @@ jobs:
       - name: Daily point-count comparison
         run: |
           node --input-type=module <<'NODE'
-          const groups=new Map();
+          const groups=new Map(),dailyGroups=new Map();
           for(const date of ['20261129','20261130','20261201']){
             const r=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/yellow-daily-summary?date='+date,{signal:AbortSignal.timeout(60000)});
             if(!r.ok)throw Error(date+' HTTP '+r.status);
@@ -67,10 +67,17 @@ jobs:
                 if(!Number.isInteger(g.matched)||g.matched<0||hits.some((h,i)=>!Number.isInteger(h)||h<0||h>g.matched||(i>0&&h<hits[i-1])))throw Error('Invalid nested counts '+key);
                 const id=m.mode+'|'+key,q=groups.get(id)||{matched:0,hits:[0,0,0,0,0]};
                 q.matched+=g.matched;hits.forEach((h,i)=>q.hits[i]+=h);groups.set(id,q);
+                const day=dailyGroups.get(id)||{};day[date]={matched:g.matched,hits};dailyGroups.set(id,day);
               }
             }
           }
           console.log('YELLOW_POINT_COHORTS '+JSON.stringify([...groups].map(([key,q])=>({key,matched:q.matched,hits:q.hits,rates:q.hits.map(h=>q.matched?100*h/q.matched:null)}))));
+          const wilson=(h,n)=>{if(!n)return null;const p=h/n,z=1.96;return 100*(p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n);};
+          console.log('YELLOW_POINT_VALIDATION '+JSON.stringify([...dailyGroups].map(([key,days])=>{
+            const train=['20261129','20261130'].reduce((q,d)=>{const v=days[d];if(v){q.n+=v.matched;q.h6+=v.hits[2];q.h10+=v.hits[4];}return q;},{n:0,h6:0,h10:0});
+            const v=days['20261201'],test={n:v?.matched||0,h6:v?.hits[2]||0,h10:v?.hits[4]||0};
+            return {key,train,test,train6Lower95:wilson(train.h6,train.n),test6Lower95:wilson(test.h6,test.n),test6Rate:test.n?100*test.h6/test.n:null,testLostBySix:test.h10-test.h6,adequateSample:train.n>=30&&test.n>=30};
+          })));
           NODE
   deploy-preview:
     if: ${{ !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
