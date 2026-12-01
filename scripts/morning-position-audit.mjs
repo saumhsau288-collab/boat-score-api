@@ -1,11 +1,38 @@
 const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
 const get=async(p,d)=>{const r=await fetch(base+'/api/research/'+p+'?date='+d);if(!r.ok)throw Error(p+' '+r.status);return r.json()};
 const valid=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
-const groups={},venues={};let matched=0;
+const groups={},venues={},samples=[];let matched=0;
 function add(key,finish){const g=groups[key]??={n:0,first:0,second:0,third:0};g.n++;if(finish<3)g[['first','second','third'][finish]]++;}
-for(const date of process.argv.slice(2)){const [m,r]=await Promise.all([get('morning-records',date),get('result-archive',date)]);const seen=new Set();for(const x of m.records||[]){const id=x.venue+':'+x.race,y=r.records?.[id],rows=x.rankedScores;if(seen.has(id)||x.date!==date||y?.date!==date||y?.venue!==x.venue||y?.race!==x.race||y?.verified!==true||!valid(y.finishOrder)||!Array.isArray(rows)||!valid(rows.map(z=>z.boat))||!rows.every(z=>Number.isFinite(z.score))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)))continue;seen.add(id);matched++;const v=venues[x.venue]??={n:0,boats:{},ranks:{},boatRank:{},orders:{},days:{}};v.n++;v.days[date]=(v.days[date]||0)+1;const order=y.finishOrder.slice(0,3).join('-');v.orders[order]=(v.orders[order]||0)+1;const a=rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);a.forEach((z,i)=>{const f=y.finishOrder.indexOf(z.boat);add('boat:'+z.boat+':rank:'+(i+1),f);for(const [map,key] of [[v.boats,z.boat],[v.ranks,i+1],[v.boatRank,z.boat+':'+(i+1)]]){const counts=map[key]??=[0,0,0,0,0,0];counts[f]++;}if(i===3){const gap=a[2].score-z.score;add('rank4:gap:'+ (gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}if(i===0&&z.boat===1){const gap=z.score-a[1].score;add('boat1leader:gap:'+(gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}});}}
+for(const date of process.argv.slice(2)){const [m,r]=await Promise.all([get('morning-records',date),get('result-archive',date)]);const seen=new Set();for(const x of m.records||[]){const id=x.venue+':'+x.race,y=r.records?.[id],rows=x.rankedScores;if(seen.has(id)||x.date!==date||y?.date!==date||y?.venue!==x.venue||y?.race!==x.race||y?.verified!==true||!valid(y.finishOrder)||!Array.isArray(rows)||!valid(rows.map(z=>z.boat))||!rows.every(z=>Number.isFinite(z.score))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)))continue;seen.add(id);matched++;const v=venues[x.venue]??={n:0,boats:{},ranks:{},boatRank:{},orders:{},days:{}};v.n++;v.days[date]=(v.days[date]||0)+1;const order=y.finishOrder.slice(0,3).join('-');v.orders[order]=(v.orders[order]||0)+1;const a=rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);samples.push({date,venue:String(x.venue),rank:a.map(z=>z.boat),finish:y.finishOrder.slice(0,3).join('-')});a.forEach((z,i)=>{const f=y.finishOrder.indexOf(z.boat);add('boat:'+z.boat+':rank:'+(i+1),f);for(const [map,key] of [[v.boats,z.boat],[v.ranks,i+1],[v.boatRank,z.boat+':'+(i+1)]]){const counts=map[key]??=[0,0,0,0,0,0];counts[f]++;}if(i===3){const gap=a[2].score-z.score;add('rank4:gap:'+ (gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}if(i===0&&z.boat===1){const gap=z.score-a[1].score;add('boat1leader:gap:'+(gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}});}}
 console.log(JSON.stringify({matched,groups,limitations:'Morning scores only; verified six-boat finishes; individual refund/accident flags unavailable. Descriptive, not prospective validation.'},null,2));
 
 for(const [venue,v] of Object.entries(venues)){for(const map of [v.boats,v.ranks,v.boatRank]){for(let f=0;f<6;f++)if(Object.values(map).reduce((s,a)=>s+a[f],0)!==v.n)throw Error('Venue finish reconciliation '+venue);}if(Object.values(v.orders).reduce((s,n)=>s+n,0)!==v.n)throw Error('Venue order reconciliation '+venue);}
 if(Object.values(venues).reduce((s,v)=>s+v.n,0)!==matched)throw Error('Venue total mismatch');
 console.log('MORNING_VENUE_FINISH '+JSON.stringify({matched,venues,limitations:'Boat numbers, not actual entry courses; mixed historical morning score versions; verified six-boat finishes only.'}));
+
+const profiles=Object.fromEntries(Array.from({length:24},(_,i)=>[String(i+1),{n:0,counts:Array.from({length:3},()=>Array(7).fill(0))}]));
+const global={n:0,counts:Array.from({length:3},()=>Array(7).fill(0))};
+const comparisons={};
+const permutations=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)permutations.push([a,b,c]);
+const weights=[6,5,4,3,2,1];
+function candidates(x,mode){
+ const p=profiles[x.venue],w=p.n/(p.n+30);
+ return permutations.map(t=>({key:t.join('-'),score:t.reduce((s,b,j)=>{
+ const rank=weights[x.rank.indexOf(b)]/21;
+ const overall=(global.counts[j][b]+2)/(global.n+12);
+ const local=(p.counts[j][b]+2)/(p.n+12);
+ const prior=mode==='venue'?w*local+(1-w)*overall:overall;
+ return s+Math.log(mode==='rank'?rank:0.5*rank+0.5*prior);
+ },0)})).sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
+}
+for(const date of [...new Set(samples.map(x=>x.date))].sort()){
+ const day=samples.filter(x=>x.date===date);
+ for(const x of day){if(!global.n||!profiles[x.venue])continue;
+ const v=comparisons[x.venue]??={n:0,days:{},rank:0,global:0,venue:0,priorVenueN:0};
+ v.n++;v.priorVenueN=Math.max(v.priorVenueN,profiles[x.venue].n);
+ const d=v.days[date]??={n:0,rank:0,global:0,venue:0};d.n++;
+ for(const mode of ['rank','global','venue']){const hit=candidates(x,mode).slice(0,10).some(t=>t.key===x.finish);if(hit){v[mode]++;d[mode]++;}}
+ }
+ for(const x of day){if(!profiles[x.venue])continue;for(const p of [global,profiles[x.venue]]){p.n++;x.finish.split('-').map(Number).forEach((b,j)=>p.counts[j][b]++);}}
+}
+console.log('MORNING_VENUE_WALK_FORWARD '+JSON.stringify({comparisons,profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,v.n])),limitations:'Experimental top-10 coverage only; rank-only baseline is not current yellow predictions. Earlier dates only; venue prior shrunk toward global with 30 pseudo-races. No actual course or kado inference.'}));
