@@ -986,6 +986,17 @@ if(u.pathname==='/api/morning/race-predictions'){
  if(yellowRow&&Number.isFinite(yellowCutoff)&&Date.now()<yellowCutoff){
   const shared=await readSharedVerifiedBeforeinfo(env,date,venue,race);
   yellowEvidence=yellowCollectEvidence(yellowRow,yellowDeadline,pairValid?storedPair.evidence:null,validBefore?before:null,beforeArchive?.partialRecords?.[venue+':'+race],env.YELLOW_LIVE_EVIDENCE||[],evidence,shared);
+  // Fetch directly from the official race page when stored evidence is incomplete. No KV write or recursive Durable Object call.
+  if(date===jstDateFromUtc(new Date())&&(!yellowEvidence.before?.exhibition?.verified||!yellowStartValid(yellowEvidence.before?.start)||!yellowEvidence.before?.weather?.verified)){
+   try{
+    const url=new URL('https://www.boatrace.jp/owpc/pc/race/beforeinfo');url.search=new URLSearchParams({hd:date,jcd:String(venue).padStart(2,'0'),rno:String(race)}).toString();
+    const response=await fetch(url.toString(),{headers:{Accept:'text/html'},signal:AbortSignal.timeout(6000)});
+    if(response.ok){const html=await response.text();const capturedAt=new Date().toISOString();if(html.length<=1000000&&Date.parse(capturedAt)<yellowCutoff){
+     const live={kind:'before',capturedAt,deadlineAt:yellowDeadline,exhibition:extractOfficialExhibition(html),start:extractOfficialStartExhibition(html),weather:extractOfficialWeather(html)};
+     yellowEvidence=yellowCollectEvidence(yellowRow,yellowDeadline,yellowEvidence,null,null,[live],evidence,null);
+    }}
+   }catch{/* retain previously verified evidence */}
+  }
   const observed=yellowEvidence.before?.start;
   const formation=manual?manualYellowFormation(manual.boats,manual.styles):yellowStartValid(observed)?{...observed,manual:false,rows:observed.rows.map(x=>({...x,startStyle:null,startStyleVerified:false}))}:{...manualYellowFormation([1,2,3,4,5,6],Array(6).fill(null)),manual:false,assumedCourse:true};
   const ordered=formation.rows.slice().sort((a,b)=>a.course-b.course);
@@ -1822,10 +1833,12 @@ async function renderSavedMorningBlue(){
  if(!el)continue;el.style.whiteSpace='pre-wrap';
  const cutoff=Date.parse(data.deadlineAt),closed=Number.isFinite(cutoff)&&Date.now()>=cutoff;
  const savedSnapshot=data.yellowSnapshots?.[i];
- const snapshot=savedSnapshot||(!closed?data.yellowDrafts?.[i]:null),provisional=!savedSnapshot&&!!snapshot;
+ const draft=!closed?data.yellowDrafts?.[i]:null;
+ const snapshot=draft||savedSnapshot,provisional=!!draft;
  const validSaved=snapshot?.date===dateCode()&&snapshot.venue===Number(venue.value)&&snapshot.race===Number(race.value)&&snapshot.mode===i&&snapshot.deadlineAt===data.deadlineAt&&snapshot.morningCapturedAt===(data.yellowBaseCapturedAt||base?.capturedAt)&&Date.parse(snapshot.savedAt)>=Date.parse(data.yellowBaseCapturedAt||base?.capturedAt)&&Date.parse(snapshot.savedAt)<cutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5','yellow_10_4_kado_follow_v6','yellow_10_4_kado_follow_v7','yellow_10_4_kado_follow_v8','yellow_10_4_kado_follow_v9'].includes(snapshot.picks?.predictionVersion)&&snapshot.picks.main?.length===10&&snapshot.picks.upset?.length===4&&Array.isArray(snapshot.rows)&&snapshot.rows.length===6;
  if(!validSaved){el.style.color='#facc15';el.textContent=data.yellowSaveStatuses?.[i]==='save_failed'?'予想保存失敗／再取得してください':closed?'締切済／締切前の保存予想なし':!data.yellowBaseCapturedAt?'公式6艇の基礎評価点または締切未確認':'基礎情報確認中／予想未保存';continue;}
  const picks=snapshot.picks,displayRows=snapshot.rows,appliedRecent=snapshot.recent===true,appliedBefore=snapshot.before===true;
+ if(provisional)el.setAttribute('data-save-state','unsaved');else el.removeAttribute('data-save-state');
  if(!provisional)try{localStorage.setItem('four-prediction-final:v4:'+key+':'+i,JSON.stringify(snapshot));}catch{}
  const recentCount=snapshot.recentCount??(appliedRecent?6:0),beforeComplete=snapshot.beforeComplete??appliedBefore;
  const styleComplete=snapshot.startInfo?.styleComplete??['verified','no_kado'].includes(picks.kadoStatus);
@@ -1840,6 +1853,7 @@ async function renderSavedMorningBlue(){
  if(data.yellowSaveStatuses?.[i]==='save_failed')el.textContent+=String.fromCharCode(10)+'更新保存失敗／以前の保存予想を表示';
  if(closed&&snapshot.hit){const {main,upset}=snapshot.hit;el.textContent+=String.fromCharCode(10)+(main?'🎯 本命':upset?'🎯 穴':'不的中');}
  el.appendChild(document.createTextNode(String.fromCharCode(10)+(snapshot.startInfo?.source==='manual'&&snapshot.startInfo?.styles?.some(Boolean)?'手動S/D反映済み':'手動S/D未反映')));
+ if(!snapshot.exhibitionApplied||!snapshot.startApplied)el.appendChild(document.createTextNode(String.fromCharCode(10)+'直前未反映理由：締切前15分以内の公式照合済みデータ不足、または有効値不足'));
  if(picks.kadoStatus==='provisional_course4')el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇暫定：4コース固定'));
  else if(picks.kadoStatus==='verified')el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇：S/D反映済み'));
  else if(picks.kadoStatus==='inferred_partial')el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇：部分S/Dから境界を推定'));
