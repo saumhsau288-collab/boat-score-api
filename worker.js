@@ -70,6 +70,7 @@ async function writeSharedVerifiedBeforeinfo(env,date,venue,race,exhibition,star
     const old=await readSharedVerifiedBeforeinfo(env,date,venue,race);
     const item=mergeBeforeinfo(old,exhibition,start,weather);
     if(!item.exhibition.partialVerified&&!validBeforeinfoStart(item.start))return;
+    if(old&&JSON.stringify([old.exhibition,old.start,old.weather])===JSON.stringify([item.exhibition,item.start,item.weather]))return;
     await env.MORNING_KV.put('verified-beforeinfo:'+beforeinfoCacheKey(date,venue,race),JSON.stringify({date,venue:Number(venue),race:Number(race),...item}),{expirationTtl:180});
   }catch{}
 }
@@ -4427,7 +4428,9 @@ export class YellowRaceLock {
   let current=await storage.get('pair');
   if(current===undefined){current=await kv.get(key);if(current!==null)await storage.put('pair',current);}
   const mirror=await storage.get('mirrorPending');
-  if(mirror){try{await kv.put(key,mirror,{expirationTtl:31536000});await storage.delete('mirrorPending');}catch{/* retry on next request; never replace authoritative pair with stale KV */}}
+  let mirrorRetryAt=Number(await storage.get('mirrorRetryAt'))||0;
+  const deferMirror=async()=>{mirrorRetryAt=Date.now()+15*60000;await storage.put('mirrorRetryAt',mirrorRetryAt);};
+  if(mirror&&Date.now()>=mirrorRetryAt){try{await kv.put(key,mirror,{expirationTtl:31536000});await storage.delete('mirrorPending');await storage.delete('mirrorRetryAt');mirrorRetryAt=0;}catch{await deferMirror();}}
   const proxy={
    get:async(k,...args)=>k===key?current:kv.get(k,...args),
    put:async(k,value,options)=>{
@@ -4436,7 +4439,7 @@ export class YellowRaceLock {
     if(!pair.snapshots?.every(p=>Date.now()<Date.parse(p.deadlineAt)))throw Error('deadline reached');
     // Commit the pair and pending index together in one durable transaction.
     await storage.put({pair:value,mirrorPending:value});current=value;
-    try{await kv.put(k,value,options);await storage.delete('mirrorPending');}catch{/* durable save succeeded; retry KV mirror */ }
+    if(Date.now()>=mirrorRetryAt){try{await kv.put(k,value,options);await storage.delete('mirrorPending');await storage.delete('mirrorRetryAt');mirrorRetryAt=0;}catch{await deferMirror();}}
    },
    list:(...args)=>kv.list(...args)
   };
