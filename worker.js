@@ -1152,6 +1152,8 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   let cursor,unknownKeys=0;
   const gBucket=()=>({stored:0,missing:0,invalid:0,unmatched:0,matched:0,gMain:0,gUpset:0,gHits:0,leftHits:0,rightHits:0,gOnlyLeft:0,leftOnly:0,gOnlyRight:0,rightOnly:0});
   const researchG={version:'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{}};
+  const gPairStatus=new Map(),gCoverageBucket=()=>({eligible:0,saved:0,noPair:0,noG:0,invalid:0,baseMismatch:0});
+  const gCoverage={morningAvailable:false,open:gCoverageBucket(),closed:gCoverageBucket(),venues:{},manualSD:{pairs:0,complete:0,partial:0,unentered:0},note:'Exact morning race ID and capturedAt join against KV pair index; KV mirror may lag durable storage. No write or backfill.'};
   try{
     const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
     const resultRecords=resultArchive?.records||{};
@@ -1169,6 +1171,13 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
           if(kind==='pair'&&date>='20261202'&&Number.isInteger(Number(venue))&&Number(venue)>=1&&Number(venue)<=24&&Number.isInteger(Number(race))&&Number(race)>=1&&Number(race)<=12){
            const g=summarizeFrozenGPair(parsed,date,Number(venue),Number(race),resultRecords[venue+':'+race]);
            const v=researchG.venues[venue]??=gBucket();
+           gPairStatus.set(venue+':'+race,{status:g.status,capturedAt:parsed?.snapshots?.[0]?.morningCapturedAt,deadlineAt:parsed?.snapshots?.[0]?.deadlineAt});
+           const manual=parsed?.manual,styles=manual?.styles;
+           if(manual&&manual.date===date&&manual.venue===Number(venue)&&manual.race===Number(race)&&manual.revision===parsed?.snapshots?.[0]?.manualRevision&&Date.parse(manual.savedAt)<Date.parse(parsed?.snapshots?.[0]?.deadlineAt)&&manualYellowFormation(manual.boats,styles)){
+            gCoverage.manualSD.pairs++;
+            const count=styles.filter(Boolean).length;
+            gCoverage.manualSD[count===6?'complete':count?'partial':'unentered']++;
+           }
            for(const q of [researchG,v]){
             q.stored++;q[g.status]++;
             if(g.status==='matched'){
@@ -1242,6 +1251,21 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     }
     for(const m of modes){const q=m.comparisonB;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;q.baselineRate=q.matched?100*q.baselineHits/q.matched:null;}
     for(const m of modes)for(const q of [m.comparisonF,...Object.values(m.confidenceGroups)]){q.mainRate=q.matched?100*q.mainHits/q.matched:null;q.upsetRate=q.matched?100*q.upsetHits/q.matched:null;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;if(q.pointHits)q.pointRates=Object.fromEntries(Object.entries(q.pointHits).map(([n,h])=>[n,q.matched?100*h/q.matched:null]));}
+    if(date>='20261202'){
+     const morning=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
+     gCoverage.morningAvailable=Array.isArray(morning?.records);
+     const seen=new Set(),now=Date.now();
+     for(const row of morning?.records||[]){
+      const id=row?.venue+':'+row?.race;
+      if(seen.has(id)||!validSavedMorningRecord(row,date))continue;
+      seen.add(id);
+      const p=gPairStatus.get(id),phase=now>=Date.parse(row.deadlineAt)?'closed':'open';
+      const v=gCoverage.venues[row.venue]??={open:gCoverageBucket(),closed:gCoverageBucket()};
+      const status=!p?'noPair':p.status==='missing'?'noG':p.status==='invalid'?'invalid':p.capturedAt!==row.capturedAt||Date.parse(p.deadlineAt)!==Date.parse(row.deadlineAt)?'baseMismatch':'saved';
+      for(const q of [gCoverage[phase],v[phase]]){q.eligible++;q[status]++;}
+     }
+    }
+    researchG.coverage=gCoverage;
     return reply(request,{status:'ok',date,modes,unknownKeys,officialResults,researchG,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'});
   }catch{return reply(request,{error:'Storage read failed'},503);}
 }
