@@ -467,3 +467,39 @@ for(const x of samples){
 }
 for(const view of Object.values(h8))for(const map of [view.national,...Object.values(view.venues)])if((map.all?.pairs||0)!==(map.adjacent?.pairs||0)+(map.nonadjacent?.pairs||0))throw Error('H8 cohort mismatch');
 console.log('MORNING_H8_RELATIVE_INNER '+JSON.stringify({races:samples.length,actualCourseRaces:courseSamples.length,...h8,limitations:'Pairs, not unique races; equal scores excluded; inner is relative, includes 4 vs 5/6. Actual course and race ST are post-race descriptions, not prediction inputs.'}));
+
+ // H9: equal-size research coverage comparison; never changes saved predictions.
+const h9Prior={n:0,pos:Array.from({length:3},()=>Array(7).fill(0))},h9Tests={};
+for(const date of [...new Set(samples.map(x=>x.date))].sort()){
+ const day=samples.filter(x=>x.date===date);
+ for(const x of day){
+ if(!h9Prior.n)continue;
+ for(const model of ['base','gap5']){
+ const blend=[.35,.5,.5],a=x.scores,g34=a[2].score-a[3].score;
+ const ordered=permutations.map(t=>({key:t.join('-'),score:t.reduce((s,b,j)=>{
+ let r=weights[x.rank.indexOf(b)]/21;
+ if(model==='gap5'&&j===2&&g34<=5&&b===a[3].boat)r*=1.1;
+ return s+Math.log((1-blend[j])*r+blend[j]*(h9Prior.pos[j][b]+2)/(h9Prior.n+12));
+ },0)})).sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
+ for(const mainN of [6,8,10,12,14]){
+ const main=ordered.slice(0,mainN),used=new Set(main.map(z=>z.key)),upset=ordered.filter(z=>!used.has(z.key)&&Number(z.key.split('-')[0])!==x.rank[0]).slice(0,14-mainN);
+ if(main.length!==mainN||upset.length!==14-mainN||new Set([...main,...upset].map(z=>z.key)).size!==14)throw Error('H9 ticket mismatch');
+ const reason=classifyTicket(x.finish,[...main,...upset]),mh=Number(main.some(z=>z.key===x.finish)),uh=Number(upset.some(z=>z.key===x.finish));
+ const key=model+'_'+mainN+'_'+(14-mainN),empty=()=>({n:0,hit:0,main:0,upset:0,winnerMissing:0,secondPrefixMissing:0,thirdPrefixMissing:0});
+ const q=h9Tests[key]??={...empty(),days:{},venues:{}};
+ for(const v of [q,q.days[date]??=empty(),q.venues[x.venue]??=empty()]){v.n++;v[reason]++;v.main+=mh;v.upset+=uh;}
+ }
+ }
+ }
+ for(const x of day){h9Prior.n++;x.finish.split('-').map(Number).forEach((b,j)=>h9Prior.pos[j][b]++);}
+}
+const h9Base=h9Tests.base_10_4;
+if(h9Base.hit!==h2Results['grid_0.35_0.5_0.5'].hit||h9Tests.gap5_10_4.hit!==gapTests['5:0.1:false'].hit)throw Error('H9 baseline mismatch');
+for(const q of Object.values(h9Tests))if(q.n!==h9Base.n||q.hit!==q.main+q.upset||q.n!==q.hit+q.winnerMissing+q.secondPrefixMissing+q.thirdPrefixMissing)throw Error('H9 cohort mismatch');
+const h9History=Object.fromEntries(Object.keys(h9Tests).map(k=>[k,0])),h9Forward={n:0,baseline:0,selected:0,days:{}};
+for(const date of Object.keys(h9Base.days).sort()){
+ const b=h9Base.days[date],chosen=h9Forward.n>=150?Object.keys(h9History).reduce((a,k)=>h9History[k]>h9History[a]?k:a,'base_10_4'):'base_10_4',t=h9Tests[chosen].days[date];
+ h9Forward.days[date]={chosen,priorN:h9Forward.n,n:b.n,baseline:b.hit,selected:t.hit};h9Forward.n+=b.n;h9Forward.baseline+=b.hit;h9Forward.selected+=t.hit;
+ for(const [k,v] of Object.entries(h9Tests)){if(v.days[date].n!==b.n)throw Error('H9 day cohort');h9History[k]+=v.days[date].hit;}
+}
+console.log('MORNING_H9_ALLOCATION '+JSON.stringify({tests:h9Tests,forward:h9Forward,limitations:'Exploratory equal-14 coverage benchmark, not profitability; archived morning score only. No deployment or change to fixed live 10+4. Independent future confirmation needed.'}));
