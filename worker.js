@@ -128,6 +128,12 @@ async function getVerifiedList(_key, producer) {
 function jstDateFromUtc(date) {
   return new Date(date.getTime()+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
 }
+function archivedAverageST(row,date){
+ if(!validSavedMorningRecord(row,date))return null;
+ const rows=row?.raceCard?.statsByBoat;
+ if(!Array.isArray(rows)||rows.length!==6||new Set(rows.map(x=>x?.boat)).size!==6||!rows.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6))return null;
+ return rows.map(x=>({boat:x.boat,st:typeof x.averageST==='number'&&Number.isFinite(x.averageST)&&x.averageST>=0&&x.averageST<=.5?x.averageST:null})).sort((a,b)=>a.boat-b.boat);
+}
 function validSavedMorningRecord(row,date){
  const scores=row?.rankedScores,c=Date.parse(row?.capturedAt||''),d=Date.parse(row?.deadlineAt||'');
  if(row?.date!==date||row.ready!==true||row.officialVerified!==true||row.statsVerified!==true||!Number.isInteger(row.venue)||row.venue<1||row.venue>24||!Number.isInteger(row.race)||row.race<1||row.race>12||!Number.isFinite(c)||!Number.isFinite(d)||c>=d||!Array.isArray(scores)||scores.length!==6||new Set(scores.map(x=>x?.boat)).size!==6||!scores.every(x=>x&&Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score)))return false;
@@ -896,7 +902,7 @@ if(u.pathname==='/api/research/morning-records'){
  const raw=await env.MORNING_KV.get('morning:'+date);
  if(!raw)return reply(request,{date,status:'not_available',records:[]},404);
  const state=JSON.parse(raw);
- const records=(Array.isArray(state.records)?state.records:[]).filter(x=>x?.date===date&&x.ready===true&&x.officialVerified===true&&x.statsVerified===true&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12).map(x=>({date,venue:x.venue,race:x.race,capturedAt:x.capturedAt||null,deadlineAt:x.deadlineAt||null,predictedOrder:x.predictedOrder||null,rankedScores:x.rankedScores||null,method:x.method||null,courseStats:x.courseStats||null}));
+ const records=(Array.isArray(state.records)?state.records:[]).filter(x=>x?.date===date&&x.ready===true&&x.officialVerified===true&&x.statsVerified===true&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12).map(x=>({date,venue:x.venue,race:x.race,capturedAt:x.capturedAt||null,deadlineAt:x.deadlineAt||null,predictedOrder:x.predictedOrder||null,rankedScores:x.rankedScores||null,method:x.method||null,courseStats:x.courseStats||null,averageST:archivedAverageST(x,date)}));
  return reply(request,{date,status:'recorded',records,note:'Original archived fields only; missing values are not backfilled.'});
 }
 function manualYellowFormation(boats,styles){
