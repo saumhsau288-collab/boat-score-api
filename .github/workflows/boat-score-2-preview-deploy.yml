@@ -3,6 +3,12 @@ name: Deploy Boat Score 2 isolated preview
 on:
   workflow_dispatch:
     inputs:
+      access_preflight_only:
+        description: 'Offline AXIS authentication preflight; no deployment or data writes'
+        type: boolean
+        required: false
+        default: false
+
       access_probe_only:
         description: 'Read-only AXIS 6 Access probe; no deployment or archive writes'
         type: boolean
@@ -35,8 +41,68 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  access-preflight:
+    if: ${{ inputs.access_preflight_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+    steps:
+      - name: Configure origin-scoped AXIS API authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CF_ACCESS_CLIENT_ID"
+          test -n "$CF_ACCESS_CLIENT_SECRET"
+          cat > "$RUNNER_TEMP/axis-access.cjs" <<'AXIS'
+          const target='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const original=globalThis.fetch;
+          globalThis.fetch=function(input,init){
+            const url=new URL(input instanceof Request?input.url:String(input));
+            if(url.origin!==target)return original.call(this,input,init);
+            const headers=new Headers(init?.headers??(input instanceof Request?input.headers:undefined));
+            headers.set('CF-Access-Client-Id',process.env.CF_ACCESS_CLIENT_ID);
+            headers.set('CF-Access-Client-Secret',process.env.CF_ACCESS_CLIENT_SECRET);
+            return original.call(this,input,{...init,headers,redirect:'error'});
+          };
+          AXIS
+          node <<'NODE'
+          const assert=require('node:assert/strict');
+          const calls=[];
+          process.env.CF_ACCESS_CLIENT_ID='fixture-id';
+          process.env.CF_ACCESS_CLIENT_SECRET='fixture-secret';
+          globalThis.fetch=async(input,init)=>{calls.push({input,init});return new Response('{}');};
+          require(process.env.RUNNER_TEMP+'/axis-access.cjs');
+          (async()=>{
+            await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version',{headers:{Accept:'application/json'}});
+            await fetch('https://www.boatrace.jp/');
+            await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev.example.invalid/');
+            assert.equal(calls[0].init.headers.get('CF-Access-Client-Id'),'fixture-id');
+            assert.equal(calls[0].init.headers.get('CF-Access-Client-Secret'),'fixture-secret');
+            assert.equal(calls[0].init.headers.get('Accept'),'application/json');
+            assert.equal(calls[0].init.redirect,'error');
+            assert.equal(calls[1].init,undefined);
+            assert.equal(calls[2].init,undefined);
+            console.log('AXIS_ORIGIN_SCOPE_FIXTURE passed');
+          })().catch(()=>{process.exitCode=1});
+          NODE
+          printf 'export NODE_OPTIONS="--require=%s/axis-access.cjs"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/axis-access-env.sh"
+          echo "BASH_ENV=$RUNNER_TEMP/axis-access-env.sh" >> "$GITHUB_ENV"
+      - name: Verify preload in subsequent shell without network
+        shell: bash
+        run: |
+          node <<'NODE'
+          const assert=require('node:assert/strict');
+          assert.ok(process.env.NODE_OPTIONS?.includes('axis-access.cjs'));
+          assert.ok(require.cache[process.env.RUNNER_TEMP+'/axis-access.cjs']);
+          assert.ok(process.env.CF_ACCESS_CLIENT_ID);
+          assert.ok(process.env.CF_ACCESS_CLIENT_SECRET);
+          console.log('AXIS_PREFLIGHT passed: credentials present, origin fixture passed, preload active');
+          NODE
+
   access-probe:
-    if: ${{ inputs.access_probe_only }}
+    if: ${{ !inputs.access_preflight_only && (inputs.access_probe_only) }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -68,7 +134,7 @@ jobs:
           NODE
 
   yellow-three-day-audit:
-    if: ${{ !inputs.access_probe_only && (inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
+    if: ${{ !inputs.access_preflight_only && (!inputs.access_probe_only && (inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)) }}
     runs-on: ubuntu-latest
     env:
       CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
@@ -305,7 +371,7 @@ jobs:
           })));
           NODE
   deploy-preview:
-    if: ${{ !inputs.access_probe_only && (!inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
+    if: ${{ !inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     env:
@@ -1545,7 +1611,7 @@ jobs:
           exit 1
 
   research-two-days:
-    if: ${{ !inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only) }}
+    if: ${{ !inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only)) }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -1882,7 +1948,7 @@ jobs:
           git push origin HEAD:refs/heads/fix-boat-score-2-syntax-20261115
 
   import-course-data:
-    if: ${{ !inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.course_data_only) }}
+    if: ${{ !inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.course_data_only)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
