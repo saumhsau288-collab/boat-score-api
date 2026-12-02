@@ -10,7 +10,7 @@ function cors(request) {
   return origin && ALLOWED_ORIGINS.has(origin) ? {'Access-Control-Allow-Origin':origin,'Vary':'Origin'} : {};
 }
 function reply(request, data, status=200) {
-  return new Response(JSON.stringify(data), {status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',...cors(request)}});
+  return new Response(JSON.stringify(data), {status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive',...cors(request)}});
 }
 // Verified beforeinfo only: short-lived per-isolate reuse for the same exact race.
 // A cache miss or worker restart simply falls back to the official fetch.
@@ -985,6 +985,10 @@ const workerHandler = {
     const u = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, {status:204,headers:{...cors(request),'Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600'}});
     
+if(u.pathname==='/robots.txt'){
+ if(request.method!=='GET'&&request.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
+ return new Response(request.method==='HEAD'?null:'User-agent: *\nDisallow: /\n',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=3600'}});
+}
 if(u.pathname==='/axis6.webmanifest'||u.pathname==='/axis6-icon.svg'){
  if(request.method!=='GET'&&request.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
  const isIcon=u.pathname==='/axis6-icon.svg';
@@ -3063,7 +3067,7 @@ if(localRows.length===6&&localRows.every(x=>Number.isFinite(x.national)&&x.natio
 const caution=document.createElement('p');caution.textContent='暫定点は全国勝率60点＋モーター2連対率40点の単純換算です。展示・ST・進入・風・まくらぼ50走は未反映。的中確率ではありません。';p.appendChild(caution)}else{const warn=document.createElement('p');warn.textContent='評価に必要な数値が不足しているため点数は表示しません。';p.appendChild(warn)}}else{const warn=document.createElement('p');warn.textContent='公式6艇の勝率・モーター情報が揃うまで評価点を保留します。';p.appendChild(warn)}}
 
 </script></body></html>`;
-  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'}});
+  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive'}});
 }
 
 if (u.pathname === '/api/official/schedule') {
@@ -4302,7 +4306,7 @@ document.getElementById('check').addEventListener('click',async()=>{
  }catch(error){if(currentReview===screenshotReviewVersion)out.textContent=String(error.message||error)}
 });
 </script></body></html>`;
-  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'SAMEORIGIN','Content-Security-Policy':"default-src 'none'; img-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'"}});
+  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'SAMEORIGIN','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; img-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'"}});
 }
 if (u.pathname === '/api/csv/race-card') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
