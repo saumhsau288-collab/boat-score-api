@@ -105,3 +105,21 @@ for(const date of [...new Set(courseSamples.map(x=>x.date))].sort()){
  for(const x of day){const key=x.order.join('-');learnCourse(courseNational,key);learnCourse(courseProfiles[x.venue]??={n:0,orders:{}},key);}
 }
 console.log('MORNING_COURSE_WALK_FORWARD '+JSON.stringify({samples:courseSamples.length,tests:courseTests,limitations:'Course-order top 10 benchmark only; actual entry is post-race and cannot be used as a pre-race boat mapping. Earlier dates only. No yellow prediction or odds comparison.'}));
+
+ // Research-only adaptive selection, independently for each venue and benchmark.
+function adaptiveVenueModes(tests,commonKey,localKey){
+ const history={},selected={};
+ const dates=[...new Set(Object.values(tests).flatMap(v=>Object.keys(v.days)))].sort();
+ for(const date of dates)for(const [venue,v] of Object.entries(tests)){
+  const d=v.days[date];if(!d)continue;
+  const h=history[venue]??={n:0,common:0,local:0};
+  const s=selected[venue]??={n:0,common:0,local:0,selected:0,localRaces:0,days:{}};
+  const mode=h.n>=30&&h.local>h.common?'local':'common';
+  s.n+=d.n;s.common+=d[commonKey];s.local+=d[localKey];s.selected+=d[mode==='local'?localKey:commonKey];s.localRaces+=mode==='local'?d.n:0;
+  s.days[date]={mode,n:d.n,priorN:h.n};
+  h.n+=d.n;h.common+=d[commonKey];h.local+=d[localKey];
+ }
+ const decisions=Object.fromEntries(Array.from({length:24},(_,i)=>{const venue=String(i+1),h=history[venue]??{n:0,common:0,local:0};return [venue,{...h,mode:h.n>=30&&h.local>h.common?'local':'common'}]}));
+ return {decisions,selected};
+}
+console.log('MORNING_ADAPTIVE_VENUE_MODES '+JSON.stringify({minRaces:30,rankBenchmark:adaptiveVenueModes(comparisons,'global','venue'),courseBenchmark:adaptiveVenueModes(courseTests,'common','local'),limitations:'Research only. Independent benchmarks, not live yellow predictions. Selection uses earlier evaluation dates only; ties and insufficient data use common.'}));
