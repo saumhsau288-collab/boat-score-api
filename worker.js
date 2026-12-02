@@ -1160,6 +1160,10 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   const date=u.searchParams.get('date')||'';
   if(!date)return reply(request,{status:'ready',storage:'MORNING_KV'});
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
+  // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
+  const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261202-read-v1');
+  if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
   for(const m of modes)m.comparisonB={matched:0,mainHits:0,upsetHits:0,eitherHits:0,baselineHits:0,missing:0,invalid:0,bOnly:0,baselineOnly:0};
@@ -1287,7 +1291,9 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
      }
     }
     researchG.coverage=gCoverage;
-    return reply(request,{status:'ok',date,modes,unknownKeys,officialResults,researchG,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'});
+    const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'};
+    if(summaryCache){try{await summaryCache.put(summaryCacheKey,new Response(JSON.stringify(summary),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=900'}}));}catch(error){console.warn('yellow_summary_cache_write_failed',String(error));}}
+    return reply(request,summary);
   }catch(error){console.error('yellow_daily_summary_failed',date,error?.name||'Error',String(error?.message||error));return reply(request,{error:'Storage read failed'},503);}
 }
     if(u.pathname==='/api/research/four-prediction-comparison'){
