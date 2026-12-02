@@ -14,6 +14,15 @@ console.log('MORNING_VENUE_FINISH '+JSON.stringify({matched,venues,limitations:'
 const profiles=Object.fromEntries(Array.from({length:24},(_,i)=>[String(i+1),{n:0,counts:Array.from({length:3},()=>Array(7).fill(0))}]));
 const global={n:0,counts:Array.from({length:3},()=>Array(7).fill(0))};
 const comparisons={},ticketComparisons={},pairedResearch=new Map();
+const missAudit={};
+function classifyTicket(actual,tickets){
+ const a=actual.split('-'), ts=tickets.map(t=>t.key.split('-'));
+ if(ts.some(t=>t.join('-')===actual))return 'hit';
+ if(!ts.some(t=>t[0]===a[0]))return 'winnerMissing';
+ if(!ts.some(t=>t[0]===a[0]&&t[1]===a[1]))return 'secondPrefixMissing';
+ return 'thirdPrefixMissing';
+}
+
 const permutations=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)permutations.push([a,b,c]);
 const weights=[6,5,4,3,2,1];
 function candidates(x,mode){
@@ -40,6 +49,11 @@ for(const date of [...new Set(samples.map(x=>x.date))].sort()){
   const upset=ordered.filter(z=>!used.has(z.key)&&Number(z.key.split('-')[0])!==x.rank[0]).slice(0,4);
   if(main.length!==10||upset.length!==4||new Set([...main,...upset].map(z=>z.key)).size!==14)throw Error('Ticket count mismatch');
   const mh=main.some(z=>z.key===x.finish),uh=upset.some(z=>z.key===x.finish);
+  const tickets=[...main,...upset],reason=classifyTicket(x.finish,tickets);
+  const m=missAudit[key]??={n:0,hit:0,winnerMissing:0,secondPrefixMissing:0,thirdPrefixMissing:0,sameThreeWrongOrder:0,venues:{}};
+  const mv=m.venues[x.venue]??={n:0,hit:0,winnerMissing:0,secondPrefixMissing:0,thirdPrefixMissing:0,sameThreeWrongOrder:0};
+  for(const q of [m,mv]){q.n++;q[reason]++;if(reason!=='hit'&&tickets.some(z=>z.key.split('-').sort().join('-')===x.finish.split('-').sort().join('-')))q.sameThreeWrongOrder++;}
+
   const id=x.date+':'+x.venue+':'+x.race;
   const pair=pairedResearch.get(id)||{actual:x.finish};pair[key]=mh||uh;pairedResearch.set(id,pair);
   t.breakdown[key].main+=Number(mh);t.breakdown[key].upset+=Number(uh);t[key]+=Number(mh||uh);td[key]+=Number(mh||uh);
@@ -213,3 +227,8 @@ for(const date of [...new Set(pairedRows.map(x=>x.date))].sort()){
 }
 if(pairedSwitch.n!==pairedAudit.n||pairedSwitch.old!==pairedAudit.oldRight||pairedSwitch.common!==pairedAudit.common||pairedSwitch.local!==pairedAudit.local)throw Error('Paired selection reconciliation failed');
 console.log('MORNING_YELLOW_PAIRED_SWITCH '+JSON.stringify({...pairedSwitch,minRaces:30,limitations:'Research only; prior paired days only, ties retain old; differing information availability.'}));
+
+for(const [mode,m] of Object.entries(missAudit)){
+ for(const q of [m,...Object.values(m.venues)])if(q.n!==q.hit+q.winnerMissing+q.secondPrefixMissing+q.thirdPrefixMissing)throw Error('Miss audit reconciliation '+mode);
+}
+console.log('MORNING_HYPOTHESIS_MISS '+JSON.stringify({modes:missAudit,limitations:'Research tickets only; prefix categories mutually exclusive; sameThreeWrongOrder is overlapping diagnostic, not causal proof.'}));
