@@ -175,7 +175,7 @@ function morningRankingEvidenceMatches(pick,row){
  return !!(source&&Array.isArray(source.rankedScores)&&JSON.stringify(pick.predictedOrder)===JSON.stringify(source.predictedOrder)&&JSON.stringify(pick.rankedScores)===JSON.stringify(source.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score}))));
 }
 function buildVerifiedMorningCategories(records,date){
-  const valid=records.filter(row=>validSavedMorningRecord(row,date));
+  const valid=records.filter(row=>row?.collectionPhase!=='outside_morning_window'&&validSavedMorningRecord(row,date));
   const byKey=new Map(valid.map(row=>[row.venue+':'+row.race,row]));
   const ranking=classifyDailyRaceCandidates(morningRankingRows(valid));
   const categories={main:ranking.main,upset:ranking.upset,chaos:ranking.chaos};
@@ -960,7 +960,7 @@ if(u.pathname==='/api/research/morning-records'){
  const raw=await env.MORNING_KV.get('morning:'+date);
  if(!raw)return reply(request,{date,status:'not_available',records:[]},404);
  const state=JSON.parse(raw);
- const records=(Array.isArray(state.records)?state.records:[]).filter(x=>x?.date===date&&x.ready===true&&x.officialVerified===true&&x.statsVerified===true&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12).map(x=>({date,venue:x.venue,race:x.race,capturedAt:x.capturedAt||null,deadlineAt:x.deadlineAt||null,predictedOrder:x.predictedOrder||null,rankedScores:x.rankedScores||null,method:x.method||null,courseStats:x.courseStats||null,averageST:archivedAverageST(x,date)}));
+ const records=(Array.isArray(state.records)?state.records:[]).filter(x=>x?.date===date&&x.ready===true&&x.officialVerified===true&&x.statsVerified===true&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12).map(x=>({date,venue:x.venue,race:x.race,capturedAt:x.capturedAt||null,deadlineAt:x.deadlineAt||null,predictedOrder:x.predictedOrder||null,rankedScores:x.rankedScores||null,method:x.method||null,collectionPhase:x.collectionPhase||null,courseStats:x.courseStats||null,averageST:archivedAverageST(x,date)}));
  return reply(request,{date,status:'recorded',records,note:'Original archived fields only; missing values are not backfilled.'});
 }
 function manualYellowFormation(boats,styles){
@@ -1464,7 +1464,7 @@ if (u.pathname === '/api/morning/snapshot') {
   if(!saved)return reply(request,{date,status:'not_available',message:'No saved morning snapshot'},404);
   const state=JSON.parse(saved);
   const records=Array.isArray(state.records)?state.records:[];
-  const evidenceValid=row=>validSavedMorningRecord(row,date);
+  const evidenceValid=row=>row?.collectionPhase!=='outside_morning_window'&&validSavedMorningRecord(row,date);
   const verifiedEvidence=records.filter(evidenceValid).length;
   // Use archived pre-deadline predictions for a read-only, independently verified view.
   // Retain legacy category lists unchanged in KV; never invent missing prediction evidence.
@@ -5020,6 +5020,7 @@ function buildMorningRaceInputs(date,venue,race,official) {
 function rankMorningBoatOne(races,date){
  const found=new Map();
  for(const row of Array.isArray(races)?races:[]){
+  if(row?.collectionPhase==='outside_morning_window')continue;
   const scores=row?.rankedScores,capture=Date.parse(row?.capturedAt||''),deadline=Date.parse(row?.deadlineAt||'');
   if(row?.date!==date||row.ready!==true||row.officialVerified!==true||row.statsVerified!==true||!Number.isInteger(row.venue)||row.venue<1||row.venue>24||!Number.isInteger(row.race)||row.race<1||row.race>12||!Number.isFinite(capture)||!Number.isFinite(deadline)||capture>=deadline||!Array.isArray(scores)||scores.length!==6||new Set(scores.map(x=>x.boat)).size!==6||!scores.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score)))continue;
   const ordered=scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);
