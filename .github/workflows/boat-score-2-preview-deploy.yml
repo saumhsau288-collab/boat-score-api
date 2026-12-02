@@ -62,21 +62,32 @@ jobs:
           node --input-type=module <<'NODE'
           const token=process.env.CF_API_TOKEN, account=process.env.CF_ACCOUNT_ID;
           if(!token || !/^[a-f0-9]{32}$/i.test(account||''))throw Error('Missing or invalid API credentials');
-          const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/access/';
+          const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/';
           async function get(path){
             const r=await fetch(base+path,{headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(20000)});
             const j=await r.json().catch(()=>({}));
-            console.log('AXIS_CF_READ '+JSON.stringify({path,status:r.status,success:j.success===true,errorCodes:(j.errors||[]).map(e=>e.code)}));
-            if(!r.ok||j.success!==true||!Array.isArray(j.result))return null;
-            return j.result;
+            console.log('AXIS_CF_READ '+JSON.stringify({path,status:r.status,success:j.success===true,errorCodes:(j.errors||[]).map(e=>e.code),count:Array.isArray(j.result)?j.result.length:null,total:j.result_info?.total_count??null,pages:j.result_info?.total_pages??null}));
+            return r.ok&&j.success===true?j:null;
           }
-          const providers=await get('identity_providers');
-          const apps=await get('apps?per_page=100');
-          if(providers)console.log('AXIS_IDP_TYPES '+JSON.stringify(providers.map(x=>({type:x.type,readOnly:x.read_only===true}))));
-          const host='boat-score-2-preview.saumh-sau-288.workers.dev';
-          const matches=(apps||[]).filter(a=>a.domain===host||(a.destinations||[]).some(d=>d.uri===host));
-          console.log('AXIS_APP_AUDIT '+JSON.stringify({matches:matches.length,applications:matches.map(a=>({type:a.type,autoRedirect:a.auto_redirect_to_identity??null,allowedProviderCount:a.allowed_idps?.length??null,otpAllowed:providers?providers.some(p=>p.type==='onetimepin'&&(a.allowed_idps||[]).includes(p.id)):null}))}));
-          if(!providers||!apps||matches.length!==1)process.exitCode=1;
+          const worker='boat-score-2-preview',subdomain='saumh-sau-288',host=worker+'.'+subdomain+'.workers.dev';
+          const sub=await get('workers/subdomain');
+          const accountMatches=sub?.result?.subdomain===subdomain;
+          console.log('AXIS_ACCOUNT_CHECK '+JSON.stringify({workerSubdomainVerified:accountMatches,subdomainReadable:!!sub}));
+          const providers=await get('access/identity_providers');
+          const apps=[];
+          let complete=false;
+          for(let page=1;page<=10;page++){
+            const j=await get('access/apps?per_page=100&page='+page);
+            if(!Array.isArray(j?.result))break;
+            apps.push(...j.result);
+            if(j.result.length<100||page>= (j.result_info?.total_pages??Infinity)){complete=true;break;}
+          }
+          const p=Array.isArray(providers?.result)?providers.result:null;
+          if(p)console.log('AXIS_IDP_TYPES '+JSON.stringify(p.map(x=>({type:x.type,readOnly:x.read_only===true}))));
+          const normalize=v=>String(v??'').replace(/^https?:\\/\\//i,'').replace(/\\/$/,'').toLowerCase();
+          const matches=apps.filter(a=>normalize(a.domain)===host||(a.destinations||[]).some(d=>normalize(d.uri)===host||(d.type==='worker'&&d.worker_name===worker)));
+          console.log('AXIS_APP_AUDIT '+JSON.stringify({totalApps:apps.length,complete,matches:matches.length,destinationTypes:[...new Set(apps.flatMap(a=>(a.destinations||[]).map(d=>d.type)))],applications:matches.map(a=>({type:a.type,autoRedirect:a.auto_redirect_to_identity??null,allowedProviderCount:a.allowed_idps?.length??null,otpAllowed:p?p.some(x=>x.type==='onetimepin'&&(a.allowed_idps||[]).includes(x.id)):null}))}));
+          if(!accountMatches||!p||!complete||matches.length!==1)process.exitCode=1;
           NODE
 
   access-preflight:
