@@ -3,7 +3,7 @@ const get=async(p,d)=>{const r=await fetch(base+'/api/research/'+p+'?date='+d,{s
 const valid=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
 const groups={},venues={},samples=[],coverage=[];let matched=0;
 function add(key,finish){const g=groups[key]??={n:0,first:0,second:0,third:0};g.n++;if(finish<3)g[['first','second','third'][finish]]++;}
-for(const date of process.argv.slice(2)){const [m,r]=await Promise.all([get('morning-records',date),get('result-archive',date)]);if(!m||!r){coverage.push({date,status:'archive_unavailable',missing:[!m?'morning-records':null,!r?'result-archive':null].filter(Boolean)});continue;}if(m.date&&m.date!==date||r.date&&r.date!==date||!Array.isArray(m.records)||!r.records||typeof r.records!=='object')throw Error('Unexpected archive response '+date);const before=matched;const seen=new Set();for(const x of m.records||[]){const id=x.venue+':'+x.race,y=r.records?.[id],rows=x.rankedScores;if(seen.has(id)||x.date!==date||y?.date!==date||y?.venue!==x.venue||y?.race!==x.race||y?.verified!==true||!valid(y.finishOrder)||!Array.isArray(rows)||!valid(rows.map(z=>z.boat))||!rows.every(z=>Number.isFinite(z.score))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)))continue;seen.add(id);matched++;const v=venues[x.venue]??={n:0,boats:{},ranks:{},boatRank:{},orders:{},days:{}};v.n++;v.days[date]=(v.days[date]||0)+1;const order=y.finishOrder.slice(0,3).join('-');v.orders[order]=(v.orders[order]||0)+1;const a=rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);samples.push({date,venue:String(x.venue),race:x.race,rank:a.map(z=>z.boat),fullFinish:y.finishOrder.join('-'),finish:y.finishOrder.slice(0,3).join('-')});a.forEach((z,i)=>{const f=y.finishOrder.indexOf(z.boat);add('boat:'+z.boat+':rank:'+(i+1),f);for(const [map,key] of [[v.boats,z.boat],[v.ranks,i+1],[v.boatRank,z.boat+':'+(i+1)]]){const counts=map[key]??=[0,0,0,0,0,0];counts[f]++;}if(i===3){const gap=a[2].score-z.score;add('rank4:gap:'+ (gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}if(i===0&&z.boat===1){const gap=z.score-a[1].score;add('boat1leader:gap:'+(gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}}); }coverage.push({date,status:matched>before?'available':'no_matched_finishes',matched:matched-before});}
+for(const date of process.argv.slice(2)){const [m,r]=await Promise.all([get('morning-records',date),get('result-archive',date)]);if(!m||!r){coverage.push({date,status:'archive_unavailable',missing:[!m?'morning-records':null,!r?'result-archive':null].filter(Boolean)});continue;}if(m.date&&m.date!==date||r.date&&r.date!==date||!Array.isArray(m.records)||!r.records||typeof r.records!=='object')throw Error('Unexpected archive response '+date);const before=matched;const seen=new Set();for(const x of m.records||[]){const id=x.venue+':'+x.race,y=r.records?.[id],rows=x.rankedScores;if(seen.has(id)||x.date!==date||y?.date!==date||y?.venue!==x.venue||y?.race!==x.race||y?.verified!==true||!valid(y.finishOrder)||!Array.isArray(rows)||!valid(rows.map(z=>z.boat))||!rows.every(z=>Number.isFinite(z.score))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)))continue;seen.add(id);matched++;const v=venues[x.venue]??={n:0,boats:{},ranks:{},boatRank:{},orders:{},days:{}};v.n++;v.days[date]=(v.days[date]||0)+1;const order=y.finishOrder.slice(0,3).join('-');v.orders[order]=(v.orders[order]||0)+1;const a=rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);samples.push({date,venue:String(x.venue),race:x.race,rank:a.map(z=>z.boat),scores:a.map(z=>({boat:z.boat,score:z.score})),fullFinish:y.finishOrder.join('-'),finish:y.finishOrder.slice(0,3).join('-')});a.forEach((z,i)=>{const f=y.finishOrder.indexOf(z.boat);add('boat:'+z.boat+':rank:'+(i+1),f);for(const [map,key] of [[v.boats,z.boat],[v.ranks,i+1],[v.boatRank,z.boat+':'+(i+1)]]){const counts=map[key]??=[0,0,0,0,0,0];counts[f]++;}if(i===3){const gap=a[2].score-z.score;add('rank4:gap:'+ (gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}if(i===0&&z.boat===1){const gap=z.score-a[1].score;add('boat1leader:gap:'+(gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}}); }coverage.push({date,status:matched>before?'available':'no_matched_finishes',matched:matched-before});}
 console.log('MORNING_VENUE_COVERAGE '+JSON.stringify(coverage));
 console.log(JSON.stringify({matched,groups,limitations:'Morning scores only; verified six-boat finishes; individual refund/accident flags unavailable. Descriptive, not prospective validation.'},null,2));
 
@@ -17,6 +17,20 @@ const comparisons={},ticketComparisons={},pairedResearch=new Map();
 const h2Variants={balanced:[.5,.5,.5],winnerPrior:[.75,.5,.5],winnerRank:[.25,.5,.5],finishPrior:[.5,.75,.75],finishRank:[.5,.25,.25],mixed:[.75,.25,.5]};
 for(const w of [.15,.25,.35])for(const second of [.25,.5,.75])for(const third of [.25,.5,.75])h2Variants['grid_'+w+'_'+second+'_'+third]=[w,second,third];
 const h2Results={};
+const h3Tests={};
+function auditH3(x,date){
+ const p=profiles[x.venue],w=p.n/(p.n+30),blend=[.35,.5,.5];
+ for(const local of [false,true])for(const bonus of [-18,-12,-6,0,6,12,18,24]){
+ const rank=[...x.scores].sort((a,b)=>(b.score+(b.boat===1?bonus:0))-(a.score+(a.boat===1?bonus:0))||a.boat-b.boat).map(z=>z.boat);
+ const ordered=permutations.map(t=>({key:t.join('-'),score:t.reduce((s,b,j)=>{const g=(global.counts[j][b]+2)/(global.n+12),l=(p.counts[j][b]+2)/(p.n+12);return s+Math.log((1-blend[j])*weights[rank.indexOf(b)]/21+blend[j]*(local?w*l+(1-w)*g:g));},0)})).sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
+ const main=ordered.slice(0,10),used=new Set(main.map(z=>z.key)),upset=ordered.filter(z=>!used.has(z.key)&&Number(z.key.split('-')[0])!==rank[0]).slice(0,4);
+ if(new Set([...main,...upset].map(z=>z.key)).size!==14)throw Error('H3 tickets');
+ const hit=Number(classifyTicket(x.finish,[...main,...upset])==='hit'),key=(local?'local':'common')+'_'+bonus;
+ const v=h3Tests[x.venue]??={},d=v[date]??={n:0,hits:{}};
+ if(!local&&bonus===-18)d.n++;d.hits[key]=(d.hits[key]||0)+hit;
+ }
+}
+
 function auditH2(x,date){
  for(const [name,blend] of Object.entries(h2Variants)){
  const ordered=permutations.map(t=>({key:t.join('-'),score:t.reduce((s,b,j)=>s+Math.log((1-blend[j])*weights[x.rank.indexOf(b)]/21+blend[j]*(global.counts[j][b]+2)/(global.n+12)),0)})).sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
@@ -54,6 +68,7 @@ for(const date of [...new Set(samples.map(x=>x.date))].sort()){
  const day=samples.filter(x=>x.date===date);
  for(const x of day){if(!global.n||!profiles[x.venue])continue;
  auditH2(x,date);
+ auditH3(x,date);
  const v=comparisons[x.venue]??={n:0,days:{},rank:0,global:0,venue:0,priorVenueN:0};
  v.n++;v.priorVenueN=Math.max(v.priorVenueN,profiles[x.venue].n);
  const d=v.days[date]??={n:0,rank:0,global:0,venue:0};d.n++;
@@ -264,3 +279,17 @@ for(const date of Object.keys(h2Results.balanced.days).sort()){
  h2Forward.days[date]={chosen,priorN:h2PriorN,n:base.n,baseline:base.hit,selected:selected.hit};h2PriorN+=base.n;
 }
 console.log('MORNING_H2_GRID_FORWARD '+JSON.stringify({forward:h2Forward,variants:Object.keys(h2Results).length,limitations:'Exploratory historical selection, not independent future confirmation; no live changes.'}));
+
+const h3Summary={},h3Selection={n:0,baseline:0,selected:0,localRaces:0,venues:{}};
+for(const [venue,days] of Object.entries(h3Tests)){
+ let n=0;const history={},v={n:0,baseline:0,selected:0,localRaces:0,days:{}};
+ for(const [date,d] of Object.entries(days).sort(([a],[b])=>a.localeCompare(b))){
+ const keys=Object.keys(d.hits);if(keys.length!==16||keys.some(k=>d.hits[k]>d.n))throw Error('H3 cohort');
+ const chosen=n>=30?keys.reduce((a,b)=>(history[b]||0)>(history[a]||0)?b:a,'common_0'):'common_0';
+ for(const q of [v,h3Selection]){q.n+=d.n;q.baseline+=d.hits.common_0;q.selected+=d.hits[chosen];q.localRaces+=chosen.startsWith('local')?d.n:0;}
+ v.days[date]={chosen,priorN:n,n:d.n,baseline:d.hits.common_0,selected:d.hits[chosen]};
+ for(const k of keys){history[k]=(history[k]||0)+d.hits[k];const q=h3Summary[k]??={n:0,hit:0};q.n+=d.n;q.hit+=d.hits[k];}n+=d.n;
+ }h3Selection.venues[venue]={...v,history};
+}
+if(h3Selection.baseline!==h2Results['grid_0.35_0.5_0.5'].hit||h3Selection.n!==h2Results.balanced.n)throw Error('H3 baseline reconciliation');
+console.log('MORNING_H3_BATCH '+JSON.stringify({summary:h3Summary,selection:h3Selection,limitations:'Deltas relative to archived scores, not absolute boat1 bonus; historical score versions mixed. Research only, 30-race selection exploratory.'}));
