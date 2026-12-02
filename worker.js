@@ -4836,6 +4836,37 @@ officialRacersInspection:
 };
 // All requests for one race share a single Durable Object, including scheduled GET updates.
 // Durable storage is authoritative; the KV copy remains the existing daily-summary index.
+// Separate access directory; no race archive or KV dependency.
+export class AxisAccessDirectory {
+ constructor(state,env){this.state=state;this.env=env;}
+ async fetch(request){
+  const path=new URL(request.url).pathname;
+  const storage=this.state.storage;
+  if(path==='/directory'&&request.method==='GET'){
+   const data=await storage.get('directory:v1');
+   return Response.json(data||{revision:0,entries:[],audit:[]},{headers:{'Cache-Control':'no-store'}});
+  }
+  if(path!=='/directory'||request.method!=='POST')return Response.json({error:'Not found'},{status:404});
+  let input;
+  try{const raw=await request.text();if(raw.length>4096)return Response.json({error:'Payload too large'},{status:413});input=JSON.parse(raw);}catch{return Response.json({error:'Invalid JSON'},{status:400});}
+  const validEmail=value=>typeof value==='string'&&value.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)&&value===value.trim().toLowerCase();
+  const {email,actor,action,revision}=input||{};
+  const admins=axisAccessList(this.env.AXIS_ADMIN_EMAILS),blocked=axisAccessList(this.env.AXIS_BLOCKED_EMAILS);
+  if(!validEmail(actor)||!admins.has(actor)||blocked.has(actor))return Response.json({error:'Administrator required'},{status:403});
+  if(!validEmail(email)||admins.has(email)||blocked.has(email)||!['allow','block'].includes(action)||!Number.isSafeInteger(revision)||revision<0)return Response.json({error:'Invalid or protected account'},{status:400});
+  const result=await storage.transaction(async txn=>{
+   const data=await txn.get('directory:v1')||{revision:0,entries:[],audit:[]};
+   if(data.revision!==revision)return {status:409,body:{error:'Directory changed; reload',revision:data.revision}};
+   const entries=data.entries.filter(x=>x.email!==email);
+   if(entries.length>=1000)return {status:409,body:{error:'Directory capacity reached'}};
+   entries.push({email,status:action==='allow'?'allowed':'blocked'});
+   const next={revision:data.revision+1,entries,audit:[...data.audit,{actor,email,action,at:new Date().toISOString()}].slice(-500)};
+   await txn.put('directory:v1',next);
+   return {status:200,body:{revision:next.revision,entry:entries[entries.length-1]}};
+  });
+  return Response.json(result.body,{status:result.status,headers:{'Cache-Control':'no-store'}});
+ }
+}
 export class YellowRaceLock {
  constructor(state,env){this.state=state;this.env=env;this.tail=Promise.resolve();}
  fetch(request){
