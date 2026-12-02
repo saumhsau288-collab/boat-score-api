@@ -22,6 +22,12 @@ for(const button of buttons){handler({target:{closest:()=>button}});for(const id
 assert.equal(nodes.researchPanel.open,true);
 assert.ok(home.includes('const completeBefore='));
 assert.ok(home.includes('boat-score-manual-review'));
+const sourceInfo=home.match(/<details id="recent50SourceInfo">([\s\S]*?)<\/details>/);
+assert.ok(sourceInfo,'Recent data source information must be available');
+assert.ok(sourceInfo[1].includes('データ出典：まくらぼ（外部提供データ）'));
+assert.ok(sourceInfo[1].includes('<summary>データ出典・利用情報</summary>'));
+assert.ok(!home.includes('<h2>直近50走データ</h2><p style="font-size:12px">データ出典：'));
+
 console.log('Preview integration: HTML IDs, script syntax, tab behavior and wiring passed');
 
 const adminScript=home.match(/<script>([^<]*?axisAdminAccessLink[^<]*?)<\/script>/)?.[1];
