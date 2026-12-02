@@ -10,7 +10,7 @@ function cors(request) {
   return origin && ALLOWED_ORIGINS.has(origin) ? {'Access-Control-Allow-Origin':origin,'Vary':'Origin'} : {};
 }
 function reply(request, data, status=200) {
-  return new Response(JSON.stringify(data), {status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...cors(request)}});
+  return new Response(JSON.stringify(data), {status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',...cors(request)}});
 }
 // Verified beforeinfo only: short-lived per-isolate reuse for the same exact race.
 // A cache miss or worker restart simply falls back to the official fetch.
@@ -3057,7 +3057,7 @@ if(localRows.length===6&&localRows.every(x=>Number.isFinite(x.national)&&x.natio
 const caution=document.createElement('p');caution.textContent='暫定点は全国勝率60点＋モーター2連対率40点の単純換算です。展示・ST・進入・風・まくらぼ50走は未反映。的中確率ではありません。';p.appendChild(caution)}else{const warn=document.createElement('p');warn.textContent='評価に必要な数値が不足しているため点数は表示しません。';p.appendChild(warn)}}else{const warn=document.createElement('p');warn.textContent='公式6艇の勝率・モーター情報が揃うまで評価点を保留します。';p.appendChild(warn)}}
 
 </script></body></html>`;
-  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'}});
 }
 
 if (u.pathname === '/api/official/schedule') {
