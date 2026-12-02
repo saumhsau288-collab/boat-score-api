@@ -304,7 +304,7 @@ async function runScheduledMorning(env,scheduledTime) {
           return {...row,ready:false,reason:'invalid_predeadline_record'};
         const averageMorning={...rankTrifectaCandidates(row.rankedScores),rankedScores:row.rankedScores,predictedOrder,method:row.method,capturedAt};
         const localMorning=row.localMorning?.ready?{...row.localMorning,capturedAt}:null;
-        const savedRow={...row,averageMorning,localMorning,capturedAt,predictedOrder,evidenceVersion:2,raceCard:{racers:official.racers,statsByBoat:official.statsByBoat},courseStats:matchOfficialCourseStats(officialCourseData,date,official,null)};
+        const savedRow={...row,averageMorning,localMorning,capturedAt,collectionPhase:new Date(Date.parse(capturedAt)+9*3600000).getUTCHours()===8?'morning_08': 'outside_morning_window',predictedOrder,evidenceVersion:2,raceCard:{racers:official.racers,statsByBoat:official.statsByBoat},courseStats:matchOfficialCourseStats(officialCourseData,date,official,null)};
         return {...savedRow,morningNew:buildMorningNewPrediction(savedRow,capturedAt)};
         } catch(e) { return {date,venue,race,ready:false,reason:'race_fetch_or_build_failed:'+String(e?.message||e).slice(0,160)}; }
       });
