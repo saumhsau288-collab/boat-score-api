@@ -69,3 +69,37 @@ assert.equal(gTest.summary({...gPair,snapshots:gPair.snapshots.map(p=>({...p,sav
 assert.equal(gTest.summary({...gPair,snapshots:gPair.snapshots.map(p=>({...p,researchG:null}))},gDate,1,1,gResult,gNow).status,'missing');
 assert.equal(gTest.summary({...gPair,snapshots:[gPair.snapshots[0],{...gPair.snapshots[1],manualRevision:'different'}]},gDate,1,1,gResult,gNow).status,'invalid');
 console.log('Frozen G paired audit fixtures: verified result, deadline, missing, malformed and manual revision checks passed');
+
+ // Exercise the actual Worker and Durable Object in an isolated fixture, not the public service.
+const {pathToFileURL}=await import('node:url');
+const temp='.g-lifecycle-test-'+process.pid+'.mjs';
+fs.copyFileSync('worker.js',temp);
+const realDate=globalThis.Date,realFetch=globalThis.fetch;
+let clock=Date.parse('2026-12-02T04:00:00Z');
+try{
+ globalThis.Date=class extends realDate{constructor(...args){super(...(args.length?args:[clock]));}static now(){return clock;}};
+ globalThis.fetch=async()=>{throw Error('External fetch disabled in fixture');};
+ const {default:worker,YellowRaceLock}=await import(pathToFileURL(process.cwd()+'/'+temp).href);
+ const fixtureRow={date:gDate,venue:1,race:1,ready:true,officialVerified:true,statsVerified:true,capturedAt:gCapture,deadlineAt:gDeadline,rankedScores:gRows,predictedOrder:gRows.map(x=>x.boat),averageMorning:{rankedScores:gRows},localMorning:{rankedScores:gRows},raceCard:{statsByBoat:[]}};
+ const kvData=new Map([['morning:'+gDate,JSON.stringify({records:[fixtureRow]})]]);
+ const durable=new Map();
+ const kv={get:async k=>kvData.get(k)??null,put:async(k,v)=>kvData.set(k,v),list:async({prefix})=>({keys:[...kvData.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true})};
+ const storage={get:async k=>durable.get(k),put:async(k,v)=>{if(typeof k==='string')durable.set(k,v);else for(const [a,b] of Object.entries(k))durable.set(a,b);},delete:async k=>durable.delete(k)};
+ const env={MORNING_KV:kv};let lock=new YellowRaceLock({storage},env);env.YELLOW_RACE_LOCK={idFromName:k=>k,get:()=>lock};
+ const origin='https://fixture.invalid',url=origin+'/api/morning/race-predictions?date='+gDate+'&venue=1&race=1';
+ const request=async(input)=>{const r=await worker.fetch(new Request(url,input===undefined?{}:{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(input)}),env);return {status:r.status,body:await r.json()};};
+ const first=await request();assert.equal(first.status,200);assert.equal(first.body.yellowResearchG?.version,gPicks.version);assert.deepEqual(first.body.yellowResearchG.main,gPicks.main);assert.equal(first.body.yellowResearchG.hit,null);
+ const manual=await request({boats:[1,3,2,5,4,6],styles:['S','S','D','D','D','D'],expectedRevision:null});assert.equal(manual.status,200);assert.deepEqual(manual.body.yellowResearchG.main,gPicks.main);assert.deepEqual(manual.body.yellowResearchG.upset,gPicks.upset);
+ const pairKey='yellow-final:v2:'+gDate+':1:1:pair',saved=kvData.get(pairKey);
+ assert.ok(saved);assert.equal(durable.get('pair'),saved);
+ lock=new YellowRaceLock({storage},env);
+ assert.deepEqual((await request()).body.yellowResearchG.main,gPicks.main);
+ clock=Date.parse(gDeadline)+1;
+ kvData.set('result-archive:v1:'+gDate,JSON.stringify({records:{'1:1':gResult}}));
+ const closed=await request();assert.equal(closed.status,200);assert.deepEqual(closed.body.yellowResearchG.hit,{main:true,upset:false});
+ assert.equal((await request({boats:[1,2,3,4,5,6],styles:['S','S','S','D','D','D'],expectedRevision:manual.body.manualEntry.revision})).status,409);
+ assert.equal(kvData.get(pairKey),saved);
+ const daily=await worker.fetch(new Request(origin+'/api/research/yellow-daily-summary?date='+gDate),env);assert.equal(daily.status,200);const summary=(await daily.json()).researchG;assert.equal(summary.stored,1);assert.equal(summary.matched,1);assert.equal(summary.gHits,1);assert.equal(summary.venues['1'].gMain,1);
+ assert.equal(kvData.get(pairKey),saved);
+ console.log('G ACTUAL WORKER LIFECYCLE passed: save, manual isolation, restore, deadline lock, verified result and read-only summary (synthetic)');
+}finally{globalThis.Date=realDate;globalThis.fetch=realFetch;fs.unlinkSync(temp);}
