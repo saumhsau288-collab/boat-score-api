@@ -1285,7 +1285,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     }
     researchG.coverage=gCoverage;
     return reply(request,{status:'ok',date,modes,unknownKeys,officialResults,researchG,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'});
-  }catch{return reply(request,{error:'Storage read failed'},503);}
+  }catch(error){console.error('yellow_daily_summary_failed',date,error?.name||'Error',String(error?.message||error));return reply(request,{error:'Storage read failed'},503);}
 }
     if(u.pathname==='/api/research/four-prediction-comparison'){
  const date=u.searchParams.get('date')||'';
