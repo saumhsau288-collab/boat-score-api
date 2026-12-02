@@ -639,7 +639,8 @@ async function runScheduledBeforeArchive(env,scheduledTime){
  await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});
  // Final snapshots use the same verified server endpoint as the interactive view.
  const finalCandidates=Object.values(state.records).filter(b=>b.researchPrediction&&b.localResearchPrediction&&Date.parse(b.deadlineAt)>Date.now()+5000);
- const finalArchiveStats={attempted:0,complete:0,fallback:0,failed:0,skipped:0};
+ const finalArchiveStats={attempted:0,complete:0,fallback:0,failed:0,skipped:0,yellowDuplicateSkipped:0};
+ const yellowCompletedThisScan=new Set();
  await mapOfficialLimited(accessDenied?[]:finalCandidates.sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)).slice(0,18),3,async b=>{
   const id=b.venue+':'+b.race;
   try{
@@ -656,6 +657,7 @@ async function runScheduledBeforeArchive(env,scheduledTime){
    if(Date.now()>=Date.parse(b.deadlineAt))return;
    const response=await workerFetchForArchive(new Request(origin+'/api/morning/race-predictions?'+params),env);
    const data=await response.json();
+   if(response.ok&&data.yellowSaveStatuses?.length===2&&data.yellowSaveStatuses.every(x=>x==='saved')&&data.yellowSnapshots?.length===2&&data.yellowSnapshots.every(x=>x?.beforeComplete===true&&x?.recent===true&&x?.recentCount===6)&&(date<'20261202'||validFrozenResearchG(data.yellowResearchG)))yellowCompletedThisScan.add(id);
    if(data.finalStatus==='saved'){finalArchiveStats.complete++;return;}
    const cutoff=Date.parse(b.deadlineAt),savedAt=new Date().toISOString();
    if(!response.ok||!data.beforeAverage||!data.beforeLocal||Date.parse(savedAt)>=cutoff)return;
@@ -669,7 +671,8 @@ async function runScheduledBeforeArchive(env,scheduledTime){
  });
  if(env.YELLOW_RACE_LOCK){
   const yellowCandidates=[...morningByRace.values()].filter(b=>Date.parse(b.deadlineAt)>Date.now()+5000&&Date.parse(b.deadlineAt)-Date.now()<=900000).sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)).slice(0,18);
-  await mapOfficialLimited(yellowCandidates,2,async b=>{try{const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});await workerFetchForArchive(new Request('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/morning/race-predictions?'+params),env);}catch(e){console.warn('yellow_fallback_archive_failed',b.venue+':'+b.race,String(e?.message||e));}});
+  finalArchiveStats.yellowDuplicateSkipped=yellowCandidates.filter(b=>yellowCompletedThisScan.has(b.venue+':'+b.race)).length;
+  await mapOfficialLimited(yellowCandidates.filter(b=>!yellowCompletedThisScan.has(b.venue+':'+b.race)),2,async b=>{try{const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});await workerFetchForArchive(new Request('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/morning/race-predictions?'+params),env);}catch(e){console.warn('yellow_fallback_archive_failed',b.venue+':'+b.race,String(e?.message||e));}});
  }
  const archiveSummary={date,status:accessDenied?'access_denied':'finished',cooldownUntil:state.cooldownUntil||null,scanAt:new Date().toISOString(),eligible:finalCandidates.length,...finalArchiveStats};
  console.log('automatic_final_archive_scan',JSON.stringify(archiveSummary));
