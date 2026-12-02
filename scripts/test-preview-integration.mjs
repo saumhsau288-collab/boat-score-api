@@ -24,6 +24,31 @@ assert.ok(home.includes('const completeBefore='));
 assert.ok(home.includes('boat-score-manual-review'));
 console.log('Preview integration: HTML IDs, script syntax, tab behavior and wiring passed');
 
+const adminScript=home.match(/<script>([^<]*?axisAdminAccessLink[^<]*?)<\/script>/)?.[1];
+assert.ok(adminScript,'Administrator navigation script must exist');
+assert.match(home,/<a id="axisAdminAccessLink" href="\/admin\/access" hidden\b/);
+for(const fixture of [
+ {status:200,type:'application/json',body:{authenticated:true,role:'admin'},hidden:false},
+ {status:200,type:'application/json',body:{authenticated:true,role:'member'},hidden:true},
+ {status:200,type:'application/json',body:{authenticated:false,role:'admin'},hidden:true},
+ {status:403,type:'application/json',body:{error:'Access denied'},hidden:true},
+ {status:200,type:'text/html',body:null,hidden:true},
+ {networkError:true,hidden:true}
+]){
+ const link={hidden:true};
+ const fetch=async(url,options)=>{
+  assert.equal(url,'/api/access/session');
+  assert.equal(options.cache,'no-store');
+  assert.equal(options.credentials,'same-origin');
+  if(fixture.networkError)throw Error('fixture network unavailable');
+  return {ok:fixture.status===200,headers:{get:()=>fixture.type},json:async()=>fixture.body};
+ };
+ await vm.runInNewContext(adminScript,{document:{getElementById:id=>{assert.equal(id,'axisAdminAccessLink');return link;}},fetch});
+ assert.equal(link.hidden,fixture.hidden);
+}
+console.log('AXIS_ADMIN_NAVIGATION_FIXTURE passed: admin only, failure remains hidden');
+
+
 const stStart=source.indexOf('function archivedAverageST('),stEnd=source.indexOf('function savedMorningHit(',stStart);
 assert.ok(stStart>=0&&stEnd>stStart);
 const readST=vm.runInNewContext(source.slice(stStart,stEnd)+'\narchivedAverageST');
