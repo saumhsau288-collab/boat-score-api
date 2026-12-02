@@ -525,16 +525,25 @@ jobs:
           const picks=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)picks.push([a,b,c]);
           const revision=randomUUID();
           const fixture={diagnostic:true,manualEntry:{revision,boats:[1,3,2,4,5,6],styles:['S','S','D','D','D','D']},yellowSnapshots:[0,1].map(mode=>({mode,manualRevision:revision,picks:{main:picks.slice(0,10),upset:picks.slice(10,14)}}))};
+          let writeAttempted=false;
+          async function checkRead(r,phase){
+            if(r.status!==429&&r.status!==503)return;
+            const retry=r.headers.get('retry-after')||'not supplied';
+            let detail='';try{const d=await r.json();detail=JSON.stringify((d.errors||[]).map(e=>({code:e.code,message:String(e.message||'').slice(0,200)})));}catch{}
+            console.error('::warning::KV '+phase+' HTTP '+r.status+' Retry-After='+retry+' errors='+detail);
+            throw Error('KV access restricted during '+phase+'; stop diagnostic requests');
+          }
           try{
-            const before=await call('GET');assert.equal(before.status,404,'Diagnostic key must not exist');
+            const before=await call('GET');await checkRead(before,'initial read');assert.equal(before.status,404,'Diagnostic key must not exist');
+            writeAttempted=true;
             const write=await call('PUT',JSON.stringify(fixture));if(!write.ok){const detail=(await write.text()).slice(0,350);console.error('::warning::Preview KV diagnostic write rejected: HTTP '+write.status+' '+detail);throw Error('Preview KV diagnostic write failed with HTTP '+write.status);}
             let restored=null;
-            for(let i=0;i<36;i++){const r=await call('GET');console.log('KV readback attempt '+(i+1)+' HTTP '+r.status);if(r.ok){restored=await r.json();break;}assert.equal(r.status,404);if(i<35)await new Promise(r=>setTimeout(r,5000));}
+            for(let i=0;i<36;i++){const r=await call('GET');console.log('KV readback attempt '+(i+1)+' HTTP '+r.status);await checkRead(r,'readback');if(r.ok){restored=await r.json();break;}assert.equal(r.status,404);if(i<35)await new Promise(r=>setTimeout(r,5000));}
             assert.deepEqual(restored,fixture,'Real KV readback mismatch');
             console.log('YELLOW_REAL_KV_READBACK passed: isolated diagnostic key, paired snapshots and manual revision');
           }finally{
-            const deleted=await call('DELETE');assert.ok(deleted.ok,'Diagnostic cleanup HTTP '+deleted.status);
-            console.log('YELLOW_REAL_KV_CLEANUP accepted; diagnostic key also expires after 600 seconds');
+            if(writeAttempted){const deleted=await call('DELETE');assert.ok(deleted.ok,'Diagnostic cleanup HTTP '+deleted.status);
+            console.log('YELLOW_REAL_KV_CLEANUP accepted; diagnostic key also expires after 600 seconds');}else console.log('KV diagnostic write not attempted; cleanup skipped');
           }
           NODE
       - name: Verify yellow API handler with real isolated KV
