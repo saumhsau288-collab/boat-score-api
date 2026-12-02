@@ -548,7 +548,7 @@ async function runScheduledBeforeArchive(env,scheduledTime){
  state.partialRecords=state.partialRecords||{};
  state.failures=state.failures||{};
  state.attemptHistory=state.attemptHistory||{};
- if(Date.parse(state.cooldownUntil||'')>now){state.lastScan={at:new Date().toISOString(),status:'cooldown',cooldownUntil:state.cooldownUntil,cooldownReason:state.cooldownReason};await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});return {date,status:'cooldown',cooldownUntil:state.cooldownUntil};}
+ if(Date.parse(state.cooldownUntil||'')>now){return {date,status:'cooldown',cooldownUntil:state.cooldownUntil,cooldownReason:state.cooldownReason};}
  const venues=Array.isArray(morning?.venues)&&morning.date===date&&morning.venues.length?morning.venues:(state.venues?.length?state.venues:await officialScheduleVenueCandidates(date)||[]);
  state.venues=venues;
  for(const row of Object.values(state.deadlines))if(validIdentity(row))candidates.set(row.venue+':'+row.race,row);
