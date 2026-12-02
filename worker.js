@@ -5758,16 +5758,12 @@ function saveCachedVerifiedRacers(date,venue,race,data){
  if(verifiedRacersCache.size>=30)verifiedRacersCache.delete(verifiedRacersCache.keys().next().value);
  verifiedRacersCache.set(verifiedRacersCacheKey(date,venue,race),{savedAt:Date.now(),data});
 }
-const officialRacersPending=new Map();
 async function fetchOfficialRacers(date, venue, race, options={}) {
   if(options.forceRefresh)verifiedRacersCache.delete(verifiedRacersCacheKey(date,venue,race));
   const cached=options.forceRefresh?null:getCachedVerifiedRacers(date,venue,race);
   if(cached)return cached;
-  const key=verifiedRacersCacheKey(date,venue,race)+':'+JSON.stringify(options);
-  if(officialRacersPending.has(key))return officialRacersPending.get(key);
-  const pending=fetchOfficialRacersUncached(date,venue,race,options);
-  officialRacersPending.set(key,pending);
-  try{return await pending;}finally{if(officialRacersPending.get(key)===pending)officialRacersPending.delete(key);}
+  // Reuse completed verified data only, never an in-flight promise from another Worker request.
+  return fetchOfficialRacersUncached(date,venue,race,options);
 }
 async function fetchOfficialRacersUncached(date,venue,race,options={}){
   const url = new URL(
