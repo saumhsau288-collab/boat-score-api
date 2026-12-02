@@ -968,7 +968,16 @@ async function axisAccessVerify(request,env){
   if(!jwk)return {status:401};
   const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
   const ok=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,axisAccessDecode(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1]));
-  return {status:ok?200:401};
+  if(!ok)return {status:401};
+  const email=typeof claims.email==='string'?claims.email.trim().toLowerCase():'';
+  if(!email||email.length>254||!email.includes('@')||typeof claims.sub!=='string'||!claims.sub)return {status:403};
+  // Explicit allowlists, checked on every external request. Never trust unsigned identity headers.
+  const parseList=value=>typeof value==='string'?new Set(value.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean)):new Set();
+  const admins=parseList(env.AXIS_ADMIN_EMAILS),users=parseList(env.AXIS_USER_EMAILS),blocked=parseList(env.AXIS_BLOCKED_EMAILS);
+  if(!admins.size)return {status:503};
+  if(blocked.has(email))return {status:403};
+  const role=admins.has(email)?'admin':users.has(email)?'member':null;
+  return role?{status:200,role}:{status:403};
  }catch{return {status:401};}
 }
 
@@ -1019,7 +1028,14 @@ const workerHandler = {
     if(!yellowInternal&&context!==axisAccessInternal&&env?.AXIS_ACCESS_REQUIRED!==undefined&&env.AXIS_ACCESS_REQUIRED!=='0'){
       if(env.AXIS_ACCESS_REQUIRED!=='1')return reply(request,{error:'Access configuration unavailable'},503);
       const access=await axisAccessVerify(request,env);
-      if(access.status!==200)return reply(request,{error:access.status===503?'Access configuration unavailable':'Authentication required'},access.status);
+      if(access.status!==200)return reply(request,{error:access.status===503?'Access configuration unavailable':access.status===403?'Access denied':'Authentication required'},access.status);
+      if(u.pathname==='/api/access/session'){
+        if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
+        return reply(request,{authenticated:true,role:access.role});
+      }
+      // Manual updates affect shared records; restrict them and operational diagnostics to administrators.
+      const adminOnlyPaths=new Set(['/api/research/scheduler-health','/api/research/archive-inventory','/api/official/source-diagnostics','/api/research/replay-response','/api/research/replay-layout']);
+      if(access.role!=='admin'&&(adminOnlyPaths.has(u.pathname)||(u.pathname==='/api/morning/race-predictions'&&request.method==='POST')))return reply(request,{error:'Administrator required'},403);
     }
     if (request.method === 'OPTIONS') return new Response(null, {status:204,headers:{...cors(request),'Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600'}});
     
