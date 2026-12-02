@@ -1280,8 +1280,10 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     const readPair=key=>{if(!pairReads.has(key))pairReads.set(key,env.MORNING_KV.get(key));return pairReads.get(key);};
     do{
       const page=await env.MORNING_KV.list({prefix,limit:1000,...(cursor?{cursor}:{})});
-      for(let i=0;i<page.keys.length;i+=20){
-        await Promise.all(page.keys.slice(i,i+20).map(async key=>{
+      // Bound simultaneous KV operations; preserve every key and fail the entire summary on read errors.
+      const kvReadBatchSize=6;
+      for(let i=0;i<page.keys.length;i+=kvReadBatchSize){
+        await Promise.all(page.keys.slice(i,i+kvReadBatchSize).map(async key=>{
           const parts=key.name.slice(prefix.length).split(':');
           const [venue,race,kind]=parts;
           if(parts.length!==3||!['0','1','pair'].includes(kind)){unknownKeys++;return;}
