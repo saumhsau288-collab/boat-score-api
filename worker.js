@@ -2026,11 +2026,6 @@ function compactPredictionText(full){
  const a=picks(main[1]),b=picks(upset[1]);
  return a&&b?(t.startsWith('【公式直前情報のみ（まくらぼ未取得）】')?'公式直前情報のみ／まくらぼ未取得\n\n':'')+'【本命6点】\n'+a+'\n\n【穴6点】\n'+b:t.split('\n').slice(0,5).join('\n');
 }
-function updateCompactPredictions(){updateVenueTraits();void renderSavedMorningBlue();}
-for(const id of ['predictOutput','combinedPredictionOutput']){
- const el=document.getElementById(id);
- if(el)new MutationObserver(updateCompactPredictions).observe(el,{childList:true,characterData:true,subtree:true});
-}
 function renderExperimental100PointPrediction(){
  const previous=document.getElementById('experimental100PointPrediction');if(previous)previous.remove();
  const current=lastComparisonPrediction,key=dateCode()+':'+venue.value+':'+race.value;
@@ -2218,7 +2213,6 @@ async function renderSavedMorningBlueOnce(generation,key){
  }
  }catch(e){if(generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value)for(const el of [...targets,...yellow,gEl])if(el)el.textContent='選択レースの予想取得失敗／再取得してください';}
 }
-function renderLocalPredictions(){void renderSavedMorningBlue();}
 // Independent constrained ranking. The existing four prediction panels are not modified.
 function enumerateScenarioOrders(fixed){
  if(!Array.isArray(fixed)||fixed.length!==3||!fixed.every(x=>Array.isArray(x)&&new Set(x).size===x.length&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6)))return null;
@@ -2518,7 +2512,7 @@ function summarizeScenarioAudit(records,results){
  });
 })();
 function updateCombinedPredictionPanel(){
- renderLocalPredictions();
+ void renderSavedMorningBlue();
  const out=document.getElementById('combinedPredictionOutput');
  if(!out)return;
  const current=lastComparisonPrediction;
@@ -2865,7 +2859,6 @@ function resetPredictionPanels(){
  document.getElementById('recent50CompareOutput').textContent='選択レースの予想を実行してください。';
  document.getElementById('positionHeatmapOutput').textContent='選択レースの予想を実行してください。';
  updateCombinedPredictionPanel();
- updateCompactPredictions();
 }
 function clearSelectedPrediction(){
  if(twelvePredictionController){twelvePredictionController.abort();twelvePredictionController=null;}
@@ -2928,6 +2921,7 @@ document.getElementById('predictSelected').onclick=async function(){
  const stSubstitutions=Array.isArray(d.averageSTSubstitutions)?d.averageSTSubstitutions:[];
  const stSubstitutionNote=stSubstitutions.length?'\n公式平均STで代用：'+stSubstitutions.map(x=>x.boat+'号艇 '+x.original+' → '+x.averageST.toFixed(2)).join('、'):'';
  lastComparisonPrediction={key:date+':'+v+':'+r,data:d};
+  morningBlueGeneration++; // Refresh after newly fetched official evidence, not after DOM mutations.
   updateRecent50Compare();
   updatePositionHeatmap();
   const recent50=recent50SupplementForSelection();
