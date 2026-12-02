@@ -791,6 +791,21 @@ function rankFrozenResearchG(rows){
 function validFrozenResearchG(p){
  return p?.version==='fixed_20261202_gap5_10_4_v1'&&p.source==='morning_saved'&&p.trainingN===965&&p.main?.length===10&&p.upset?.length===4&&[...p.main,...p.upset].every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===14;
 }
+async function saveIndependentResearchG(env,row,date){
+ if(!env?.MORNING_KV||date<'20261202'||!validSavedMorningRecord(row,date))return 'invalid_base';
+ const deadline=Date.parse(row.deadlineAt);
+ if(!Number.isFinite(deadline)||Date.now()>=deadline)return 'closed';
+ const key='research-g:v1:'+date+':'+row.venue+':'+row.race;
+ try{
+  if(await env.MORNING_KV.get(key))return 'already_saved';
+  const prediction=rankFrozenResearchG(row.rankedScores);
+  if(!validFrozenResearchG(prediction))return 'invalid_prediction';
+  const savedAt=new Date().toISOString();
+  if(Date.parse(savedAt)>=deadline)return 'closed';
+  await env.MORNING_KV.put(key,JSON.stringify({date,venue:row.venue,race:row.race,morningCapturedAt:row.capturedAt,deadlineAt:row.deadlineAt,savedAt,prediction}),{expirationTtl:31536000});
+  return 'saved';
+ }catch(error){console.error('research_g_save_failed',key,String(error));return 'save_failed';}
+}
 function summarizeFrozenGPair(pair,date,venue,race,result,now=Date.now()){
  const snapshots=pair?.snapshots,validPicks=p=>p?.main?.length===10&&p?.upset?.length===4&&[...p.main,...p.upset].every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===14;
  if(date<'20261202'||pair?.date!==date||pair.venue!==venue||pair.race!==race||!Array.isArray(snapshots)||snapshots.length!==2)return {status:'invalid'};
