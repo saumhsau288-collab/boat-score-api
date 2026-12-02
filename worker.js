@@ -978,6 +978,11 @@ async function axisAccessVerify(request,env){
   const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
   const ok=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,axisAccessDecode(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1]));
   if(!ok)return {status:401};
+  // Machine identities are independent of human administrators.
+  if(typeof claims.common_name==='string'&&claims.sub===''&&!claims.email){
+   const allowed=typeof env.AXIS_SERVICE_CLIENT_ID==='string'&&env.AXIS_SERVICE_CLIENT_ID.length>0&&claims.common_name===env.AXIS_SERVICE_CLIENT_ID;
+   return allowed?{status:200,role:'service'}:{status:403};
+  }
   const email=typeof claims.email==='string'?claims.email.trim().toLowerCase():'';
   if(!email||email.length>254||!email.includes('@')||typeof claims.sub!=='string'||!claims.sub)return {status:403};
   // Explicit allowlists, checked on every external request. Never trust unsigned identity headers.
@@ -1057,6 +1062,12 @@ const workerHandler = {
           return new Response('<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6 利用案内</title><body style="background:#0b1424;color:#e5f0ff;font:1rem system-ui;padding:24px"><h1>AXIS 6</h1><h2>利用できません</h2><p>'+message+'</p><p><a style="color:#72c8ff" href="/">再確認</a></p></body></html>',{status:access.status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'}});
         }
         return reply(request,{error:access.status===503?'Access configuration unavailable':access.status===403?'Access denied':'Authentication required',reason:access.reason??null},access.status);
+      }
+      // The machine identity is limited to explicit, read-only diagnostic endpoints.
+      if(access.role==='service'){
+        const allowed=new Set(['/api/version','/api/morning/snapshot','/api/research/morning-records','/api/research/scheduler-health','/api/research/archive-quality','/api/research/result-archive','/api/research/before-audit','/api/research/yellow-daily-summary']);
+        if(request.method!=='GET'||!allowed.has(u.pathname)||u.searchParams.has('refreshDeadlines'))return reply(request,{error:'Service scope denied'},403);
+        return workerHandler.fetch(request,env,axisAccessInternal);
       }
       if(u.pathname==='/api/access/session'){
         if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
