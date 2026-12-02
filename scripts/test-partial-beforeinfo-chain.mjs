@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const source=fs.readFileSync('worker.js','utf8');
 const extract=(name,end)=>{const i=source.indexOf('function '+name+'(');assert(i>=0);const j=source.indexOf(end,i);assert(j>i);return source.slice(i,j)};
-const code=extract('mergeBeforeinfoExhibition','// Short-lived per-isolate')+extract('extractOfficialExhibition','\nfunction extractOfficialBoatStats')+extract('applyVerifiedExhibitionAdjustment','\nfunction rankTrifectaCandidates')+extract('rankTrifectaCandidates','\nfunction parseOfficialFinishOrder');
+const code='async '+extract('sendYellowEvidence','\nfunction yellowScoresValid')+extract('mergeBeforeinfoExhibition','// Short-lived per-isolate')+extract('extractOfficialExhibition','\nfunction extractOfficialBoatStats')+extract('applyVerifiedExhibitionAdjustment','\nfunction rankTrifectaCandidates')+extract('rankTrifectaCandidates','\nfunction parseOfficialFinishOrder');
 const f=new Function('const verifiedBeforeinfoCache=new Map();const beforeinfoCacheKey=(...a)=>a.join(":");'+code+';return {extractOfficialExhibition,mergeBeforeinfoExhibition,writeSharedVerifiedBeforeinfo,readSharedVerifiedBeforeinfo,applyVerifiedExhibitionAdjustment,applyVerifiedStartAdjustment,rankTrifectaCandidates}')();
 const kv=new Map(),env={MORNING_KV:{get:async k=>kv.get(k),put:async(k,v)=>kv.set(k,v)}};
 const key=['20261129',3,1];
