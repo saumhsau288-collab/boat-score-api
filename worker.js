@@ -939,6 +939,39 @@ async function yellowFallbackBase(date,venue,race){
 }
 
 const yellowInternalEnvironments = new WeakSet();
+// Optional Access gate for a separately configured public environment.
+// The existing isolated preview remains unchanged until explicitly enabled.
+const axisAccessInternal = Symbol('axis-access-internal');
+const axisAccessKeys = new Map();
+function axisAccessDecode(part){
+ if(typeof part!=='string'||!part||!/^[A-Za-z0-9_-]+$/.test(part))throw Error('Invalid token encoding');
+ return Uint8Array.from(atob(part.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(part.length/4)*4,'=')),x=>x.charCodeAt(0));
+}
+async function axisAccessVerify(request,env){
+ const issuer=env.AXIS_ACCESS_ISSUER,audience=env.AXIS_ACCESS_AUD;
+ if(typeof issuer!=='string'||!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer)||typeof audience!=='string'||!audience.trim())return {status:503};
+ const token=request.headers.get('Cf-Access-Jwt-Assertion');
+ if(!token||token.length>16384)return {status:401};
+ try{
+  const parts=token.split('.');if(parts.length!==3)return {status:401};
+  const decode=p=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(axisAccessDecode(p)));
+  const head=decode(parts[0]),claims=decode(parts[1]),now=Math.floor(Date.now()/1000);
+  if(head.alg!=='RS256'||typeof head.kid!=='string'||!head.kid||head.crit!==undefined||claims.iss!==issuer||!Array.isArray(claims.aud)||!claims.aud.includes(audience)||!Number.isFinite(claims.exp)||claims.exp<=now||!Number.isFinite(claims.iat)||claims.iat>now+30||(claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||claims.nbf>now)))return {status:401};
+  let cached=axisAccessKeys.get(issuer);
+  if(!cached||cached.until<=Date.now()){
+   const res=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'error',signal:AbortSignal.timeout(5000)});
+   if(!res.ok)return {status:503};
+   const data=await res.json();if(!Array.isArray(data.keys))return {status:503};
+   cached={keys:data.keys,until:Date.now()+300000};axisAccessKeys.set(issuer,cached);
+  }
+  const jwk=cached.keys.find(k=>k.kid===head.kid&&k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig'));
+  if(!jwk)return {status:401};
+  const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  const ok=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,axisAccessDecode(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1]));
+  return {status:ok?200:401};
+ }catch{return {status:401};}
+}
+
 const workerHandler = {
   async scheduled(event,env,ctx) {
     // Route using the scheduled UTC hour rather than the provider's cron-string formatting.
@@ -980,9 +1013,14 @@ const workerHandler = {
       }
     })());
   },
-  async fetch(request,env) {
+  async fetch(request,env,context) {
     const yellowInternal=yellowInternalEnvironments.has(env);
     const u = new URL(request.url);
+    if(!yellowInternal&&context!==axisAccessInternal&&env?.AXIS_ACCESS_REQUIRED!==undefined&&env.AXIS_ACCESS_REQUIRED!=='0'){
+      if(env.AXIS_ACCESS_REQUIRED!=='1')return reply(request,{error:'Access configuration unavailable'},503);
+      const access=await axisAccessVerify(request,env);
+      if(access.status!==200)return reply(request,{error:access.status===503?'Access configuration unavailable':'Authentication required'},access.status);
+    }
     if (request.method === 'OPTIONS') return new Response(null, {status:204,headers:{...cors(request),'Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600'}});
     
 if(u.pathname==='/robots.txt'){
@@ -4845,7 +4883,7 @@ export class YellowRaceLock {
  }
 }
 export default workerHandler;
-function workerFetchForArchive(request,env){return workerHandler.fetch(request,env);}
+function workerFetchForArchive(request,env){return workerHandler.fetch(request,env,axisAccessInternal);}
 // Boat Score データ解析機能
 function inspectBoatData(html) {
   return {
