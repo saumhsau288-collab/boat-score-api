@@ -49,6 +49,36 @@ jobs:
           const venueDates=Array.from({length:14},(_,i)=>new Date(today.getTime()-(14-i)*86400000).toISOString().slice(0,10).replaceAll('-',''));
           console.log('VENUE_AUDIT_DATES='+venueDates.join(' '));
           NODE
+      - name: G saved prediction coverage including today (read-only)
+        run: |
+          node --input-type=module <<'NODE'
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/';
+          const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
+          const dates=[...new Set([...process.env.VENUE_AUDIT_DATES.split(' '),today])].filter(d=>d>='20261202');
+          const get=async(path,date)=>{const r=await fetch(base+path+'?date='+date,{signal:AbortSignal.timeout(60000)});if(r.status===404&&path==='morning-records')return null;if(!r.ok)throw Error(path+' '+date+' HTTP '+r.status);return r.json()};
+          const keys=['stored','missing','invalid','unmatched','matched','gMain','gUpset','gHits','leftHits','rightHits','gOnlyLeft','leftOnly','gOnlyRight','rightOnly'];
+          const totals=Object.fromEntries(keys.map(k=>[k,0])),venues={};
+          function validate(q){
+            if(keys.some(k=>!Number.isInteger(q[k])||q[k]<0)||q.stored!==q.missing+q.invalid+q.unmatched+q.matched||q.gHits!==q.gMain+q.gUpset||Math.max(q.gHits,q.leftHits,q.rightHits)>q.matched||q.gHits-q.leftHits!==q.gOnlyLeft-q.leftOnly||q.gHits-q.rightHits!==q.gOnlyRight-q.rightOnly)throw Error('G accounting mismatch');
+          }
+          for(const date of dates){
+            const [d,m]=await Promise.all([get('yellow-daily-summary',date),get('morning-records',date)]);
+            if(d.date!==date||d.status!=='ok'||d.researchG?.version!=='fixed_20261202_gap5_10_4_v1')throw Error('G summary not deployed or invalid '+date);
+            if(m&&(m.date!==date||!Array.isArray(m.records)))throw Error('Invalid morning response '+date);
+            const g=d.researchG;validate(g);
+            for(const [v,q] of Object.entries(g.venues)){validate(q);const t=venues[v]??=Object.fromEntries(keys.map(k=>[k,0]));for(const k of keys)t[k]+=q[k];}
+            for(const k of keys){if(g[k]!==Object.values(g.venues).reduce((n,q)=>n+q[k],0))throw Error('G venue reconciliation '+k);totals[k]+=g[k];}
+            const eligible=new Map();
+            for(const r of m?.records||[]){
+              const a=r.rankedScores,c=Date.parse(r.capturedAt),e=Date.parse(r.deadlineAt),day=t=>new Date(t+9*3600000).toISOString().slice(0,10).replaceAll('-','');
+              if(r.date!==date||!Number.isInteger(r.venue)||r.venue<1||r.venue>24||!Number.isInteger(r.race)||r.race<1||r.race>12||!Number.isFinite(c)||!(c<e)||day(c)!==date||day(e)!==date||!Array.isArray(a)||a.length!==6||new Set(a.map(x=>x.boat)).size!==6||!a.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))||JSON.stringify(r.predictedOrder)!==JSON.stringify(a.slice().sort((x,y)=>y.score-x.score||x.boat-y.boat).map(x=>x.boat)))continue;
+              eligible.set(r.venue+':'+r.race,{venue:r.venue,closed:Date.now()>=e});
+            }
+            const byVenue={};for(const r of eligible.values()){const v=byVenue[r.venue]??={eligible:0,closed:0};v.eligible++;v.closed+=Number(r.closed);}
+            console.log('G_SAVED_DAILY '+JSON.stringify({date,today:date===today,morningAvailable:!!m,morningEligible:eligible.size,morningClosed:[...eligible.values()].filter(x=>x.closed).length,morningByVenue:byVenue,officialResults:d.officialResults,researchG:g,note:'G saved valid=matched+unmatched; paired snapshot coverage is not a race-ID join with morning list. KV mirror may lag durable storage. Today is incomplete.'}));
+          }
+          console.log('G_SAVED_TOTAL '+JSON.stringify({dates,totals,venues,includesIncompleteToday:true}));
+          NODE
       - run: node scripts/yellow-multiday-audit.mjs $AUDIT_DATES
       - name: Morning rank versus actual finish audit
         run: node scripts/morning-rank-audit.mjs $AUDIT_DATES
