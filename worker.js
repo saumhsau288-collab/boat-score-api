@@ -240,11 +240,11 @@ async function saveMorningRecoveryBatch(env,date,rows,now=Date.now()){
   return {date,added,total:records.length};
 }
 // Bounded recovery of missing cards, independent of the original morning ranking.
-async function runScheduledMorningRecovery(env,scheduledTime){
+async function runScheduledMorningRecovery(env,scheduledTime,shared=null){
   const date=jstDateFromUtc(new Date(scheduledTime));
   const hour=new Date(scheduledTime+9*3600000).getUTCHours();
   if(hour<9||hour>20||jstDateFromUtc(new Date())!==date)return {status:'outside_window'};
-  const [original,prior,before]=await Promise.all(['morning:','morning-recovery:v1:','before-archive:v1:'].map(async prefix=>JSON.parse(await env.MORNING_KV.get(prefix+date)||'null')));
+  const [original,prior,before]=shared?.date===date?[shared.morning,JSON.parse(await env.MORNING_KV.get('morning-recovery:v1:'+date)||'null'),shared.before]:await Promise.all(['morning:','morning-recovery:v1:','before-archive:v1:'].map(async prefix=>JSON.parse(await env.MORNING_KV.get(prefix+date)||'null')));
   if([original,prior,before].some(x=>x&&x.date!==date))throw Error('Recovery archive date mismatch');
   const existing=new Set([...(original?.records||[]),...(prior?.records||[])].filter(row=>validSavedMorningRecord(row,date)).map(row=>row.venue+':'+row.race));
   const known=[...Object.values(before?.deadlines||{}),...Object.values(before?.records||{}),...(original?.records||[])];
@@ -545,13 +545,13 @@ function summarizeBeforeArchive(date,before,archive){
  return summary;
 }
 function summarizeResultScan(targets,due,pending,rows,today){const failures={};for(const row of rows){if(!row.record){const key=row.reason||'unknown';failures[key]=(failures[key]||0)+1;}}return {targets:targets.length,due:today?due.size:targets.length,attempted:pending.length,saved:rows.filter(row=>row.record).length,failures};}
-async function runScheduledResultArchive(env,scheduledTime,today=false){
+async function runScheduledResultArchive(env,scheduledTime,today=false,shared=null){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
  const date=jstDateFromUtc(new Date(scheduledTime-(today?0:86400000)));
  const key='result-archive:v1:'+date;
- const morning=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
+ const morning=shared?.date===date?shared.morning:JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
  let state=JSON.parse(await env.MORNING_KV.get(key)||'null');
- const before=JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');
+ const before=shared?.date===date?shared.before:JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');
  const known=[...(morning?.date===date&&Array.isArray(morning.venues)?morning.venues:[]),...(before?.date===date&&Array.isArray(before.venues)?before.venues:[]),...(state?.date===date&&Array.isArray(state.venues)?state.venues:[])];
  const candidates=known.length?known:await officialScheduleVenueCandidates(date);
  const venues=[...new Set((candidates||[]).filter(v=>Number.isInteger(v)&&v>=1&&v<=24))];
@@ -602,7 +602,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false){
  }
 }
 // Research-only time-stamped pre-deadline observations; never replace morning records.
-async function runScheduledBeforeArchive(env,scheduledTime){
+async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
  const date=jstDateFromUtc(new Date(scheduledTime)),now=Date.now();
  const morning=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
@@ -747,6 +747,7 @@ async function runScheduledBeforeArchive(env,scheduledTime){
   finalArchiveStats.yellowDuplicateSkipped=yellowCandidates.filter(b=>yellowCompletedThisScan.has(b.venue+':'+b.race)).length;
   await mapOfficialLimited(yellowCandidates.filter(b=>!yellowCompletedThisScan.has(b.venue+':'+b.race)),2,async b=>{try{const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});await workerFetchForArchive(new Request('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/morning/race-predictions?'+params),env);}catch(e){console.warn('yellow_fallback_archive_failed',b.venue+':'+b.race,String(e?.message||e));}});
  }
+ if(shared){shared.date=date;shared.morning=morning;shared.before=state;}
  const archiveSummary={date,status:accessDenied?'access_denied':'finished',cooldownUntil:state.cooldownUntil||null,scanAt:new Date().toISOString(),eligible:finalCandidates.length,...finalArchiveStats};
  console.log('automatic_final_archive_scan',JSON.stringify(archiveSummary));
  return archiveSummary;
@@ -961,10 +962,11 @@ const workerHandler = {
         }
         else if(mode==='result')await runScheduledResultArchive(env,scheduledTime);
         else {
-          status.beforeArchive=await runScheduledBeforeArchive(env,scheduledTime);
-          if(!['cooldown','access_denied'].includes(status.beforeArchive?.status))await runScheduledResultArchive(env,scheduledTime,true);
+          const shared={};
+          status.beforeArchive=await runScheduledBeforeArchive(env,scheduledTime,shared);
+          if(!['cooldown','access_denied'].includes(status.beforeArchive?.status))await runScheduledResultArchive(env,scheduledTime,true,shared);
           if(new Date(scheduledTime).getUTCMinutes()%15===0&&!['cooldown','access_denied'].includes(status.beforeArchive?.status)){
-            try{status.morningRecovery=await runScheduledMorningRecovery(env,scheduledTime);}catch(error){status.morningRecovery={status:'failed',error:String(error?.message||error).slice(0,160)};}
+            try{status.morningRecovery=await runScheduledMorningRecovery(env,scheduledTime,shared);}catch(error){status.morningRecovery={status:'failed',error:String(error?.message||error).slice(0,160)};}
           }
         }
         status.status='finished';
