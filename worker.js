@@ -926,7 +926,9 @@ const workerHandler = {
       const key='scheduler-health:v1:'+mode+':'+date;
       const status={date,mode,scheduledAt:new Date(scheduledTime).toISOString(),cron:event.cron||null,status:'started'};
       const report=async()=>{try{await env.MORNING_KV.put(key,JSON.stringify(status),{expirationTtl:2592000});}catch(e){console.error('scheduler_health_write_failed',mode,String(e));}};
-      await report();
+      // The health archive records the latest completed attempt; start events stay in logs.
+      // Avoid consuming a second KV write on every five-minute invocation.
+      console.log('scheduler_started',JSON.stringify(status));
       try{
         if(mode==='morning'){
           // Collect imminent races even during the morning scan; keep failures independent.
@@ -1470,7 +1472,7 @@ if(u.pathname==='/api/research/scheduler-health'){
  const modes=['morning','before','result'];
  try{
   const raw=await Promise.all(modes.map(mode=>env.MORNING_KV.get('scheduler-health:v1:'+mode+':'+date)));
-  return reply(request,{date,modes:Object.fromEntries(modes.map((mode,i)=>[mode,raw[i]?JSON.parse(raw[i]):null])),note:'Latest recorded execution for each mode; finished does not imply data collection succeeded.'});
+  return reply(request,{date,modes:Object.fromEntries(modes.map((mode,i)=>[mode,raw[i]?JSON.parse(raw[i]):null])),note:'Latest completed execution attempt for each mode; an in-progress invocation is not written to KV. Finished does not imply data collection succeeded.'});
  }catch(error){console.error('scheduler_health_read_failed',date,error?.name||'Error',String(error?.message||error));return reply(request,{date,status:'archive_read_failed',error:'Storage read failed'},503);}
 }
 if(u.pathname==='/api/research/boat-one-outer'){
