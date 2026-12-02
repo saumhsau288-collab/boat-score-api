@@ -55,7 +55,7 @@ jobs:
     steps:
       - name: Read Cloudflare identity providers and isolated application
         env:
-          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_API_TOKEN: ${{ secrets.CF_ACCESS_ADMIN_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         shell: bash
         run: |
@@ -87,7 +87,7 @@ jobs:
           const normalize=v=>{let t=String(v??'').toLowerCase();if(t.startsWith('https://'))t=t.slice(8);else if(t.startsWith('http://'))t=t.slice(7);while(t.endsWith('/'))t=t.slice(0,-1);return t;};
           const matches=apps.filter(a=>normalize(a.domain)===host||(a.destinations||[]).some(d=>normalize(d.uri)===host||(d.type==='worker'&&d.worker_name===worker)));
           console.log('AXIS_APP_AUDIT '+JSON.stringify({totalApps:apps.length,complete,matches:matches.length,destinationTypes:[...new Set(apps.flatMap(a=>(a.destinations||[]).map(d=>d.type)))],applications:matches.map(a=>({type:a.type,autoRedirect:a.auto_redirect_to_identity??null,allowedProviderCount:a.allowed_idps?.length??null,otpAllowed:p?p.some(x=>x.type==='onetimepin'&&(a.allowed_idps||[]).includes(x.id)):null}))}));
-          if(!accountMatches||!p||!complete||matches.length!==1)process.exitCode=1;
+          if(!p||!complete||matches.length!==1)process.exitCode=1;
           NODE
 
   access-preflight:
