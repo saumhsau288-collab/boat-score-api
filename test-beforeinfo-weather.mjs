@@ -19,7 +19,10 @@ test('out of range speed rejected',()=>assert.equal(parse(page('風速 99m 波�
 const cacheStart=source.indexOf('const verifiedBeforeinfoCache=');
 const cacheEnd=source.indexOf('// Short-lived per-isolate deduplication',cacheStart);
 assert.ok(cacheStart>=0&&cacheEnd>cacheStart);
-const cache=vm.runInNewContext(source.slice(cacheStart,cacheEnd)+'\n({saveVerifiedBeforeinfo,getVerifiedBeforeinfo,readSharedVerifiedBeforeinfo,writeSharedVerifiedBeforeinfo})');
+const evidenceStart=source.indexOf('async function sendYellowEvidence(');
+const evidenceEnd=source.indexOf('function yellowScoresValid(',evidenceStart);
+assert.ok(evidenceStart>=0&&evidenceEnd>evidenceStart);
+const cache=vm.runInNewContext(source.slice(evidenceStart,evidenceEnd)+'\n'+source.slice(cacheStart,cacheEnd)+'\n({saveVerifiedBeforeinfo,getVerifiedBeforeinfo,readSharedVerifiedBeforeinfo,writeSharedVerifiedBeforeinfo})');
 const six={verified:true,rows:Array.from({length:6},(_,i)=>({boat:i+1}))};
 const weather={verified:true,windDirectionVerified:true,windDirection:'北東',windSpeed:0,waveHeight:0};
 test('memory cache preserves verified weather and exact race',()=>{
