@@ -30,8 +30,9 @@ assert.ok(!home.includes('<h2>直近50走データ</h2><p style="font-size:12px"
 
 console.log('Preview integration: HTML IDs, script syntax, tab behavior and wiring passed');
 
-const adminScript=home.match(/<script>([^<]*?axisAdminAccessLink[^<]*?)<\/script>/)?.[1];
-assert.ok(adminScript,'Administrator navigation script must exist');
+const adminScript=home.match(/<script id="axisAccessClient">([\s\S]*?)<\/script>/)?.[1];
+assert.ok(adminScript,'Administrator navigation and countdown script must exist');
+new vm.Script(adminScript);
 assert.match(home,/<a id="axisAdminAccessLink" href="\/admin\/access" hidden\b/);
 assert.match(home,/<p id="axisManualImportEntry" hidden><a id="openMakulaboForRace"/);
 assert.ok(home.includes('近況データ自動取得'));
@@ -41,9 +42,12 @@ for(const fixture of [
  {status:200,type:'application/json',body:{authenticated:false,role:'admin'},hidden:true},
  {status:403,type:'application/json',body:{error:'Access denied'},hidden:true},
  {status:200,type:'text/html',body:null,hidden:true},
- {networkError:true,hidden:true}
+ {networkError:true,hidden:true},
+ {status:200,type:'application/json',body:{authenticated:true,role:'member',expiresAt:86401000,serverNow:1000},hidden:true,trial:true}
 ]){
- const link={hidden:true},manualEntry={hidden:true};
+ const link={hidden:true},out={hidden:true},manualEntry={hidden:true},timers=[];
+ let clock=0,stopped=false;
+ const main={replaceChildren(){stopped=true},append(){}};
  const fetch=async(url,options)=>{
   assert.equal(url,'/api/access/session');
   assert.equal(options.cache,'no-store');
@@ -51,11 +55,14 @@ for(const fixture of [
   if(fixture.networkError)throw Error('fixture network unavailable');
   return {ok:fixture.status===200,headers:{get:()=>fixture.type},json:async()=>fixture.body};
  };
- await vm.runInNewContext(adminScript,{document:{getElementById:id=>{assert.ok(['axisAdminAccessLink','axisManualImportEntry'].includes(id));return id==='axisAdminAccessLink'?link:manualEntry;}},fetch});
+ vm.runInNewContext(adminScript,{document:{getElementById:id=>({axisAdminAccessLink:link,axisTrialTime:out,axisManualImportEntry:manualEntry})[id],querySelector:()=>main,createElement:()=>({}),addEventListener(){}},fetch,AbortSignal,performance:{now:()=>clock},setInterval:(fn,ms)=>timers.push({fn,ms})});
+ await new Promise(resolve=>setImmediate(resolve));
  assert.equal(link.hidden,fixture.hidden);
- assert.equal(manualEntry.hidden,fixture.hidden);
+ assert.equal(manualEntry.hidden,true,'hidden manual import remains hidden for all roles');
+ assert.equal(out.hidden,!fixture.trial);
+ if(fixture.trial){assert.equal(out.textContent,'お試し残り時間 24:00:00');clock=86400000;timers.find(t=>t.ms===1000).fn();assert.equal(stopped,true);}
 }
-console.log('AXIS_ADMIN_NAVIGATION_FIXTURE passed: admin only, failure remains hidden');
+console.log('AXIS_ADMIN_NAVIGATION_FIXTURE passed: admin only, failure remains hidden, trial countdown and expiry');
 
 
 const stStart=source.indexOf('function archivedAverageST('),stEnd=source.indexOf('function savedMorningHit(',stStart);
