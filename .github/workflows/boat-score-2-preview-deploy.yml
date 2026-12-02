@@ -112,7 +112,8 @@ jobs:
             console.log('AXIS_ORIGIN_SCOPE_FIXTURE passed');
           })().catch(()=>{process.exitCode=1});
           NODE
-          echo "NODE_OPTIONS=--require=$RUNNER_TEMP/axis-access.cjs" >> "$GITHUB_ENV"
+          printf 'export NODE_OPTIONS="--require=%s/axis-access.cjs"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/axis-access-env.sh"
+          echo "BASH_ENV=$RUNNER_TEMP/axis-access-env.sh" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           ref: fix-boat-score-2-syntax-20261115
@@ -349,7 +350,8 @@ jobs:
             console.log('AXIS_ORIGIN_SCOPE_FIXTURE passed');
           })().catch(()=>{process.exitCode=1});
           NODE
-          echo "NODE_OPTIONS=--require=$RUNNER_TEMP/axis-access.cjs" >> "$GITHUB_ENV"
+          printf 'export NODE_OPTIONS="--require=%s/axis-access.cjs"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/axis-access-env.sh"
+          echo "BASH_ENV=$RUNNER_TEMP/axis-access-env.sh" >> "$GITHUB_ENV"
       - name: Check required credentials
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -815,7 +817,7 @@ jobs:
             cat deploy-attempt.log
             # A transport interruption may occur after the upload was accepted.
             # Check the preview build before retrying; never deploy to another Worker.
-            if curl -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' "https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version?check=${GITHUB_RUN_ID}-${attempt}" -o deploy-version.json &&
+            if curl -q -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' "https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version?check=${GITHUB_RUN_ID}-${attempt}" -o deploy-version.json &&
               node -e "const fs=require('fs');const d=require('./deploy-version.json');const m=fs.readFileSync('worker.js','utf8').match(/build:'([^']+)'/);if(!m||d.app!=='AXIS 6 preview'||d.build!==m[1]||d.sourceBranch!=='fix-boat-score-2-syntax-20261115')process.exit(1)"; then
               echo "Expected preview build already visible; continue with independent verification"
               exit 0
@@ -836,7 +838,7 @@ jobs:
           set -euo pipefail
           URL="https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version"
           for attempt in 1 2 3 4 5; do
-            if curl -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 15 "$URL" -o version.json &&
+            if curl -q -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 15 "$URL" -o version.json &&
               node -e "const fs=require('fs');const d=require('./version.json');const src=fs.readFileSync('worker.js','utf8');const match=src.match(/build:'([^']+)'/);if(!match||d.app!=='AXIS 6 preview'||d.build!==match[1]||d.sourceBranch!=='fix-boat-score-2-syntax-20261115')process.exit(1)"; then
               echo "Verified isolated preview build and source branch"
               exit 0
@@ -1001,7 +1003,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 25 'https://boat-score-2-preview.saumh-sau-288.workers.dev/' -o axis-ui.html
+          curl -q -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 25 'https://boat-score-2-preview.saumh-sau-288.workers.dev/' -o axis-ui.html
           node <<'NODE'
           const assert=require('node:assert/strict');
           const html=require('node:fs').readFileSync('axis-ui.html','utf8');
@@ -1017,7 +1019,7 @@ jobs:
         run: |
           set -euo pipefail
           URL="https://boat-score-2-preview.saumh-sau-288.workers.dev/tools/makulabo-screenshot"
-          curl -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 25 "$URL" -o screenshot-tool.html
+          curl -q -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 25 "$URL" -o screenshot-tool.html
           node <<'NODE'
           const fs = require('node:fs');
           const html = fs.readFileSync('screenshot-tool.html', 'utf8');
@@ -1033,7 +1035,7 @@ jobs:
         run: |
           set -euo pipefail
           BASE="https://boat-score-2-preview.saumh-sau-288.workers.dev"
-          curl -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 25 "$BASE/" -o preview-home.html
+          curl -q -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 25 "$BASE/" -o preview-home.html
           node <<'NODE'
           const fs=require('node:fs');
           const html=fs.readFileSync('preview-home.html','utf8');
@@ -1062,7 +1064,7 @@ jobs:
           if(!html.includes('/api/predict/independent-methods'))throw new Error('Twelve-method API is not wired in deployed UI');
           console.log('Deployed preview contains all twelve-method controls and API wiring');
           NODE
-          status=$(curl -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --silent --show-error --max-time 25 -o endpoint.json -w '%{http_code}' "$BASE/api/predict/independent-methods?date=invalid&venue=1&race=1")
+          status=$(curl -q -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --silent --show-error --max-time 25 -o endpoint.json -w '%{http_code}' "$BASE/api/predict/independent-methods?date=invalid&venue=1&race=1")
           test "$status" = 400 || { echo "::error::Unexpected twelve-method endpoint HTTP $status"; exit 1; }
           node -e "const d=require('./endpoint.json');if(d.error!=='Invalid date, venue or race')process.exit(1)"
           echo 'Deployed twelve-method API responds and validates inputs'
@@ -1075,7 +1077,7 @@ jobs:
           set -euo pipefail
           DATE=$(TZ=Asia/Tokyo date +%Y%m%d)
           BASE="https://boat-score-2-preview.saumh-sau-288.workers.dev"
-          curl -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 25 "$BASE/api/research/morning-boat-one-audit?date=$DATE" > boat-one-audit.json
+          curl -q -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --fail --silent --show-error --max-time 25 "$BASE/api/research/morning-boat-one-audit?date=$DATE" > boat-one-audit.json
           node - "$DATE" <<'NODE'
           const d=JSON.parse(require('node:fs').readFileSync('boat-one-audit.json','utf8'));
           if(d.date!==process.argv[2]||typeof d.rankingPresent!=='boolean'||!Array.isArray(d.details)||d.selected!==d.matched+d.pending+d.excluded||d.matched!==d.wins+d.losses||d.details.length!==d.selected||d.winRate!==(d.matched?d.wins/d.matched:null))throw Error('Invalid morning boat-one audit response');
@@ -1119,8 +1121,8 @@ jobs:
           set -euo pipefail
           DATE=$(TZ=Asia/Tokyo date +%Y%m%d)
           BASE="https://boat-score-2-preview.saumh-sau-288.workers.dev"
-          status=$(curl -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --silent --show-error --max-time 25 -o morning-snapshot.json -w '%{http_code}' "$BASE/api/morning/snapshot?date=$DATE")
-          curl -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --silent --show-error --fail --max-time 25 "$BASE/api/research/morning-records?date=$DATE" -o morning-records.json || printf '{"records":[]}' > morning-records.json
+          status=$(curl -q -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --silent --show-error --max-time 25 -o morning-snapshot.json -w '%{http_code}' "$BASE/api/morning/snapshot?date=$DATE")
+          curl -q -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --silent --show-error --fail --max-time 25 "$BASE/api/research/morning-records?date=$DATE" -o morning-records.json || printf '{"records":[]}' > morning-records.json
           node - "$status" "$DATE" <<'NODE'
           const fs=require('node:fs');
           const status=Number(process.argv[2]),date=process.argv[3];
@@ -1408,6 +1410,17 @@ jobs:
             try{
               const page=await browser.newPage({viewport:{width:390,height:844}});
               const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+              await page.route('https://boat-score-2-preview.saumh-sau-288.workers.dev/**',async route=>{
+                const request=route.request();
+                if(new URL(request.url()).origin!=='https://boat-score-2-preview.saumh-sau-288.workers.dev')return route.abort();
+                const headers={...request.headers(),'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
+                const response=await route.fetch({headers,maxRedirects:0});
+                if(response.status()>=300&&response.status()<400){
+                  await response.dispose();
+                  return route.fulfill({status:502,body:'AXIS preview redirect blocked'});
+                }
+                try{await route.fulfill({response});}finally{await response.dispose();}
+              });
               await page.goto(base+'/',{waitUntil:'domcontentloaded',timeout:30000});
               await page.locator('#day').fill('2026-11-11');
               await page.locator('#venue').selectOption('7');
@@ -1440,6 +1453,17 @@ jobs:
             try{
               const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
               const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+              await page.route('https://boat-score-2-preview.saumh-sau-288.workers.dev/**',async route=>{
+                const request=route.request();
+                if(new URL(request.url()).origin!=='https://boat-score-2-preview.saumh-sau-288.workers.dev')return route.abort();
+                const headers={...request.headers(),'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
+                const response=await route.fetch({headers,maxRedirects:0});
+                if(response.status()>=300&&response.status()<400){
+                  await response.dispose();
+                  return route.fulfill({status:502,body:'AXIS preview redirect blocked'});
+                }
+                try{await route.fulfill({response});}finally{await response.dispose();}
+              });
               const date='20261201',capturedAt=new Date(Date.now()-3600000).toISOString();
               let deadlineAt=new Date(Date.now()+600000).toISOString(),manual=null,posts=0;
               const rows=[1,2,3,4,5,6].map(boat=>({boat,score:100-boat}));
@@ -1568,7 +1592,8 @@ jobs:
             console.log('AXIS_ORIGIN_SCOPE_FIXTURE passed');
           })().catch(()=>{process.exitCode=1});
           NODE
-          echo "NODE_OPTIONS=--require=$RUNNER_TEMP/axis-access.cjs" >> "$GITHUB_ENV"
+          printf 'export NODE_OPTIONS="--require=%s/axis-access.cjs"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/axis-access-env.sh"
+          echo "BASH_ENV=$RUNNER_TEMP/axis-access-env.sh" >> "$GITHUB_ENV"
       - name: Checkout isolated research source
         uses: actions/checkout@v4
         with:
