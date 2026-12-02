@@ -3,6 +3,12 @@ name: Deploy Boat Score 2 isolated preview
 on:
   workflow_dispatch:
     inputs:
+      access_idp_audit_only:
+        description: 'Read-only Cloudflare identity provider and AXIS application audit'
+        type: boolean
+        required: false
+        default: false
+
       access_preflight_only:
         description: 'Offline AXIS authentication preflight; no deployment or data writes'
         type: boolean
@@ -41,8 +47,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  access-idp-audit:
+    if: ${{ inputs.access_idp_audit_only }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Read Cloudflare identity providers and isolated application
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const token=process.env.CF_API_TOKEN, account=process.env.CF_ACCOUNT_ID;
+          if(!token || !/^[a-f0-9]{32}$/i.test(account||''))throw Error('Missing or invalid API credentials');
+          const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/access/';
+          async function get(path){
+            const r=await fetch(base+path,{headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(20000)});
+            const j=await r.json().catch(()=>({}));
+            console.log('AXIS_CF_READ '+JSON.stringify({path,status:r.status,success:j.success===true,errorCodes:(j.errors||[]).map(e=>e.code)}));
+            if(!r.ok||j.success!==true||!Array.isArray(j.result))return null;
+            return j.result;
+          }
+          const providers=await get('identity_providers');
+          const apps=await get('apps?per_page=100');
+          if(providers)console.log('AXIS_IDP_TYPES '+JSON.stringify(providers.map(x=>({type:x.type,readOnly:x.read_only===true}))));
+          const host='boat-score-2-preview.saumh-sau-288.workers.dev';
+          const matches=(apps||[]).filter(a=>a.domain===host||(a.destinations||[]).some(d=>d.uri===host));
+          console.log('AXIS_APP_AUDIT '+JSON.stringify({matches:matches.length,applications:matches.map(a=>({type:a.type,autoRedirect:a.auto_redirect_to_identity??null,allowedProviderCount:a.allowed_idps?.length??null,otpAllowed:providers?providers.some(p=>p.type==='onetimepin'&&(a.allowed_idps||[]).includes(p.id)):null}))}));
+          if(!providers||!apps||matches.length!==1)process.exitCode=1;
+          NODE
+
   access-preflight:
-    if: ${{ inputs.access_preflight_only }}
+    if: ${{ !inputs.access_idp_audit_only && (inputs.access_preflight_only) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -102,7 +140,7 @@ jobs:
           NODE
 
   access-probe:
-    if: ${{ !inputs.access_preflight_only && (inputs.access_probe_only) }}
+    if: ${{ !inputs.access_idp_audit_only && (!inputs.access_preflight_only && (inputs.access_probe_only)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -134,7 +172,7 @@ jobs:
           NODE
 
   yellow-three-day-audit:
-    if: ${{ !inputs.access_preflight_only && (!inputs.access_probe_only && (inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)) }}
+    if: ${{ !inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only))) }}
     runs-on: ubuntu-latest
     env:
       CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
@@ -371,7 +409,7 @@ jobs:
           })));
           NODE
   deploy-preview:
-    if: ${{ !inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)) }}
+    if: ${{ !inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only))) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     env:
@@ -1611,7 +1649,7 @@ jobs:
           exit 1
 
   research-two-days:
-    if: ${{ !inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only)) }}
+    if: ${{ !inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only))) }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -1948,7 +1986,7 @@ jobs:
           git push origin HEAD:refs/heads/fix-boat-score-2-syntax-20261115
 
   import-course-data:
-    if: ${{ !inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.course_data_only)) }}
+    if: ${{ !inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.course_data_only))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
