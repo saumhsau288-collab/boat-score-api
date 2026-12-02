@@ -3,6 +3,12 @@ name: Deploy Boat Score 2 isolated preview
 on:
   workflow_dispatch:
     inputs:
+      access_probe_only:
+        description: 'Read-only AXIS 6 Access probe; no deployment or archive writes'
+        type: boolean
+        required: false
+        default: false
+
       yellow_audit_only:
         description: 'Read-only yellow audit Nov 29 to Dec 1; skip deployment'
         type: boolean
@@ -29,8 +35,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  access-probe:
+    if: ${{ inputs.access_probe_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify service token against isolated preview
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const id=process.env.CF_ACCESS_CLIENT_ID, secret=process.env.CF_ACCESS_CLIENT_SECRET;
+          if(!id || !secret) { console.error('AXIS_ACCESS_PROBE: missing credentials'); process.exit(1); }
+          const url='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version';
+          async function probe(headers) {
+            const r=await fetch(url,{headers,redirect:'manual',signal:AbortSignal.timeout(20000)});
+            const type=r.headers.get('content-type')||'';
+            const result={status:r.status,json:/application\/json/i.test(type)};
+            await r.body?.cancel();
+            return result;
+          }
+          try {
+            const anonymous=await probe({});
+            const service=await probe({'CF-Access-Client-Id':id,'CF-Access-Client-Secret':secret});
+            console.log('AXIS_ACCESS_PROBE '+JSON.stringify({anonymous,service}));
+            if(![302,303,307,308,401,403].includes(anonymous.status)) throw Error('Anonymous access is not blocked; service authentication cannot be established');
+            if(service.status!==200 || !service.json) throw Error('Service request did not return JSON success');
+            console.log('AXIS_ACCESS_PROBE passed');
+          } catch(e) { console.error('AXIS_ACCESS_PROBE failed:', e.name==='Error'?e.message:'request failed'); process.exitCode=1; }
+          NODE
+
   yellow-three-day-audit:
-    if: ${{ inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    if: ${{ !inputs.access_probe_only && (inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -224,7 +262,7 @@ jobs:
           })));
           NODE
   deploy-preview:
-    if: ${{ !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    if: ${{ !inputs.access_probe_only && (!inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     steps:
@@ -1399,7 +1437,7 @@ jobs:
           exit 1
 
   research-two-days:
-    if: ${{ !inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only }}
+    if: ${{ !inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only) }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -1693,7 +1731,7 @@ jobs:
           git push origin HEAD:refs/heads/fix-boat-score-2-syntax-20261115
 
   import-course-data:
-    if: ${{ !inputs.yellow_audit_only && inputs.course_data_only }}
+    if: ${{ !inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.course_data_only) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
