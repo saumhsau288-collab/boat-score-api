@@ -100,6 +100,17 @@ try{
  assert.equal((await request({boats:[1,2,3,4,5,6],styles:['S','S','S','D','D','D'],expectedRevision:manual.body.manualEntry.revision})).status,409);
  assert.equal(kvData.get(pairKey),saved);
  const daily=await worker.fetch(new Request(origin+'/api/research/yellow-daily-summary?date='+gDate),env);assert.equal(daily.status,200);const summary=(await daily.json()).researchG;assert.equal(summary.stored,1);assert.equal(summary.matched,1);assert.equal(summary.gHits,1);assert.equal(summary.venues['1'].gMain,1);
+ assert.equal(summary.coverage.morningAvailable,true);
+ assert.deepEqual(summary.coverage.closed,{eligible:1,saved:1,noPair:0,noG:0,invalid:0,baseMismatch:0});
+ assert.equal(summary.coverage.manualSD.complete,1);
+ const extra=[{...fixtureRow,race:2},{...fixtureRow,race:3,deadlineAt:'2026-12-02T06:00:00Z'}];
+ kvData.set('morning:'+gDate,JSON.stringify({records:[fixtureRow,...extra]}));
+ const coverageResponse=await worker.fetch(new Request(origin+'/api/research/yellow-daily-summary?date='+gDate),env);assert.equal(coverageResponse.status,200);
+ const coverage=(await coverageResponse.json()).researchG.coverage;
+ assert.deepEqual(coverage.closed,{eligible:2,saved:1,noPair:1,noG:0,invalid:0,baseMismatch:0});
+ assert.deepEqual(coverage.open,{eligible:1,saved:0,noPair:1,noG:0,invalid:0,baseMismatch:0});
+ console.log('G coverage exact race join, open/closed and manual SD fixture checks passed');
+
  assert.equal(kvData.get(pairKey),saved);
  console.log('G ACTUAL WORKER LIFECYCLE passed: save, manual isolation, restore, deadline lock, verified result and read-only summary (synthetic)');
 }finally{globalThis.Date=realDate;globalThis.fetch=realFetch;fs.unlinkSync(temp);}
