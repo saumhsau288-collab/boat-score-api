@@ -1100,6 +1100,8 @@ function manualYellowFormation(boats,styles){
  return {verified:true,manual:true,rows:boats.map((boat,i)=>({boat,course:i+1,startStyle:styles[i],startStyleVerified:styles[i]!==null}))};
 }
 if(u.pathname==='/api/morning/race-predictions'){
+ // Reject cross-origin writes before opening a Durable Object or reading KV.
+ if(request.method==='POST'&&request.headers.get('Origin')!==u.origin)return reply(request,{error:'同一サイトから操作してください'},403);
  if(!yellowInternal){
   const d=u.searchParams.get('date')||'',v=Number(u.searchParams.get('venue')),r=Number(u.searchParams.get('race'));
   if(!['GET','POST'].includes(request.method)||!/^20[0-9]{6}$/.test(d)||!Number.isInteger(v)||v<1||v>24||!Number.isInteger(r)||r<1||r>12)return reply(request,{error:'Invalid request'},400);
