@@ -1257,7 +1257,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261202-read-v1');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261202-read-v2');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -1328,7 +1328,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
               const main=p.picks.main.some(x=>x.join('-')===actual),upset=p.picks.upset.some(x=>x.join('-')===actual);
               const q=m.comparisonB,v=p.comparisonB;
               if(!v)q.missing++;else if(v.version!=='boat_penalty8_v1'||!Array.isArray(v.main)||!Array.isArray(v.upset)||v.main.length!==10||v.upset.length!==4||![...v.main,...v.upset].every(validPick)||new Set([...v.main,...v.upset].map(x=>x.join('-'))).size!==14)q.invalid++;else{const bm=v.main.some(x=>x.join('-')===actual),bu=v.upset.some(x=>x.join('-')===actual),bh=bm||bu,ah=main||upset;q.matched++;q.mainHits+=Number(bm);q.upsetHits+=Number(bu);q.eitherHits+=Number(bh);q.baselineHits+=Number(ah);q.bOnly+=Number(bh&&!ah);q.baselineOnly+=Number(ah&&!bh);}
-              const scores=Array.isArray(p.rows)&&p.rows.length===6&&p.rows.every(x=>Number.isFinite(x.score))?p.rows.map(x=>x.score).sort((a,b)=>b-a):null;
+              const scores=Array.isArray(p.rows)&&p.rows.length===6&&p.rows.every(x=>Number.isFinite(x?.score))?p.rows.map(x=>x.score).sort((a,b)=>b-a):null;
               const gap=scores?scores[0]-scores[1]:null;
               const group=k+'|'+(gap===null?'unknown':gap<=3?'0-3':gap<=5?'3-5':'>5');
               for(const [method,v,version] of [['A',p.picks,p.picks.predictionVersion],['B',p.comparisonB,'boat_penalty8_v1'],['F',p.comparisonF,'boat_penalty8_rank4_gap3_boost2_v1']]){
@@ -1375,7 +1375,8 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
      const morning=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
      gCoverage.morningAvailable=Array.isArray(morning?.records);
      const seen=new Set(),now=Date.now();
-     for(const row of morning?.records||[]){
+     for(const row of Array.isArray(morning?.records)?morning.records:[]){
+       if(!row||typeof row!=='object')continue;
       const id=row?.venue+':'+row?.race;
       if(seen.has(id)||!validSavedMorningRecord(row,date))continue;
       seen.add(id);
