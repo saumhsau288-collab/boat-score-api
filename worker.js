@@ -1009,6 +1009,37 @@ if(u.pathname==='/api/research/before-archive'){
  return reply(request,{date,status:'recorded',updatedAt:state.updatedAt,verifiedCount:Object.keys(state.records||{}).length,attemptedCount:Object.keys(state.attempts||{}).length,discoveredDeadlineCount:Object.keys(state.deadlines||{}).length,partialCount:Object.keys(state.partialRecords||{}).length,lastScan:state.lastScan||null,discoveryFailures:state.discoveryFailures||{},failures:state.failures||{}});
 }
 // Read-only coverage diagnostics for archived observations; never estimate missing values.
+// Read-only recovery cohort, separate from the original 08:00 selections.
+if(u.pathname==='/api/research/morning-recovery'){
+ if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
+ const date=u.searchParams.get('date')||'';
+ if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
+ const day=new Date(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
+ if(!Number.isFinite(day.getTime())||day.toISOString().slice(0,10).replace(/-/g,'')!==date)return reply(request,{error:'Invalid date'},400);
+ if(!env?.MORNING_KV)return reply(request,{date,status:'not_configured'},503);
+ try{
+  const raw=await env.MORNING_KV.get('morning-recovery:v1:'+date);
+  const totals={saved:0,matched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,pending:0,invalid:0,eitherRate:null};
+  if(!raw)return reply(request,{date,status:'not_available',records:[],totals});
+  const state=JSON.parse(raw);
+  if(state.date!==date||state.version!==1||!Array.isArray(state.records))throw Error('Recovery archive identity mismatch');
+  const result=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
+  if(result&&result.date!==date)throw Error('Result archive identity mismatch');
+  const seen=new Set(),records=[],now=Date.now();
+  for(const row of state.records){
+   if(!validSavedMorningRecord(row,date)||row.collectionPhase!=='outside_morning_window'||new Date(Date.parse(row.capturedAt)+9*3600000).getUTCHours()<9||Date.parse(row.capturedAt)>now||!validMorningNewPrediction(row)){totals.invalid++;continue;}
+   const id=row.venue+':'+row.race;
+   if(seen.has(id)){totals.invalid++;continue;}seen.add(id);
+   const p=row.morningNew,hit=savedMorningHit(row,p,result?.records?.[id],now,true);
+   totals.saved++;
+   if(hit){totals.matched++;totals.mainHits+=Number(hit.main);totals.upsetHits+=Number(hit.upset);totals.eitherHits+=Number(hit.main||hit.upset);totals.misses+=Number(!hit.main&&!hit.upset);}
+   else totals.pending++;
+   records.push({date,venue:row.venue,race:row.race,capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,collectionPhase:row.collectionPhase,predictedOrder:p.predictedOrder,rankedScores:p.rankedScores,main:p.main,upset:p.upset,method:p.method,hit});
+  }
+  totals.eitherRate=totals.matched?Math.round(10000*totals.eitherHits/totals.matched)/100:null;
+  return reply(request,{date,status:'recorded',updatedAt:state.updatedAt||null,records,totals,note:'Recovery cohort only; original morning selections excluded. Verified six-boat results only; individual refund and accident flags unavailable.'});
+ }catch(error){console.error('morning_recovery_read_failed',date,String(error?.message||error));return reply(request,{date,status:'archive_read_failed'},503);}
+}
 if(u.pathname==='/api/research/morning-records'){
  if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
  const date=u.searchParams.get('date')||'';
