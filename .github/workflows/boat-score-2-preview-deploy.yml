@@ -3,6 +3,12 @@ name: Deploy Boat Score 2 isolated preview
 on:
   workflow_dispatch:
     inputs:
+      access_otp_enable_only:
+        description: 'Enable existing email OTP for AXIS preview only; no deployment'
+        type: boolean
+        required: false
+        default: false
+
       access_idp_audit_only:
         description: 'Read-only Cloudflare identity provider and AXIS application audit'
         type: boolean
@@ -47,8 +53,83 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  access-otp-enable:
+    if: ${{ inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Enable existing OTP on exact preview application
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_ACCESS_ADMIN_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const host='boat-score-2-preview.saumh-sau-288.workers.dev';
+          const token=process.env.CF_API_TOKEN, account=process.env.CF_ACCOUNT_ID;
+          assert.ok(token && /^[a-f0-9]{32}$/i.test(account||''));
+          assert.ok(process.env.CF_ACCESS_CLIENT_ID && process.env.CF_ACCESS_CLIENT_SECRET);
+          const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/access/';
+          async function api(path,body){
+            const r=await fetch(base+path,{method:body===undefined?'GET':'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+            const j=await r.json().catch(()=>({}));
+            if(!r.ok||j.success!==true)throw Error('Cloudflare API HTTP '+r.status+' codes '+(j.errors||[]).map(e=>e.code).join(','));
+            return j.result;
+          }
+          const exact=v=>v===host||v===host+'/';
+          const list=await api('apps?per_page=100&page=1');
+          const matches=list.filter(a=>a.type==='self_hosted'&&a.name==='boat-score-2-preview'&&exact(a.domain));
+          assert.equal(matches.length,1,'Exact preview application required');
+          const id=matches[0].id;
+          assert.ok(typeof id==='string'&&id.length===36);
+          const path='apps/'+encodeURIComponent(id);
+          const app=await api(path);
+          assert.ok(exact(app.domain)&&app.type==='self_hosted'&&app.name==='boat-score-2-preview');
+          assert.ok(Array.isArray(app.destinations)&&app.destinations.length===1&&app.destinations[0].type==='public'&&exact(app.destinations[0].uri),'Unexpected destinations');
+          const providers=await api('identity_providers');
+          const otp=providers.filter(p=>p.type==='onetimepin');
+          assert.equal(otp.length,1);
+          assert.ok(Array.isArray(app.allowed_idps)&&app.allowed_idps.length>0);
+          const policies=await api(path+'/policies');
+          assert.ok(Array.isArray(policies)&&policies.length===2,'Unexpected policy count');
+          const admin=policies.find(p=>p.name==='AXIS6-Admin'&&p.decision==='allow');
+          const service=policies.find(p=>p.name==='AXIS6-GitHub'&&p.decision==='non_identity');
+          assert.ok(admin&&service,'Expected administrator and service policies required');
+          const snapshot=JSON.stringify(policies.map(p=>({id:p.id,name:p.name,decision:p.decision,include:p.include,require:p.require,exclude:p.exclude,precedence:p.precedence})));
+          async function probe(auth){
+            const headers=auth?{'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET}:{};
+            const r=await fetch('https://'+host+'/api/version',{headers,redirect:'manual',signal:AbortSignal.timeout(15000)});
+            const out={status:r.status,json:(r.headers.get('content-type')||'').includes('application/json')};
+            await r.body?.cancel();return out;
+          }
+          async function checkAccess(){
+            const anon=await probe(false),machine=await probe(true);
+            assert.ok([302,303,307,308,401,403].includes(anon.status)&&machine.status===200&&machine.json,'Access probe failed');
+          }
+          await checkAccess();
+          if(!app.allowed_idps.includes(otp[0].id)){
+            const body={...app,allowed_idps:[...app.allowed_idps,otp[0].id],auto_redirect_to_identity:false};
+            for(const key of ['id','aud','created_at','updated_at','uid'])delete body[key];
+            // Preserve policy attachment through the existing app policy references.
+            body.policies=policies.map(p=>({id:p.id,precedence:p.precedence}));
+            await api(path,body);
+          }
+          const after=await api(path),afterPolicies=await api(path+'/policies');
+          assert.ok(after.allowed_idps.includes(otp[0].id)&&app.allowed_idps.every(x=>after.allowed_idps.includes(x)));
+          assert.equal(after.domain,app.domain);
+          assert.equal(after.aud,app.aud);
+          assert.equal(JSON.stringify(after.destinations),JSON.stringify(app.destinations));
+          assert.equal(JSON.stringify(afterPolicies.map(p=>({id:p.id,name:p.name,decision:p.decision,include:p.include,require:p.require,exclude:p.exclude,precedence:p.precedence}))),snapshot);
+          await checkAccess();
+          console.log('AXIS_OTP_ENABLED: existing provider allowed; policy and service checks passed');
+          NODE
+
   access-idp-audit:
-    if: ${{ inputs.access_idp_audit_only }}
+    if: ${{ !inputs.access_otp_enable_only && (inputs.access_idp_audit_only) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 5
@@ -91,7 +172,7 @@ jobs:
           NODE
 
   access-preflight:
-    if: ${{ !inputs.access_idp_audit_only && (inputs.access_preflight_only) }}
+    if: ${{ !inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (inputs.access_preflight_only)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -151,7 +232,7 @@ jobs:
           NODE
 
   access-probe:
-    if: ${{ !inputs.access_idp_audit_only && (!inputs.access_preflight_only && (inputs.access_probe_only)) }}
+    if: ${{ !inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (inputs.access_probe_only))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -183,7 +264,7 @@ jobs:
           NODE
 
   yellow-three-day-audit:
-    if: ${{ !inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only))) }}
+    if: ${{ !inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)))) }}
     runs-on: ubuntu-latest
     env:
       CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
@@ -420,7 +501,7 @@ jobs:
           })));
           NODE
   deploy-preview:
-    if: ${{ !inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only))) }}
+    if: ${{ !inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)))) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     env:
@@ -1660,7 +1741,7 @@ jobs:
           exit 1
 
   research-two-days:
-    if: ${{ !inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only))) }}
+    if: ${{ !inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only)))) }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -1997,7 +2078,7 @@ jobs:
           git push origin HEAD:refs/heads/fix-boat-score-2-syntax-20261115
 
   import-course-data:
-    if: ${{ !inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.course_data_only))) }}
+    if: ${{ !inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.course_data_only)))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
