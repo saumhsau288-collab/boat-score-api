@@ -298,6 +298,22 @@ jobs:
           assert.equal((await login()).status,403);
           assert.equal((await change('trial','trial@example.invalid',6)).status,200);
           assert.equal((await login()).status,200);
+          const current=(await read()).revision;
+          assert.equal((await change('allow','trial@example.invalid',current)).status,200);
+          assert.equal((await read()).entries.find(x=>x.email==='trial@example.invalid').status,'allowed');
+          assert.equal((await login()).status,403,'trial endpoint cannot restart permanent membership');
+          assert.equal((await change('block','trial@example.invalid',current+1)).status,200);
+          assert.equal((await change('allow','trial@example.invalid',current+2)).status,200);
+          assert.equal((await read()).entries.find(x=>x.email==='trial@example.invalid').status,'allowed');
+          assert.equal((await change('trial','expired@example.invalid',current+3)).status,200);
+          const expiredLogin=()=>directory.fetch(new Request('https://axis-directory.internal/trial',{method:'POST',body:JSON.stringify({email:'expired@example.invalid'})}));
+          assert.equal((await expiredLogin()).status,200);
+          saved.entries.find(x=>x.email==='expired@example.invalid').expiresAt=Date.now()-1;
+          assert.equal((await expiredLogin()).status,403);
+          const expiredRevision=(await read()).revision;
+          assert.equal((await change('trial','expired@example.invalid',expiredRevision)).status,200);
+          assert.equal((await expiredLogin()).status,200);
+          console.log('AXIS_ACCESS_MEMBERSHIP_FIXTURE passed');
           console.log('AXIS_ACCESS_TRIAL_FIXTURE passed');
           console.log('AXIS_ACCESS_DIRECTORY_FIXTURE passed');
           NODE
