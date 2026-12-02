@@ -93,12 +93,14 @@ console.log('Production scheduler: UTC/JST routing, same-day and previous-day re
 const recordsStart=src.indexOf("if(u.pathname==='/api/research/morning-records'){");
 const recordsEnd=src.indexOf("if(u.pathname==='/api/research/scheduler-health'){",recordsStart);
 assert.ok(recordsStart>=0&&recordsEnd>recordsStart);
-const original={...row,ready:true,predictedOrder:[1,2,3,4,5,6],method:'fixture'};
+const original={...row,ready:true,predictedOrder:[1,2,3,4,5,6],method:'fixture',raceCard:{statsByBoat:boats.map(x=>({boat:x.boat,averageST:x.boat===6?null:.15}))}};
 const legacy={...original,race:2,capturedAt:null,predictedOrder:null};
 const rejected={...original,race:3,statsVerified:false};
 const originalJSON=JSON.stringify({date:row.date,records:[original,legacy,rejected]});
 const fixtureEnv={MORNING_KV:{async get(){return originalJSON;}}};
-const handler=vm.runInNewContext('(async (request,env,u)=>{'+src.slice(recordsStart,recordsEnd)+'})',{
+const avgStart=src.indexOf('function archivedAverageST('),avgEnd=src.indexOf('function savedMorningHit(',avgStart);
+assert.ok(avgStart>=0&&avgEnd>avgStart);
+const handler=vm.runInNewContext(src.slice(avgStart,avgEnd)+'\n(async (request,env,u)=>{'+src.slice(recordsStart,recordsEnd)+'})',{
  reply:(_request,data,status=200)=>({data,status})
 });
 const response=await handler({method:'GET'},fixtureEnv,new URL('https://example.invalid/api/research/morning-records?date='+row.date));
@@ -108,6 +110,10 @@ assert.equal(response.data.records[0].capturedAt,original.capturedAt);
 assert.equal(response.data.records[1].capturedAt,null);
 assert.equal(response.data.records[1].predictedOrder,null);
 assert.equal(response.data.records[0].rankedScores.length,6);
+assert.equal(response.data.records[0].averageST.length,6);
+assert.equal(response.data.records[0].averageST[0].st,.15);
+assert.equal(response.data.records[0].averageST[5].st,null);
+assert.equal(response.data.records[1].averageST,null);
 assert.equal((await handler({method:'POST'},fixtureEnv,new URL('https://example.invalid/api/research/morning-records?date='+row.date))).status,405);
 console.log('Archived research API: original records preserved, unverified rows excluded, legacy timestamps not invented.');
 
