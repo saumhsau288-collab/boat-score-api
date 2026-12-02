@@ -609,6 +609,8 @@ jobs:
           } finally {globalThis.fetch=originalFetch;Date.now=originalNow;fs.unlinkSync(temp);for(const k of keys){const r=await remote(k,'DELETE');assert.ok(r.ok,'Diagnostic cleanup HTTP '+r.status);}}
           NODE
       - name: Verify deployed archive research endpoints
+        id: archive_research
+        continue-on-error: true
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -660,6 +662,8 @@ jobs:
           console.log('Deployed screenshot tool includes all expected controls');
           NODE
       - name: Smoke-test deployed twelve-method UI and endpoint
+        id: twelve_method_smoke
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -699,6 +703,8 @@ jobs:
           echo 'Deployed twelve-method API responds and validates inputs'
 
       - name: Verify read-only morning boat-one audit endpoint
+        id: morning_audit
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -741,6 +747,8 @@ jobs:
           }
           NODE
       - name: Inspect deployed morning snapshot without assuming completion
+        id: morning_snapshot
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -1140,10 +1148,10 @@ jobs:
           main().catch(e=>console.log('::warning::Combined exhibition probe unavailable: '+e.name));
           NODE
 
-      - name: Report unresolved KV verification failures
-        if: ${{ always() && (steps.kv_persistence.outcome == 'failure' || steps.kv_handler.outcome == 'failure') }}
+      - name: Report unresolved storage and smoke verification failures
+        if: ${{ always() && (steps.kv_persistence.outcome == 'failure' || steps.kv_handler.outcome == 'failure' || steps.archive_research.outcome == 'failure' || steps.morning_audit.outcome == 'failure' || steps.morning_snapshot.outcome == 'failure' || steps.twelve_method_smoke.outcome == 'failure') }}
         run: |
-          echo '::error::Preview KV verification did not pass; investigate rate limit before repeating diagnostic writes. Non-KV checks completed independently.'
+          echo '::error::One or more storage, archive, or UI checks failed; inspect individual step outcomes. Independent checks were allowed to continue.'
           exit 1
 
   research-two-days:
