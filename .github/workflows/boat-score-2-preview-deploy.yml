@@ -369,6 +369,22 @@ jobs:
           offline=true;
           assert.equal((await check(token('member@example.invalid'))).status,503);
           assert.equal((await check(token('member@example.invalid'),{...env,AXIS_ACCESS_DIRECTORY:undefined})).status,503);
+          offline=false;
+          const expiry=Date.now()+86400000;
+          directory={revision:2,entries:[{email:'trial@example.invalid',status:'trial'}],audit:[]};
+          let trialMode='ok';
+          const trialEnv={...env,AXIS_ACCESS_DIRECTORY:{idFromName:x=>x,get:()=>({fetch:async(url,opts)=>{if(!url.endsWith('/trial'))return Response.json(directory);const body=JSON.parse(opts.body);assert.equal(body.email,'trial@example.invalid');assert.match(body.device,/^[a-f0-9]{64}$/);return trialMode==='ok'?Response.json({expiresAt:expiry}):Response.json({error:trialMode==='expired'?'Trial expired':'Administrator review required'},{status:403});}})}};
+          const trialToken=token('trial@example.invalid');
+          assert.equal((await check(trialToken,trialEnv)).deviceSetup,true);
+          const trialCheck=()=>verify(new Request('https://axis.example.invalid/',{headers:{'Cf-Access-Jwt-Assertion':trialToken,Cookie:'__Host-axis-browser=12345678-1234-4234-8234-123456789abc'}}),trialEnv);
+          assert.equal((await trialCheck()).expiresAt,expiry);
+          trialMode='expired';assert.equal((await trialCheck()).reason,'trial_expired');
+          trialMode='review';assert.equal((await trialCheck()).reason,'review_required');
+          const client=source.match(/<script id="axisAccessClient">([\s\S]*?)<\/script>/);
+          assert.ok(client);new vm.Script(client[1]);
+          assert.ok(source.includes('id="showInviteQr"')&&source.includes('id="inviteQr"'));
+          assert.ok(source.includes('24時間のお試し利用が終了しました'));
+          console.log('AXIS_ACCESS_TRIAL_UI_AND_SIGNATURE_FIXTURE passed');
           console.log('AXIS_ACCESS_SIGNATURE_FIXTURE passed');
           NODE
       - name: Validate Worker syntax and ranking
