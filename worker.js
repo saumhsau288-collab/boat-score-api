@@ -219,6 +219,26 @@ async function persistMorningState(env,key,state){
   else if(typeof console?.log==='function')console.log('Morning KV readback confirmed',key,state.records?.length??0);
   try{await archiveIndependentResearchG(env,state.date,state.records);}catch(error){console.error('research_g_archive_failed',String(error));}
 }
+// Separate recovery archive; never mutate the original morning snapshot.
+async function saveMorningRecoveryBatch(env,date,rows,now=Date.now()){
+  if(!env?.MORNING_KV||!/^20[0-9]{6}$/.test(date)||jstDateFromUtc(new Date(now))!==date||new Date(now+9*3600000).getUTCHours()<9)throw Error('Invalid recovery window');
+  const key='morning-recovery:v1:'+date;
+  const original=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
+  const prior=JSON.parse(await env.MORNING_KV.get(key)||'null');
+  if((original&&original.date!==date)||(prior&&(prior.date!==date||prior.version!==1||!Array.isArray(prior.records))))throw Error('Recovery archive identity mismatch');
+  const existing=new Set((original?.records||[]).filter(row=>validSavedMorningRecord(row,date)).map(row=>row.venue+':'+row.race));
+  const records=Array.isArray(prior?.records)?prior.records.slice():[];
+  for(const row of records)existing.add(row.venue+':'+row.race);
+  let added=0;
+  for(const row of Array.isArray(rows)?rows.slice(0,12):[]){
+    if(!validSavedMorningRecord(row,date)||row.collectionPhase!=='outside_morning_window'||new Date(Date.parse(row.capturedAt)+9*3600000).getUTCHours()<9||Date.parse(row.capturedAt)>now||Date.now()>=Date.parse(row.deadlineAt))continue;
+    const id=row.venue+':'+row.race;
+    if(existing.has(id))continue;
+    existing.add(id);records.push(row);added++;
+  }
+  if(added)await env.MORNING_KV.put(key,JSON.stringify({date,version:1,records,updatedAt:new Date().toISOString()}),{expirationTtl:31536000});
+  return {date,added,total:records.length};
+}
 async function runScheduledMorning(env,scheduledTime) {
   const date=jstDateFromUtc(new Date(scheduledTime));
   if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
