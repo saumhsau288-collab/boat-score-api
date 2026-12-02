@@ -282,6 +282,9 @@ async function runScheduledMorning(env,scheduledTime) {
   try{state=JSON.parse(await env.MORNING_KV.get(key)||'null');}catch(error){console.error('morning_archive_read_failed',date,error?.name||'Error',String(error?.message||error));throw error;}
   // Preserve verified progress when the official schedule is temporarily unavailable.
   // Only use venues from an earlier schedule verified for this same date.
+  // Compare meaningful archived state, ignoring only generated refresh timestamps.
+  const stableMorningPayload=value=>JSON.stringify(value,(k,v)=>['updatedAt','boatOneRankedAt'].includes(k)?undefined:v);
+  const previousMorningPayload=stableMorningPayload(state);
   const freshVenues=await officialScheduleVenueCandidates(date);
   const venues=freshVenues?.length?freshVenues:
     (state?.date===date&&Array.isArray(state.venues)&&state.venues.length?state.venues:null);
@@ -337,6 +340,11 @@ async function runScheduledMorning(env,scheduledTime) {
     state.categoryEvidenceVersion=2;
     state.boatOneRanking=rankMorningBoatOne(state.records,date);
     state.boatOneRankedAt=state.updatedAt;
+    if(state.persistenceAudit?.version===1&&previousMorningPayload===stableMorningPayload(state)){
+      // Keep retries for missing G mirrors, but do not rewrite an unchanged morning archive.
+      try{await archiveIndependentResearchG(env,state.date,state.records);}catch(error){console.error('research_g_archive_failed',String(error));}
+      return;
+    }
     await persistMorningState(env,key,state);
     return;
   }
