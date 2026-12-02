@@ -437,7 +437,7 @@ assert.equal(apiResponse.body.records[0].upset.length,4);
 assert.equal(apiResponse.body.records[2].hit,null);
 assert.deepEqual(apiReads,['morning-recovery:v1:'+apiDate,'result-archive:v1:'+apiDate]);
 assert.equal((await recoveryApi(apiRequest,apiUrl,{MORNING_KV:{async get(){throw Error('429');}}})).status,503);
-assert.equal((await recoveryApi(apiRequest,new URL('https://fixture.invalid/?date=20261131'),apiEnv)).status,400);
+assert.equal((await recoveryApi(apiRequest,new URL('https://fixture.invalid/api/research/morning-recovery?date=20261131'),apiEnv)).status,400);
 assert.equal((await recoveryApi({method:'POST'},apiUrl,apiEnv)).status,405);
 const recoveryUiStart=src.indexOf("(function(){\n const input=document.getElementById('recoveryDate')");
 const recoveryUiEnd=src.indexOf('// Switch existing DOM panels',recoveryUiStart);
