@@ -13,7 +13,7 @@ console.log('MORNING_VENUE_FINISH '+JSON.stringify({matched,venues,limitations:'
 
 const profiles=Object.fromEntries(Array.from({length:24},(_,i)=>[String(i+1),{n:0,counts:Array.from({length:3},()=>Array(7).fill(0))}]));
 const global={n:0,counts:Array.from({length:3},()=>Array(7).fill(0))};
-const comparisons={};
+const comparisons={},ticketComparisons={};
 const permutations=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)permutations.push([a,b,c]);
 const weights=[6,5,4,3,2,1];
 function candidates(x,mode){
@@ -33,6 +33,15 @@ for(const date of [...new Set(samples.map(x=>x.date))].sort()){
  v.n++;v.priorVenueN=Math.max(v.priorVenueN,profiles[x.venue].n);
  const d=v.days[date]??={n:0,rank:0,global:0,venue:0};d.n++;
  for(const mode of ['rank','global','venue']){const hit=candidates(x,mode).slice(0,10).some(t=>t.key===x.finish);if(hit){v[mode]++;d[mode]++;}}
+ const t=ticketComparisons[x.venue]??={n:0,common:0,local:0,days:{},breakdown:{common:{main:0,upset:0},local:{main:0,upset:0}}};
+ const td=t.days[date]??={n:0,common:0,local:0};t.n++;td.n++;
+ for(const [key,mode] of [['common','global'],['local','venue']]){
+  const ordered=candidates(x,mode),main=ordered.slice(0,10),used=new Set(main.map(z=>z.key));
+  const upset=ordered.filter(z=>!used.has(z.key)&&Number(z.key.split('-')[0])!==x.rank[0]).slice(0,4);
+  if(main.length!==10||upset.length!==4||new Set([...main,...upset].map(z=>z.key)).size!==14)throw Error('Ticket count mismatch');
+  const mh=main.some(z=>z.key===x.finish),uh=upset.some(z=>z.key===x.finish);
+  t.breakdown[key].main+=Number(mh);t.breakdown[key].upset+=Number(uh);t[key]+=Number(mh||uh);td[key]+=Number(mh||uh);
+ }
  }
  for(const x of day){if(!profiles[x.venue])continue;for(const p of [global,profiles[x.venue]]){p.n++;x.finish.split('-').map(Number).forEach((b,j)=>p.counts[j][b]++);}}
 }
@@ -123,3 +132,5 @@ function adaptiveVenueModes(tests,commonKey,localKey){
  return {decisions,selected};
 }
 console.log('MORNING_ADAPTIVE_VENUE_MODES '+JSON.stringify({minRaces:30,rankBenchmark:adaptiveVenueModes(comparisons,'global','venue'),courseBenchmark:adaptiveVenueModes(courseTests,'common','local'),limitations:'Research only. Independent benchmarks, not live yellow predictions. Selection uses earlier evaluation dates only; ties and insufficient data use common.'}));
+
+console.log('MORNING_ADAPTIVE_10_4 '+JSON.stringify({tests:ticketComparisons,adaptive:adaptiveVenueModes(ticketComparisons,'common','local'),limitations:'Experimental morning rank tickets, not saved yellow tickets; no live changes. Upset excludes top-ranked winner and main tickets.'}));
