@@ -147,6 +147,20 @@ jobs:
             for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：まくらぼ（外部提供データ）','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
             assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
             console.log('AXIS_TRACE_LABEL_FIXTURE passed');
+            // Exercise signed service claims through the actual worker, not a mocked authorization decision.
+            env.AXIS_SERVICE_CLIENT_ID='fixture.access';
+            const serviceToken=(claims={})=>{const now=Math.floor(Date.now()/1000),d=enc({alg:'RS256',kid:'test'})+'.'+enc({iss:issuer,aud:[aud],sub:'',common_name:'fixture.access',iat:now-1,exp:now+300,...claims});return d+'.'+sign('RSA-SHA256',Buffer.from(d),privateKey).toString('base64url');};
+            const machine=(path,claims={},method='GET')=>worker.fetch(new Request(origin+path,{method,headers:{'Cf-Access-Jwt-Assertion':serviceToken(claims)}}),env);
+            assert.equal((await machine('/api/version')).status,200);
+            for(const p of ['/','/admin/access','/api/access/users','/api/access/session','/api/morning/snapshot?date=20261203&refreshDeadlines=1'])assert.equal((await machine(p)).status,403,p);
+            assert.equal((await machine('/api/version',{},'POST')).status,403);
+            assert.equal((await machine('/api/version',{common_name:'other.access'})).status,403);
+            assert.equal((await machine('/api/version',{aud:['wrong']})).status,401);
+            assert.equal((await machine('/api/version',{exp:Math.floor(Date.now()/1000)-1})).status,401);
+            delete env.AXIS_SERVICE_CLIENT_ID;
+            assert.equal((await machine('/api/version')).status,403);
+            assert.equal((await call('/admin/access',owner)).status,200);
+            console.log('AXIS_SERVICE_SCOPE_FIXTURE passed');
             console.log('AXIS_ACTUAL_WORKER_ACCESS_LIFECYCLE passed');
           }finally{globalThis.fetch=originalFetch;fs.unlinkSync(file);}
           NODE
