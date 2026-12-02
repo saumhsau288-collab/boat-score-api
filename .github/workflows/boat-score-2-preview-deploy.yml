@@ -46,12 +46,14 @@ jobs:
           const today=new Date(Date.now()+9*3600000);
           const dates=[3,2,1].map(n=>new Date(today.getTime()-n*86400000).toISOString().slice(0,10).replaceAll('-',''));
           console.log('AUDIT_DATES='+dates.join(' '));
+          const venueDates=Array.from({length:14},(_,i)=>new Date(today.getTime()-(14-i)*86400000).toISOString().slice(0,10).replaceAll('-',''));
+          console.log('VENUE_AUDIT_DATES='+venueDates.join(' '));
           NODE
       - run: node scripts/yellow-multiday-audit.mjs $AUDIT_DATES
       - name: Morning rank versus actual finish audit
         run: node scripts/morning-rank-audit.mjs $AUDIT_DATES
       - name: Morning boat and finishing position audit
-        run: node scripts/morning-position-audit.mjs $AUDIT_DATES
+        run: node scripts/morning-position-audit.mjs $VENUE_AUDIT_DATES
       - name: Morning inner outer score audit
         run: node scripts/morning-inner-outer-audit.mjs $AUDIT_DATES
       - name: Morning method chronological comparison
