@@ -496,8 +496,11 @@ async function runScheduledResultArchive(env,scheduledTime,today=false){
  if(!state||state.date!==date)state={date,version:1,records:{},attempts:{},updatedAt:null};
  const targets=venues.flatMap(venue=>Array.from({length:12},(_,i)=>({venue,race:i+1})));
  const due=new Set();
+ let settledVenuesSkipped=0;
  if(today){
   for(const venue of venues){
+   // No timetable read is needed when every race is already saved or has exhausted today's retry budget.
+   if(Array.from({length:12},(_,i)=>venue+':'+(i+1)).every(id=>state.records[id]||(state.attempts[id]||0)>=3)){settledVenuesSkipped++;continue;}
    let table=null;try{table=JSON.parse(await env.MORNING_KV.get('display-timetable:v1:'+date+':'+venue)||'null');}catch{}
    if(table?.date!==date||table.venue!==venue||!Array.isArray(table.times)||table.times.length!==12||!table.times.every((t,i)=>Number.isFinite(Date.parse(t))&&jstDateFromUtc(new Date(t))===date&&(i===0||Date.parse(t)>Date.parse(table.times[i-1])))){
     for(const row of (Array.isArray(morning?.records)?morning.records:[])){if(row.venue===venue&&validSavedMorningRecord(row,date)&&Date.parse(row.deadlineAt)+15*60000<=scheduledTime)due.add(venue+':'+row.race);}
@@ -521,7 +524,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false){
  for(const row of rows){state.attempts[row.id]=(state.attempts[row.id]||0)+1;if(row.record){state.records[row.id]=row.record;delete state.failures[row.id];}else state.failures[row.id]=row.reason;}
  state.venues=venues;state.targetCount=targets.length;state.updatedAt=new Date().toISOString();
  state.verifiedCount=Object.keys(state.records).length;
- state.lastScan=summarizeResultScan(targets,due,pending,rows,today);
+ state.lastScan={...summarizeResultScan(targets,due,pending,rows,today),settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets'};
  console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
  state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>state.records[venue+':'+race]||(state.attempts[venue+':'+race]||0)>=6)?'incomplete':'partial';
  await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});
