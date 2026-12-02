@@ -15,6 +15,7 @@ const profiles=Object.fromEntries(Array.from({length:24},(_,i)=>[String(i+1),{n:
 const global={n:0,counts:Array.from({length:3},()=>Array(7).fill(0))};
 const comparisons={},ticketComparisons={},pairedResearch=new Map();
 const h2Variants={balanced:[.5,.5,.5],winnerPrior:[.75,.5,.5],winnerRank:[.25,.5,.5],finishPrior:[.5,.75,.75],finishRank:[.5,.25,.25],mixed:[.75,.25,.5]};
+for(const w of [.15,.25,.35])for(const second of [.25,.5,.75])for(const third of [.25,.5,.75])h2Variants['grid_'+w+'_'+second+'_'+third]=[w,second,third];
 const h2Results={};
 function auditH2(x,date){
  for(const [name,blend] of Object.entries(h2Variants)){
@@ -250,3 +251,16 @@ console.log('MORNING_HYPOTHESIS_MISS '+JSON.stringify({modes:missAudit,limitatio
 
 for(const q of Object.values(h2Results))if(q.n!==q.hit+q.winnerMissing+q.secondPrefixMissing+q.thirdPrefixMissing)throw Error('H2 reconciliation');
 console.log('MORNING_HYPOTHESIS_H2 '+JSON.stringify({variants:h2Variants,results:h2Results,limitations:'Exploratory rank and finish prior weighting; earlier dates only; independent future confirmation required.'}));
+
+const h2Forward={n:0,baseline:0,selected:0,days:{}};
+const h2History=Object.fromEntries(Object.keys(h2Results).map(k=>[k,0]));
+let h2PriorN=0;
+for(const date of Object.keys(h2Results.balanced.days).sort()){
+ const base=h2Results.balanced.days[date];
+ const chosen=h2PriorN>=150?Object.keys(h2History).reduce((a,b)=>h2History[b]>h2History[a]?b:a,'balanced'):'balanced';
+ const selected=h2Results[chosen].days[date];
+ for(const [k,v] of Object.entries(h2Results)){if(v.days[date]?.n!==base.n)throw Error('H2 grid cohort mismatch');h2History[k]+=v.days[date].hit;}
+ h2Forward.n+=base.n;h2Forward.baseline+=base.hit;h2Forward.selected+=selected.hit;
+ h2Forward.days[date]={chosen,priorN:h2PriorN,n:base.n,baseline:base.hit,selected:selected.hit};h2PriorN+=base.n;
+}
+console.log('MORNING_H2_GRID_FORWARD '+JSON.stringify({forward:h2Forward,variants:Object.keys(h2Results).length,limitations:'Exploratory historical selection, not independent future confirmation; no live changes.'}));
