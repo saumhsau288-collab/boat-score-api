@@ -1364,8 +1364,10 @@ if(u.pathname==='/api/research/scheduler-health'){
  if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
  if(!env?.MORNING_KV)return reply(request,{date,status:'not_configured'},503);
  const modes=['morning','before','result'];
- const raw=await Promise.all(modes.map(mode=>env.MORNING_KV.get('scheduler-health:v1:'+mode+':'+date)));
- return reply(request,{date,modes:Object.fromEntries(modes.map((mode,i)=>[mode,raw[i]?JSON.parse(raw[i]):null])),note:'Latest recorded execution for each mode; finished does not imply data collection succeeded.'});
+ try{
+  const raw=await Promise.all(modes.map(mode=>env.MORNING_KV.get('scheduler-health:v1:'+mode+':'+date)));
+  return reply(request,{date,modes:Object.fromEntries(modes.map((mode,i)=>[mode,raw[i]?JSON.parse(raw[i]):null])),note:'Latest recorded execution for each mode; finished does not imply data collection succeeded.'});
+ }catch(error){console.error('scheduler_health_read_failed',date,error?.name||'Error',String(error?.message||error));return reply(request,{date,status:'archive_read_failed',error:'Storage read failed'},503);}
 }
 if(u.pathname==='/api/research/boat-one-outer'){
  const date=u.searchParams.get('date')||'';
