@@ -151,7 +151,7 @@ if(courseTemplate){
     if(result?.date!==date.replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3')||Number(result?.stadium_number)!==Number(x.venue)||Number(result?.race_number)!==x.race||rows.length!==6||!valid(rows.map(z=>z.entry_number))||!valid(rows.map(z=>z.course_number))||!valid(rows.map(z=>z.place_number))||!rows.every(z=>Number.isFinite(z.start_timing)&&z.start_timing>=0)||result.refunds?.length||/返還|同着/.test(result.remarks||'')||rows.slice().sort((a,b)=>a.place_number-b.place_number).map(z=>z.entry_number).join('-')!==x.fullFinish){rejected++;continue;}
     const v=courseSummary[x.venue]??={n:0,courses:{},orders:{},techniques:{},outer4:{n:0,outer5:0,outer6:0}};
     v.n++;matched++;
-    courseSamples.push({date,venue:x.venue,order:rows.slice().sort((a,b)=>a.place_number-b.place_number).slice(0,3).map(z=>z.course_number)});
+    courseSamples.push({date,venue:x.venue,race:x.race,technique:String(result.technique_number??'unknown'),order:rows.slice().sort((a,b)=>a.place_number-b.place_number).slice(0,3).map(z=>z.course_number),rows:rows.map(z=>({boat:z.entry_number,course:z.course_number,place:z.place_number,st:z.start_timing}))});
     for(const z of rows){const p=v.courses[z.course_number]??={finishes:[0,0,0,0,0,0],stSum:0};p.finishes[z.place_number-1]++;p.stSum+=z.start_timing;}
     const order=rows.slice().sort((a,b)=>a.place_number-b.place_number).slice(0,3).map(z=>z.course_number).join('-');v.orders[order]=(v.orders[order]||0)+1;
     const key=String(result.technique_number??'unknown');v.techniques[key]=(v.techniques[key]||0)+1;
@@ -340,3 +340,54 @@ for(const date of Object.keys(gapBase.days).sort()){
  for(const [k,v] of Object.entries(gapTests)){if(v.days[date].n!==b.n)throw Error('Gap cohort');gapHistory[k]+=v.days[date].hit;}
 }
 console.log('MORNING_H4_GAP_VARIANTS '+JSON.stringify({tests:gapTests,forward:gapForward,limitations:'Exploratory rank-weight adjustments; not independent future validation; no live changes.'}));
+
+ // H5: conditional boat-number priors using only earlier dated finishes.
+const h5Global={n:0,first:{},pair:{},pos:Array.from({length:3},()=>Array(7).fill(0))},h5Local={},h5Tests={};
+const h5Modes=['base','second20','second40','both20','both40','localSecond20','localBoth20','localBoth40'];
+function h5Learn(p,x){
+ const [a,b,c]=x.finish.split('-').map(Number),f=p.first[a]??={n:0,counts:Array(7).fill(0)},q=p.pair[a+'-'+b]??={n:0,counts:Array(7).fill(0)};
+ p.n++;f.n++;f.counts[b]++;q.n++;q.counts[c]++;[a,b,c].forEach((z,i)=>p.pos[i][z]++);
+}
+for(const date of [...new Set(samples.map(x=>x.date))].sort()){
+ const day=samples.filter(x=>x.date===date);
+ for(const x of day){
+ if(!h5Global.n)continue;
+ const lp=h5Local[x.venue];
+ for(const mode of h5Modes){
+ const strength=mode.endsWith('40')?40:20,local=mode.startsWith('local'),both=/both/i.test(mode),blend=[.35,.5,.5];
+ const ordered=permutations.map(t=>({key:t.join('-'),score:t.reduce((score,b,j)=>{
+ const rank=weights[x.rank.indexOf(b)]/21,g=(h5Global.pos[j][b]+2)/(h5Global.n+12);
+ let prior=g;
+ if(mode!=='base'&&(j===1||j===2&&both)){
+ const k=j===1?t[0]:t[0]+'-'+t[1],table=j===1?'first':'pair';
+ const q=h5Global[table][k],r=lp?.[table]?.[k];
+ prior=((q?.counts[b]||0)+strength*g)/((q?.n||0)+strength);
+ if(local)prior=((r?.counts[b]||0)+strength*prior)/((r?.n||0)+strength);
+ }
+ return score+Math.log((1-blend[j])*rank+blend[j]*prior);
+ },0)})).sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
+ const main=ordered.slice(0,10),used=new Set(main.map(z=>z.key)),upset=ordered.filter(z=>!used.has(z.key)&&Number(z.key.split('-')[0])!==x.rank[0]).slice(0,4);
+ if(new Set([...main,...upset].map(z=>z.key)).size!==14)throw Error('H5 ticket mismatch');
+ const reason=classifyTicket(x.finish,[...main,...upset]),q=h5Tests[mode]??={n:0,hit:0,winnerMissing:0,secondPrefixMissing:0,thirdPrefixMissing:0,venues:{},days:{}};
+ for(const v of [q,q.venues[x.venue]??={n:0,hit:0,winnerMissing:0,secondPrefixMissing:0,thirdPrefixMissing:0},q.days[date]??={n:0,hit:0,winnerMissing:0,secondPrefixMissing:0,thirdPrefixMissing:0}]){v.n++;v[reason]++;}
+ }
+ }
+ for(const x of day){h5Learn(h5Global,x);h5Learn(h5Local[x.venue]??={n:0,first:{},pair:{},pos:Array.from({length:3},()=>Array(7).fill(0))},x);}
+}
+if(h5Tests.base?.hit!==h2Results['grid_0.35_0.5_0.5'].hit||h5Tests.base.n!==h2Results.balanced.n)throw Error('H5 baseline mismatch');
+for(const q of Object.values(h5Tests))if(q.n!==q.hit+q.winnerMissing+q.secondPrefixMissing+q.thirdPrefixMissing||q.n!==h5Tests.base.n)throw Error('H5 cohort mismatch');
+console.log('MORNING_H5_CONDITIONAL '+JSON.stringify({tests:h5Tests,limitations:'Boat-number priors, earlier dates only, exploratory. No actual entry data used for pre-race mapping.'}));
+ // H6: observed actual-course followers and finishing methods, descriptive only.
+const h6={national:{},venues:{},days:{}};
+for(const x of courseSamples){
+ const r4=x.rows.find(z=>z.course===4),r5=x.rows.find(z=>z.course===5),r6=x.rows.find(z=>z.course===6);
+ const condition=r4.place===1?'first':r4.place===2?'second':'outsideTop2';
+ for(const key of [condition,condition+':technique:'+x.technique]){
+ for(const map of [h6.national,h6.venues[x.venue]??={},h6.days[x.date]??={}]){
+ const q=map[key]??={n:0,c5Top3:0,c6Top3:0,eitherTop3:0,bothTop3:0,c5Ahead:0};
+ q.n++;q.c5Top3+=Number(r5.place<=3);q.c6Top3+=Number(r6.place<=3);q.eitherTop3+=Number(r5.place<=3||r6.place<=3);q.bothTop3+=Number(r5.place<=3&&r6.place<=3);q.c5Ahead+=Number(r5.place<r4.place);
+ }
+ }
+}
+if(['first','second','outsideTop2'].reduce((n,k)=>n+(h6.national[k]?.n||0),0)!==courseSamples.length)throw Error('H6 cohort mismatch');
+console.log('MORNING_H6_COURSE_FOLLOWER '+JSON.stringify({matched:courseSamples.length,...h6,limitations:'Post-race actual course; course 4 not necessarily kado. Technique code describes race winner only; no causal inference or pre-race usage.'}));
