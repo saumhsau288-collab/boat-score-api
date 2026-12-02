@@ -452,6 +452,12 @@ jobs:
           [[migrations]]
           tag = "yellow-race-lock-v1"
           new_sqlite_classes = ["YellowRaceLock"]
+          [[durable_objects.bindings]]
+          name = "AXIS_ACCESS_DIRECTORY"
+          class_name = "AxisAccessDirectory"
+          [[migrations]]
+          tag = "axis-access-directory-v1"
+          new_sqlite_classes = ["AxisAccessDirectory"]
           [triggers]
           crons = ["*/5 23 * * *", "*/5 15-22 * * *", "*/5 0-14 * * *"]
           TOML
