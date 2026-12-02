@@ -443,7 +443,7 @@ for(const date of [...new Set(samples.map(x=>x.date))].sort()){
  for(const x of day){h7Prior.n++;x.finish.split('-').map(Number).forEach((b,j)=>h7Prior.pos[j][b]++);}
 }
 for(const q of Object.values(h7Tests))if(q.n!==h7Tests[0].n||q.n!==q.hit+q.winnerMissing+q.secondPrefixMissing+q.thirdPrefixMissing)throw Error('H7 cohort mismatch');
-console.log('MORNING_H7_START_DIAGNOSTIC '+JSON.stringify({coverage:h7Coverage,observed:h7,tests:h7Tests,limitations:'Complete valid pre-deadline exhibition ST only; average ST not exposed by current morning-records API. Actual ST is post-race diagnostic only, never prediction input. S/D coverage is archived observations only, not manual yellow records. No imputation.'}));
+console.log('MORNING_H7_START_DIAGNOSTIC '+JSON.stringify({coverage:h7Coverage,observed:h7,tests:h7Tests,limitations:'Complete valid pre-deadline exhibition ST only; This original benchmark does not use archived average ST. Actual ST is post-race diagnostic only, never prediction input. S/D coverage is archived observations only, not manual yellow records. No imputation.'}));
  // H8: relative inner/outer position, with ties excluded; separate boat-number and actual-course views.
 const h8={boat:{national:{},venues:{}},actualCourse:{national:{},venues:{}}};
 function h8Add(x,ordered,view){
@@ -530,3 +530,47 @@ for(const x of samples){
 for(const q of [avgMetrics,...Object.values(avgVenues),...Object.values(avgDays)])if(q.substituted!==q.subImproved+q.subWorse+q.subEqual)throw Error('Average ST subgroup mismatch');
 if(avgMetrics.boats!==6*avgCoverage.pairedRaces)throw Error('Average ST cohort mismatch');
 console.log('MORNING_AVERAGE_ST_VALIDATION '+JSON.stringify({coverage:avgCoverage,metrics:avgMetrics,venues:avgVenues,days:avgDays,limitations:'Same-boat ST estimation error only, not a ticket-performance comparison. Requires archived numeric average and exhibition ST for all six boats. Invalid exhibition ST substitution excluded; no missing-data imputation. Zero coverage before API deployment is expected.'}));
+
+ // Fixed-cohort comparison of pre-deadline ST inputs; actual ST never enters the model.
+const stMethods={average:0,weighted75:.25,weighted50:.5,weighted25:.75,exhibition:1,substitution:null};
+const stPrior={n:0,pos:Array.from({length:3},()=>Array(7).fill(0))};
+const stAudit={paired:{},averageAvailable:{}};
+const stEmpty=()=>({n:0,hit:0,main:0,upset:0,winnerMissing:0,secondPrefixMissing:0,thirdPrefixMissing:0,gain:0,loss:0});
+function stEvaluate(x,values,weight){
+ const ranks=values?Object.fromEntries(values.map(r=>[r.boat,(values.filter(z=>z.st>r.st).length+(values.filter(z=>z.st===r.st).length+1)/2)/21])):null;
+ const blend=[.35,.5,.5];
+ const ordered=permutations.map(t=>({key:t.join('-'),score:t.reduce((s,b,j)=>{
+ const rank=weights[x.rank.indexOf(b)]/21,prior=(stPrior.pos[j][b]+2)/(stPrior.n+12),p=(1-blend[j])*rank+blend[j]*prior;
+ return s+Math.log(weight===0?p:(1-weight)*p+weight*ranks[b]);
+ },0)})).sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
+ const main=ordered.slice(0,10),used=new Set(main.map(z=>z.key)),upset=ordered.filter(z=>!used.has(z.key)&&Number(z.key.split('-')[0])!==x.rank[0]).slice(0,4);
+ if(new Set([...main,...upset].map(z=>z.key)).size!==14)throw Error('ST comparison count');
+ return {reason:classifyTicket(x.finish,[...main,...upset]),main:Number(main.some(z=>z.key===x.finish)),upset:Number(upset.some(z=>z.key===x.finish))};
+}
+function stRecord(group,key,x,result,baseResult){
+ const q=group[key]??={...stEmpty(),days:{},venues:{}};
+ for(const v of [q,q.days[x.date]??=stEmpty(),q.venues[x.venue]??=stEmpty()]){
+ v.n++;v[result.reason]++;v.main+=result.main;v.upset+=result.upset;
+ v.gain+=Number(result.reason==='hit'&&baseResult.reason!=='hit');v.loss+=Number(result.reason!=='hit'&&baseResult.reason==='hit');
+ }
+}
+for(const date of [...new Set(samples.map(x=>x.date))].sort()){
+ const day=samples.filter(x=>x.date===date);
+ for(const x of day){
+ const a=x.averageST;if(!stPrior.n||!Array.isArray(a)||!valid(a.map(z=>z.boat))||!a.every(z=>validAverage(z.st)))continue;
+ const baseline=stEvaluate(x,null,0);
+ stRecord(stAudit.averageAvailable,'baseline',x,baseline,baseline);
+ for(const w of [.1,.2,.3])stRecord(stAudit.averageAvailable,'average_'+w,x,stEvaluate(x,a,w),baseline);
+ const ex=h7Before.get(raceKey(x));if(!ex)continue;
+ stRecord(stAudit.paired,'baseline',x,baseline,baseline);
+ for(const [method,f] of Object.entries(stMethods)){
+ const values=a.map(z=>{const e=ex.find(y=>y.boat===z.boat).st;return {boat:z.boat,st:Math.round((f===null?Math.min(z.st,e):(1-f)*z.st+f*e)*1000000)/1000000};});
+ for(const w of [.1,.2,.3])stRecord(stAudit.paired,method+'_'+w,x,stEvaluate(x,values,w),baseline);
+ }
+ }
+ for(const x of day){stPrior.n++;x.finish.split('-').map(Number).forEach((b,j)=>stPrior.pos[j][b]++);}
+}
+for(const group of Object.values(stAudit))for(const q of Object.values(group)){
+ if(q.n!==group.baseline.n||q.hit!==q.main+q.upset||q.n!==q.hit+q.winnerMissing+q.secondPrefixMissing+q.thirdPrefixMissing||q.hit-group.baseline.hit!==q.gain-q.loss)throw Error('ST paired reconciliation');
+}
+console.log('MORNING_ST_PAIRED_METHODS '+JSON.stringify({groups:stAudit,limitations:'Research-only 10+4 coverage comparison. Identical cohorts within each group, prior dates only for historical position frequencies. Average-only cohort is larger and must not be compared directly with paired cohort. Missing data excluded; actual race ST not used as input. Exploratory historical results, not independent validation.'}));
