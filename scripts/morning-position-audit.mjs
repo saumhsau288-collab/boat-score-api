@@ -13,7 +13,7 @@ console.log('MORNING_VENUE_FINISH '+JSON.stringify({matched,venues,limitations:'
 
 const profiles=Object.fromEntries(Array.from({length:24},(_,i)=>[String(i+1),{n:0,counts:Array.from({length:3},()=>Array(7).fill(0))}]));
 const global={n:0,counts:Array.from({length:3},()=>Array(7).fill(0))};
-const comparisons={},ticketComparisons={};
+const comparisons={},ticketComparisons={},pairedResearch=new Map();
 const permutations=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)permutations.push([a,b,c]);
 const weights=[6,5,4,3,2,1];
 function candidates(x,mode){
@@ -40,6 +40,8 @@ for(const date of [...new Set(samples.map(x=>x.date))].sort()){
   const upset=ordered.filter(z=>!used.has(z.key)&&Number(z.key.split('-')[0])!==x.rank[0]).slice(0,4);
   if(main.length!==10||upset.length!==4||new Set([...main,...upset].map(z=>z.key)).size!==14)throw Error('Ticket count mismatch');
   const mh=main.some(z=>z.key===x.finish),uh=upset.some(z=>z.key===x.finish);
+  const id=x.date+':'+x.venue+':'+x.race;
+  const pair=pairedResearch.get(id)||{actual:x.finish};pair[key]=mh||uh;pairedResearch.set(id,pair);
   t.breakdown[key].main+=Number(mh);t.breakdown[key].upset+=Number(uh);t[key]+=Number(mh||uh);td[key]+=Number(mh||uh);
  }
  }
@@ -172,3 +174,24 @@ for(const window of [3,7,14]){
  rolling14[window]={totals,venues};
 }
 console.log('MORNING_10_4_ROLLING_SELECTION '+JSON.stringify({windows:rolling14,minRaces:30,limitations:'Research only; calendar windows, earlier dates only, same evaluation cohort; window comparison is exploratory, not independent validation.'}));
+
+const pairedAudit={n:0,oldRight:0,common:0,local:0,venues:{},coverage:[]};
+for(const date of process.argv.slice(2)){
+ if(![...pairedResearch.keys()].some(k=>k.startsWith(date+':')))continue;
+ try{
+ const d=await get('white-yellow-paired',date);
+ if(!d||d.date!==date||!Array.isArray(d.details))throw Error('Unavailable paired details');
+ const seen=new Set();let n=0;
+ for(const row of d.details){
+ const id=date+':'+row.venue+':'+row.race,p=pairedResearch.get(id);
+ if(!p||seen.has(id)||p.actual!==row.actual||typeof row.rightHit!=='boolean'||typeof p.common!=='boolean'||typeof p.local!=='boolean')continue;
+ seen.add(id);n++;
+ const v=pairedAudit.venues[row.venue]??={n:0,oldRight:0,common:0,local:0,commonOnly:0,oldOnly:0,localOnly:0,oldVsLocalOnly:0};
+ v.n++;v.oldRight+=Number(row.rightHit);v.common+=Number(p.common);v.local+=Number(p.local);
+ v.commonOnly+=Number(p.common&&!row.rightHit);v.oldOnly+=Number(row.rightHit&&!p.common);v.localOnly+=Number(p.local&&!row.rightHit);v.oldVsLocalOnly+=Number(row.rightHit&&!p.local);
+ for(const k of ['n','oldRight','common','local'])pairedAudit[k]+=k==='n'?1:Number(k==='oldRight'?row.rightHit:p[k]);
+ }
+ pairedAudit.coverage.push({date,n});
+ }catch(e){pairedAudit.coverage.push({date,error:String(e.message)});}
+}
+console.log('MORNING_YELLOW_PAIRED_14 '+JSON.stringify({...pairedAudit,limitations:'Saved right yellow 10+4 versus experimental morning 10+4, same race and result; left yellow not exposed by this API. Different pre-race information availability.'}));
