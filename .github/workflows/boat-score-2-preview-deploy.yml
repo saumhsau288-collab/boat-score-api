@@ -283,6 +283,22 @@ jobs:
           assert.equal(final.revision,3);
           assert.equal(final.audit.length,3);
           assert.equal(final.audit[1].action,'block');
+          assert.equal((await change('trial','trial@example.invalid',3)).status,200);
+          const login=()=>directory.fetch(new Request('https://axis-directory.internal/trial',{method:'POST',body:JSON.stringify({email:'trial@example.invalid'})}));
+          assert.equal((await read()).entries.find(x=>x.email==='trial@example.invalid').expiresAt,null);
+          const first=await login();assert.equal(first.status,200);
+          const expiry=(await first.json()).expiresAt;
+          const trial=(await read()).entries.find(x=>x.email==='trial@example.invalid');
+          assert.equal(expiry-trial.startedAt,86400000);
+          assert.equal((await (await login()).json()).expiresAt,expiry);
+          assert.equal((await change('trial','trial@example.invalid',5)).status,409);
+          saved.entries.find(x=>x.email==='trial@example.invalid').expiresAt=Date.now()-1;
+          assert.equal((await login()).status,403);
+          assert.equal((await change('block','trial@example.invalid',5)).status,200);
+          assert.equal((await login()).status,403);
+          assert.equal((await change('trial','trial@example.invalid',6)).status,200);
+          assert.equal((await login()).status,200);
+          console.log('AXIS_ACCESS_TRIAL_FIXTURE passed');
           console.log('AXIS_ACCESS_DIRECTORY_FIXTURE passed');
           NODE
       - name: Test AXIS 6 signed access tokens offline
