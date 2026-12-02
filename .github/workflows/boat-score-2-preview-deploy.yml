@@ -250,6 +250,41 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Test AXIS 6 access directory without live storage
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          import assert from 'node:assert/strict';
+          const source=fs.readFileSync('worker.js','utf8');
+          const start=source.indexOf('export class AxisAccessDirectory {');
+          const end=source.indexOf('export class YellowRaceLock {',start);
+          const helper=source.split('\n').find(x=>x.startsWith('function axisAccessList('));
+          assert.ok(helper&&start>=0&&end>start);
+          const Directory=vm.runInNewContext(helper+'\n'+source.slice(start,end).replace('export class','class')+'\nAxisAccessDirectory',{Response,URL,Date,Number,JSON,Set});
+          let saved=null;
+          const storage={get:async()=>saved,transaction:async fn=>fn({get:async()=>saved,put:async(k,v)=>{saved=structuredClone(v);}})};
+          const directory=new Directory({storage},{AXIS_ADMIN_EMAILS:'owner@example.invalid',AXIS_BLOCKED_EMAILS:'locked@example.invalid'});
+          const url='https://axis-directory.internal/directory';
+          const read=async()=>await (await directory.fetch(new Request(url))).json();
+          const change=(action,email,revision,actor='owner@example.invalid')=>directory.fetch(new Request(url,{method:'POST',body:JSON.stringify({action,email,revision,actor})}));
+          assert.equal((await read()).revision,0);
+          assert.equal((await change('allow','member@example.invalid',0,'intruder@example.invalid')).status,403);
+          assert.equal((await change('block','owner@example.invalid',0)).status,400);
+          assert.equal((await change('allow','locked@example.invalid',0)).status,400);
+          assert.equal((await change('allow','member@example.invalid',0)).status,200);
+          assert.equal((await read()).entries[0].status,'allowed');
+          assert.equal((await change('block','member@example.invalid',0)).status,409);
+          assert.equal((await change('block','member@example.invalid',1)).status,200);
+          assert.equal((await read()).entries[0].status,'blocked');
+          assert.equal((await change('allow','member@example.invalid',2)).status,200);
+          const final=await read();
+          assert.equal(final.entries[0].status,'allowed');
+          assert.equal(final.revision,3);
+          assert.equal(final.audit.length,3);
+          assert.equal(final.audit[1].action,'block');
+          console.log('AXIS_ACCESS_DIRECTORY_FIXTURE passed');
+          NODE
       - name: Validate Worker syntax and ranking
         run: |
           node --input-type=module --check < worker.js
