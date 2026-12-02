@@ -1073,7 +1073,7 @@ if(u.pathname==='/api/morning/race-predictions'){
   const next=[0,1].map(mode=>{
    let source=models[mode];if(!source)return null;
    const old=snapshots[mode],oldCount=old?.recentCount??(old?.recent?6:0);
-   if(old&&(old.manualRevision??null)===(manual?.revision??null)&&yellowScoresValid(old.rows)&&((old.before&&!source.before)||oldCount>source.recentCount||(old.beforeComplete&&!source.beforeComplete)))source={...source,rankedScores:old.rows,before:old.before===true,recent:old.recent===true,recentCount:oldCount,beforeComplete:false,legacyScoreRetained:true};
+   if(old&&(old.manualRevision??null)===(manual?.revision??null)&&yellowScoresValid(old.rows)&&((old.before&&!source.before)||oldCount>source.recentCount||(old.beforeComplete&&!source.beforeComplete)))source={...source,rankedScores:old.rows,before:old.before===true,recent:old.recent===true,recentCount:oldCount,beforeComplete:false,exhibitionApplied:old.exhibitionApplied===true,startApplied:old.startApplied===true,weatherAvailable:old.weatherAvailable===true,localFallback:old.localFallback===true,nationalFallbackBoats:old.nationalFallbackBoats||[],legacyScoreRetained:true};
    const picks=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation);
    const comparisonB=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation,8);
    const comparisonF=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation,8,2);
