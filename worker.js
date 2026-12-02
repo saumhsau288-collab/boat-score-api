@@ -1176,6 +1176,9 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
     const resultRecords=resultArchive?.records||{};
     const officialResults={archivePresent:resultArchive!==null,records:Object.keys(resultRecords).length,verified:Object.values(resultRecords).filter(r=>r?.verified===true&&r.date===date&&Array.isArray(r.finishOrder)&&r.finishOrder.length>=3&&new Set(r.finishOrder.slice(0,3)).size===3&&r.finishOrder.slice(0,3).every(n=>Number.isInteger(n)&&n>=1&&n<=6)).length};
+    // Reuse pair reads within this request, including across KV list pages.
+    const pairReads=new Map();
+    const readPair=key=>{if(!pairReads.has(key))pairReads.set(key,env.MORNING_KV.get(key));return pairReads.get(key);};
     do{
       const page=await env.MORNING_KV.list({prefix,limit:1000,...(cursor?{cursor}:{})});
       for(let i=0;i<page.keys.length;i+=20){
@@ -1183,8 +1186,8 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
           const parts=key.name.slice(prefix.length).split(':');
           const [venue,race,kind]=parts;
           if(parts.length!==3||!['0','1','pair'].includes(kind)){unknownKeys++;return;}
-          if(kind!=='pair'&&await env.MORNING_KV.get(prefix+venue+':'+race+':pair'))return;
-          const raw=await env.MORNING_KV.get(key.name);
+          if(kind!=='pair'&&await readPair(prefix+venue+':'+race+':pair'))return;
+          const raw=kind==='pair'?await readPair(key.name):await env.MORNING_KV.get(key.name);
           let parsed;try{parsed=JSON.parse(raw||'null');}catch{parsed=null;}
           if(kind==='pair'&&date>='20261202'&&Number.isInteger(Number(venue))&&Number(venue)>=1&&Number(venue)<=24&&Number.isInteger(Number(race))&&Number(race)>=1&&Number(race)<=12){
            const g=summarizeFrozenGPair(parsed,date,Number(venue),Number(race),resultRecords[venue+':'+race]);
