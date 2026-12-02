@@ -738,6 +738,21 @@ jobs:
           if(!yellow.data.modes.some(m=>m.matched>0))console.log('YELLOW_REAL_DATA_NO_MATCHES');
 
           NODE
+      - name: Verify hidden manual import and retained automatic data UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 25 'https://boat-score-2-preview.saumh-sau-288.workers.dev/' -o axis-ui.html
+          node <<'NODE'
+          const assert=require('node:assert/strict');
+          const html=require('node:fs').readFileSync('axis-ui.html','utf8');
+          assert.match(html,/<p\b[^>]*id="axisManualImportEntry"[^>]*\bhidden\b[^>]*>/);
+          assert.match(html,/<button\b[^>]*data-panel="makulaboPanel"[^>]*\bhidden\b[^>]*>/);
+          assert.match(html,/<button\b[^>]*id="searchMakulaboInBoatScore"[^>]*>/);
+          assert.match(html,/<details\b[^>]*id="recent50SourceInfo"[^>]*>/);
+          assert.match(html,/<section\b[^>]*id="makulaboPanel"[^>]*\bhidden\b[^>]*>/);
+          console.log('AXIS 6 manual import hidden; automatic data and attribution retained');
+          NODE
       - name: Smoke-test screenshot tool HTML and controls
         shell: bash
         run: |
