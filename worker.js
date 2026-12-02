@@ -971,7 +971,13 @@ const workerHandler = {
         }
         status.status='finished';
       }catch(error){status.status='failed';status.error=String(error?.message||error).slice(0,240);console.error('scheduler_failed',mode,status.error);throw error;}
-      finally{status.finishedAt=new Date().toISOString();await report();}
+      finally{status.finishedAt=new Date().toISOString();
+        // Avoid another storage operation when the provider explicitly reports exhausted daily KV usage.
+        // Do not infer quota exhaustion from generic timeouts, 429s, or temporary failures.
+        const quotaExhausted=/10048|free usage limit|daily (?:read|write|operation|usage) limit/i.test(status.error||'');
+        if(quotaExhausted)console.error('scheduler_health_quota_limited',mode,status.finishedAt);
+        else await report();
+      }
     })());
   },
   async fetch(request,env) {
