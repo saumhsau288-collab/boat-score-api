@@ -175,6 +175,7 @@ for(const window of [3,7,14]){
 }
 console.log('MORNING_10_4_ROLLING_SELECTION '+JSON.stringify({windows:rolling14,minRaces:30,limitations:'Research only; calendar windows, earlier dates only, same evaluation cohort; window comparison is exploratory, not independent validation.'}));
 
+const pairedRows=[];
 const pairedAudit={n:0,oldRight:0,common:0,local:0,venues:{},coverage:[]};
 for(const date of process.argv.slice(2)){
  if(![...pairedResearch.keys()].some(k=>k.startsWith(date+':')))continue;
@@ -186,6 +187,7 @@ for(const date of process.argv.slice(2)){
  const id=date+':'+row.venue+':'+row.race,p=pairedResearch.get(id);
  if(!p||seen.has(id)||p.actual!==row.actual||typeof row.rightHit!=='boolean'||typeof p.common!=='boolean'||typeof p.local!=='boolean')continue;
  seen.add(id);n++;
+ pairedRows.push({date,venue:row.venue,old:Number(row.rightHit),common:Number(p.common),local:Number(p.local)});
  const v=pairedAudit.venues[row.venue]??={n:0,oldRight:0,common:0,local:0,commonOnly:0,oldOnly:0,localOnly:0,oldVsLocalOnly:0};
  v.n++;v.oldRight+=Number(row.rightHit);v.common+=Number(p.common);v.local+=Number(p.local);
  v.commonOnly+=Number(p.common&&!row.rightHit);v.oldOnly+=Number(row.rightHit&&!p.common);v.localOnly+=Number(p.local&&!row.rightHit);v.oldVsLocalOnly+=Number(row.rightHit&&!p.local);
@@ -195,3 +197,19 @@ for(const date of process.argv.slice(2)){
  }catch(e){pairedAudit.coverage.push({date,error:String(e.message)});}
 }
 console.log('MORNING_YELLOW_PAIRED_14 '+JSON.stringify({...pairedAudit,limitations:'Saved right yellow 10+4 versus experimental morning 10+4, same race and result; left yellow not exposed by this API. Different pre-race information availability.'}));
+
+const pairedSwitch={n:0,old:0,common:0,local:0,selected:0,venues:{}};
+const pairedHistory={};
+for(const date of [...new Set(pairedRows.map(x=>x.date))].sort()){
+ const rows=pairedRows.filter(x=>x.date===date);
+ for(const x of rows){
+ const h=pairedHistory[x.venue]??={n:0,old:0,common:0,local:0};
+ const mode=h.n<30?'old':['old','common','local'].reduce((a,b)=>h[b]>h[a]?b:a,'old');
+ const v=pairedSwitch.venues[x.venue]??={n:0,old:0,common:0,local:0,selected:0,days:{}};
+ for(const t of [v,pairedSwitch]){t.n++;for(const k of ['old','common','local'])t[k]+=x[k];t.selected+=x[mode];}
+ v.days[date]={mode,priorN:h.n};
+ }
+ for(const x of rows){const h=pairedHistory[x.venue];h.n++;for(const k of ['old','common','local'])h[k]+=x[k];}
+}
+if(pairedSwitch.n!==pairedAudit.n||pairedSwitch.old!==pairedAudit.oldRight||pairedSwitch.common!==pairedAudit.common||pairedSwitch.local!==pairedAudit.local)throw Error('Paired selection reconciliation failed');
+console.log('MORNING_YELLOW_PAIRED_SWITCH '+JSON.stringify({...pairedSwitch,minRaces:30,limitations:'Research only; prior paired days only, ties retain old; differing information availability.'}));
