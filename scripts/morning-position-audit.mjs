@@ -3,7 +3,7 @@ const get=async(p,d)=>{const r=await fetch(base+'/api/research/'+p+'?date='+d,{s
 const valid=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
 const groups={},venues={},samples=[],coverage=[];let matched=0;
 function add(key,finish){const g=groups[key]??={n:0,first:0,second:0,third:0};g.n++;if(finish<3)g[['first','second','third'][finish]]++;}
-for(const date of process.argv.slice(2)){const [m,r]=await Promise.all([get('morning-records',date),get('result-archive',date)]);if(!m||!r){coverage.push({date,status:'archive_unavailable',missing:[!m?'morning-records':null,!r?'result-archive':null].filter(Boolean)});continue;}if(m.date&&m.date!==date||r.date&&r.date!==date||!Array.isArray(m.records)||!r.records||typeof r.records!=='object')throw Error('Unexpected archive response '+date);const before=matched;const seen=new Set();for(const x of m.records||[]){const id=x.venue+':'+x.race,y=r.records?.[id],rows=x.rankedScores;if(seen.has(id)||x.date!==date||y?.date!==date||y?.venue!==x.venue||y?.race!==x.race||y?.verified!==true||!valid(y.finishOrder)||!Array.isArray(rows)||!valid(rows.map(z=>z.boat))||!rows.every(z=>Number.isFinite(z.score))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)))continue;seen.add(id);matched++;const v=venues[x.venue]??={n:0,boats:{},ranks:{},boatRank:{},orders:{},days:{}};v.n++;v.days[date]=(v.days[date]||0)+1;const order=y.finishOrder.slice(0,3).join('-');v.orders[order]=(v.orders[order]||0)+1;const a=rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);samples.push({date,venue:String(x.venue),race:x.race,deadlineAt:x.deadlineAt,rank:a.map(z=>z.boat),scores:a.map(z=>({boat:z.boat,score:z.score})),fullFinish:y.finishOrder.join('-'),finish:y.finishOrder.slice(0,3).join('-')});a.forEach((z,i)=>{const f=y.finishOrder.indexOf(z.boat);add('boat:'+z.boat+':rank:'+(i+1),f);for(const [map,key] of [[v.boats,z.boat],[v.ranks,i+1],[v.boatRank,z.boat+':'+(i+1)]]){const counts=map[key]??=[0,0,0,0,0,0];counts[f]++;}if(i===3){const gap=a[2].score-z.score;add('rank4:gap:'+ (gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}if(i===0&&z.boat===1){const gap=z.score-a[1].score;add('boat1leader:gap:'+(gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}}); }coverage.push({date,status:matched>before?'available':'no_matched_finishes',matched:matched-before});}
+for(const date of process.argv.slice(2)){const [m,r]=await Promise.all([get('morning-records',date),get('result-archive',date)]);if(!m||!r){coverage.push({date,status:'archive_unavailable',missing:[!m?'morning-records':null,!r?'result-archive':null].filter(Boolean)});continue;}if(m.date&&m.date!==date||r.date&&r.date!==date||!Array.isArray(m.records)||!r.records||typeof r.records!=='object')throw Error('Unexpected archive response '+date);const before=matched;const seen=new Set();for(const x of m.records||[]){const id=x.venue+':'+x.race,y=r.records?.[id],rows=x.rankedScores;if(seen.has(id)||x.date!==date||y?.date!==date||y?.venue!==x.venue||y?.race!==x.race||y?.verified!==true||!valid(y.finishOrder)||!Array.isArray(rows)||!valid(rows.map(z=>z.boat))||!rows.every(z=>Number.isFinite(z.score))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)))continue;seen.add(id);matched++;const v=venues[x.venue]??={n:0,boats:{},ranks:{},boatRank:{},orders:{},days:{}};v.n++;v.days[date]=(v.days[date]||0)+1;const order=y.finishOrder.slice(0,3).join('-');v.orders[order]=(v.orders[order]||0)+1;const a=rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);samples.push({date,venue:String(x.venue),race:x.race,deadlineAt:x.deadlineAt,averageST:x.averageST??null,rank:a.map(z=>z.boat),scores:a.map(z=>({boat:z.boat,score:z.score})),fullFinish:y.finishOrder.join('-'),finish:y.finishOrder.slice(0,3).join('-')});a.forEach((z,i)=>{const f=y.finishOrder.indexOf(z.boat);add('boat:'+z.boat+':rank:'+(i+1),f);for(const [map,key] of [[v.boats,z.boat],[v.ranks,i+1],[v.boatRank,z.boat+':'+(i+1)]]){const counts=map[key]??=[0,0,0,0,0,0];counts[f]++;}if(i===3){const gap=a[2].score-z.score;add('rank4:gap:'+ (gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}if(i===0&&z.boat===1){const gap=z.score-a[1].score;add('boat1leader:gap:'+(gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}}); }coverage.push({date,status:matched>before?'available':'no_matched_finishes',matched:matched-before});}
 console.log('MORNING_VENUE_COVERAGE '+JSON.stringify(coverage));
 console.log(JSON.stringify({matched,groups,limitations:'Morning scores only; verified six-boat finishes; individual refund/accident flags unavailable. Descriptive, not prospective validation.'},null,2));
 
@@ -503,3 +503,30 @@ for(const date of Object.keys(h9Base.days).sort()){
  for(const [k,v] of Object.entries(h9Tests)){if(v.days[date].n!==b.n)throw Error('H9 day cohort');h9History[k]+=v.days[date].hit;}
 }
 console.log('MORNING_H9_ALLOCATION '+JSON.stringify({tests:h9Tests,forward:h9Forward,limitations:'Exploratory equal-14 coverage benchmark, not profitability; archived morning score only. No deployment or change to fixed live 10+4. Independent future confirmation needed.'}));
+
+ // Compare the archived average ST substitution against actual ST on the same boats.
+ // No actual race ST is used to construct a pre-race estimate.
+const avgCoverage={races:samples.length,completeAverage:0,completeExhibition:h7Before.size,pairedRaces:0,days:{},venues:{}};
+const avgEmpty=()=>({boats:0,averageAbs:0,exhibitionAbs:0,substitutionAbs:0,substituted:0,subImproved:0,subWorse:0,subEqual:0,slowExhibitionAbs:0,slowAverageAbs:0});
+const avgMetrics=avgEmpty(),avgVenues={},avgDays={};
+const validAverage=t=>typeof t==='number'&&Number.isFinite(t)&&t>=0&&t<=.5;
+for(const x of samples){
+ const v=avgCoverage.venues[x.venue]??={races:0,completeAverage:0,pairedRaces:0},d=avgCoverage.days[x.date]??={races:0,completeAverage:0,pairedRaces:0};v.races++;d.races++;
+ const a=x.averageST;
+ if(!Array.isArray(a)||!valid(a.map(z=>z.boat))||!a.every(z=>validAverage(z.st)))continue;
+ for(const q of [avgCoverage,v,d])q.completeAverage++;
+ const ex=h7Before.get(raceKey(x)),actual=h7Course.get(raceKey(x));if(!ex||!actual||!actual.rows.every(z=>validST(z.st)))continue;
+ for(const q of [avgCoverage,v,d])q.pairedRaces++;
+ const venue=avgVenues[x.venue]??=avgEmpty(),day=avgDays[x.date]??=avgEmpty();
+ for(const z of a){
+ const e=ex.find(y=>y.boat===z.boat).st,t=actual.rows.find(y=>y.boat===z.boat).st,sub=Math.min(e,z.st);
+ const ae=Math.abs(z.st-t),ee=Math.abs(e-t),se=Math.abs(sub-t);
+ for(const q of [avgMetrics,venue,day]){
+ q.boats++;q.averageAbs+=ae;q.exhibitionAbs+=ee;q.substitutionAbs+=se;
+ if(e>z.st){q.substituted++;q.slowExhibitionAbs+=ee;q.slowAverageAbs+=ae;if(se<ee-1e-9)q.subImproved++;else if(se>ee+1e-9)q.subWorse++;else q.subEqual++;}
+ }
+ }
+}
+for(const q of [avgMetrics,...Object.values(avgVenues),...Object.values(avgDays)])if(q.substituted!==q.subImproved+q.subWorse+q.subEqual)throw Error('Average ST subgroup mismatch');
+if(avgMetrics.boats!==6*avgCoverage.pairedRaces)throw Error('Average ST cohort mismatch');
+console.log('MORNING_AVERAGE_ST_VALIDATION '+JSON.stringify({coverage:avgCoverage,metrics:avgMetrics,venues:avgVenues,days:avgDays,limitations:'Same-boat ST estimation error only, not a ticket-performance comparison. Requires archived numeric average and exhibition ST for all six boats. Invalid exhibition ST substitution excluded; no missing-data imputation. Zero coverage before API deployment is expected.'}));
