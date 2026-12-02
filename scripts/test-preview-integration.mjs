@@ -33,6 +33,8 @@ console.log('Preview integration: HTML IDs, script syntax, tab behavior and wiri
 const adminScript=home.match(/<script>([^<]*?axisAdminAccessLink[^<]*?)<\/script>/)?.[1];
 assert.ok(adminScript,'Administrator navigation script must exist');
 assert.match(home,/<a id="axisAdminAccessLink" href="\/admin\/access" hidden\b/);
+assert.match(home,/<p id="axisManualImportEntry" hidden><a id="openMakulaboForRace"/);
+assert.ok(home.includes('近況データ自動取得'));
 for(const fixture of [
  {status:200,type:'application/json',body:{authenticated:true,role:'admin'},hidden:false},
  {status:200,type:'application/json',body:{authenticated:true,role:'member'},hidden:true},
@@ -41,7 +43,7 @@ for(const fixture of [
  {status:200,type:'text/html',body:null,hidden:true},
  {networkError:true,hidden:true}
 ]){
- const link={hidden:true};
+ const link={hidden:true},manualEntry={hidden:true};
  const fetch=async(url,options)=>{
   assert.equal(url,'/api/access/session');
   assert.equal(options.cache,'no-store');
@@ -49,8 +51,9 @@ for(const fixture of [
   if(fixture.networkError)throw Error('fixture network unavailable');
   return {ok:fixture.status===200,headers:{get:()=>fixture.type},json:async()=>fixture.body};
  };
- await vm.runInNewContext(adminScript,{document:{getElementById:id=>{assert.equal(id,'axisAdminAccessLink');return link;}},fetch});
+ await vm.runInNewContext(adminScript,{document:{getElementById:id=>{assert.ok(['axisAdminAccessLink','axisManualImportEntry'].includes(id));return id==='axisAdminAccessLink'?link:manualEntry;}},fetch});
  assert.equal(link.hidden,fixture.hidden);
+ assert.equal(manualEntry.hidden,fixture.hidden);
 }
 console.log('AXIS_ADMIN_NAVIGATION_FIXTURE passed: admin only, failure remains hidden');
 
