@@ -387,6 +387,30 @@ jobs:
           console.log('AXIS_ACCESS_TRIAL_UI_AND_SIGNATURE_FIXTURE passed');
           console.log('AXIS_ACCESS_SIGNATURE_FIXTURE passed');
           NODE
+      - name: Verify fail-closed access on unconfigured public hosts
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          import assert from 'node:assert/strict';
+          const s=fs.readFileSync('worker.js','utf8');
+          const start=s.indexOf('    const accessHost=u.hostname');
+          const end=s.indexOf('      const access=await axisAccessVerify(request,env);',start);
+          assert.ok(start>=0&&end>start);
+          const check=vm.runInNewContext('(u,env)=>{const yellowInternal=false,axisAccessInternal=Symbol(),context=null,request=null,reply=(req,body,status)=>status;'+s.slice(start,end)+'return 401;}return 200;}');
+          const preview=new URL('https://boat-score-2-preview.saumh-sau-288.workers.dev/');
+          const publicHost=new URL('https://axis6.example.com/');
+          const otherHost=new URL('https://other.workers.dev/');
+          assert.equal(check(publicHost,{}),503);
+          assert.equal(check(preview,{}),503);
+          const dev={AXIS_DEPLOYMENT_MODE:'preview',AXIS_ACCESS_REQUIRED:'0'};
+          assert.equal(check(preview,dev),200);
+          assert.equal(check(publicHost,dev),503);
+          assert.equal(check(otherHost,dev),503);
+          assert.equal(check(publicHost,{AXIS_ACCESS_REQUIRED:'1'}),503);
+          assert.equal(check(publicHost,{AXIS_ACCESS_REQUIRED:'1',AXIS_DIRECTORY_REQUIRED:'1',AXIS_ACCESS_DIRECTORY:{}}),401);
+          console.log('AXIS_ACCESS_FAIL_CLOSED_FIXTURE passed');
+          NODE
       - name: Validate Worker syntax and ranking
         run: |
           node --input-type=module --check < worker.js
@@ -583,6 +607,10 @@ jobs:
           main = "worker.js"
           compatibility_date = "2026-11-01"
           workers_dev = true
+          preview_urls = false
+          [vars]
+          AXIS_DEPLOYMENT_MODE = "preview"
+          AXIS_ACCESS_REQUIRED = "0"
           [[durable_objects.bindings]]
           name = "YELLOW_RACE_LOCK"
           class_name = "YellowRaceLock"
