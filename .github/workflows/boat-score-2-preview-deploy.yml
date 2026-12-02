@@ -285,6 +285,47 @@ jobs:
           assert.equal(final.audit[1].action,'block');
           console.log('AXIS_ACCESS_DIRECTORY_FIXTURE passed');
           NODE
+      - name: Test AXIS 6 signed access tokens offline
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          import assert from 'node:assert/strict';
+          import {webcrypto,generateKeyPairSync,sign} from 'node:crypto';
+          const source=fs.readFileSync('worker.js','utf8');
+          const start=source.indexOf('const axisAccessInternal =');
+          const end=source.indexOf('const workerHandler =',start);
+          assert.ok(start>=0&&end>start);
+          const issuer='https://fixture.cloudflareaccess.com',aud='fixture-audience';
+          const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+          const jwk={...publicKey.export({format:'jwk'}),kid:'fixture-key',alg:'RS256',use:'sig'};
+          let directory={revision:0,entries:[],audit:[]},offline=false;
+          const verify=vm.runInNewContext(source.slice(start,end)+'\naxisAccessVerify',{crypto:webcrypto,atob,TextDecoder,TextEncoder,Uint8Array,AbortSignal,fetch:async url=>{assert.equal(url,issuer+'/cdn-cgi/access/certs');return Response.json({keys:[jwk]});}});
+          const env={AXIS_ACCESS_ISSUER:issuer,AXIS_ACCESS_AUD:aud,AXIS_ADMIN_EMAILS:'owner@example.invalid',AXIS_USER_EMAILS:'member@example.invalid',AXIS_BLOCKED_EMAILS:'blocked@example.invalid',AXIS_DIRECTORY_REQUIRED:'1',AXIS_ACCESS_DIRECTORY:{idFromName:x=>x,get:()=>({fetch:async()=>{if(offline)throw Error('fixture unavailable');return Response.json(directory);}})}};
+          const now=Math.floor(Date.now()/1000);
+          const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+          const token=(email,overrides={},header={alg:'RS256',kid:'fixture-key'})=>{const data=encode(header)+'.'+encode({iss:issuer,aud:[aud],sub:'fixture-sub',email,iat:now-1,exp:now+300,...overrides});return data+'.'+sign('RSA-SHA256',Buffer.from(data),privateKey).toString('base64url');};
+          const check=(t,e=env)=>verify(new Request('https://axis.example.invalid/',{headers:t?{'Cf-Access-Jwt-Assertion':t}:{}}),e);
+          assert.equal((await check(null)).status,401);
+          assert.equal((await check(token('owner@example.invalid'))).role,'admin');
+          assert.equal((await check(token('member@example.invalid'))).role,'member');
+          assert.equal((await check(token('unknown@example.invalid'))).status,403);
+          assert.equal((await check(token('blocked@example.invalid'))).status,403);
+          assert.equal((await check(token('owner@example.invalid',{exp:now-1}))).status,401);
+          assert.equal((await check(token('owner@example.invalid',{aud:['wrong']}))).status,401);
+          assert.equal((await check(token('owner@example.invalid',{iss:'https://wrong.cloudflareaccess.com'}))).status,401);
+          assert.equal((await check(token('owner@example.invalid',{}, {alg:'none',kid:'fixture-key'}))).status,401);
+          const good=token('owner@example.invalid'),parts=good.split('.');
+          parts[1]=encode({iss:issuer,aud:[aud],sub:'fixture-sub',email:'member@example.invalid',iat:now-1,exp:now+300});
+          assert.equal((await check(parts.join('.'))).status,401);
+          directory={revision:1,entries:[{email:'member@example.invalid',status:'blocked'},{email:'new@example.invalid',status:'allowed'}],audit:[]};
+          assert.equal((await check(token('member@example.invalid'))).status,403);
+          assert.equal((await check(token('new@example.invalid'))).role,'member');
+          offline=true;
+          assert.equal((await check(token('member@example.invalid'))).status,503);
+          assert.equal((await check(token('member@example.invalid'),{...env,AXIS_ACCESS_DIRECTORY:undefined})).status,503);
+          console.log('AXIS_ACCESS_SIGNATURE_FIXTURE passed');
+          NODE
       - name: Validate Worker syntax and ranking
         run: |
           node --input-type=module --check < worker.js
