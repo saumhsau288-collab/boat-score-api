@@ -14,6 +14,20 @@ console.log('MORNING_VENUE_FINISH '+JSON.stringify({matched,venues,limitations:'
 const profiles=Object.fromEntries(Array.from({length:24},(_,i)=>[String(i+1),{n:0,counts:Array.from({length:3},()=>Array(7).fill(0))}]));
 const global={n:0,counts:Array.from({length:3},()=>Array(7).fill(0))};
 const comparisons={},ticketComparisons={},pairedResearch=new Map();
+const h2Variants={balanced:[.5,.5,.5],winnerPrior:[.75,.5,.5],winnerRank:[.25,.5,.5],finishPrior:[.5,.75,.75],finishRank:[.5,.25,.25],mixed:[.75,.25,.5]};
+const h2Results={};
+function auditH2(x,date){
+ for(const [name,blend] of Object.entries(h2Variants)){
+ const ordered=permutations.map(t=>({key:t.join('-'),score:t.reduce((s,b,j)=>s+Math.log((1-blend[j])*weights[x.rank.indexOf(b)]/21+blend[j]*(global.counts[j][b]+2)/(global.n+12)),0)})).sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
+ const main=ordered.slice(0,10),used=new Set(main.map(z=>z.key)),upset=ordered.filter(z=>!used.has(z.key)&&Number(z.key.split('-')[0])!==x.rank[0]).slice(0,4);
+ if(main.length!==10||upset.length!==4)throw Error('H2 ticket count');
+ const reason=classifyTicket(x.finish,[...main,...upset]);
+ const q=h2Results[name]??={n:0,hit:0,winnerMissing:0,secondPrefixMissing:0,thirdPrefixMissing:0,days:{},venues:{}};
+ const d=q.days[date]??={n:0,hit:0},v=q.venues[x.venue]??={n:0,hit:0};
+ q.n++;q[reason]++;for(const z of [d,v]){z.n++;z.hit+=Number(reason==='hit');}
+ }
+}
+
 const missAudit={};
 function classifyTicket(actual,tickets){
  const a=actual.split('-'), ts=tickets.map(t=>t.key.split('-'));
@@ -38,6 +52,7 @@ function candidates(x,mode){
 for(const date of [...new Set(samples.map(x=>x.date))].sort()){
  const day=samples.filter(x=>x.date===date);
  for(const x of day){if(!global.n||!profiles[x.venue])continue;
+ auditH2(x,date);
  const v=comparisons[x.venue]??={n:0,days:{},rank:0,global:0,venue:0,priorVenueN:0};
  v.n++;v.priorVenueN=Math.max(v.priorVenueN,profiles[x.venue].n);
  const d=v.days[date]??={n:0,rank:0,global:0,venue:0};d.n++;
@@ -232,3 +247,6 @@ for(const [mode,m] of Object.entries(missAudit)){
  for(const q of [m,...Object.values(m.venues)])if(q.n!==q.hit+q.winnerMissing+q.secondPrefixMissing+q.thirdPrefixMissing)throw Error('Miss audit reconciliation '+mode);
 }
 console.log('MORNING_HYPOTHESIS_MISS '+JSON.stringify({modes:missAudit,limitations:'Research tickets only; prefix categories mutually exclusive; sameThreeWrongOrder is overlapping diagnostic, not causal proof.'}));
+
+for(const q of Object.values(h2Results))if(q.n!==q.hit+q.winnerMissing+q.secondPrefixMissing+q.thirdPrefixMissing)throw Error('H2 reconciliation');
+console.log('MORNING_HYPOTHESIS_H2 '+JSON.stringify({variants:h2Variants,results:h2Results,limitations:'Exploratory rank and finish prior weighting; earlier dates only; independent future confirmation required.'}));
