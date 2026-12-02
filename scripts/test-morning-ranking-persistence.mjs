@@ -368,7 +368,8 @@ const warnings=[],writes=[];
 let stored=null,stale=false;
 const persist=vm.runInNewContext(src.slice(persistStart,persistEnd)+'\npersistMorningState;',{
  buildVerifiedMorningCategories:()=>({main:[{venue:1,race:1}],upset:[],chaos:[]}),
- console:{warn:(...args)=>warnings.push(args)}
+ archiveIndependentResearchG:async()=>{}, // Independent G lifecycle is covered by the Worker integration test.
+ console:{log(){},warn:(...args)=>warnings.push(args),error(...args){throw new Error(args.join(' '));}}
 });
 const persistenceEnv={MORNING_KV:{async put(k,v){writes.push(k);stored=v;},async get(){return stale?null:stored;}}};
 const persistenceState={date:'20261123',categoryEvidenceVersion:2,records:[{}],categories:{main:[{venue:1,race:1}],upset:[],chaos:[]}};
