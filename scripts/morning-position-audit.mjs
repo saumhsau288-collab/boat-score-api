@@ -17,6 +17,26 @@ const comparisons={},ticketComparisons={},pairedResearch=new Map();
 const h2Variants={balanced:[.5,.5,.5],winnerPrior:[.75,.5,.5],winnerRank:[.25,.5,.5],finishPrior:[.5,.75,.75],finishRank:[.5,.25,.25],mixed:[.75,.25,.5]};
 for(const w of [.15,.25,.35])for(const second of [.25,.5,.75])for(const third of [.25,.5,.75])h2Variants['grid_'+w+'_'+second+'_'+third]=[w,second,third];
 const h2Results={};
+const gapTests={};
+function auditGapVariants(x,date){
+ const a=x.scores,g12=a[0].score-a[1].score,g34=a[2].score-a[3].score;
+ for(const threshold of [1,3,5])for(const boost of [0,.1,.2])for(const adaptive of [false,true]){
+ const key=[threshold,boost,adaptive].join(':');
+ const blend=[adaptive?(g12<=3?.25:g12>10?.45:.35):.35,.5,.5];
+ const ordered=permutations.map(t=>({key:t.join('-'),score:t.reduce((s,b,j)=>{
+ let r=weights[x.rank.indexOf(b)]/21;
+ if(j===2&&g34<=threshold&&b===a[3].boat)r*=1+boost;
+ return s+Math.log((1-blend[j])*r+blend[j]*(global.counts[j][b]+2)/(global.n+12));
+ },0)})).sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
+ const main=ordered.slice(0,10),used=new Set(main.map(z=>z.key)),upset=ordered.filter(z=>!used.has(z.key)&&Number(z.key.split('-')[0])!==x.rank[0]).slice(0,4);
+ if(new Set([...main,...upset].map(z=>z.key)).size!==14)throw Error('Gap tickets');
+ const hit=Number(classifyTicket(x.finish,[...main,...upset])==='hit');
+ const q=gapTests[key]??={n:0,hit:0,days:{},venues:{},triggered:0};
+ for(const v of [q,q.days[date]??={n:0,hit:0},q.venues[x.venue]??={n:0,hit:0}]){v.n++;v.hit+=hit;}
+ q.triggered+=Number(g34<=threshold&&boost>0);
+ }
+}
+
 const h3Tests={};
 function auditH3(x,date){
  const p=profiles[x.venue],w=p.n/(p.n+30),blend=[.35,.5,.5];
@@ -69,6 +89,7 @@ for(const date of [...new Set(samples.map(x=>x.date))].sort()){
  for(const x of day){if(!global.n||!profiles[x.venue])continue;
  auditH2(x,date);
  auditH3(x,date);
+ auditGapVariants(x,date);
  const v=comparisons[x.venue]??={n:0,days:{},rank:0,global:0,venue:0,priorVenueN:0};
  v.n++;v.priorVenueN=Math.max(v.priorVenueN,profiles[x.venue].n);
  const d=v.days[date]??={n:0,rank:0,global:0,venue:0};d.n++;
@@ -308,3 +329,14 @@ for(const x of samples){
 }
 for(const name of ['rank1_2','rank2_3','rank3_4','rank1_6'])if(Object.entries(h4.national).filter(([k])=>k.startsWith(name+':')).reduce((n,[,v])=>n+v.n,0)!==samples.length)throw Error('H4 cohort mismatch');
 console.log('MORNING_H4_SCORE_GAPS '+JSON.stringify({matched:samples.length,...h4,limitations:'Descriptive archived score gaps, mixed score versions; no causal or prospective claims.'}));
+
+const gapBase=gapTests['1:0:false'];
+if(gapBase.hit!==h2Results['grid_0.35_0.5_0.5'].hit||gapBase.n!==h2Results.balanced.n)throw Error('Gap baseline mismatch');
+const gapForward={n:0,baseline:0,selected:0,days:{}},gapHistory=Object.fromEntries(Object.keys(gapTests).map(k=>[k,0]));
+for(const date of Object.keys(gapBase.days).sort()){
+ const b=gapBase.days[date],chosen=gapForward.n>=150?Object.keys(gapHistory).reduce((a,k)=>gapHistory[k]>gapHistory[a]?k:a,'1:0:false'):'1:0:false';
+ gapForward.days[date]={chosen,n:b.n,baseline:b.hit,selected:gapTests[chosen].days[date].hit};
+ gapForward.n+=b.n;gapForward.baseline+=b.hit;gapForward.selected+=gapTests[chosen].days[date].hit;
+ for(const [k,v] of Object.entries(gapTests)){if(v.days[date].n!==b.n)throw Error('Gap cohort');gapHistory[k]+=v.days[date].hit;}
+}
+console.log('MORNING_H4_GAP_VARIANTS '+JSON.stringify({tests:gapTests,forward:gapForward,limitations:'Exploratory rank-weight adjustments; not independent future validation; no live changes.'}));
