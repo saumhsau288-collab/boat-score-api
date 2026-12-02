@@ -3013,7 +3013,7 @@ document.getElementById('load').onclick=async function(){const notice=document.g
   if(exRows.length!==6||stRows.length!==6)summary.push('不足分は未確認として表示します。0は実測値として補いません。');
   if(fresh.diagnostics?.beforeinfoReason)summary.push('取得診断：'+fresh.diagnostics.beforeinfoReason);
   summary.push('直前情報の通信時間：'+((await beforeTask).elapsed/1000).toFixed(2)+'秒 / ボタン操作から表示まで：'+((performance.now()-loadStarted)/1000).toFixed(2)+'秒');
-  if(token===raceDataRequest){status.textContent=summary.join('\\n');morningBlueGeneration++;void renderSavedMorningBlue();}
+  if(token===raceDataRequest){status.textContent=summary.join(String.fromCharCode(10));status.style.whiteSpace='pre-wrap';morningBlueGeneration++;void renderSavedMorningBlue();}
  }catch(error){
   if(token===raceDataRequest)status.textContent='直前情報の再取得に失敗：'+String(error.message||error)+'。展示ST・展示タイム・進入の最新値は未確認です。出走表・まくらぼの表示は維持しています。予想点に直前情報が反映されたとは扱いません。';
  }finally{if(raceDataController===controller)raceDataController=null;}
