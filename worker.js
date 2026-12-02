@@ -880,8 +880,16 @@ async function saveIndependentResearchG(env,row,date){
 }
 async function archiveIndependentResearchG(env,date,records){
  if(!env?.YELLOW_RACE_LOCK||date<'20261202')return;
- const rows=(records||[]).filter(row=>validSavedMorningRecord(row,date)&&Date.now()<Date.parse(row.deadlineAt));
- const outcomes=await mapOfficialLimited(rows,3,row=>saveIndependentResearchG(env,row,date));
+ const confirmed=archiveIndependentResearchG.confirmed||(archiveIndependentResearchG.confirmed=new Map());
+ const now=Date.now();
+ for(const [id,expires] of confirmed)if(expires<=now)confirmed.delete(id);
+ const identity=row=>JSON.stringify([date,row.venue,row.race,row.capturedAt,row.deadlineAt]);
+ const rows=(records||[]).filter(row=>validSavedMorningRecord(row,date)&&now<Date.parse(row.deadlineAt)&&!confirmed.has(identity(row)));
+ const outcomes=await mapOfficialLimited(rows,3,async row=>{
+  const status=await saveIndependentResearchG(env,row,date);
+  if(status==='saved'||status==='already_saved')confirmed.set(identity(row),Date.parse(row.deadlineAt));
+  return status;
+ });
  const summary={};for(const status of outcomes)summary[status]=(summary[status]||0)+1;
  console.log('G_INDEPENDENT_ARCHIVE',JSON.stringify({date,summary}));
 }
