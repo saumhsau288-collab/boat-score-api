@@ -2113,6 +2113,7 @@ async function yellowHistoricalPointDisplay(snapshot,mode,el,generation,key){
  }catch{el.textContent='本命点数別・過去実績：取得できません／検証中';}
 }
 async function renderSavedMorningBlue(){
+ if(!day.value||!venue.value||!race.value||venue.disabled||race.disabled)return;
  const generation=++morningBlueGeneration,key=dateCode()+':'+venue.value+':'+race.value;
  const gEl=document.getElementById('fixedResearchGOutput');if(gEl){gEl.style.color='#facc15';gEl.textContent='新研究方式の保存予想を確認中…';}
  const targets=['predictCompact','localBasePrediction'].map(id=>document.getElementById(id));
@@ -2185,9 +2186,17 @@ async function renderSavedMorningBlue(){
  if(snapshot.comparisonB?.version==='boat_penalty8_v1'&&snapshot.comparisonB.main?.length===10&&snapshot.comparisonB.upset?.length===4){const b=snapshot.comparisonB;el.appendChild(document.createTextNode(String.fromCharCode(10)+'【B方式・艇番別1着補正／検証用】'+String.fromCharCode(10)+'本命10点'+String.fromCharCode(10)+b.main.map(x=>x.join('-')).join(String.fromCharCode(10))+String.fromCharCode(10)+'穴4点'+String.fromCharCode(10)+b.upset.map(x=>x.join('-')).join(String.fromCharCode(10))));}
  if(snapshot.comparisonF?.version==='boat_penalty8_rank4_gap3_boost2_v1'&&snapshot.comparisonF.main?.length===10&&snapshot.comparisonF.upset?.length===4){const f=snapshot.comparisonF;el.appendChild(document.createTextNode(String.fromCharCode(10)+'【F方式・B＋4位艇3着補正／検証用】'+String.fromCharCode(10)+'本命10点'+String.fromCharCode(10)+f.main.map(x=>x.join('-')).join(String.fromCharCode(10))+String.fromCharCode(10)+'穴4点'+String.fromCharCode(10)+f.upset.map(x=>x.join('-')).join(String.fromCharCode(10))));}
  const historical=document.createElement('div');
- historical.textContent='本命点数別・過去実績：検証中';
- el.appendChild(historical);
- void yellowHistoricalPointDisplay(snapshot,i,historical,generation,key);
+ const historicalButton=document.createElement('button');
+ historicalButton.type='button';
+ historicalButton.textContent='本命点数別・過去3日実績を確認';
+ historicalButton.style.cssText='display:block;margin:6px 0;min-height:36px';
+ historicalButton.onclick=async()=>{
+  if(generation!==morningBlueGeneration||key!==dateCode()+':'+venue.value+':'+race.value)return;
+  historicalButton.disabled=true;
+  historical.textContent='本命点数別・過去実績：取得中…';
+  try{await yellowHistoricalPointDisplay(snapshot,i,historical,generation,key);}finally{if(historicalButton.isConnected)historicalButton.disabled=false;}
+ };
+ el.append(historicalButton,historical);
  if(i===1)appendLocalRates(el,displayRows.map(x=>x.boat));
  }
  for(const [i,p] of [data.morningNew||data.average,data.local].entries()){
