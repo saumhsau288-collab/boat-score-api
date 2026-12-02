@@ -217,6 +217,7 @@ async function persistMorningState(env,key,state){
   const readback=await env.MORNING_KV.get(key);
   if(readback!==payload)console.warn('Morning KV readback not yet confirmed',key);
   else if(typeof console?.log==='function')console.log('Morning KV readback confirmed',key,state.records?.length??0);
+  try{await archiveIndependentResearchG(env,state.date,state.records);}catch(error){console.error('research_g_archive_failed',String(error));}
 }
 async function runScheduledMorning(env,scheduledTime) {
   const date=jstDateFromUtc(new Date(scheduledTime));
@@ -792,19 +793,21 @@ function validFrozenResearchG(p){
  return p?.version==='fixed_20261202_gap5_10_4_v1'&&p.source==='morning_saved'&&p.trainingN===965&&p.main?.length===10&&p.upset?.length===4&&[...p.main,...p.upset].every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===14;
 }
 async function saveIndependentResearchG(env,row,date){
- if(!env?.MORNING_KV||date<'20261202'||!validSavedMorningRecord(row,date))return 'invalid_base';
- const deadline=Date.parse(row.deadlineAt);
- if(!Number.isFinite(deadline)||Date.now()>=deadline)return 'closed';
- const key='research-g:v1:'+date+':'+row.venue+':'+row.race;
+ if(!env?.YELLOW_RACE_LOCK||date<'20261202'||!validSavedMorningRecord(row,date))return 'invalid_base';
+ if(Date.now()>=Date.parse(row.deadlineAt))return 'closed';
  try{
-  if(await env.MORNING_KV.get(key))return 'already_saved';
-  const prediction=rankFrozenResearchG(row.rankedScores);
-  if(!validFrozenResearchG(prediction))return 'invalid_prediction';
-  const savedAt=new Date().toISOString();
-  if(Date.parse(savedAt)>=deadline)return 'closed';
-  await env.MORNING_KV.put(key,JSON.stringify({date,venue:row.venue,race:row.race,morningCapturedAt:row.capturedAt,deadlineAt:row.deadlineAt,savedAt,prediction}),{expirationTtl:31536000});
-  return 'saved';
- }catch(error){console.error('research_g_save_failed',key,String(error));return 'save_failed';}
+  const q=new URLSearchParams({date,venue:String(row.venue),race:String(row.race)});
+  const response=await env.YELLOW_RACE_LOCK.get(env.YELLOW_RACE_LOCK.idFromName(date+':'+row.venue+':'+row.race)).fetch(new Request('https://yellow.internal/internal/research-g-save?'+q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(row)}));
+  if(!response.ok)return 'save_failed';
+  return (await response.json()).status||'save_failed';
+ }catch(error){console.error('research_g_save_failed',date,row.venue,row.race,String(error));return 'save_failed';}
+}
+async function archiveIndependentResearchG(env,date,records){
+ if(!env?.YELLOW_RACE_LOCK||date<'20261202')return;
+ const rows=(records||[]).filter(row=>validSavedMorningRecord(row,date)&&Date.now()<Date.parse(row.deadlineAt));
+ const outcomes=await mapOfficialLimited(rows,3,row=>saveIndependentResearchG(env,row,date));
+ const summary={};for(const status of outcomes)summary[status]=(summary[status]||0)+1;
+ console.log('G_INDEPENDENT_ARCHIVE',JSON.stringify({date,summary}));
 }
 function summarizeFrozenGPair(pair,date,venue,race,result,now=Date.now()){
  const snapshots=pair?.snapshots,validPicks=p=>p?.main?.length===10&&p?.upset?.length===4&&[...p.main,...p.upset].every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===14;
@@ -4581,7 +4584,30 @@ export class YellowRaceLock {
  }
  async handle(request){
   const u=new URL(request.url),date=u.searchParams.get('date')||'',venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
-  if(!['/api/morning/race-predictions','/internal/yellow-evidence'].includes(u.pathname)||!/^20[0-9]{6}$/.test(date)||!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12)return reply(request,{error:'Invalid race'},400);
+  if(!['/api/morning/race-predictions','/internal/yellow-evidence','/internal/research-g-save'].includes(u.pathname)||!/^20[0-9]{6}$/.test(date)||!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12)return reply(request,{error:'Invalid race'},400);
+  if(u.pathname==='/internal/research-g-save'){
+   if(request.method!=='POST')return reply(request,{error:'Method not allowed'},405);
+   const row=await request.json(),storage=this.state.storage,kv=this.env.MORNING_KV;
+   if(!kv||date<'20261202'||row?.venue!==venue||row?.race!==race||!validSavedMorningRecord(row,date))return reply(request,{error:'Invalid base'},400);
+   const key='research-g:v1:'+date+':'+venue+':'+race,deadline=Date.parse(row.deadlineAt);
+   let record=await storage.get('independentResearchG');
+   if(!record){
+    if(Date.now()>=deadline)return reply(request,{status:'closed'});
+    const prediction=rankFrozenResearchG(row.rankedScores);
+    if(!validFrozenResearchG(prediction))return reply(request,{status:'invalid_prediction'});
+    const savedAt=new Date().toISOString();
+    if(Date.parse(savedAt)>=deadline)return reply(request,{status:'closed'});
+    record={date,venue,race,morningCapturedAt:row.capturedAt,deadlineAt:row.deadlineAt,savedAt,prediction};
+    await storage.put({independentResearchG:record,independentResearchGMirrorPending:true});
+   }
+   if(record.date!==date||record.venue!==venue||record.race!==race||record.morningCapturedAt!==row.capturedAt||record.deadlineAt!==row.deadlineAt)return reply(request,{status:'base_mismatch'},409);
+   if(await storage.get('independentResearchGMirrorPending')){
+    try{await kv.put(key,JSON.stringify(record),{expirationTtl:31536000});await storage.delete('independentResearchGMirrorPending');}
+    catch(error){console.error('research_g_mirror_failed',key,String(error));return reply(request,{status:'mirror_pending'});}
+    return reply(request,{status:'saved'});
+   }
+   return reply(request,{status:'already_saved'});
+  }
   if(u.pathname==='/internal/yellow-evidence'){
    if(request.method!=='POST')return reply(request,{error:'Method not allowed'},405);
    const event=await request.json(),t=Date.parse(event?.capturedAt);
