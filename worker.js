@@ -948,6 +948,14 @@ function axisAccessDecode(part){
  return Uint8Array.from(atob(part.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(part.length/4)*4,'=')),x=>x.charCodeAt(0));
 }
 function axisAccessList(value){return typeof value==='string'?new Set(value.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean)):new Set();}
+function axisDirectoryStub(env){return env.AXIS_ACCESS_DIRECTORY.get(env.AXIS_ACCESS_DIRECTORY.idFromName('axis6-access-v1'));}
+async function axisReadDirectory(env){
+ const r=await axisDirectoryStub(env).fetch('https://axis-directory.internal/directory');
+ if(!r.ok)throw Error('Directory unavailable');
+ const data=await r.json();
+ if(!Number.isSafeInteger(data.revision)||data.revision<0||!Array.isArray(data.entries)||!Array.isArray(data.audit)||!data.entries.every(x=>typeof x.email==='string'&&['allowed','blocked'].includes(x.status))||new Set(data.entries.map(x=>x.email)).size!==data.entries.length)throw Error('Invalid directory');
+ return data;
+}
 async function axisAccessVerify(request,env){
  const issuer=env.AXIS_ACCESS_ISSUER,audience=env.AXIS_ACCESS_AUD;
  if(typeof issuer!=='string'||!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer)||typeof audience!=='string'||!audience.trim())return {status:503};
@@ -977,8 +985,13 @@ async function axisAccessVerify(request,env){
   const admins=axisAccessList(env.AXIS_ADMIN_EMAILS),users=axisAccessList(env.AXIS_USER_EMAILS),blocked=axisAccessList(env.AXIS_BLOCKED_EMAILS);
   if(!admins.size)return {status:503};
   if(blocked.has(email))return {status:403};
-  const role=admins.has(email)?'admin':users.has(email)?'member':null;
-  return role?{status:200,role}:{status:403};
+  if(admins.has(email))return {status:200,role:'admin',email};
+  let entry=null;
+  if(env.AXIS_ACCESS_DIRECTORY){
+   try{const directory=await axisReadDirectory(env);entry=directory.entries.find(x=>x.email===email);}catch{return {status:503};}
+  }else if(env.AXIS_DIRECTORY_REQUIRED==='1')return {status:503};
+  if(entry?.status==='blocked')return {status:403};
+  return entry?.status==='allowed'||users.has(email)?{status:200,role:'member',email}:{status:403};
  }catch{return {status:401};}
 }
 
@@ -1036,9 +1049,22 @@ const workerHandler = {
       }
       if(u.pathname==='/api/access/users'||u.pathname==='/admin/access'){
         if(access.role!=='admin')return reply(request,{error:'Administrator required'},403);
+        if(request.method==='POST'&&u.pathname==='/api/access/users'){
+          if(request.headers.get('Origin')!==u.origin)return reply(request,{error:'Same origin required'},403);
+          if(!env.AXIS_ACCESS_DIRECTORY)return reply(request,{error:'Directory unavailable'},503);
+          if(!(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply(request,{error:'JSON required'},415);
+          let input;try{const raw=await request.text();if(raw.length>4096)return reply(request,{error:'Payload too large'},413);input=JSON.parse(raw);}catch{return reply(request,{error:'Invalid JSON'},400);}
+          try{const result=await axisDirectoryStub(env).fetch('https://axis-directory.internal/directory',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:input?.email,action:input?.action,revision:input?.revision,actor:access.email})});return reply(request,await result.json(),result.status);}catch{return reply(request,{error:'Directory unavailable'},503);}
+        }
         if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
         const admins=axisAccessList(env.AXIS_ADMIN_EMAILS),members=axisAccessList(env.AXIS_USER_EMAILS),blocked=axisAccessList(env.AXIS_BLOCKED_EMAILS);
-        if(u.pathname==='/api/access/users')return new Response(JSON.stringify({users:[...new Set([...admins,...members,...blocked])].sort().map(email=>({email,role:admins.has(email)?'admin':members.has(email)?'member':'unassigned',status:blocked.has(email)?'blocked':'allowed'})),readOnly:true}),{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive'}});
+        if(u.pathname==='/api/access/users'){
+          let directory={revision:0,entries:[]};
+          if(env.AXIS_ACCESS_DIRECTORY){try{directory=await axisReadDirectory(env);}catch{return reply(request,{error:'Directory unavailable'},503);}}
+          const entries=new Map(directory.entries.map(x=>[x.email,x.status]));
+          const users=[...new Set([...admins,...members,...blocked,...entries.keys()])].sort().map(email=>({email,role:admins.has(email)?'admin':members.has(email)||entries.has(email)?'member':'unassigned',status:blocked.has(email)||(!admins.has(email)&&entries.get(email)==='blocked')?'blocked':'allowed',protected:admins.has(email)||blocked.has(email)}));
+          return new Response(JSON.stringify({users,revision:directory.revision,readOnly:!env.AXIS_ACCESS_DIRECTORY}),{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive'}});
+        }
         const html=String.raw`<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6 利用者管理</title><style>body{font-family:system-ui;background:#0b1424;color:#e5f0ff;max-width:720px;margin:auto;padding:16px}article{background:#17253b;padding:12px;border-radius:8px;margin:8px 0;overflow-wrap:anywhere}a{color:#72c8ff}button{font:inherit;padding:10px}</style></head><body><h1>AXIS 6 利用者管理</h1><p>登録状況の確認専用です。登録・停止・解除の操作はまだ有効ではありません。</p><p><a href="/">アプリへ戻る</a></p><button id="reload" type="button">再読み込み</button><p id="status" role="status"></p><section id="users"></section><script>async function load(){const status=document.getElementById('status'),host=document.getElementById('users');host.replaceChildren();status.textContent='確認中…';try{const r=await fetch('/api/access/users',{cache:'no-store'});if(!r.ok||!(r.headers.get('content-type')||'').includes('application/json'))throw Error('HTTP '+r.status);const d=await r.json();if(!Array.isArray(d.users))throw Error('Invalid response');for(const u of d.users){const row=document.createElement('article');row.textContent=u.email+' ／ '+(u.role==='admin'?'管理者':u.role==='member'?'一般利用者':'未登録')+' ／ '+(u.status==='blocked'?'利用停止':'利用許可');host.append(row);}status.textContent=d.users.length+'件（確認専用）';}catch(e){status.textContent='取得できません：'+e.message;}}document.getElementById('reload').onclick=load;load();</script></body></html>`;
         return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
       }
