@@ -2113,19 +2113,20 @@ function renderSavedMorningBlue(){
  const key=dateCode()+':'+venue.value+':'+race.value;
  if(morningBluePending?.key===key&&morningBluePending.generation===morningBlueGeneration)return morningBluePending.promise;
  const generation=++morningBlueGeneration;
- const entry={key,generation,promise:null};
- entry.promise=renderSavedMorningBlueOnce(generation,key).finally(()=>{if(morningBluePending===entry)morningBluePending=null;});
+ if(morningBluePending)morningBluePending.controller.abort();
+ const entry={key,generation,controller:new AbortController(),promise:null};
+ entry.promise=renderSavedMorningBlueOnce(generation,key,entry.controller.signal).finally(()=>{if(morningBluePending===entry)morningBluePending=null;});
  morningBluePending=entry;
  return entry.promise;
 }
-async function renderSavedMorningBlueOnce(generation,key){
+async function renderSavedMorningBlueOnce(generation,key,signal){
  const gEl=document.getElementById('fixedResearchGOutput');if(gEl){gEl.style.color='#facc15';gEl.textContent='新研究方式の保存予想を確認中…';}
  const targets=['predictCompact','localBasePrediction'].map(id=>document.getElementById(id));
  for(const el of targets)if(el)el.textContent='朝の保存予想を確認中…';
  const yellow=['combinedCompact','localCombinedPrediction'].map(id=>document.getElementById(id));
  for(const el of yellow)if(el)el.textContent='選択レースの保存予想を確認中…';
  try{
- const res=await fetch('/api/morning/race-predictions?'+new URLSearchParams({date:dateCode(),venue:venue.value,race:race.value}));
+ const res=await fetch('/api/morning/race-predictions?'+new URLSearchParams({date:dateCode(),venue:venue.value,race:race.value}),{signal:AbortSignal.any([signal,AbortSignal.timeout(55000)])});
  if(!res.ok)throw Error('HTTP '+res.status);
  const data=await res.json();
  if(generation!==morningBlueGeneration||key!==dateCode()+':'+venue.value+':'+race.value)return;
@@ -2758,7 +2759,7 @@ let previewCardPending=null;
 function cancelPreviewCard(){if(previewCardPending){previewCardPending.controller.abort();previewCardPending=null;}}
 function requestPreviewCard(key,urlBase){const cached=getPreviewRaceCard(key);if(cached)return Promise.resolve({data:cached.data,cached:true});if(previewCardPending?.key===key)return previewCardPending.promise;cancelPreviewCard();const controller=new AbortController();const entry={key,controller,promise:null};entry.promise=(async()=>{try{const response=await fetch('/api/official/racers-only'+urlBase,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(26000)])});if(!response.ok)throw Error('公式出走表 HTTP '+response.status);const data=await response.json();if(!controller.signal.aborted)savePreviewRaceCard(key,data);return {data,cached:false};}catch(error){return {error};}finally{if(previewCardPending===entry)previewCardPending=null;}})();previewCardPending=entry;return entry.promise;}
 function prefetchSelectedCard(){if(!day.value||!venue.value||!race.value||venue.disabled||race.disabled)return;const key=dateCode()+':'+venue.value+':'+race.value;const params='?'+new URLSearchParams({date:dateCode(),venue:venue.value,race:race.value});void requestPreviewCard(key,params);}
-function clearRaceDisplay(){morningBlueGeneration++;for(const id of ['predictCompact','localBasePrediction','combinedCompact','localCombinedPrediction']){const el=document.getElementById(id);if(el){el.textContent='選択レースの保存予想を確認してください';el.style.color='';}}cancelPreviewCard();document.getElementById('beforeinfoStatus').textContent='直前情報：未取得。選択レースの公式情報を確認してください。';raceDataRequest++;if(raceDataController){raceDataController.abort();raceDataController=null;}document.getElementById('load').disabled=false;document.getElementById('comparisonBody').replaceChildren();document.getElementById('finishRateSummary').textContent='選択中のレースの公式データは未確認です';document.getElementById('racerPoints').textContent='レースを選んで公式データを確認してください';document.getElementById('output').textContent='';document.getElementById('status').textContent='';}
+function clearRaceDisplay(){morningBlueGeneration++;if(morningBluePending){morningBluePending.controller.abort();morningBluePending=null;}for(const id of ['predictCompact','localBasePrediction','combinedCompact','localCombinedPrediction']){const el=document.getElementById(id);if(el){el.textContent='選択レースの保存予想を確認してください';el.style.color='';}}cancelPreviewCard();document.getElementById('beforeinfoStatus').textContent='直前情報：未取得。選択レースの公式情報を確認してください。';raceDataRequest++;if(raceDataController){raceDataController.abort();raceDataController=null;}document.getElementById('load').disabled=false;document.getElementById('comparisonBody').replaceChildren();document.getElementById('finishRateSummary').textContent='選択中のレースの公式データは未確認です';document.getElementById('racerPoints').textContent='レースを選んで公式データを確認してください';document.getElementById('output').textContent='';document.getElementById('status').textContent='';}
 day.addEventListener('change',()=>{scheduleRequest++;if(scheduleController){scheduleController.abort();scheduleController=null;}document.getElementById('scheduleOutput').textContent='';if(venue.value)refreshVerifiedRaces();else resetRaceChoices();document.getElementById('scheduleStatus').textContent='日付を変更しました。選択日の公式レース一覧を再確認します。';});
 race.addEventListener('change',()=>{clearRaceDisplay();prefetchSelectedCard();void renderSavedMorningBlue();});
 
@@ -5724,8 +5725,8 @@ function saveCachedVerifiedRacers(date,venue,race,data){
 }
 const officialRacersPending=new Map();
 async function fetchOfficialRacers(date, venue, race, options={}) {
-  if(options.forceRefresh){verifiedRacersCache.delete(verifiedRacersCacheKey(date,venue,race));return fetchOfficialRacersUncached(date,venue,race,options);}
-  const cached=getCachedVerifiedRacers(date,venue,race);
+  if(options.forceRefresh)verifiedRacersCache.delete(verifiedRacersCacheKey(date,venue,race));
+  const cached=options.forceRefresh?null:getCachedVerifiedRacers(date,venue,race);
   if(cached)return cached;
   const key=verifiedRacersCacheKey(date,venue,race)+':'+JSON.stringify(options);
   if(officialRacersPending.has(key))return officialRacersPending.get(key);
