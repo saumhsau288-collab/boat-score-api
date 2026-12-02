@@ -932,7 +932,7 @@ const workerHandler = {
       const report=async()=>{try{await env.MORNING_KV.put(key,JSON.stringify(status),{expirationTtl:2592000});}catch(e){console.error('scheduler_health_write_failed',mode,String(e));}};
       // The health archive records the latest completed attempt; start events stay in logs.
       // Avoid consuming a second KV write on every five-minute invocation.
-      console.log('scheduler_started',JSON.stringify(status));
+      if(typeof console?.log==='function')console.log('scheduler_started',JSON.stringify(status));
       try{
         if(mode==='morning'){
           // Collect imminent races even during the morning scan; keep failures independent.
