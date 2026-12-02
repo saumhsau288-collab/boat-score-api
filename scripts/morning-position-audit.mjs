@@ -58,7 +58,7 @@ console.log('MORNING_VENUE_GATE '+JSON.stringify({gate,decisions,selection,limit
 
  // Independent course data audit: explicit source supplied through environment.
 const courseTemplate=process.env.COURSE_DATA_URL_TEMPLATE||'https://boatraceopenapi.github.io/api/v1/{year}/{date}.json';
-const courseSummary={},courseCoverage=[];
+const courseSummary={},courseCoverage=[],courseSamples=[];
 if(courseTemplate){
  for(const date of [...new Set(samples.map(s=>s.date))].sort()){
   try{
@@ -74,6 +74,7 @@ if(courseTemplate){
     if(result?.date!==date.replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3')||Number(result?.stadium_number)!==Number(x.venue)||Number(result?.race_number)!==x.race||rows.length!==6||!valid(rows.map(z=>z.entry_number))||!valid(rows.map(z=>z.course_number))||!valid(rows.map(z=>z.place_number))||!rows.every(z=>Number.isFinite(z.start_timing)&&z.start_timing>=0)||result.refunds?.length||/返還|同着/.test(result.remarks||'')||rows.slice().sort((a,b)=>a.place_number-b.place_number).map(z=>z.entry_number).join('-')!==x.fullFinish){rejected++;continue;}
     const v=courseSummary[x.venue]??={n:0,courses:{},orders:{},techniques:{},outer4:{n:0,outer5:0,outer6:0}};
     v.n++;matched++;
+    courseSamples.push({date,venue:x.venue,order:rows.slice().sort((a,b)=>a.place_number-b.place_number).slice(0,3).map(z=>z.course_number)});
     for(const z of rows){const p=v.courses[z.course_number]??={finishes:[0,0,0,0,0,0],stSum:0};p.finishes[z.place_number-1]++;p.stSum+=z.start_timing;}
     const order=rows.slice().sort((a,b)=>a.place_number-b.place_number).slice(0,3).map(z=>z.course_number).join('-');v.orders[order]=(v.orders[order]||0)+1;
     const key=String(result.technique_number??'unknown');v.techniques[key]=(v.techniques[key]||0)+1;
@@ -84,3 +85,23 @@ if(courseTemplate){
  }
 }
 console.log('MORNING_ACTUAL_COURSE_AUDIT '+JSON.stringify({configured:!!courseTemplate,courseCoverage,courseSummary,limitations:'Research only; actual course and ST are post-race data. Four-course condition is not proof of kado or makuri.'}));
+
+ // Course-only chronological benchmark, not a deployable boat prediction.
+const courseProfiles={},courseNational={n:0,orders:{}},courseTests={};
+function learnCourse(p,key){p.n++;p.orders[key]=(p.orders[key]||0)+1;}
+for(const date of [...new Set(courseSamples.map(x=>x.date))].sort()){
+ const day=courseSamples.filter(x=>x.date===date);
+ for(const x of day){
+  if(!courseNational.n)continue;
+  const local=courseProfiles[x.venue]||{n:0,orders:{}};
+  const t=courseTests[x.venue]??={n:0,days:{},common:0,local:0};
+  const d=t.days[date]??={n:0,common:0,local:0};t.n++;d.n++;
+  const key=x.order.join('-');
+  for(const mode of ['common','local']){
+   const ranked=permutations.map(a=>{const k=a.join('-');const g=((courseNational.orders[k]||0)+1)/(courseNational.n+120);return {k,p:mode==='common'?g:((local.orders[k]||0)+30*g)/(local.n+30)};}).sort((a,b)=>b.p-a.p||a.k.localeCompare(b.k));
+   if(ranked.slice(0,10).some(z=>z.k===key)){t[mode]++;d[mode]++;}
+  }
+ }
+ for(const x of day){const key=x.order.join('-');learnCourse(courseNational,key);learnCourse(courseProfiles[x.venue]??={n:0,orders:{}},key);}
+}
+console.log('MORNING_COURSE_WALK_FORWARD '+JSON.stringify({samples:courseSamples.length,tests:courseTests,limitations:'Course-order top 10 benchmark only; actual entry is post-race and cannot be used as a pre-race boat mapping. Earlier dates only. No yellow prediction or odds comparison.'}));
