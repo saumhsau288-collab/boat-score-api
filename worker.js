@@ -224,7 +224,8 @@ async function runScheduledMorning(env,scheduledTime) {
   if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
   const key='morning:'+date;
   let state;
-  try{state=JSON.parse(await env.MORNING_KV.get(key)||'null')}catch{}
+  // A failed read is not evidence of an empty archive. Abort rather than overwrite saved progress.
+  try{state=JSON.parse(await env.MORNING_KV.get(key)||'null');}catch(error){console.error('morning_archive_read_failed',date,error?.name||'Error',String(error?.message||error));throw error;}
   // Preserve verified progress when the official schedule is temporarily unavailable.
   // Only use venues from an earlier schedule verified for this same date.
   const freshVenues=await officialScheduleVenueCandidates(date);
