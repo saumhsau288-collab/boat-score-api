@@ -239,6 +239,40 @@ async function saveMorningRecoveryBatch(env,date,rows,now=Date.now()){
   if(added)await env.MORNING_KV.put(key,JSON.stringify({date,version:1,records,updatedAt:new Date().toISOString()}),{expirationTtl:31536000});
   return {date,added,total:records.length};
 }
+// Bounded recovery of missing cards, independent of the original morning ranking.
+async function runScheduledMorningRecovery(env,scheduledTime){
+  const date=jstDateFromUtc(new Date(scheduledTime));
+  const hour=new Date(scheduledTime+9*3600000).getUTCHours();
+  if(hour<9||hour>20||jstDateFromUtc(new Date())!==date)return {status:'outside_window'};
+  const [original,prior,before]=await Promise.all(['morning:','morning-recovery:v1:','before-archive:v1:'].map(async prefix=>JSON.parse(await env.MORNING_KV.get(prefix+date)||'null')));
+  if([original,prior,before].some(x=>x&&x.date!==date))throw Error('Recovery archive date mismatch');
+  const existing=new Set([...(original?.records||[]),...(prior?.records||[])].filter(row=>validSavedMorningRecord(row,date)).map(row=>row.venue+':'+row.race));
+  const known=[...Object.values(before?.deadlines||{}),...Object.values(before?.records||{}),...(original?.records||[])];
+  const pending=new Map();
+  for(const row of known){
+    const id=row.venue+':'+row.race,deadline=Date.parse(row.deadlineAt);
+    if(row.date===date&&Number.isInteger(row.venue)&&row.venue>=1&&row.venue<=24&&Number.isInteger(row.race)&&row.race>=1&&row.race<=12&&!existing.has(id)&&Number.isFinite(deadline)&&deadline>Date.now()+60000)pending.set(id,row);
+  }
+  const selected=[...pending.values()].sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)).slice(0,6);
+  if(!selected.length)return {date,status:'no_known_missing',added:0};
+  const rows=await mapOfficialLimited(selected,1,async ({venue,race})=>{
+    try{
+      const official=await fetchOfficialRacers(date,venue,race);
+      const row=buildMorningRaceInputs(date,venue,race,official);
+      if(row.ready!==true)return null;
+      const capturedAt=new Date().toISOString();
+      if(!(Date.parse(capturedAt)<Date.parse(row.deadlineAt)))return null;
+      const predictedOrder=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat);
+      const averageMorning={...rankTrifectaCandidates(row.rankedScores),rankedScores:row.rankedScores,predictedOrder,method:row.method,capturedAt};
+      const localMorning=row.localMorning?.ready?{...row.localMorning,capturedAt}:null;
+      const savedRow={...row,averageMorning,localMorning,capturedAt,collectionPhase:'outside_morning_window',predictedOrder,evidenceVersion:2,raceCard:{racers:official.racers,statsByBoat:official.statsByBoat},courseStats:matchOfficialCourseStats(officialCourseData,date,official,null)};
+      return {...savedRow,morningNew:buildMorningNewPrediction(savedRow,capturedAt)};
+    }catch(error){console.warn('morning_recovery_fetch_failed',venue,race,String(error));return null;}
+  });
+  const valid=rows.filter(row=>validSavedMorningRecord(row,date));
+  if(!valid.length)return {date,status:'no_verified_rows',added:0};
+  return {status:'processed',...await saveMorningRecoveryBatch(env,date,valid)};
+}
 async function runScheduledMorning(env,scheduledTime) {
   const date=jstDateFromUtc(new Date(scheduledTime));
   if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
@@ -904,6 +938,9 @@ const workerHandler = {
         else {
           status.beforeArchive=await runScheduledBeforeArchive(env,scheduledTime);
           if(!['cooldown','access_denied'].includes(status.beforeArchive?.status))await runScheduledResultArchive(env,scheduledTime,true);
+          if(new Date(scheduledTime).getUTCMinutes()%15===0&&!['cooldown','access_denied'].includes(status.beforeArchive?.status)){
+            try{status.morningRecovery=await runScheduledMorningRecovery(env,scheduledTime);}catch(error){status.morningRecovery={status:'failed',error:String(error?.message||error).slice(0,160)};}
+          }
         }
         status.status='finished';
       }catch(error){status.status='failed';status.error=String(error?.message||error).slice(0,240);console.error('scheduler_failed',mode,status.error);throw error;}
