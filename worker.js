@@ -583,8 +583,12 @@ async function runScheduledResultArchive(env,scheduledTime,today=false){
  console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
  state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>state.records[venue+':'+race]||(state.attempts[venue+':'+race]||0)>=6)?'incomplete':'partial';
  await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});
- const audit=summarizeArchivedRanks(date,morning,state);await env.MORNING_KV.put('rank-audit:v1:'+date,JSON.stringify(audit),{expirationTtl:31536000});
- const beforeAudit=summarizeBeforeArchive(date,before,state);await env.MORNING_KV.put('before-audit:v1:'+date,JSON.stringify(beforeAudit),{expirationTtl:31536000});
+ // Write derived audits only if their serialized contents changed; a failed read must not be treated as empty.
+ const auditPayloads=[['rank-audit:v1:'+date,JSON.stringify(summarizeArchivedRanks(date,morning,state))],['before-audit:v1:'+date,JSON.stringify(summarizeBeforeArchive(date,before,state))]];
+ for(const [auditKey,payload] of auditPayloads){
+  const previous=await env.MORNING_KV.get(auditKey);
+  if(previous!==payload)await env.MORNING_KV.put(auditKey,payload,{expirationTtl:31536000});
+ }
 }
 // Research-only time-stamped pre-deadline observations; never replace morning records.
 async function runScheduledBeforeArchive(env,scheduledTime){
