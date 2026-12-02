@@ -411,6 +411,54 @@ jobs:
           assert.equal(check(publicHost,{AXIS_ACCESS_REQUIRED:'1',AXIS_DIRECTORY_REQUIRED:'1',AXIS_ACCESS_DIRECTORY:{}}),401);
           console.log('AXIS_ACCESS_FAIL_CLOSED_FIXTURE passed');
           NODE
+      - name: Test actual Worker access lifecycle offline
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {generateKeyPairSync,sign} from 'node:crypto';
+          import {pathToFileURL} from 'node:url';
+          const file='.axis-access-test-'+process.pid+'.mjs';
+          fs.copyFileSync('worker.js',file);
+          const originalFetch=globalThis.fetch;
+          try{
+            const {default:worker,AxisAccessDirectory}=await import(pathToFileURL(process.cwd()+'/'+file).href);
+            const issuer='https://fixture.cloudflareaccess.com',aud='test-audience',origin='https://axis.fixture.invalid';
+            const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+            const jwk={...publicKey.export({format:'jwk'}),kid:'test',alg:'RS256',use:'sig'};
+            globalThis.fetch=async url=>{assert.equal(url,issuer+'/cdn-cgi/access/certs');return Response.json({keys:[jwk]});};
+            const env={AXIS_ACCESS_REQUIRED:'1',AXIS_DIRECTORY_REQUIRED:'1',AXIS_ACCESS_ISSUER:issuer,AXIS_ACCESS_AUD:aud,AXIS_ADMIN_EMAILS:'owner@example.invalid'};
+            let saved=null;
+            const storage={get:async()=>saved,transaction:async fn=>fn({get:async()=>saved?structuredClone(saved):null,put:async(k,v)=>{saved=structuredClone(v);}})};
+            const directory=new AxisAccessDirectory({storage},env);
+            env.AXIS_ACCESS_DIRECTORY={idFromName:x=>x,get:()=>({fetch:(url,opts)=>directory.fetch(new Request(url,opts))})};
+            const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+            const token=email=>{const now=Math.floor(Date.now()/1000),d=enc({alg:'RS256',kid:'test'})+'.'+enc({iss:issuer,aud:[aud],sub:email,email,iat:now-1,exp:now+300});return d+'.'+sign('RSA-SHA256',Buffer.from(d),privateKey).toString('base64url');};
+            const owner='owner@example.invalid',trial='trial@example.invalid',unknown='unknown@example.invalid';
+            let cookie='';
+            const call=(path,email,options={})=>worker.fetch(new Request(origin+path,{...options,headers:{...(email?{'Cf-Access-Jwt-Assertion':token(email)}:{}),...(cookie?{Cookie:cookie}:{}),...options.headers}}),env);
+            const change=(email,action,revision)=>call('/api/access/users',owner,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({email,action,revision})});
+            for(const path of ['/','/api/version','/api/access/session','/admin/access','/api/morning/race-predictions'])assert.equal((await call(path)).status,401);
+            assert.equal((await call('/api/version',unknown)).status,403);
+            assert.equal((await change(trial,'trial',0)).status,200);
+            const first=await call('/',trial);assert.equal(first.status,303);cookie=first.headers.get('Set-Cookie').split(';')[0];assert.match(cookie,/^__Host-axis-browser=/);
+            const session=await call('/api/access/session',trial);assert.equal(session.status,200);const d=await session.json();assert.equal(d.role,'member');assert.ok(d.expiresAt-d.serverNow>86390000);
+            assert.equal((await call('/api/version',trial)).status,200);
+            assert.equal((await call('/admin/access',trial)).status,403);
+            assert.equal((await call('/api/access/users',trial)).status,403);
+            assert.equal((await call('/api/morning/race-predictions',trial,{method:'POST'})).status,403);
+            assert.equal((await call('/api/access/users',owner,{method:'POST',headers:{Origin:'https://other.invalid','Content-Type':'application/json'},body:'{}'})).status,403);
+            saved.entries.find(x=>x.email===trial).expiresAt=Date.now()-1;
+            const expired=await call('/api/version',trial);assert.equal(expired.status,403);assert.equal((await expired.json()).reason,'trial_expired');
+            const page=await call('/',trial);assert.equal(page.status,403);assert.match(await page.text(),/24時間のお試し利用が終了しました/);
+            assert.equal((await change(trial,'allow',saved.revision)).status,200);
+            const permanent=await call('/api/access/session',trial);assert.equal(permanent.status,200);assert.equal((await permanent.json()).expiresAt,null);
+            assert.equal((await change(trial,'block',saved.revision)).status,200);
+            assert.equal((await call('/api/version',trial)).status,403);
+            const admin=await call('/admin/access',owner);assert.equal(admin.status,200);assert.match(await admin.text(),/showInviteQr/);
+            console.log('AXIS_ACTUAL_WORKER_ACCESS_LIFECYCLE passed');
+          }finally{globalThis.fetch=originalFetch;fs.unlinkSync(file);}
+          NODE
       - name: Validate Worker syntax and ranking
         run: |
           node --input-type=module --check < worker.js
