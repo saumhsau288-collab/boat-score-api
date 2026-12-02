@@ -54,6 +54,7 @@ const run=mode=>async(...args)=>{calls.push(mode);callDetails.push({mode,today:m
 const scheduler=vm.runInNewContext('({'+schedulerSource+'}).scheduled',{
  jstDateFromUtc:d=>new Date(d.getTime()+9*3600000).toISOString().slice(0,10).replace(/-/g,''),
  runScheduledMorning:run('morning'),runScheduledBeforeArchive:run('before'),runScheduledResultArchive:run('result'),
+ runScheduledMorningRecovery:run('recovery'),
  console:{error(){}}
 });
 const env={MORNING_KV:{async put(key,value){saved.set(key,JSON.parse(value));}}};
@@ -63,7 +64,7 @@ async function trigger(iso,mode,date,expectFailure=false){
  await scheduler({scheduledTime:Date.parse(iso),cron:'provider normalized expression'},env,{waitUntil(p){pending=p;}});
  assert.ok(pending,'Scheduled collector must register asynchronous work');
  if(expectFailure)await assert.rejects(pending,/fixture collection failure/);else await pending;
- assert.deepEqual(calls.slice(callsBefore),mode==='morning'?['morning','before']:mode==='before'?(expectFailure||['cooldown','access_denied'].includes(beforeStatus)?['before']:['before','result']):[mode]);
+ assert.deepEqual(calls.slice(callsBefore),mode==='morning'?['morning','before']:mode==='before'?(expectFailure||['cooldown','access_denied'].includes(beforeStatus)?['before']:(new Date(iso).getUTCMinutes()%15===0?['before','result','recovery']:['before','result'])):[mode]);
  if(mode==='before'&&!expectFailure&&!['cooldown','access_denied'].includes(beforeStatus))assert.equal(callDetails.slice(callsBefore).find(x=>x.mode==='result')?.today,true,'Before scheduler must collect only due same-day results');
  if(mode==='result')assert.equal(callDetails.slice(callsBefore).find(x=>x.mode==='result')?.today,undefined,'Nightly recovery must retain yesterday result mode');
  const health=saved.get('scheduler-health:v1:'+mode+':'+date);
@@ -384,3 +385,26 @@ await persist(persistenceEnv,'morning:fixture',persistenceState);
 assert.equal(warnings.length,1);
 assert.equal(writes.length,2,'Stale read must not trigger an overwrite');
 console.log('Morning persistence audit, mismatch rejection and stale KV readback regression passed.');
+
+ // Execute the actual recovery writer with a fixed clock and isolated KV.
+const recoveryStart=src.indexOf('async function saveMorningRecoveryBatch(');
+const recoveryEnd=src.indexOf('async function runScheduledMorningRecovery(',recoveryStart);
+assert.ok(recoveryStart>=0&&recoveryEnd>recoveryStart);
+const recoveryNow=Date.parse('2026-12-03T00:30:00Z'),recoveryDate='20261203';
+class RecoveryClock extends Date{constructor(...args){super(...(args.length?args:[recoveryNow]));}static now(){return recoveryNow;}}
+const recoveryWriter=vm.runInNewContext(src.slice(recoveryStart,recoveryEnd)+'\nsaveMorningRecoveryBatch;',{
+ Date:RecoveryClock,jstDateFromUtc:d=>new Date(d.getTime()+9*3600000).toISOString().slice(0,10).replace(/-/g,''),
+ validSavedMorningRecord:(row,date)=>row?.date===date&&row.ready===true&&Date.parse(row.capturedAt)<Date.parse(row.deadlineAt)
+});
+const recoveryRow=(race,patch={})=>({date:recoveryDate,venue:1,race,ready:true,capturedAt:'2026-12-03T00:20:00Z',deadlineAt:'2026-12-03T01:00:00Z',collectionPhase:'outside_morning_window',...patch});
+const originalRecovery=JSON.stringify({date:recoveryDate,records:[recoveryRow(1,{capturedAt:'2026-12-02T23:20:00Z',collectionPhase:'morning_08'})]});
+const recoveryKV=new Map([['morning:'+recoveryDate,originalRecovery]]),recoveryWrites=[];
+const recoveryEnv={MORNING_KV:{async get(k){return recoveryKV.get(k)||null;},async put(k,v){recoveryWrites.push(k);recoveryKV.set(k,v);}}};
+const batch=[recoveryRow(1),recoveryRow(2),recoveryRow(2),recoveryRow(3,{deadlineAt:'2026-12-03T00:25:00Z'}),recoveryRow(4,{capturedAt:'2026-12-02T23:20:00Z',collectionPhase:'morning_08'}),recoveryRow(5,{capturedAt:'2026-12-03T00:40:00Z'})];
+assert.equal((await recoveryWriter(recoveryEnv,recoveryDate,batch)).added,1);
+assert.equal(JSON.parse(recoveryKV.get('morning-recovery:v1:'+recoveryDate)).records[0].race,2);
+assert.equal(recoveryKV.get('morning:'+recoveryDate),originalRecovery);
+assert.equal((await recoveryWriter(recoveryEnv,recoveryDate,batch)).added,0);
+assert.deepEqual(recoveryWrites,['morning-recovery:v1:'+recoveryDate]);
+await assert.rejects(recoveryWriter(recoveryEnv,recoveryDate,batch,Date.parse('2026-12-02T23:30:00Z')),/Invalid recovery window/);
+console.log('Recovery archive: original preserved, duplicates, expired and future captures excluded, no redundant write.');
