@@ -48,6 +48,9 @@ jobs:
           assert.ok(code.includes('MORNING_KV'),'Morning storage binding missing');
           assert.ok(code.includes('raceDataController.abort()'),'Race-change cancellation missing');
           assert.ok(code.includes('AbortSignal.timeout(15000)'),'Verified race list timeout missing');
-          assert.ok(code.includes('raceListController.abort()'),'Previous race-list cancellation missing');
+          const raceSelection=code.slice(code.indexOf('async function refreshVerifiedRaces(){'),code.indexOf('function formatVenueRanking('));
+          assert.ok(raceSelection.includes('clearRaceDisplay()'),'Race selection must cancel previous race work');
+          assert.ok(!/\bfetch\s*\(/.test(raceSelection),'Local race selection must not request the network');
+          assert.ok(code.includes('cancelPreviewCard()'),'Preview cancellation missing');
           console.log('Preview-only static checks passed');
           NODE
