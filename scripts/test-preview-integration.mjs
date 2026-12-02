@@ -43,7 +43,7 @@ console.log('Archived average ST validation: timestamps, six-boat identity, null
 const gValidStart=source.indexOf('function yellowScoresValid('),gValidEnd=source.indexOf('function yellowStartValid(',gValidStart);
 const gStart=source.indexOf('function rankFrozenResearchG('),gEnd=source.indexOf('function yellowModels(',gStart);
 assert.ok(gValidStart>=0&&gValidEnd>gValidStart&&gStart>=0&&gEnd>gStart);
-const gTest=vm.runInNewContext(source.slice(gValidStart,gValidEnd)+source.slice(gStart,gEnd)+'\n({rank:rankFrozenResearchG,valid:validFrozenResearchG})');
+const gTest=vm.runInNewContext(source.slice(gValidStart,gValidEnd)+source.slice(gStart,gEnd)+'\n({rank:rankFrozenResearchG,valid:validFrozenResearchG,summary:summarizeFrozenGPair})');
 const gRows=[{boat:3,score:30},{boat:1,score:27},{boat:6,score:20},{boat:4,score:16},{boat:2,score:10},{boat:5,score:1}];
 const gOriginal=JSON.stringify(gRows),gPicks=plain(gTest.rank(gRows));
 assert.deepEqual(gPicks.main,[[1,3,6],[1,3,4],[1,2,3],[1,3,2],[1,4,3],[1,2,6],[1,2,4],[1,6,3],[1,3,5],[1,4,6]]);
@@ -56,3 +56,16 @@ assert.equal(gTest.rank(gRows.slice(1)),null);
 assert.equal(JSON.stringify(gRows),gOriginal);
 assert.ok(ids.includes('fixedResearchGOutput'));
 console.log('Frozen research G ranking, fixed reference output, validation and no mutation passed (fixtures)');
+
+const gDate='20261202',gDeadline='2026-12-02T05:00:00Z',gCapture='2026-12-01T23:00:00Z',gSaved='2026-12-02T04:00:00Z',gNow=Date.parse(gDeadline)+1;
+const gPair={date:gDate,venue:1,race:1,manual:null,snapshots:[0,1].map(mode=>({date:gDate,venue:1,race:1,mode,deadlineAt:gDeadline,morningCapturedAt:gCapture,savedAt:gSaved,manualRevision:null,picks:gPicks,...(mode===0?{researchG:gPicks}:{})}))};
+const gResult={date:gDate,venue:1,race:1,verified:true,finishOrder:[1,3,6,2,4,5]};
+assert.deepEqual(plain(gTest.summary(gPair,gDate,1,1,gResult,gNow)),{status:'matched',g:{main:true,upset:false},left:{main:true,upset:false},right:{main:true,upset:false}});
+assert.equal(gTest.summary(gPair,gDate,1,1,gResult,Date.parse(gDeadline)-1).status,'unmatched');
+assert.equal(gTest.summary(gPair,gDate,1,1,{...gResult,verified:false},gNow).status,'unmatched');
+assert.equal(gTest.summary(gPair,gDate,1,1,{...gResult,finishOrder:[1,3,6]},gNow).status,'unmatched');
+assert.equal(gTest.summary(gPair,gDate,1,1,{...gResult,race:2},gNow).status,'unmatched');
+assert.equal(gTest.summary({...gPair,snapshots:gPair.snapshots.map(p=>({...p,savedAt:gDeadline}))},gDate,1,1,gResult,gNow).status,'invalid');
+assert.equal(gTest.summary({...gPair,snapshots:gPair.snapshots.map(p=>({...p,researchG:null}))},gDate,1,1,gResult,gNow).status,'missing');
+assert.equal(gTest.summary({...gPair,snapshots:[gPair.snapshots[0],{...gPair.snapshots[1],manualRevision:'different'}]},gDate,1,1,gResult,gNow).status,'invalid');
+console.log('Frozen G paired audit fixtures: verified result, deadline, missing, malformed and manual revision checks passed');
