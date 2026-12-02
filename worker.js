@@ -548,6 +548,8 @@ async function runScheduledResultArchive(env,scheduledTime,today=false){
  const candidates=known.length?known:await officialScheduleVenueCandidates(date);
  const venues=[...new Set((candidates||[]).filter(v=>Number.isInteger(v)&&v>=1&&v<=24))];
  if(!venues.length)return;
+ const previousState=state?.date===date?state:null;
+ const previousMetadata=previousState?JSON.stringify([previousState.venues,previousState.targetCount,previousState.verifiedCount,previousState.status]):null;
  if(!state||state.date!==date)state={date,version:1,records:{},attempts:{},updatedAt:null};
  const targets=venues.flatMap(venue=>Array.from({length:12},(_,i)=>({venue,race:i+1})));
  const due=new Set();
@@ -582,7 +584,8 @@ async function runScheduledResultArchive(env,scheduledTime,today=false){
  state.lastScan={...summarizeResultScan(targets,due,pending,rows,today),settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets'};
  console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
  state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>state.records[venue+':'+race]||(state.attempts[venue+':'+race]||0)>=6)?'incomplete':'partial';
- await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});
+ const nextMetadata=JSON.stringify([state.venues,state.targetCount,state.verifiedCount,state.status]);
+ if(rows.length||previousMetadata!==nextMetadata)await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});
  // Write derived audits only if their serialized contents changed; a failed read must not be treated as empty.
  const auditPayloads=[['rank-audit:v1:'+date,JSON.stringify(summarizeArchivedRanks(date,morning,state))],['before-audit:v1:'+date,JSON.stringify(summarizeBeforeArchive(date,before,state))]];
  for(const [auditKey,payload] of auditPayloads){
