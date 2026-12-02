@@ -55,14 +55,14 @@ jobs:
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/';
           const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
           const dates=[...new Set([...process.env.VENUE_AUDIT_DATES.split(' '),today])].filter(d=>d>='20261202');
-          const get=async(path,date)=>{const r=await fetch(base+path+'?date='+date,{signal:AbortSignal.timeout(60000)});if(r.status===404&&path==='morning-records')return null;if(!r.ok)throw Error(path+' '+date+' HTTP '+r.status);return r.json()};
+          const get=async(path,date)=>{for(let attempt=0;attempt<3;attempt++){const r=await fetch(base+path+'?date='+date,{signal:AbortSignal.timeout(60000)});if(r.status===404&&path==='morning-records')return null;if([429,503].includes(r.status)&&attempt<2){const raw=r.headers.get('retry-after');const seconds=raw&&/^\d+$/.test(raw)?Number(raw):raw?Math.max(0,(Date.parse(raw)-Date.now())/1000):15*(attempt+1);if(!Number.isFinite(seconds)||seconds>120)throw Error(path+' '+date+' HTTP '+r.status+'; retry deferred');await r.body?.cancel();console.warn(path+' HTTP '+r.status+'; retry in '+Math.max(15,seconds)+'s');await new Promise(resolve=>setTimeout(resolve,1000*Math.max(15,seconds)));continue;}if(!r.ok)throw Error(path+' '+date+' HTTP '+r.status);if(!/application\/json/i.test(r.headers.get('content-type')||''))throw Error(path+' '+date+' unexpected content type');return r.json()}};
           const keys=['stored','missing','invalid','unmatched','matched','gMain','gUpset','gHits','leftHits','rightHits','gOnlyLeft','leftOnly','gOnlyRight','rightOnly'];
           const totals=Object.fromEntries(keys.map(k=>[k,0])),venues={};
           function validate(q){
             if(keys.some(k=>!Number.isInteger(q[k])||q[k]<0)||q.stored!==q.missing+q.invalid+q.unmatched+q.matched||q.gHits!==q.gMain+q.gUpset||Math.max(q.gHits,q.leftHits,q.rightHits)>q.matched||q.gHits-q.leftHits!==q.gOnlyLeft-q.leftOnly||q.gHits-q.rightHits!==q.gOnlyRight-q.rightOnly)throw Error('G accounting mismatch');
           }
           for(const date of dates){
-            const [d,m]=await Promise.all([get('yellow-daily-summary',date),get('morning-records',date)]);
+            const d=await get('yellow-daily-summary',date);const m=await get('morning-records',date);
             if(d.date!==date||d.status!=='ok'||d.researchG?.version!=='fixed_20261202_gap5_10_4_v1')throw Error('G summary not deployed or invalid '+date);
             if(m&&(m.date!==date||!Array.isArray(m.records)))throw Error('Invalid morning response '+date);
             const g=d.researchG;validate(g);
@@ -616,6 +616,7 @@ jobs:
           const date=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
           async function read(path){
             const response=await fetch(base+path+'?date='+date,{signal:AbortSignal.timeout(15000)});
+            if(![200,404].includes(response.status)||!/application\/json/i.test(response.headers.get('content-type')||''))throw Error(path+' HTTP '+response.status+' content-type '+(response.headers.get('content-type')||'missing'));
             const data=await response.json();
             if(data.date!==date)throw Error('Wrong date: '+path);
             return {status:response.status,data};
