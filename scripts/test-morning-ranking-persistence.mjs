@@ -45,7 +45,7 @@ console.log('Production official cutoff parser: labeled JST time, ambiguity and 
 // Exercise the production scheduled handler with an isolated in-memory KV.
 // Neither official upstream services nor the deployed Worker are modified.
 const schedulerStart=src.indexOf('  async scheduled(event,env,ctx) {');
-const schedulerEnd=src.indexOf('\n  async fetch(request,env)',schedulerStart);
+const schedulerEnd=src.indexOf('\n  async fetch(request,env,context)',schedulerStart);
 assert.ok(schedulerStart>=0&&schedulerEnd>schedulerStart);
 const schedulerSource=src.slice(schedulerStart,schedulerEnd).trim().replace(/,$/,'');
 const calls=[],saved=new Map(),callDetails=[];
@@ -164,7 +164,7 @@ console.log('Before archive retains independently verified partial data, retries
 // Inventory must distinguish old incomplete evidence, partial captures and
 // absent schedules, and must not count malformed six-boat records.
 const invStart=src.indexOf('function buildArchiveInventory(');
-const invEnd=src.indexOf('\nconst workerHandler = {',invStart);
+const invEnd=src.indexOf('\nconst yellowInternalEnvironments = new WeakSet();',invStart);
 assert.ok(invStart>=0&&invEnd>invStart);
 const inventory=vm.runInNewContext(src.slice(invStart,invEnd)+'\nbuildArchiveInventory;',{
   jstDateFromUtc:d=>new Date(d.getTime()+9*3600000).toISOString().slice(0,10).replace(/-/g,'')
