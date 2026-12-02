@@ -1042,8 +1042,13 @@ const workerHandler = {
   async fetch(request,env,context) {
     const yellowInternal=yellowInternalEnvironments.has(env);
     const u = new URL(request.url);
-    if(!yellowInternal&&context!==axisAccessInternal&&env?.AXIS_ACCESS_REQUIRED!==undefined&&env.AXIS_ACCESS_REQUIRED!=='0'){
-      if(env.AXIS_ACCESS_REQUIRED!=='1')return reply(request,{error:'Access configuration unavailable'},503);
+    // Only the explicitly named development host can opt out of access enforcement.
+    const accessHost=u.hostname.toLowerCase();
+    const previewHost=accessHost==='boat-score-2-preview.saumh-sau-288.workers.dev';
+    const isolatedFixture=accessHost.endsWith('.invalid')&&env?.AXIS_DEPLOYMENT_MODE===undefined&&env?.AXIS_ACCESS_REQUIRED===undefined;
+    const previewBypass=previewHost&&env?.AXIS_DEPLOYMENT_MODE==='preview'&&env?.AXIS_ACCESS_REQUIRED==='0';
+    if(!yellowInternal&&context!==axisAccessInternal&&!previewBypass&&!isolatedFixture){
+      if(env?.AXIS_ACCESS_REQUIRED!=='1'||!env?.AXIS_ACCESS_DIRECTORY||env.AXIS_DIRECTORY_REQUIRED!=='1')return reply(request,{error:'Access configuration unavailable'},503);
       const access=await axisAccessVerify(request,env);
       if(access.deviceSetup){const headers={'Cache-Control':'no-store','Set-Cookie':'__Host-axis-browser='+crypto.randomUUID()+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=7776000'};if(request.method==='GET'&&['/','/index.html'].includes(u.pathname))return new Response(null,{status:303,headers:{...headers,Location:'/'}});return new Response(JSON.stringify({error:'Open the application first'}),{status:428,headers:{...headers,'Content-Type':'application/json'}});}
       if(access.status!==200){
