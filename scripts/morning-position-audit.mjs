@@ -134,3 +134,19 @@ function adaptiveVenueModes(tests,commonKey,localKey){
 console.log('MORNING_ADAPTIVE_VENUE_MODES '+JSON.stringify({minRaces:30,rankBenchmark:adaptiveVenueModes(comparisons,'global','venue'),courseBenchmark:adaptiveVenueModes(courseTests,'common','local'),limitations:'Research only. Independent benchmarks, not live yellow predictions. Selection uses earlier evaluation dates only; ties and insufficient data use common.'}));
 
 console.log('MORNING_ADAPTIVE_10_4 '+JSON.stringify({tests:ticketComparisons,adaptive:adaptiveVenueModes(ticketComparisons,'common','local'),limitations:'Experimental morning rank tickets, not saved yellow tickets; no live changes. Upset excludes top-ranked winner and main tickets.'}));
+
+ // Audit actual forward selection gains, not retrospective candidate gains.
+const forward14=adaptiveVenueModes(ticketComparisons,'common','local');
+const switched14={n:0,common:0,local:0,venues:{}};
+for(const [venue,v] of Object.entries(forward14.selected)){
+ const q={n:0,common:0,local:0,days:[]};
+ for(const [date,d] of Object.entries(v.days)){
+  if(d.mode!=='local')continue;
+  const t=ticketComparisons[venue].days[date];
+  q.n+=t.n;q.common+=t.common;q.local+=t.local;
+  q.days.push({date,n:t.n,common:t.common,local:t.local,priorN:d.priorN});
+ }
+ if(q.n){switched14.venues[venue]=q;for(const k of ['n','common','local'])switched14[k]+=q[k];}
+ if(v.selected-v.common!==q.local-q.common)throw Error('Forward selection reconciliation '+venue);
+}
+console.log('MORNING_10_4_SWITCH_VALIDATION '+JSON.stringify({switched:switched14,decisions:forward14.decisions,limitations:'Morning research only; selected days strictly follow prior evidence; no live activation.'}));
