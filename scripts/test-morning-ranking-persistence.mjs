@@ -137,7 +137,9 @@ const collectBefore=vm.runInNewContext(src.slice(beforeStart,beforeEnd)+'\nrunSc
  extractOfficialStartExhibition:()=>({verified:fullCapture,rows:fullCapture?boats:[],candidateCount:fullCapture?6:0}),
  enrichGamagoriStart:async(_date,_venue,_race,start)=>start,
  extractOfficialWeather:()=>({verified:true}),
-  validSavedMorningRecord:()=>false
+  validSavedMorningRecord:()=>false,
+  archiveIndependentResearchG:async()=>{}, // Independent archive lifecycle is tested separately against the actual Worker.
+  console:{error(...args){throw new Error(args.join(' '));}}
 });
 await collectBefore({MORNING_KV:fixtureKV},fixtureNow);
 const beforeKey='before-archive:v1:'+fixtureDate;
