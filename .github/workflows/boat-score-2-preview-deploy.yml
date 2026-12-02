@@ -84,7 +84,7 @@ jobs:
           }
           const p=Array.isArray(providers?.result)?providers.result:null;
           if(p)console.log('AXIS_IDP_TYPES '+JSON.stringify(p.map(x=>({type:x.type,readOnly:x.read_only===true}))));
-          const normalize=v=>String(v??'').replace(/^https?:\\/\\//i,'').replace(/\\/$/,'').toLowerCase();
+          const normalize=v=>{let t=String(v??'').toLowerCase();if(t.startsWith('https://'))t=t.slice(8);else if(t.startsWith('http://'))t=t.slice(7);while(t.endsWith('/'))t=t.slice(0,-1);return t;};
           const matches=apps.filter(a=>normalize(a.domain)===host||(a.destinations||[]).some(d=>normalize(d.uri)===host||(d.type==='worker'&&d.worker_name===worker)));
           console.log('AXIS_APP_AUDIT '+JSON.stringify({totalApps:apps.length,complete,matches:matches.length,destinationTypes:[...new Set(apps.flatMap(a=>(a.destinations||[]).map(d=>d.type)))],applications:matches.map(a=>({type:a.type,autoRedirect:a.auto_redirect_to_identity??null,allowedProviderCount:a.allowed_idps?.length??null,otpAllowed:p?p.some(x=>x.type==='onetimepin'&&(a.allowed_idps||[]).includes(x.id)):null}))}));
           if(!accountMatches||!p||!complete||matches.length!==1)process.exitCode=1;
