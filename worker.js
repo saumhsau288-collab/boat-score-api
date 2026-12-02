@@ -791,6 +791,17 @@ function rankFrozenResearchG(rows){
 function validFrozenResearchG(p){
  return p?.version==='fixed_20261202_gap5_10_4_v1'&&p.source==='morning_saved'&&p.trainingN===965&&p.main?.length===10&&p.upset?.length===4&&[...p.main,...p.upset].every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===14;
 }
+function summarizeFrozenGPair(pair,date,venue,race,result,now=Date.now()){
+ const snapshots=pair?.snapshots,validPicks=p=>p?.main?.length===10&&p?.upset?.length===4&&[...p.main,...p.upset].every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===14;
+ if(date<'20261202'||pair?.date!==date||pair.venue!==venue||pair.race!==race||!Array.isArray(snapshots)||snapshots.length!==2)return {status:'invalid'};
+ const [left,right]=snapshots;
+ if(!left?.researchG)return {status:'missing'};
+ if(!validFrozenResearchG(left.researchG)||!snapshots.every((p,i)=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===i&&p.deadlineAt===left.deadlineAt&&p.morningCapturedAt===left.morningCapturedAt&&p.savedAt===left.savedAt&&p.manualRevision===(pair.manual?.revision??null)&&Number.isFinite(Date.parse(p.morningCapturedAt))&&Date.parse(p.savedAt)>=Date.parse(p.morningCapturedAt)&&Date.parse(p.savedAt)<Date.parse(p.deadlineAt)&&validPicks(p.picks)))return {status:'invalid'};
+ const finish=result?.finishOrder;
+ if(now<Date.parse(left.deadlineAt)||result?.verified!==true||result.date!==date||result.venue!==venue||result.race!==race||!Array.isArray(finish)||finish.length!==6||new Set(finish).size!==6||!finish.every(b=>Number.isInteger(b)&&b>=1&&b<=6))return {status:'unmatched'};
+ const actual=finish.slice(0,3).join('-'),hits=p=>({main:p.main.some(x=>x.join('-')===actual),upset:p.upset.some(x=>x.join('-')===actual)});
+ return {status:'matched',g:hits(left.researchG),left:hits(left.picks),right:hits(right.picks)};
+}
 function yellowModels(base,evidence,formation=null){
  if(!base||!yellowScoresValid(base.rankedScores))return [];
  const avg=yellowScoresValid(base.averageMorning?.rankedScores)?base.averageMorning:{...rankTrifectaCandidates(base.rankedScores),rankedScores:base.rankedScores};
@@ -1139,6 +1150,8 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   for(const m of modes)for(const c of [m,...Object.values(m.conditions)])c.mainPointComparison=Object.fromEntries([6,8,10].map(n=>[n,{hits:0,eitherHits:0}]));
   for(const m of modes){m.comparisonF={matched:0,mainHits:0,upsetHits:0,eitherHits:0,missing:0,invalid:0};m.confidenceGroups={};}
   let cursor,unknownKeys=0;
+  const gBucket=()=>({stored:0,missing:0,invalid:0,unmatched:0,matched:0,gMain:0,gUpset:0,gHits:0,leftHits:0,rightHits:0,gOnlyLeft:0,leftOnly:0,gOnlyRight:0,rightOnly:0});
+  const researchG={version:'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{}};
   try{
     const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
     const resultRecords=resultArchive?.records||{};
@@ -1153,6 +1166,18 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
           if(kind!=='pair'&&await env.MORNING_KV.get(prefix+venue+':'+race+':pair'))return;
           const raw=await env.MORNING_KV.get(key.name);
           let parsed;try{parsed=JSON.parse(raw||'null');}catch{parsed=null;}
+          if(kind==='pair'&&date>='20261202'&&Number.isInteger(Number(venue))&&Number(venue)>=1&&Number(venue)<=24&&Number.isInteger(Number(race))&&Number(race)>=1&&Number(race)<=12){
+           const g=summarizeFrozenGPair(parsed,date,Number(venue),Number(race),resultRecords[venue+':'+race]);
+           const v=researchG.venues[venue]??=gBucket();
+           for(const q of [researchG,v]){
+            q.stored++;q[g.status]++;
+            if(g.status==='matched'){
+             const gh=g.g.main||g.g.upset,lh=g.left.main||g.left.upset,rh=g.right.main||g.right.upset;
+             q.gMain+=Number(g.g.main);q.gUpset+=Number(g.g.upset);q.gHits+=Number(gh);q.leftHits+=Number(lh);q.rightHits+=Number(rh);
+             q.gOnlyLeft+=Number(gh&&!lh);q.leftOnly+=Number(lh&&!gh);q.gOnlyRight+=Number(gh&&!rh);q.rightOnly+=Number(rh&&!gh);
+            }
+           }
+          }
           const entries=kind==='pair'?[0,1].map(i=>[String(i),parsed?.snapshots?.[i]]):[[kind,parsed]];
           for(const [mode,p] of entries){
           const m=modes[Number(mode)];m.stored++;
@@ -1217,7 +1242,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     }
     for(const m of modes){const q=m.comparisonB;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;q.baselineRate=q.matched?100*q.baselineHits/q.matched:null;}
     for(const m of modes)for(const q of [m.comparisonF,...Object.values(m.confidenceGroups)]){q.mainRate=q.matched?100*q.mainHits/q.matched:null;q.upsetRate=q.matched?100*q.upsetHits/q.matched:null;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;if(q.pointHits)q.pointRates=Object.fromEntries(Object.entries(q.pointHits).map(([n,h])=>[n,q.matched?100*h/q.matched:null]));}
-    return reply(request,{status:'ok',date,modes,unknownKeys,officialResults,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'});
+    return reply(request,{status:'ok',date,modes,unknownKeys,officialResults,researchG,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'});
   }catch{return reply(request,{error:'Storage read failed'},503);}
 }
     if(u.pathname==='/api/research/four-prediction-comparison'){
