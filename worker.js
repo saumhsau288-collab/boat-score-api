@@ -4605,8 +4605,11 @@ export class YellowRaceLock {
    }
    if(record.date!==date||record.venue!==venue||record.race!==race||record.morningCapturedAt!==row.capturedAt||record.deadlineAt!==row.deadlineAt)return reply(request,{status:'base_mismatch'},409);
    if(await storage.get('independentResearchGMirrorPending')){
-    try{await kv.put(key,JSON.stringify(record),{expirationTtl:31536000});await storage.delete('independentResearchGMirrorPending');}
-    catch(error){console.error('research_g_mirror_failed',key,String(error));return reply(request,{status:'mirror_pending'});}
+    // Preserve the durable prediction and avoid repeated KV writes during throttling.
+    const retryAt=Number(await storage.get('independentResearchGMirrorRetryAt'))||0;
+    if(Date.now()<retryAt)return reply(request,{status:'mirror_pending',retryAt});
+    try{await kv.put(key,JSON.stringify(record),{expirationTtl:31536000});await storage.delete('independentResearchGMirrorPending');await storage.delete('independentResearchGMirrorRetryAt');}
+    catch(error){const retryAt=Date.now()+15*60000;await storage.put('independentResearchGMirrorRetryAt',retryAt);console.error('research_g_mirror_failed',key,String(error));return reply(request,{status:'mirror_pending',retryAt});}
     return reply(request,{status:'saved'});
    }
    return reply(request,{status:'already_saved'});
