@@ -4302,7 +4302,7 @@ document.getElementById('check').addEventListener('click',async()=>{
  }catch(error){if(currentReview===screenshotReviewVersion)out.textContent=String(error.message||error)}
 });
 </script></body></html>`;
-  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; img-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"}});
+  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'SAMEORIGIN','Content-Security-Policy':"default-src 'none'; img-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'"}});
 }
 if (u.pathname === '/api/csv/race-card') {
   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
