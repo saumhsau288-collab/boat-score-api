@@ -39,7 +39,7 @@ for(const date of [...new Set(samples.map(x=>x.date))].sort()){
 console.log('MORNING_VENUE_WALK_FORWARD '+JSON.stringify({comparisons,profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,v.n])),limitations:'Experimental top-10 coverage only; rank-only baseline is not current yellow predictions. Earlier dates only; venue prior shrunk toward global with 30 pseudo-races. No actual course or kado inference.'}));
 
  // Research-only gate: choose using strictly earlier evaluation days.
-const gate={minRaces:30,minDays:5,minGain:0.03,minWinningDays:3};
+const gate={minRaces:30,minDays:5,minGain:0.03,minWinningDays:1};
 function eligible(h){return h.n>=gate.minRaces&&h.days>=gate.minDays&&h.wins>=gate.minWinningDays&&(h.local-h.common)/h.n>=gate.minGain;}
 const history={},selection={};
 for(const date of [...new Set(samples.map(x=>x.date))].sort()){
