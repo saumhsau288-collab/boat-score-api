@@ -37,3 +37,21 @@ for(const date of [...new Set(samples.map(x=>x.date))].sort()){
  for(const x of day){if(!profiles[x.venue])continue;for(const p of [global,profiles[x.venue]]){p.n++;x.finish.split('-').map(Number).forEach((b,j)=>p.counts[j][b]++);}}
 }
 console.log('MORNING_VENUE_WALK_FORWARD '+JSON.stringify({comparisons,profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,v.n])),limitations:'Experimental top-10 coverage only; rank-only baseline is not current yellow predictions. Earlier dates only; venue prior shrunk toward global with 30 pseudo-races. No actual course or kado inference.'}));
+
+ // Research-only gate: choose using strictly earlier evaluation days.
+const gate={minRaces:100,minDays:5,minGain:0.03,minWinningDays:3};
+function eligible(h){return h.n>=gate.minRaces&&h.days>=gate.minDays&&h.wins>=gate.minWinningDays&&(h.local-h.common)/h.n>=gate.minGain;}
+const history={},selection={};
+for(const date of [...new Set(samples.map(x=>x.date))].sort()){
+ for(const [venue,v] of Object.entries(comparisons)){
+  const d=v.days[date];if(!d)continue;
+  const h=history[venue]??={n:0,days:0,wins:0,local:0,common:0};
+  const s=selection[venue]??={n:0,common:0,selected:0,localRaces:0,days:{}};
+  const useLocal=eligible(h);
+  s.n+=d.n;s.common+=d.global;s.selected+=useLocal?d.venue:d.global;s.localRaces+=useLocal?d.n:0;
+  s.days[date]={mode:useLocal?'venue':'global',n:d.n,hits:useLocal?d.venue:d.global,priorN:h.n};
+  h.n+=d.n;h.days++;h.wins+=Number(d.venue>d.global);h.local+=d.venue;h.common+=d.global;
+ }
+}
+const decisions=Object.fromEntries(Array.from({length:24},(_,i)=>{const id=String(i+1),h=history[id]??{n:0,days:0,wins:0,local:0,common:0};return [id,{...h,candidate:eligible(h),mode:'global'}]}));
+console.log('MORNING_VENUE_GATE '+JSON.stringify({gate,decisions,selection,limitations:'Research only; no live activation. Candidate threshold provisional; requires independent yellow prediction validation before deployment.'}));
