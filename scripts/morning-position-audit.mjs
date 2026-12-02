@@ -574,3 +574,37 @@ for(const group of Object.values(stAudit))for(const q of Object.values(group)){
  if(q.n!==group.baseline.n||q.hit!==q.main+q.upset||q.n!==q.hit+q.winnerMissing+q.secondPrefixMissing+q.thirdPrefixMissing||q.hit-group.baseline.hit!==q.gain-q.loss)throw Error('ST paired reconciliation');
 }
 console.log('MORNING_ST_PAIRED_METHODS '+JSON.stringify({groups:stAudit,limitations:'Research-only 10+4 coverage comparison. Identical cohorts within each group, prior dates only for historical position frequencies. Average-only cohort is larger and must not be compared directly with paired cohort. Missing data excluded; actual race ST not used as input. Exploratory historical results, not independent validation.'}));
+
+ // Fixed research reference derived from the 965 verified results in Actions 46797828916 attempt 4.
+ // Future dates cannot modify these counts, modes or thresholds.
+const fixedPrior=Object.freeze({n:965,pos:[[0,541,136,120,97,51,20],[0,156,254,228,143,121,63],[0,93,172,183,181,171,165]].map(Object.freeze)});
+const fixedStart='20261202',fixedModes=['baseline','gap5','average10','substitution10'],fixedGroups={all:{},averageAvailable:{},paired:{}};
+const fixedCoverage={n:0,averageAvailable:0,paired:0,days:{}};
+function fixedEvaluate(x,mode,avg,ex){
+ const gap=x.scores[2].score-x.scores[3].score;
+ const st=mode==='average10'?avg:mode==='substitution10'&&avg&&ex?avg.map(z=>({boat:z.boat,st:Math.min(z.st,ex.find(e=>e.boat===z.boat).st)})):null;
+ const sr=st?Object.fromEntries(st.map(z=>[z.boat,(st.filter(e=>e.st>z.st).length+(st.filter(e=>e.st===z.st).length+1)/2)/21])):null;
+ const ordered=permutations.map(t=>({key:t.join('-'),score:t.reduce((sum,b,j)=>{
+ let rank=weights[x.rank.indexOf(b)]/21;
+ if(mode==='gap5'&&j===2&&gap<=5&&b===x.scores[3].boat)rank*=1.1;
+ const w=[.35,.5,.5][j],p=(1-w)*rank+w*(fixedPrior.pos[j][b]+2)/(fixedPrior.n+12);
+ return sum+Math.log(sr?.[b]!=null?.9*p+.1*sr[b]:p);
+ },0)})).sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
+ const main=ordered.slice(0,10),used=new Set(main.map(z=>z.key)),upset=ordered.filter(z=>!used.has(z.key)&&Number(z.key.split('-')[0])!==x.rank[0]).slice(0,4);
+ if(new Set([...main,...upset].map(z=>z.key)).size!==14)throw Error('Fixed holdout ticket count');
+ return {reason:classifyTicket(x.finish,[...main,...upset]),main:Number(main.some(z=>z.key===x.finish)),upset:Number(upset.some(z=>z.key===x.finish))};
+}
+for(const x of samples.filter(x=>x.date>=fixedStart)){
+ const avg=Array.isArray(x.averageST)&&valid(x.averageST.map(z=>z.boat))&&x.averageST.every(z=>validAverage(z.st))?x.averageST:null;
+ const ex=h7Before.get(raceKey(x)),day=fixedCoverage.days[x.date]??={n:0,averageAvailable:0,paired:0};
+ for(const q of [fixedCoverage,day]){q.n++;q.averageAvailable+=Number(!!avg);q.paired+=Number(!!avg&&!!ex);}
+ const baseline=fixedEvaluate(x,'baseline',null,null);
+ for(const [key,eligible,modes] of [['all',true,fixedModes.slice(0,2)],['averageAvailable',!!avg,fixedModes.slice(0,3)],['paired',!!avg&&!!ex,fixedModes]]){
+ if(!eligible)continue;
+ for(const mode of modes)stRecord(fixedGroups[key],mode,x,fixedEvaluate(x,mode,avg,ex),baseline);
+ }
+}
+for(const group of Object.values(fixedGroups))for(const q of Object.values(group)){
+ if(q.n!==group.baseline.n||q.hit!==q.main+q.upset||q.n!==q.hit+q.winnerMissing+q.secondPrefixMissing+q.thirdPrefixMissing||q.hit-group.baseline.hit!==q.gain-q.loss)throw Error('Fixed holdout reconciliation');
+}
+console.log('MORNING_FIXED_HOLDOUT '+JSON.stringify({version:'20261202-v1',start:fixedStart,training:fixedPrior,coverage:fixedCoverage,groups:fixedGroups,status:fixedCoverage.n?'available':'awaiting_completed_dates',limitations:'Frozen reference counts and coefficients; retrospective replay of archived pre-deadline inputs on new completed dates, not timestamped live predictions. Rolling archive window; no deployment. Same-cohort comparisons only. No result on dates without verified records.'}));
