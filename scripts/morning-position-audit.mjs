@@ -293,3 +293,18 @@ for(const [venue,days] of Object.entries(h3Tests)){
 }
 if(h3Selection.baseline!==h2Results['grid_0.35_0.5_0.5'].hit||h3Selection.n!==h2Results.balanced.n)throw Error('H3 baseline reconciliation');
 console.log('MORNING_H3_BATCH '+JSON.stringify({summary:h3Summary,selection:h3Selection,limitations:'Deltas relative to archived scores, not absolute boat1 bonus; historical score versions mixed. Research only, 30-race selection exploratory.'}));
+
+const h4={national:{},venues:{},days:{}};
+for(const x of samples){
+ const a=x.scores;
+ for(const [name,i,j] of [['rank1_2',0,1],['rank2_3',1,2],['rank3_4',2,3],['rank1_6',0,5]]){
+ const gap=a[i].score-a[j].score,bucket=gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':gap<=10?'5-10':'over10';
+ const key=name+':'+bucket,finish=x.fullFinish.split('-').map(Number);
+ for(const map of [h4.national,h4.venues[x.venue]??={},h4.days[x.date]??={}]){
+ const q=map[key]??={n:0,higherWins:0,lowerWins:0,higherTop3:0,lowerTop3:0,higherAhead:0};
+ q.n++;q.higherWins+=Number(finish[0]===a[i].boat);q.lowerWins+=Number(finish[0]===a[j].boat);q.higherTop3+=Number(finish.indexOf(a[i].boat)<3);q.lowerTop3+=Number(finish.indexOf(a[j].boat)<3);q.higherAhead+=Number(finish.indexOf(a[i].boat)<finish.indexOf(a[j].boat));
+ }
+ }
+}
+for(const name of ['rank1_2','rank2_3','rank3_4','rank1_6'])if(Object.entries(h4.national).filter(([k])=>k.startsWith(name+':')).reduce((n,[,v])=>n+v.n,0)!==samples.length)throw Error('H4 cohort mismatch');
+console.log('MORNING_H4_SCORE_GAPS '+JSON.stringify({matched:samples.length,...h4,limitations:'Descriptive archived score gaps, mixed score versions; no causal or prospective claims.'}));
