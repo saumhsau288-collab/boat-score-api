@@ -150,3 +150,25 @@ for(const [venue,v] of Object.entries(forward14.selected)){
  if(v.selected-v.common!==q.local-q.common)throw Error('Forward selection reconciliation '+venue);
 }
 console.log('MORNING_10_4_SWITCH_VALIDATION '+JSON.stringify({switched:switched14,decisions:forward14.decisions,limitations:'Morning research only; selected days strictly follow prior evidence; no live activation.'}));
+
+ // Compare fixed rolling calendar windows using strictly earlier evaluation days.
+const rolling14={};
+const dayNumber=d=>Date.UTC(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8))/86400000;
+for(const window of [3,7,14]){
+ const totals={n:0,common:0,selected:0,localRaces:0},venues={};
+ for(const [venue,v] of Object.entries(ticketComparisons)){
+  const history=[],q={n:0,common:0,selected:0,localRaces:0,days:{}};
+  for(const [date,d] of Object.entries(v.days).sort(([a],[b])=>a.localeCompare(b))){
+   const prior=history.filter(x=>dayNumber(date)-dayNumber(x.date)<=window);
+   const h=prior.reduce((a,x)=>({n:a.n+x.n,common:a.common+x.common,local:a.local+x.local}),{n:0,common:0,local:0});
+   const local=h.n>=30&&h.local>h.common;
+   q.n+=d.n;q.common+=d.common;q.selected+=local?d.local:d.common;q.localRaces+=local?d.n:0;
+   q.days[date]={mode:local?'local':'common',prior:h,n:d.n,common:d.common,local:d.local};
+   history.push({date,...d});
+  }
+  venues[venue]=q;for(const k of Object.keys(totals))totals[k]+=q[k];
+ }
+ if(totals.n!==Object.values(ticketComparisons).reduce((a,v)=>a+v.n,0))throw Error('Rolling cohort mismatch');
+ rolling14[window]={totals,venues};
+}
+console.log('MORNING_10_4_ROLLING_SELECTION '+JSON.stringify({windows:rolling14,minRaces:30,limitations:'Research only; calendar windows, earlier dates only, same evaluation cohort; window comparison is exploratory, not independent validation.'}));
