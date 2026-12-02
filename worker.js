@@ -5783,32 +5783,6 @@ async function fetchOfficialRacersUncached(date,venue,race,options={}){
 const officialRows = extractOfficialBoatRows(html);
 const officialStats = extractOfficialBoatStats(html);
 const statsMatch = officialRows.verified && officialStats.verified && officialStats.rows.length===6 && officialRows.racers.length===6 && officialStats.rows.every((stat,i)=>stat.boat===officialRows.racers[i].boat && stat.racerId===officialRows.racers[i].racerId);
-const racerLinks = [...html.matchAll(/href="([^"]*\/owpc\/pc\/data\/racersearch\/profile[^"]*)"/g)];
-const uniqueRacerLinks = [...new Set(racerLinks.map(m => m[1]))];
-const officialRacerIds = uniqueRacerLinks
-  .map(link => new URL(link, "https://www.boatrace.jp").searchParams.get("toban"))
-  .filter(Boolean);
-const officialRacerLinkContexts = racerLinks
-  .slice(0, 12)
-  .map(m => html.slice(
-    Math.max(0, m.index - 150),
-    m.index + m[0].length + 100
-  ));
-const officialRacerIdCount = officialRacerIds.length;
-const officialRacerIdsUnique =
-  new Set(officialRacerIds).size === 6;
-const officialText = html
-  .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
-  .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
-  .replace(/<[^>]+>/g, " ")
-  .replace(/\s+/g, " ")
-  .trim();
-
-
-const officialNames = officialRows.racers;
-  
-
-
     const result={
       verified: officialRows.verified,
       statsVerified: statsMatch,
@@ -5816,16 +5790,8 @@ const officialNames = officialRows.racers;
       statsByBoat: statsMatch ? officialStats.rows : [],
       averageSTParseDiagnostics:statsMatch?officialStats.rows.map(x=>({boat:x.boat,rawCell:x.averageSTParseDiagnostic,parsed:x.averageST})):[],
       officialBoatRowCandidates: officialRows.candidateCount,
-      racers: officialNames,
-htmlLength: html.length,
-officialTextSample: officialText.slice(0, 1500),
-racerLinkCount: racerLinks.length,
-officialRacerIdCount: officialRacerIdCount,
-officialRacerLinkContexts: officialRacerLinkContexts,
-officialRacerIdsUnique: officialRacerIdsUnique,
-officialRacerIds: officialRacerIds,
-uniqueRacerLinkCount: uniqueRacerLinks.length,
-racerLinkSamples: racerLinks.slice(0, 6).map(m => m[1]),
+      racers: officialRows.racers,
+      htmlLength: html.length,
     };
     saveCachedVerifiedRacers(date,venue,race,result);
     return result;
