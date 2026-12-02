@@ -39,3 +39,20 @@ const invalid={...row,raceCard:{statsByBoat:row.raceCard.statsByBoat.map(x=>({..
 assert.equal(readST(invalid,date)[0].st,null);assert.equal(readST(invalid,date)[1].st,null);
 assert.ok(source.includes('averageST:archivedAverageST(x,date)'));
 console.log('Archived average ST validation: timestamps, six-boat identity, null and invalid values passed (fixtures)');
+
+const gValidStart=source.indexOf('function yellowScoresValid('),gValidEnd=source.indexOf('function yellowStartValid(',gValidStart);
+const gStart=source.indexOf('function rankFrozenResearchG('),gEnd=source.indexOf('function yellowModels(',gStart);
+assert.ok(gValidStart>=0&&gValidEnd>gValidStart&&gStart>=0&&gEnd>gStart);
+const gTest=vm.runInNewContext(source.slice(gValidStart,gValidEnd)+source.slice(gStart,gEnd)+'\n({rank:rankFrozenResearchG,valid:validFrozenResearchG})');
+const gRows=[{boat:3,score:30},{boat:1,score:27},{boat:6,score:20},{boat:4,score:16},{boat:2,score:10},{boat:5,score:1}];
+const gOriginal=JSON.stringify(gRows),gPicks=plain(gTest.rank(gRows));
+assert.deepEqual(gPicks.main,[[1,3,6],[1,3,4],[1,2,3],[1,3,2],[1,4,3],[1,2,6],[1,2,4],[1,6,3],[1,3,5],[1,4,6]]);
+assert.deepEqual(gPicks.upset,[[1,6,4],[1,5,3],[1,2,5],[1,4,2]]);
+assert.equal(gPicks.rank4Boost,true);
+assert.equal(gTest.rank(gRows.map(x=>x.boat===4?{...x,score:14}:x)).rank4Boost,false);
+assert.equal(gTest.valid(gPicks),true);
+assert.equal(gTest.valid({...gPicks,upset:gPicks.main.slice(0,4)}),false);
+assert.equal(gTest.rank(gRows.slice(1)),null);
+assert.equal(JSON.stringify(gRows),gOriginal);
+assert.ok(ids.includes('fixedResearchGOutput'));
+console.log('Frozen research G ranking, fixed reference output, validation and no mutation passed (fixtures)');
