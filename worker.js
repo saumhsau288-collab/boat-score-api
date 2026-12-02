@@ -1852,7 +1852,7 @@ document.getElementById('checkBeforeinfo').onclick=async function(){
   }
   lines.push('※この確認画面は直前情報の表示用です。予想ボタンを押すと、公式照合済みの展示タイム・展示STを6艇分確認できた場合に限り小幅補正します。F・Lは公式平均STが確認できた艇だけ代用します。進入・チルト・風・波は点数に未反映です。');
   lines.push('照合したレース: '+date+' / '+v+'場 / '+r+'R');
-  void renderSavedMorningBlue();
+  morningBlueGeneration++;void renderSavedMorningBlue();
   output.textContent=lines.join('\n');
  }catch(e){output.textContent='直前情報を確認できません: '+e.message+'。未確認の値は使用しません。';}
  finally{this.disabled=false;}
@@ -2087,7 +2087,7 @@ async function yellowHistoricalPointDisplay(snapshot,mode,el,generation,key){
  const dates=[1,2,3].map(n=>new Date(day.getTime()-n*86400000).toISOString().slice(0,10).replace(/-/g,''));
  const load=d=>{
  const old=yellowHistoricalCache.get(d);if(old&&Date.now()-old.time<300000)return old.promise;
- const promise=fetch('/api/research/yellow-daily-summary?date='+d,{signal:AbortSignal.timeout(60000)}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);const v=await r.json();if(v.date!==d||v.status!=='ok'||!Array.isArray(v.modes))throw Error('summary');return v;}).catch(()=>null);
+ const promise=fetch('/api/research/yellow-daily-summary?date='+d,{signal:AbortSignal.timeout(60000)}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);const v=await r.json();if(v.date!==d||v.status!=='ok'||!Array.isArray(v.modes))throw Error('summary');return v;}).catch(()=>{if(yellowHistoricalCache.get(d)?.promise===promise)yellowHistoricalCache.delete(d);return null;});
  yellowHistoricalCache.set(d,{time:Date.now(),promise});return promise;
  };
  const summaries=await Promise.all(dates.map(load));
@@ -2676,6 +2676,7 @@ document.getElementById('searchMakulaboInBoatScore').onclick=async function(){
    if(partial.length){
     verifiedMakulabo={key:date+':'+v+':'+r,rows:partial,partial:true};
     const reflected=syncVerifiedMakulaboComparison();renderExperimental100PointPrediction();
+    morningBlueGeneration++;void renderSavedMorningBlue();
     const partialStatus=document.createElement('p');partialStatus.textContent='選手比較表へ反映：'+reflected+'/'+partial.length+'艇（確認済み行のみ）。6艇照合未完了のため予想点には反映しません。';result.appendChild(partialStatus);
     const title=document.createElement('h3');title.textContent='まくらぼ取得済みの艇（部分表示・予想未反映）';result.appendChild(title);
     const note=document.createElement('p');note.textContent='公式選手名と艇番が一致した行のみ表示します。未掲載の艇は未確認です。6艇すべての照合が完了するまで、50走データは予想点に加算しません。';result.appendChild(note);
@@ -2707,7 +2708,7 @@ document.getElementById('searchMakulaboInBoatScore').onclick=async function(){
   });
   const heading=document.createElement('h3');heading.textContent='まくらぼ直近50走の入賞率';result.appendChild(heading);result.appendChild(rateTable);
   verifiedMakulabo={key:date+':'+v+':'+r,rows:data.last50ByBoat};
-   updateRecent50Compare();
+   morningBlueGeneration++;updateRecent50Compare();
   updatePositionHeatmap();
   const updated=syncVerifiedMakulaboComparison();renderExperimental100PointPrediction();
   status.textContent='まくらぼ6艇の取得・照合成功。選手比較表への反映：'+updated+'/6艇。'+(lastComparisonPrediction?.key===date+':'+v+':'+r?'右側の「公式直前情報＋まくらぼ（取得時）の予想」を再計算しました。公式直前情報が不足する場合は保留を表示します。':'続けて「このレースを予想」を押すと、取得済みの公式直前情報と組み合わせて右側に試算します。')+(updated===0?'比較表の行数：'+document.getElementById('comparisonBody').querySelectorAll('tr').length+'。表示中の艇番と取得データの照合を確認してください。':'');
@@ -2976,7 +2977,7 @@ document.getElementById('load').onclick=async function(){const notice=document.g
   if(exRows.length!==6||stRows.length!==6)summary.push('不足分は未確認として表示します。0は実測値として補いません。');
   if(fresh.diagnostics?.beforeinfoReason)summary.push('取得診断：'+fresh.diagnostics.beforeinfoReason);
   summary.push('直前情報の通信時間：'+((await beforeTask).elapsed/1000).toFixed(2)+'秒 / ボタン操作から表示まで：'+((performance.now()-loadStarted)/1000).toFixed(2)+'秒');
-  if(token===raceDataRequest)status.textContent=summary.join('\\n');
+  if(token===raceDataRequest){status.textContent=summary.join('\\n');morningBlueGeneration++;void renderSavedMorningBlue();}
  }catch(error){
   if(token===raceDataRequest)status.textContent='直前情報の再取得に失敗：'+String(error.message||error)+'。展示ST・展示タイム・進入の最新値は未確認です。出走表・まくらぼの表示は維持しています。予想点に直前情報が反映されたとは扱いません。';
  }finally{if(raceDataController===controller)raceDataController=null;}
