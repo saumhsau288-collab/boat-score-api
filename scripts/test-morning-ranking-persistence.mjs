@@ -408,3 +408,40 @@ assert.equal((await recoveryWriter(recoveryEnv,recoveryDate,batch)).added,0);
 assert.deepEqual(recoveryWrites,['morning-recovery:v1:'+recoveryDate]);
 await assert.rejects(recoveryWriter(recoveryEnv,recoveryDate,batch,Date.parse('2026-12-02T23:30:00Z')),/Invalid recovery window/);
 console.log('Recovery archive: original preserved, duplicates, expired and future captures excluded, no redundant write.');
+
+ // Run the production recovery API against isolated archived predictions and results.
+const recoveryApiStart=src.indexOf("if(u.pathname==='/api/research/morning-recovery'){");
+const recoveryApiEnd=src.indexOf("if(u.pathname==='/api/research/morning-records'){",recoveryApiStart);
+assert.ok(recoveryApiStart>=0&&recoveryApiEnd>recoveryApiStart);
+const recoveryExtract=(start,end)=>{const a=src.indexOf('function '+start+'('),b=src.indexOf('function '+end+'(',a+1);assert.ok(a>=0&&b>a);return src.slice(a,b);};
+const recoveryApi=vm.runInNewContext([
+ recoveryExtract('validSavedMorningRecord','savedMorningHit'),
+ recoveryExtract('savedMorningHit','buildMorningNewPrediction'),
+ recoveryExtract('validMorningNewPrediction','morningRankingSource'),
+ recoveryExtract('yellowScoresValid','yellowStartValid'),
+ '(async function(request,u,env){'+src.slice(recoveryApiStart,recoveryApiEnd)+'})'
+].join('\n'),{reply:(_request,body,status=200)=>({status,body}),console:{error(){}}});
+const apiScores=[1,2,3,4,5,6].map(boat=>({boat,score:7-boat}));
+const apiPicks=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)apiPicks.push([a,b,c]);
+const apiDate='20261123',apiCapture='2026-11-23T00:10:00Z',apiDeadline='2026-11-23T01:00:00Z';
+const apiRow=race=>({date:apiDate,venue:1,race,ready:true,officialVerified:true,statsVerified:true,capturedAt:apiCapture,deadlineAt:apiDeadline,collectionPhase:'outside_morning_window',rankedScores:apiScores,predictedOrder:[1,2,3,4,5,6],morningNew:{ready:true,method:'morning_new_local_10_4_v1',capturedAt:apiCapture,rankedScores:apiScores,predictedOrder:[1,2,3,4,5,6],main:apiPicks.slice(0,10),upset:apiPicks.slice(10,14)}});
+const apiResult=(race,finishOrder)=>({date:apiDate,venue:1,race,verified:true,finishOrder});
+const apiStore=new Map([['morning-recovery:v1:'+apiDate,JSON.stringify({date:apiDate,version:1,records:[apiRow(1),apiRow(2),apiRow(3),apiRow(1)]})],['result-archive:v1:'+apiDate,JSON.stringify({date:apiDate,records:{'1:1':apiResult(1,[1,2,3,4,5,6]),'1:2':apiResult(2,[6,5,4,3,2,1])}})]]);
+const apiReads=[],apiEnv={MORNING_KV:{async get(k){apiReads.push(k);return apiStore.get(k)||null;}}};
+const apiRequest={method:'GET'},apiUrl=new URL('https://fixture.invalid/api/research/morning-recovery?date='+apiDate);
+const apiResponse=await recoveryApi(apiRequest,apiUrl,apiEnv);
+assert.equal(apiResponse.status,200);
+for(const [key,value] of Object.entries({saved:3,matched:2,eitherHits:1,misses:1,pending:1,invalid:1,eitherRate:50}))assert.equal(apiResponse.body.totals[key],value,key);
+assert.equal(apiResponse.body.records[0].main.length,10);
+assert.equal(apiResponse.body.records[0].upset.length,4);
+assert.equal(apiResponse.body.records[2].hit,null);
+assert.deepEqual(apiReads,['morning-recovery:v1:'+apiDate,'result-archive:v1:'+apiDate]);
+assert.equal((await recoveryApi(apiRequest,apiUrl,{MORNING_KV:{async get(){throw Error('429');}}})).status,503);
+assert.equal((await recoveryApi(apiRequest,new URL('https://fixture.invalid/?date=20261131'),apiEnv)).status,400);
+assert.equal((await recoveryApi({method:'POST'},apiUrl,apiEnv)).status,405);
+const recoveryUiStart=src.indexOf("(function(){\n const input=document.getElementById('recoveryDate')");
+const recoveryUiEnd=src.indexOf('// Switch existing DOM panels',recoveryUiStart);
+assert.ok(recoveryUiStart>=0&&recoveryUiEnd>recoveryUiStart);
+new vm.Script(src.slice(recoveryUiStart,recoveryUiEnd));
+for(const id of ['recoveryDate','loadMorningRecovery','recoveryStatus','recoveryRows'])assert.ok(src.includes('id="'+id+'"'));
+console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplicate rejection, rate and KV failure; UI script syntax passed.');
