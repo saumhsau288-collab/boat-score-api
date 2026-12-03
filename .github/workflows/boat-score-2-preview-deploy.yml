@@ -238,7 +238,7 @@ jobs:
               console.log('AXIS_G_SUMMARY_UI_FIXTURE passed');
             }
             const source=fs.readFileSync('worker.js','utf8');
-            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：まくらぼ（外部提供データ）','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
+            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：外部提供データ','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
             assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
             console.log('AXIS_TRACE_LABEL_FIXTURE passed');
             // Exercise signed service claims through the actual worker, not a mocked authorization decision.
@@ -687,7 +687,7 @@ jobs:
               console.log('AXIS_G_SUMMARY_UI_FIXTURE passed');
             }
             const source=fs.readFileSync('worker.js','utf8');
-            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：まくらぼ（外部提供データ）','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
+            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：外部提供データ','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
             assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
             console.log('AXIS_TRACE_LABEL_FIXTURE passed');
             // Exercise signed service claims through the actual worker, not a mocked authorization decision.
@@ -1031,7 +1031,7 @@ jobs:
               console.log('AXIS_G_SUMMARY_UI_FIXTURE passed');
             }
             const source=fs.readFileSync('worker.js','utf8');
-            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：まくらぼ（外部提供データ）','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
+            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：外部提供データ','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
             assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
             console.log('AXIS_TRACE_LABEL_FIXTURE passed');
             // Exercise signed service claims through the actual worker, not a mocked authorization decision.
