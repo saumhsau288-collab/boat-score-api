@@ -23,7 +23,7 @@ export function summarizeVenueHistory(days){
   }
   for(const [venue,v] of Object.entries(d.researchG?.independent?.venues||{})){if(v.closed){add(venue,'GIndependent',v.closed);any||=v.closed.matched>0;}}
   for(const [venue,v] of Object.entries(d.overlapComparison?.family?.venues||{})){
-   for(const [method,x] of Object.entries(v.familyDetails||{})){add(venue,method==='G'?'GPaired':method,x['1']);any||=x['1'].matched>0;}
+   for(const [method,x] of Object.entries(v.familyDetails||{})){const q=x.strict?.['1']??x['1'];if(!q)throw Error('Missing family counts '+method);add(venue,method==='G'?'GPaired':method,q);any||=q.matched>0;}
    for(const [n,x] of Object.entries(v.strict||{})){add(venue,'family'+n,x);any||=x.matched>0;}
   }
   if(any)matchedDates.push(d.date);
