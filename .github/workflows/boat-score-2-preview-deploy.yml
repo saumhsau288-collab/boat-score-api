@@ -89,7 +89,7 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
-          import {generateKeyPairSync,sign} from 'node:crypto';
+          import {generateKeyPairSync,sign,createHash} from 'node:crypto';
           import {pathToFileURL} from 'node:url';
           const file='.axis-access-test-'+process.pid+'.mjs';
           fs.copyFileSync('worker.js',file);
@@ -156,6 +156,25 @@ jobs:
             assert.equal((await call('/api/version',trial)).status,403);
             const admin=await call('/admin/access',owner);assert.equal(admin.status,200);
             const html=await admin.text();assert.match(html,/showInviteQr/);
+            // Verify the actual browser drawing matches the independently decoded QR matrix.
+            {
+              const source=html.slice(html.indexOf("const inviteUrl=document.getElementById('inviteUrl')"),html.indexOf('add.onclick='));
+              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected=origin+'/';
+              const make=host=>{
+                const cells=Array.from({length:41},()=>Array(41).fill('0'));
+                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,328,328]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<328&&y>=0&&y<328);cells[y/8][x/8]='1';}};
+                const elements={inviteUrl:{value:'',select(){}},showInviteQr:{disabled:true},inviteQr:{hidden:true,getContext:()=>context},inviteStatus:{textContent:''},copyInvite:{}};
+                const copied=[];
+                new Function('document','location','navigator',source)({getElementById:id=>elements[id]},{origin:host},{clipboard:{writeText:async value=>copied.push(value)}});
+                return {cells,elements,copied};
+              };
+              const q=make(origin);assert.equal(q.elements.inviteUrl.value,expected);assert.equal(q.elements.showInviteQr.disabled,false);q.elements.showInviteQr.onclick();assert.equal(q.elements.inviteQr.hidden,false);
+              const matrix=q.cells.map(row=>row.join('')).join(' ');
+              assert.equal(createHash('sha256').update(matrix).digest('hex'),'162aa1a150c27d30360ffd2735079f01a7525dd055a87043b76224b6ac01c8e9');
+              await q.elements.copyInvite.onclick();assert.deepEqual(q.copied,[expected]);
+              const other=make('https://fixture.invalid');assert.equal(other.elements.showInviteQr.disabled,true);assert.equal(other.elements.inviteQr.hidden,true);
+              console.log('AXIS_INVITE_QR_FIXTURE passed');
+            }
             for(const id of ['userSearch','userFilter','userCounts','userSearchResult','clearUserSearch'])assert.ok(html.includes('id="'+id+'"'));
             const js=html.slice(html.indexOf('<script>')+8,html.indexOf('</script>'));
             const searchSource=js.slice(js.indexOf('function userState('),js.indexOf('function controls('));
@@ -485,7 +504,7 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
-          import {generateKeyPairSync,sign} from 'node:crypto';
+          import {generateKeyPairSync,sign,createHash} from 'node:crypto';
           import {pathToFileURL} from 'node:url';
           const file='.axis-access-test-'+process.pid+'.mjs';
           fs.copyFileSync('worker.js',file);
@@ -552,6 +571,25 @@ jobs:
             assert.equal((await call('/api/version',trial)).status,403);
             const admin=await call('/admin/access',owner);assert.equal(admin.status,200);
             const html=await admin.text();assert.match(html,/showInviteQr/);
+            // Verify the actual browser drawing matches the independently decoded QR matrix.
+            {
+              const source=html.slice(html.indexOf("const inviteUrl=document.getElementById('inviteUrl')"),html.indexOf('add.onclick='));
+              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected=origin+'/';
+              const make=host=>{
+                const cells=Array.from({length:41},()=>Array(41).fill('0'));
+                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,328,328]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<328&&y>=0&&y<328);cells[y/8][x/8]='1';}};
+                const elements={inviteUrl:{value:'',select(){}},showInviteQr:{disabled:true},inviteQr:{hidden:true,getContext:()=>context},inviteStatus:{textContent:''},copyInvite:{}};
+                const copied=[];
+                new Function('document','location','navigator',source)({getElementById:id=>elements[id]},{origin:host},{clipboard:{writeText:async value=>copied.push(value)}});
+                return {cells,elements,copied};
+              };
+              const q=make(origin);assert.equal(q.elements.inviteUrl.value,expected);assert.equal(q.elements.showInviteQr.disabled,false);q.elements.showInviteQr.onclick();assert.equal(q.elements.inviteQr.hidden,false);
+              const matrix=q.cells.map(row=>row.join('')).join(' ');
+              assert.equal(createHash('sha256').update(matrix).digest('hex'),'162aa1a150c27d30360ffd2735079f01a7525dd055a87043b76224b6ac01c8e9');
+              await q.elements.copyInvite.onclick();assert.deepEqual(q.copied,[expected]);
+              const other=make('https://fixture.invalid');assert.equal(other.elements.showInviteQr.disabled,true);assert.equal(other.elements.inviteQr.hidden,true);
+              console.log('AXIS_INVITE_QR_FIXTURE passed');
+            }
             for(const id of ['userSearch','userFilter','userCounts','userSearchResult','clearUserSearch'])assert.ok(html.includes('id="'+id+'"'));
             const js=html.slice(html.indexOf('<script>')+8,html.indexOf('</script>'));
             const searchSource=js.slice(js.indexOf('function userState('),js.indexOf('function controls('));
@@ -774,7 +812,7 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
-          import {generateKeyPairSync,sign} from 'node:crypto';
+          import {generateKeyPairSync,sign,createHash} from 'node:crypto';
           import {pathToFileURL} from 'node:url';
           const file='.axis-access-test-'+process.pid+'.mjs';
           fs.copyFileSync('worker.js',file);
@@ -841,6 +879,25 @@ jobs:
             assert.equal((await call('/api/version',trial)).status,403);
             const admin=await call('/admin/access',owner);assert.equal(admin.status,200);
             const html=await admin.text();assert.match(html,/showInviteQr/);
+            // Verify the actual browser drawing matches the independently decoded QR matrix.
+            {
+              const source=html.slice(html.indexOf("const inviteUrl=document.getElementById('inviteUrl')"),html.indexOf('add.onclick='));
+              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected=origin+'/';
+              const make=host=>{
+                const cells=Array.from({length:41},()=>Array(41).fill('0'));
+                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,328,328]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<328&&y>=0&&y<328);cells[y/8][x/8]='1';}};
+                const elements={inviteUrl:{value:'',select(){}},showInviteQr:{disabled:true},inviteQr:{hidden:true,getContext:()=>context},inviteStatus:{textContent:''},copyInvite:{}};
+                const copied=[];
+                new Function('document','location','navigator',source)({getElementById:id=>elements[id]},{origin:host},{clipboard:{writeText:async value=>copied.push(value)}});
+                return {cells,elements,copied};
+              };
+              const q=make(origin);assert.equal(q.elements.inviteUrl.value,expected);assert.equal(q.elements.showInviteQr.disabled,false);q.elements.showInviteQr.onclick();assert.equal(q.elements.inviteQr.hidden,false);
+              const matrix=q.cells.map(row=>row.join('')).join(' ');
+              assert.equal(createHash('sha256').update(matrix).digest('hex'),'162aa1a150c27d30360ffd2735079f01a7525dd055a87043b76224b6ac01c8e9');
+              await q.elements.copyInvite.onclick();assert.deepEqual(q.copied,[expected]);
+              const other=make('https://fixture.invalid');assert.equal(other.elements.showInviteQr.disabled,true);assert.equal(other.elements.inviteQr.hidden,true);
+              console.log('AXIS_INVITE_QR_FIXTURE passed');
+            }
             for(const id of ['userSearch','userFilter','userCounts','userSearchResult','clearUserSearch'])assert.ok(html.includes('id="'+id+'"'));
             const js=html.slice(html.indexOf('<script>')+8,html.indexOf('</script>'));
             const searchSource=js.slice(js.indexOf('function userState('),js.indexOf('function controls('));
@@ -1749,7 +1806,7 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
-          import {generateKeyPairSync,sign} from 'node:crypto';
+          import {generateKeyPairSync,sign,createHash} from 'node:crypto';
           import {pathToFileURL} from 'node:url';
           const file='.axis-access-test-'+process.pid+'.mjs';
           fs.copyFileSync('worker.js',file);
@@ -1816,6 +1873,25 @@ jobs:
             assert.equal((await call('/api/version',trial)).status,403);
             const admin=await call('/admin/access',owner);assert.equal(admin.status,200);
             const html=await admin.text();assert.match(html,/showInviteQr/);
+            // Verify the actual browser drawing matches the independently decoded QR matrix.
+            {
+              const source=html.slice(html.indexOf("const inviteUrl=document.getElementById('inviteUrl')"),html.indexOf('add.onclick='));
+              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected=origin+'/';
+              const make=host=>{
+                const cells=Array.from({length:41},()=>Array(41).fill('0'));
+                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,328,328]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<328&&y>=0&&y<328);cells[y/8][x/8]='1';}};
+                const elements={inviteUrl:{value:'',select(){}},showInviteQr:{disabled:true},inviteQr:{hidden:true,getContext:()=>context},inviteStatus:{textContent:''},copyInvite:{}};
+                const copied=[];
+                new Function('document','location','navigator',source)({getElementById:id=>elements[id]},{origin:host},{clipboard:{writeText:async value=>copied.push(value)}});
+                return {cells,elements,copied};
+              };
+              const q=make(origin);assert.equal(q.elements.inviteUrl.value,expected);assert.equal(q.elements.showInviteQr.disabled,false);q.elements.showInviteQr.onclick();assert.equal(q.elements.inviteQr.hidden,false);
+              const matrix=q.cells.map(row=>row.join('')).join(' ');
+              assert.equal(createHash('sha256').update(matrix).digest('hex'),'162aa1a150c27d30360ffd2735079f01a7525dd055a87043b76224b6ac01c8e9');
+              await q.elements.copyInvite.onclick();assert.deepEqual(q.copied,[expected]);
+              const other=make('https://fixture.invalid');assert.equal(other.elements.showInviteQr.disabled,true);assert.equal(other.elements.inviteQr.hidden,true);
+              console.log('AXIS_INVITE_QR_FIXTURE passed');
+            }
             for(const id of ['userSearch','userFilter','userCounts','userSearchResult','clearUserSearch'])assert.ok(html.includes('id="'+id+'"'));
             const js=html.slice(html.indexOf('<script>')+8,html.indexOf('</script>'));
             const searchSource=js.slice(js.indexOf('function userState('),js.indexOf('function controls('));
