@@ -1583,6 +1583,8 @@ jobs:
           console.log('G_SAVED_TOTAL '+JSON.stringify({dates,totals,venues,includesIncompleteToday:true}));
           NODE
       - run: node scripts/yellow-multiday-audit.mjs $AUDIT_DATES
+      - name: Historical venue performance (30 calendar days, read-only)
+        run: node scripts/venue-history-audit.mjs
       - name: Morning rank versus actual finish audit
         run: node scripts/morning-rank-audit.mjs $AUDIT_DATES
       - name: Morning boat and finishing position audit
