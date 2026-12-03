@@ -44,7 +44,7 @@ jobs:
           for(const endpoint of ['/api/version','/api/official/active-venues','/api/morning/snapshot']){
             assert.ok(code.includes(endpoint),'Missing endpoint: '+endpoint);
           }
-          assert.ok(code.includes("app:'Boat Score 2 preview'"),'Preview identity missing');
+          assert.ok(code.includes("app:'AXIS 6 preview'"),'Preview identity missing');
           assert.ok(code.includes('MORNING_KV'),'Morning storage binding missing');
           assert.ok(code.includes('raceDataController.abort()'),'Race-change cancellation missing');
           assert.ok(code.includes('AbortSignal.timeout(15000)'),'Verified race list timeout missing');
