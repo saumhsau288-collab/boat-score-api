@@ -956,16 +956,22 @@ async function axisReadDirectory(env){
  if(!Number.isSafeInteger(data.revision)||data.revision<0||!Array.isArray(data.entries)||!Array.isArray(data.audit)||!data.entries.every(x=>typeof x.email==='string'&&['allowed','blocked','trial'].includes(x.status))||new Set(data.entries.map(x=>x.email)).size!==data.entries.length)throw Error('Invalid directory');
  return data;
 }
+// Log only fixed diagnostic codes; never include JWTs, claims, headers or identity values.
+function axisAuthReject(code){console.warn('AXIS_AUTH_REJECT',code);return {status:401};}
 async function axisAccessVerify(request,env){
  const issuer=env.AXIS_ACCESS_ISSUER,audience=env.AXIS_ACCESS_AUD;
  if(typeof issuer!=='string'||!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer)||typeof audience!=='string'||!audience.trim())return {status:503};
  const token=request.headers.get('Cf-Access-Jwt-Assertion');
- if(!token||token.length>16384)return {status:401};
+ if(!token||token.length>16384)return axisAuthReject('token_missing_or_oversize');
  try{
-  const parts=token.split('.');if(parts.length!==3)return {status:401};
+  const parts=token.split('.');if(parts.length!==3)return axisAuthReject('token_structure');
   const decode=p=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(axisAccessDecode(p)));
   const head=decode(parts[0]),claims=decode(parts[1]),now=Math.floor(Date.now()/1000);
-  if(head.alg!=='RS256'||typeof head.kid!=='string'||!head.kid||head.crit!==undefined||claims.iss!==issuer||!Array.isArray(claims.aud)||!claims.aud.includes(audience)||!Number.isFinite(claims.exp)||claims.exp<=now||!Number.isFinite(claims.iat)||claims.iat>now+30||(claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||claims.nbf>now)))return {status:401};
+  if(head.alg!=='RS256'||typeof head.kid!=='string'||!head.kid||head.crit!==undefined)return axisAuthReject('token_header');
+  if(claims.iss!==issuer)return axisAuthReject('issuer_mismatch');
+  if(!Array.isArray(claims.aud)||!claims.aud.includes(audience))return axisAuthReject('audience_mismatch');
+  if(!Number.isFinite(claims.exp)||claims.exp<=now)return axisAuthReject('expiration_invalid');
+  if(!Number.isFinite(claims.iat)||claims.iat>now+30||(claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||claims.nbf>now)))return axisAuthReject('issued_or_not_before_invalid');
   let cached=axisAccessKeys.get(issuer);
   if(!cached||cached.until<=Date.now()){
    const res=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'error',signal:AbortSignal.timeout(5000)});
@@ -974,10 +980,10 @@ async function axisAccessVerify(request,env){
    cached={keys:data.keys,until:Date.now()+300000};axisAccessKeys.set(issuer,cached);
   }
   const jwk=cached.keys.find(k=>k.kid===head.kid&&k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig'));
-  if(!jwk)return {status:401};
+  if(!jwk)return axisAuthReject('signing_key_not_found');
   const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
   const ok=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,axisAccessDecode(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1]));
-  if(!ok)return {status:401};
+  if(!ok)return axisAuthReject('signature_invalid');
   // Machine identities are independent of human administrators.
   if(typeof claims.common_name==='string'&&claims.sub===''&&!claims.email){
    const allowed=typeof env.AXIS_SERVICE_CLIENT_ID==='string'&&env.AXIS_SERVICE_CLIENT_ID.length>0&&claims.common_name===env.AXIS_SERVICE_CLIENT_ID;
@@ -1000,7 +1006,7 @@ async function axisAccessVerify(request,env){
    try{const cookie=(request.headers.get('Cookie')||'').match(/(?:^|;\s*)__Host-axis-browser=([a-f0-9-]{36})(?:;|$)/i);if(!cookie)return {status:428,deviceSetup:true};const device=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(cookie[1].toLowerCase()))),b=>b.toString(16).padStart(2,'0')).join('');const r=await axisDirectoryStub(env).fetch('https://axis-directory.internal/trial',{method:'POST',body:JSON.stringify({email,device})});if(r.status===403){const d=await r.json();return {status:403,reason:d.error==='Trial expired'?'trial_expired':d.error==='Administrator review required'?'review_required':'denied'};}if(!r.ok)return {status:503};const d=await r.json();if(!Number.isSafeInteger(d.expiresAt)||d.expiresAt<=Date.now())return {status:403,reason:'trial_expired'};return {status:200,role:'member',email,expiresAt:d.expiresAt};}catch{return {status:503};}
   }
   return entry?.status==='allowed'||users.has(email)?{status:200,role:'member',email}:{status:403};
- }catch{return {status:401};}
+ }catch{return axisAuthReject('verification_exception');}
 }
 
 const workerHandler = {
