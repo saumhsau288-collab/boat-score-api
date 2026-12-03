@@ -9100,9 +9100,9 @@
       "date": "20261125",
       "venue": 5,
       "race": 8,
-      "attempts": 1,
-      "lastAttemptAt": "2026-11-25T11:54:59.178Z",
-      "reason": "result_rows_incomplete_or_nonstandard",
+      "attempts": 2,
+      "lastAttemptAt": "2026-12-03T14:34:54.768Z",
+      "reason": "official_nonfinish_excluded",
       "evidence": {
         "classification": "explicit_nonstandard_rank",
         "rows": [
@@ -9144,9 +9144,9 @@
       "date": "20261125",
       "venue": 8,
       "race": 5,
-      "attempts": 1,
-      "lastAttemptAt": "2026-11-25T11:54:59.273Z",
-      "reason": "result_rows_incomplete_or_nonstandard",
+      "attempts": 2,
+      "lastAttemptAt": "2026-12-03T14:34:52.750Z",
+      "reason": "official_nonfinish_excluded",
       "evidence": {
         "classification": "explicit_nonstandard_rank",
         "rows": [
@@ -9192,9 +9192,9 @@
       "date": "20261125",
       "venue": 5,
       "race": 12,
-      "attempts": 1,
-      "lastAttemptAt": "2026-11-25T11:55:02.314Z",
-      "reason": "result_rows_incomplete_or_nonstandard",
+      "attempts": 2,
+      "lastAttemptAt": "2026-12-03T14:34:54.789Z",
+      "reason": "official_nonfinish_excluded",
       "evidence": {
         "classification": "explicit_nonstandard_rank",
         "rows": [
@@ -9236,9 +9236,9 @@
       "date": "20261125",
       "venue": 17,
       "race": 1,
-      "attempts": 1,
-      "lastAttemptAt": "2026-11-25T11:55:19.280Z",
-      "reason": "result_rows_incomplete_or_nonstandard",
+      "attempts": 2,
+      "lastAttemptAt": "2026-12-03T14:34:52.774Z",
+      "reason": "official_nonfinish_excluded",
       "evidence": {
         "classification": "explicit_nonstandard_rank",
         "rows": [
@@ -9280,9 +9280,9 @@
       "date": "20261125",
       "venue": 17,
       "race": 8,
-      "attempts": 1,
-      "lastAttemptAt": "2026-11-25T11:55:20.237Z",
-      "reason": "result_rows_incomplete_or_nonstandard",
+      "attempts": 2,
+      "lastAttemptAt": "2026-12-03T14:35:02.373Z",
+      "reason": "official_nonfinish_excluded",
       "evidence": {
         "classification": "explicit_nonstandard_rank",
         "rows": [
@@ -9324,9 +9324,9 @@
       "date": "20261125",
       "venue": 20,
       "race": 9,
-      "attempts": 1,
-      "lastAttemptAt": "2026-11-25T11:55:27.407Z",
-      "reason": "result_rows_incomplete_or_nonstandard",
+      "attempts": 2,
+      "lastAttemptAt": "2026-12-03T14:35:01.379Z",
+      "reason": "official_nonfinish_excluded",
       "evidence": {
         "classification": "explicit_nonstandard_rank",
         "rows": [
@@ -9368,8 +9368,8 @@
       "date": "20261125",
       "venue": 20,
       "race": 12,
-      "attempts": 1,
-      "lastAttemptAt": "2026-11-25T11:55:34.011Z",
+      "attempts": 2,
+      "lastAttemptAt": "2026-12-03T14:35:05.457Z",
       "reason": "result_rows_incomplete_or_nonstandard",
       "evidence": {
         "classification": "explicit_nonstandard_rank",
