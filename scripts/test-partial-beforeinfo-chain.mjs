@@ -221,7 +221,7 @@ try {
     const first=await call({boats,styles,expectedRevision:null});check(first,boats,styles,2,5);assert.equal(beforeRequests,3,'Fetch still allowed within window');
     const g=first.body.yellowResearchG;
     if(date>='20261202'){
-      assert.equal(g.version,'fixed_20261202_gap5_10_4_v1');
+      assert.equal(g.version,date>='20261204'?'fixed_20261204_boat1_15_adj5_v2':'fixed_20261202_gap5_10_4_v1');
       assert.equal(g.main.length,10);assert.equal(g.upset.length,4);
       assert.equal(new Set([...g.main,...g.upset].map(x=>x.join('-'))).size,14);
       assert.equal(g.hit,null);
