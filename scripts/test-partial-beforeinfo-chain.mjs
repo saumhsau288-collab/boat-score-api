@@ -47,6 +47,26 @@ assert.equal(changed.exhibition.data.rows.filter(x=>x.exhibitionTime!==null).len
 console.log('SCHEDULED_PARTIAL_EXHIBITION_MERGE passed');
 
 {
+ const classify=new Function(extract('classifyAutomaticYellowSave','// Research-only time-stamped pre-deadline observations')+';return classifyAutomaticYellowSave;')();
+ const date='20261203',venue=1,race=1;
+ const stamp='2026-12-03T02:00:00Z',deadline='2026-12-03T02:10:00Z';
+ const snapshot=mode=>({date,venue,race,mode,savedAt:stamp,morningCapturedAt:'2026-12-03T00:00:00Z',deadlineAt:deadline,picks:{main:Array(10).fill([1,2,3]),upset:Array(4).fill([4,5,6])},beforeComplete:true,recent:true,recentCount:6});
+ const data={date,venue,race,yellowSaveStatuses:['saved','saved'],yellowSnapshots:[snapshot(0),snapshot(1)]};
+ const check=(expected,ok,d)=>assert.equal(classify(ok,d,date,venue,race),expected);
+ check('complete',true,data);
+ check('saved_partial',true,{...data,yellowSnapshots:[snapshot(0),{...snapshot(1),recentCount:5}]});
+ check('failed',false,data);
+ check('failed',true,{...data,yellowSaveStatuses:['save_failed','saved']});
+ check('incomplete',true,{...data,yellowSaveStatuses:['saved','not_saved']});
+ check('failed',true,{...data,race:2});
+ check('failed',true,{...data,yellowSnapshots:[snapshot(0),null]});
+ check('failed',true,{...data,yellowSnapshots:[snapshot(0),{...snapshot(1),savedAt:deadline}]});
+ check('failed',true,{...data,yellowSaveStatuses:['unknown','saved']});
+ console.log('AUTOMATIC_YELLOW_SAVE_OUTCOME passed');
+}
+
+
+{
  const funcs=new Function(extract('beforeArchiveFingerprint','// Research-only time-stamped pre-deadline observations')+';return {beforeArchiveFingerprint,persistBeforeArchiveIfChanged};')();
  const {beforeArchiveFingerprint:fingerprint,persistBeforeArchiveIfChanged:persist}=funcs;
  const state={date:'20261203',version:1,records:{},attempts:{},updatedAt:'2026-12-03T00:00:00Z',lastScan:{at:'2026-12-03T00:00:00Z',eligibleCount:0}};
