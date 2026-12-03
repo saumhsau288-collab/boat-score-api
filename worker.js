@@ -2741,8 +2741,19 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  const linked=picks.kadoCandidates?.length?picks.kadoCandidates:picks.kadoCandidate?[picks.kadoCandidate]:[];
  if(linked.length)el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇連動候補：'+linked.map(x=>x.join('-')).join('、')));
  else if(picks.kadoBoat&&picks.kadoFollower)el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇連動：評価条件を満たさず追加なし'));
- if(snapshot.comparisonB?.version==='boat_penalty8_v1'&&snapshot.comparisonB.main?.length===10&&snapshot.comparisonB.upset?.length===4){const b=snapshot.comparisonB;el.appendChild(document.createTextNode(String.fromCharCode(10)+'【B方式・艇番別1着補正／検証用】'+String.fromCharCode(10)+'本命10点'+String.fromCharCode(10)+b.main.map(x=>x.join('-')).join(String.fromCharCode(10))+String.fromCharCode(10)+'穴4点'+String.fromCharCode(10)+b.upset.map(x=>x.join('-')).join(String.fromCharCode(10))));}
- if(snapshot.comparisonF?.version==='boat_penalty8_rank4_gap3_boost2_v1'&&snapshot.comparisonF.main?.length===10&&snapshot.comparisonF.upset?.length===4){const f=snapshot.comparisonF;el.appendChild(document.createTextNode(String.fromCharCode(10)+'【F方式・B＋4位艇3着補正／検証用】'+String.fromCharCode(10)+'本命10点'+String.fromCharCode(10)+f.main.map(x=>x.join('-')).join(String.fromCharCode(10))+String.fromCharCode(10)+'穴4点'+String.fromCharCode(10)+f.upset.map(x=>x.join('-')).join(String.fromCharCode(10))));}
+ const variants=document.createElement('details');
+ const variantsTitle=document.createElement('summary');
+ variantsTitle.textContent='同系統のB・F補正（研究用詳細）';
+ variants.appendChild(variantsTitle);
+ for(const [p,version,label] of [[snapshot.comparisonB,'boat_penalty8_v1','B方式・艇番別1着補正'],[snapshot.comparisonF,'boat_penalty8_rank4_gap3_boost2_v1','F方式・B＋4位艇3着補正']]){
+  if(p?.version!==version||p.main?.length!==10||p.upset?.length!==4)continue;
+  const detail=document.createElement('pre');
+  detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0';
+  const nl=String.fromCharCode(10);
+  detail.textContent='【'+label+'】'+nl+'本命10点'+nl+p.main.map(x=>x.join('-')).join(nl)+nl+'穴4点'+nl+p.upset.map(x=>x.join('-')).join(nl);
+  variants.appendChild(detail);
+ }
+ if(variants.children.length>1)el.appendChild(variants);
  const historical=document.createElement('div');
  const historicalButton=document.createElement('button');
  historicalButton.type='button';
