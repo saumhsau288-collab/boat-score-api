@@ -46,7 +46,7 @@ on:
         default: false
 
       yellow_audit_only:
-        description: 'Read-only yellow audit Nov 29 to Dec 1; skip deployment'
+        description: 'Read-only yellow audit including today; skip deployment'
         type: boolean
         required: false
         default: false
@@ -1527,6 +1527,12 @@ jobs:
                 missing.push({venue:row.venue,race:row.race,deadlineAt:row.deadlineAt,ageMinutes,attempts,reason,excludedBoats:excluded?ex.boats:[],lastFailure:archive?.failures?.[id]||null});
               }
               console.log('G_RESULT_GAP_AUDIT '+JSON.stringify({date,verified,missing,counts,archiveUpdatedAt:archive?.updatedAt??null,lastScan:archive?.lastScan??null,schedulerResult:health?.modes?.result??null,note:'Read-only result archive audit against eligible closed morning races; absence is not a loss or confirmed cancellation.'}));
+              const fields=['stored','valid','invalid','matched','unmatched','mainHits','upsetHits','eitherHits','misses','invalidPicks','mainRate','upsetRate','eitherRate'];
+              if(!Array.isArray(d.modes)||d.modes.length!==2||!d.modes.every((q,i)=>q.mode===i))throw Error('Yellow mode identity mismatch');
+              const modes=d.modes.map(q=>({mode:q.mode,...Object.fromEntries(fields.map(k=>[k,q[k]??null])),conditions:Object.fromEntries(Object.entries(q.conditions||{}).map(([k,v])=>[k,Object.fromEntries(fields.map(f=>[f,v[f]??null]))]))}));
+              const coverage=g.coverage?.closed??null;
+              console.log('AXIS_TODAY_YELLOW_AUDIT '+JSON.stringify({date,asOf:new Date().toISOString(),morningEligible:eligible.size,morningClosed:[...eligible.values()].filter(x=>x.closed).length,officialVerified:verified,officialGapCounts:counts,modes,closedPairCoverage:coverage,schedulerBefore:health?.modes?.before??null,note:'Read-only KV snapshot; daily summary cache can lag 15 minutes, missing G pair is not proof of missing yellow pair, current day provisional.'}));
+
             }
             console.log('G_SAVED_DAILY '+JSON.stringify({date,today:date===today,morningAvailable:!!m,morningEligible:eligible.size,morningClosed:[...eligible.values()].filter(x=>x.closed).length,morningByVenue:byVenue,officialResults:d.officialResults,researchG:g,note:'G saved valid=matched+unmatched; paired snapshot coverage is not a race-ID join with morning list. KV mirror may lag durable storage. Today is incomplete.'}));
           }
