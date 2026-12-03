@@ -14,6 +14,49 @@ export function summarize(days) {
  }
  return totals.map(t=>({...t,...Object.fromEntries(['main','upset','either'].map(k=>[k+'Rate',t.matched?100*t[k+'Hits']/t.matched:null]))}));
 }
+// Fixed chronological replay of the proposed boat-1 midpoint correction.
+async function auditGOneMidpoint(){
+ const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');
+ const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
+ const extract=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+a.length);if(i<0||j<=i)throw Error('G source missing');return src.slice(i,j);};
+ const validSource=extract('function yellowScoresValid(','function yellowStartValid(');
+ const original=extract('function rankFrozenResearchG(','// G+ v1:');
+ const rank=runInNewContext(validSource+original+'\nrankFrozenResearchG');
+ // For the position-specific variant only the second-place rank is recalculated.
+ const secondSource=original.replace('function rankFrozenResearchG(rows){','function rankFrozenResearchG(rows,delta=0){').replace(' const counts=',' const second=rows.map(x=>({...x,score:x.score+(x.boat===1?delta:0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat);\n const counts=').replace('weights[ranked.findIndex(x=>x.boat===boat)]','weights[(j===1?second:ranked).findIndex(x=>x.boat===boat)]');
+ if(secondSource===original||!secondSource.includes('j===1?second:ranked'))throw Error('G second rank injection failed');
+ const secondRank=runInNewContext(validSource+secondSource+'\nrankFrozenResearchG');
+ const trainDates=['20261129','20261130','20261201'],testDates=['20261202','20261203'];
+ const rows=[],coverage=[];
+ const get=async(path,date)=>{const r=await fetch(base+'/api/research/'+path+'?date='+date,{redirect:'error',signal:AbortSignal.timeout(60000)});if(!r.ok)throw Error(path+' '+date+' HTTP '+r.status);const d=await r.json();if(d.date!==date)throw Error('Date mismatch');return d;};
+ const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+ for(const date of [...trainDates,...testDates]){
+  const [m,a]=await Promise.all([get('morning-records',date),get('result-archive',date)]);
+  const seen=new Set();let n=0;
+  for(const x of m.records||[]){
+   const id=x.venue+':'+x.race,y=a.records?.[id],s=x.rankedScores;
+   if(seen.has(id)||x.date!==date||!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12||a.exclusions?.[id]||y?.verified!==true||y.date!==date||y.venue!==x.venue||y.race!==x.race||!six(y.finishOrder)||!Array.isArray(s)||!six(s.map(z=>z.boat))||!s.every(z=>Number.isFinite(z.score))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)))continue;
+   const scores=new Map(s.map(z=>[z.boat,z.score])),[first,second]=y.finishOrder;
+   rows.push({date,venue:x.venue,race:x.race,s,actual:y.finishOrder.slice(0,3),delta:(scores.get(first)+scores.get(second))/2-scores.get(1)});seen.add(id);n++;
+  }coverage.push({date,matched:n});
+ }
+ const tr=rows.filter(x=>trainDates.includes(x.date)),te=rows.filter(x=>testDates.includes(x.date));
+ if(!tr.length||!te.length||coverage.some(x=>!x.matched))throw Error('Incomplete midpoint cohort');
+ const mean=xs=>xs.length?xs.reduce((a,x)=>a+x.delta,0)/xs.length:null;
+ const secondTrain=tr.filter(x=>x.actual[1]===1),allDelta=mean(tr),secondDelta=mean(secondTrain);
+ if(!Number.isFinite(allDelta)||!Number.isFinite(secondDelta))throw Error('Missing training correction');
+ const adjusted=(x,k)=>x.s.map(z=>({...z,score:z.score+(z.boat===1?k:0)}));
+ const methods={G:x=>rank(x.s),allMean:x=>rank(adjusted(x,allDelta)),secondMeanAll:x=>rank(adjusted(x,secondDelta)),secondMeanSecondOnly:x=>secondRank(x.s,secondDelta),allMeanSecondOnly:x=>secondRank(x.s,allDelta)};
+ const valid=p=>p?.main?.length===10&&p?.upset?.length===4&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===14;
+ const evaluate=xs=>{
+  const out={};
+  for(const x of xs){const g=rank(x.s),actual=x.actual.join('-'),hit=p=>p.main.some(t=>t.join('-')===actual)||p.upset.some(t=>t.join('-')===actual),gh=hit(g);
+   if(JSON.stringify(g)!==JSON.stringify(secondRank(x.s,0)))throw Error('Zero correction mismatch');
+   for(const [name,fn] of Object.entries(methods)){const p=fn(x);if(!valid(p))throw Error('Invalid '+name);const q=out[name]??={n:0,main:0,upset:0,hit:0,gain:0,loss:0,oneSecondN:0,oneSecondHit:0};const ph=hit(p);q.n++;q.main+=+p.main.some(t=>t.join('-')===actual);q.upset+=+p.upset.some(t=>t.join('-')===actual);q.hit+=+ph;q.gain+=+(ph&&!gh);q.loss+=+(gh&&!ph);if(x.actual[1]===1){q.oneSecondN++;q.oneSecondHit+=+ph;}}
+  }return out;
+ };
+ console.log('G_ONE_MIDPOINT_AUDIT '+JSON.stringify({coverage,training:{n:tr.length,allDelta,secondN:secondTrain.length,secondDelta,position:[1,2,3,4,5,6].map(p=>{const a=tr.filter(x=>p===1?x.actual[0]===1:p===2?x.actual[1]===1:p===3?x.actual[2]===1:p===4?!x.actual.includes(1):false);return {position:p,n:a.length,mean:mean(a)}}).slice(0,4)},test:evaluate(te),days:Object.fromEntries(testDates.map(d=>[d,evaluate(te.filter(x=>x.date===d))])),note:'Historical morning-score replay, not original saved G or G+. Signed mean correction estimated Nov29-Dec1; Dec2-3 scored without their results as inputs. Exploratory because these holdout dates were previously examined. No application writes.'}));
+}
 async function main(){
  const dates=process.argv.slice(2);
  if(!dates.length||dates.some(d=>!/^20\d{6}$/.test(d)))throw Error('Supply dates YYYYMMDD');
@@ -55,5 +98,6 @@ async function main(){
   cohorts[cohort]=total;
  }
  console.log('AXIS_OVERLAP_MULTIDAY '+JSON.stringify({dates,cohorts,version:'equal_overlap_10_4_v4'}));
+ await auditGOneMidpoint();
 }
 if(process.argv[1]&&import.meta.url===new URL('file://'+process.argv[1]).href)main().catch(e=>{console.error(e);process.exitCode=1;});
