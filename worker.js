@@ -1482,7 +1482,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v3');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v4');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -1601,7 +1601,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     if(date>='20261202'){
      const morning=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
      gCoverage.morningAvailable=Array.isArray(morning?.records);
-     const independentBucket=()=>({eligible:0,saved:0,absent:0,invalid:0,matched:0,mainHits:0,upsetHits:0,eitherHits:0});
+     const independentBucket=()=>({eligible:0,saved:0,absent:0,invalid:0,matched:0,excluded:0,pending:0,misses:0,mainHits:0,upsetHits:0,eitherHits:0});
      const independent={open:independentBucket(),closed:independentBucket(),venues:{},note:'Independent original G records only; not merged into paired comparison.'};
      const seen=new Set(),now=Date.now();
      for(const row of Array.isArray(morning?.records)?morning.records:[]){
@@ -1620,15 +1620,17 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       const iv=independent.venues[row.venue]??={open:independentBucket(),closed:independentBucket()};
       const result=resultRecords[id],order=result?.finishOrder;
       const matched=valid&&phase==='closed'&&result?.verified===true&&result.date===date&&result.venue===row.venue&&result.race===row.race&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+      const exclusion=resultArchive?.date===date?resultArchive.exclusions?.[id]:null;
+      const excluded=valid&&phase==='closed'&&!matched&&!result&&exclusion?.date===date&&exclusion.venue===row.venue&&exclusion.race===row.race&&Array.isArray(exclusion.boats)&&exclusion.boats.length>0&&exclusion.boats.length<=5&&new Set(exclusion.boats.map(x=>x?.boat)).size===exclusion.boats.length&&exclusion.boats.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&/^(?:転|落|F|L|欠|失|妨|不|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/.test(x.status));
       for(const q of [independent[phase],iv[phase]]){
        q.eligible++;q[valid?'saved':raw===null?'absent':'invalid']++;
-       if(matched){const actual=order.slice(0,3).join('-'),main=record.prediction.main.some(x=>x.join('-')===actual),upset=record.prediction.upset.some(x=>x.join('-')===actual);q.matched++;q.mainHits+=Number(main);q.upsetHits+=Number(upset);q.eitherHits+=Number(main||upset);}
+       if(matched){const actual=order.slice(0,3).join('-'),main=record.prediction.main.some(x=>x.join('-')===actual),upset=record.prediction.upset.some(x=>x.join('-')===actual);q.matched++;q.mainHits+=Number(main);q.upsetHits+=Number(upset);q.eitherHits+=Number(main||upset);q.misses+=Number(!main&&!upset);}else if(excluded){q.excluded++;}else if(valid&&phase==='closed'){q.pending++;}
       }
      }
      researchG.independent=independent;
     }
     researchG.coverage=gCoverage;
-    const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'};
+    const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,provisional:true,exclusionPolicy:'verified six-boat finish only; archived recognized nonfinish exclusions reported separately; individual refund flags unavailable'};
     if(summaryCache){try{await summaryCache.put(summaryCacheKey,new Response(JSON.stringify(summary),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=900'}}));}catch(error){console.warn('yellow_summary_cache_write_failed',String(error));}}
     return reply(request,summary);
   }catch(error){console.error('yellow_daily_summary_failed',date,error?.name||'Error',String(error?.message||error));return reply(request,{error:'Storage read failed'},503);}
@@ -2363,7 +2365,7 @@ async function showFixedGDailySummary(){
   if(data.date!==date||data.status!=='ok'||!g?.open||!g?.closed){el.textContent=date+'：独立保存集計なし';return;}
   const o=g.open,c=g.closed,n=o.eligible+c.eligible,s=o.saved+c.saved;
   const rate=(hits,total)=>total?Number(100*hits/total).toFixed(1)+'%':'照合なし';
-  el.textContent=[date+' G方式・独立保存（黄色欄左右比較とは別）','保存 '+s+'/'+n+'件（'+rate(s,n)+'）','未保存 '+(o.absent+c.absent)+'件／無効 '+(o.invalid+c.invalid)+'件','締切済 '+c.saved+'/'+c.eligible+'件／締切前 '+o.saved+'/'+o.eligible+'件','結果照合 '+c.matched+'件','本命 '+c.mainHits+'件（'+rate(c.mainHits,c.matched)+'）','穴 '+c.upsetHits+'件（'+rate(c.upsetHits,c.matched)+'）','合計 '+c.eitherHits+'件（'+rate(c.eitherHits,c.matched)+'）','過去実績・結果未照合は分母外'].join(String.fromCharCode(10));
+  el.textContent=[date+' G方式・独立保存（黄色欄左右比較とは別）','保存 '+s+'/'+n+'件（'+rate(s,n)+'）','未保存 '+(o.absent+c.absent)+'件／無効 '+(o.invalid+c.invalid)+'件','締切済 '+c.saved+'/'+c.eligible+'件／締切前 '+o.saved+'/'+o.eligible+'件','結果照合 '+c.matched+'件','事故等除外 '+(c.excluded??'未確認')+'件／結果待ち '+(c.pending??'未確認')+'件','不的中 '+(c.misses??(c.matched-c.eitherHits))+'件','本命 '+c.mainHits+'件（'+rate(c.mainHits,c.matched)+'）','穴 '+c.upsetHits+'件（'+rate(c.upsetHits,c.matched)+'）','合計 '+c.eitherHits+'件（'+rate(c.eitherHits,c.matched)+'）','過去実績・結果未照合は分母外'].join(String.fromCharCode(10));
  }catch{if(request===fixedGDailyRequest)el.textContent='日別集計取得失敗。再取得してください。';}
 }
 function renderSavedMorningBlue(){
