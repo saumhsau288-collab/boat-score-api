@@ -89,7 +89,7 @@ jobs:
           const e=process.env;
           assert.match(e.CLOUDFLARE_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
           assert.ok(e.CLOUDFLARE_API_TOKEN&&e.CF_ACCESS_CLIENT_ID&&e.CF_ACCESS_CLIENT_SECRET);
-          const target='3783271b-bfc4-4361-9e5b-fcf2be534d1c',broken='69cce203-43c9-43b8-93d3-307ae50d473a';
+          const target='70a19a60-6a8d-4776-938e-722ab7e3e0e4',broken='0ff26b55-ed2e-40db-9f0d-34fbaf4ad4a4';
           const root='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/boat-score-2-preview';
           const api=async(path,body)=>{const r=await fetch(root+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(20000),...(body?{body:JSON.stringify(body)}:{})});const d=await r.json();assert.ok(r.ok&&d.success,'Cloudflare API HTTP '+r.status);return d.result;};
           const active=async()=>{const d=await api('/deployments');const v=d.deployments[0].versions;assert.equal(v.length,1);assert.equal(v[0].percentage,100);return v[0].version_id;};
