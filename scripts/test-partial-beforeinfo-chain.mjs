@@ -66,3 +66,83 @@ assert.equal(kado.ready,true);assert.equal(kado.kadoBoat,4);assert.equal(kado.ka
 assert.equal(new Set([...kado.main,...kado.upset].map(x=>x.join('-'))).size,14);
 for(const pos of [0,1])assert.ok(kado.main.some(x=>x[pos]===4&&x.indexOf(5)>pos));
 console.log('YELLOW_SCORE_AND_KADO_FIXTURE passed');
+
+
+import {pathToFileURL} from 'node:url';
+{
+// Import the actual Worker without changing its source or using Cloudflare.
+const temp='.yellow-manual-test-'+process.pid+'.mjs';
+fs.copyFileSync('worker.js',temp);
+const originalNow=Date.now, originalFetch=globalThis.fetch;
+try {
+  globalThis.fetch=async()=>{throw Error('Network forbidden in yellow fixture');};
+  const {default:worker,YellowRaceLock}=await import(pathToFileURL(process.cwd()+'/'+temp).href);
+  const now=Date.now(), date=new Date(now+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
+  // Fixed future deadline within the same JST day; use a synthetic clock.
+  const dayStart=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00+09:00');
+  const clock=dayStart+12*3600000, deadline=clock+600000;
+  const RealDate=globalThis.Date;
+  globalThis.Date=class extends RealDate {constructor(...a){super(...(a.length?a:[Date.now()]));} static now(){return clock;}};
+  try {
+    const capturedAt=new Date(clock-3600000).toISOString(),deadlineAt=new Date(deadline).toISOString();
+    const rankedScores=[1,2,3,4,5,6].map(boat=>({boat,score:100-boat*5}));
+    const row={date,venue:1,race:1,ready:true,officialVerified:true,statsVerified:true,capturedAt,deadlineAt,rankedScores,predictedOrder:[1,2,3,4,5,6],averageMorning:{rankedScores},localMorning:{rankedScores},raceCard:{statsByBoat:[]}};
+    const data=new Map([['morning:'+date,JSON.stringify({records:[row]})]]);
+    const durable=new Map();
+    const storage={get:async k=>durable.get(k),put:async(k,v)=>{if(typeof k==='string')durable.set(k,v);else for(const [a,b] of Object.entries(k))durable.set(a,b);},delete:async k=>durable.delete(k)};
+    const kv={get:async k=>data.get(k)??null,put:async(k,v)=>data.set(k,v)};
+    const env={MORNING_KV:kv};
+    let lock=new YellowRaceLock({storage},env);
+    env.YELLOW_RACE_LOCK={idFromName:k=>k,get:()=>lock};
+    const origin='https://fixture.invalid',url=origin+'/api/morning/race-predictions?date='+date+'&venue=1&race=1';
+    const call=async(input)=>{const r=await worker.fetch(new Request(url,input===undefined?{}:{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(input)}),env);return {status:r.status,body:await r.json()};};
+    const check=(r,boats,styles,kado,follower)=>{assert.equal(r.status,200);assert.deepEqual(r.body.yellowSaveStatuses,['saved','saved']);for(const p of r.body.yellowSnapshots){assert.equal(p.picks.main.length,10);assert.equal(p.picks.upset.length,4);assert.equal(new Set([...p.picks.main,...p.picks.upset].map(x=>x.join('-'))).size,14);assert.deepEqual(p.startInfo.boats,boats);assert.deepEqual(p.startInfo.styles,styles);assert.equal(p.picks.kadoBoat,kado);assert.equal(p.picks.kadoFollower,follower);assert.equal(p.manualRevision,r.body.manualEntry.revision);}};
+    const boats=[1,3,2,5,4,6],styles=['S','S','D','D','D','D'];
+    const first=await call({boats,styles,expectedRevision:null});check(first,boats,styles,2,5);
+    const g=first.body.yellowResearchG;
+    if(date>='20261202'){
+      assert.equal(g.version,'fixed_20261202_gap5_10_4_v1');
+      assert.equal(g.main.length,10);assert.equal(g.upset.length,4);
+      assert.equal(new Set([...g.main,...g.upset].map(x=>x.join('-'))).size,14);
+      assert.equal(g.hit,null);
+    }
+    const nextBoats=[1,2,3,4,6,5],nextStyles=['S','S','S','D','D','D'];
+    const second=await call({boats:nextBoats,styles:nextStyles,expectedRevision:first.body.manualEntry.revision});check(second,nextBoats,nextStyles,4,6);
+    assert.notEqual(first.body.manualEntry.revision,second.body.manualEntry.revision);
+    // Partial styles must remain provisional, and contradictory S/D must not save.
+    const bad=await call({boats:nextBoats,styles:['S','D','S',null,null,null],expectedRevision:second.body.manualEntry.revision});
+    assert.equal(bad.status,400);
+    const cross=await worker.fetch(new Request(url,{method:'POST',headers:{Origin:'https://other.invalid','Content-Type':'application/json'},body:JSON.stringify({boats,styles,expectedRevision:second.body.manualEntry.revision})}),env);
+    assert.equal(cross.status,403);
+    const partialStyles=[null,null,null,null,null,null];
+    const partial=await call({boats:nextBoats,styles:partialStyles,expectedRevision:second.body.manualEntry.revision});
+    check(partial,nextBoats,partialStyles,4,6);
+    assert.ok(partial.body.yellowSnapshots.every(p=>p.picks.kadoStatus==='provisional_course4'&&p.startInfo.styleComplete===false));
+    const final=await call({boats:nextBoats,styles:nextStyles,expectedRevision:partial.body.manualEntry.revision});
+    check(final,nextBoats,nextStyles,4,6);
+    const pairKey='yellow-final:v2:'+date+':1:1:pair',saved=data.get(pairKey);
+    assert.equal(saved,durable.get('pair'));
+    assert.equal((await call({boats,styles,expectedRevision:first.body.manualEntry.revision})).status,409);
+    assert.equal((await call({boats:[1,1,2,3,4,5],styles,expectedRevision:final.body.manualEntry.revision})).status,400);
+    lock=new YellowRaceLock({storage},env);
+    const restored=await call();check(restored,nextBoats,nextStyles,4,6);
+    assert.equal(restored.body.manualEntry.revision,final.body.manualEntry.revision);
+    globalThis.Date=class extends RealDate {constructor(...a){super(...(a.length?a:[Date.now()]));} static now(){return deadline+1;}};
+    assert.equal((await call({boats,styles,expectedRevision:final.body.manualEntry.revision})).status,409);
+    if(date>='20261202'){
+      const g=restored.body.yellowResearchG;
+      data.set('result-archive:v1:'+date,JSON.stringify({records:{'1:1':{date,venue:1,race:1,verified:true,finishOrder:[...g.main[0],...[1,2,3,4,5,6].filter(b=>!g.main[0].includes(b))]}}}));
+    }
+    const closed=await call();check(closed,nextBoats,nextStyles,4,6);
+    assert.equal(data.get(pairKey),saved);
+    if(date>='20261202'){
+      assert.deepEqual(closed.body.yellowResearchG.main,first.body.yellowResearchG.main);
+      assert.deepEqual(closed.body.yellowResearchG.upset,first.body.yellowResearchG.upset);
+      assert.deepEqual(closed.body.yellowResearchG.hit,{main:true,upset:false});
+      assert.deepEqual(JSON.parse(saved).snapshots[0].researchG.main,first.body.yellowResearchG.main);
+      console.log('FROZEN_G_LIFECYCLE passed: saved separately, unaffected by manual formation, deadline lock and result match');
+    }
+    console.log('YELLOW_MANUAL_LIFECYCLE passed: formation, both 10+4, revision conflict, invalid input, restore, deadline lock (in-memory only)');
+  } finally {globalThis.Date=RealDate;}
+} finally {globalThis.fetch=originalFetch;Date.now=originalNow;fs.unlinkSync(temp);}
+}
