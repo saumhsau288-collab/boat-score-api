@@ -1011,6 +1011,38 @@ async function archiveIndependentResearchG(env,date,records){
  const summary={};for(const status of outcomes)summary[status]=(summary[status]||0)+1;
  console.log('G_INDEPENDENT_ARCHIVE',JSON.stringify({date,summary}));
 }
+// Equal-vote ensemble: deterministic, no outcome-dependent selection or retrospective weights.
+function rankOverlapEnsemble(methods){
+ if(!Array.isArray(methods)||methods.length<2||!methods.every(p=>p?.main?.length===10&&p?.upset?.length===4&&[...p.main,...p.upset].every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===14))return null;
+ const votes=new Map();
+ for(const p of methods)for(const kind of ['main','upset'])p[kind].forEach((t,i)=>{
+  const key=t.join('-'),v=votes.get(key)||{key,boats:t.slice(),main:0,upset:0,rank:0};
+  v[kind]++;v.rank+=(kind==='main'?14:4)-i;votes.set(key,v);
+ });
+ const sorted=[...votes.values()].sort((a,b)=>(b.main+b.upset)-(a.main+a.upset)||b.main-a.main||b.rank-a.rank||a.key.localeCompare(b.key));
+ const main=sorted.filter(x=>x.main>0).slice(0,10),used=new Set(main.map(x=>x.key));
+ const upset=sorted.filter(x=>!used.has(x.key)).sort((a,b)=>b.upset-a.upset||(b.main+b.upset)-(a.main+a.upset)||b.rank-a.rank||a.key.localeCompare(b.key)).slice(0,4);
+ if(main.length!==10||upset.length!==4)return null;
+ return {main:main.map(x=>x.boats),upset:upset.map(x=>x.boats),uniqueCandidates:votes.size};
+}
+function accumulateOverlapComparison(bucket,methods,actual,venue){
+ const combined=rankOverlapEnsemble(Object.values(methods));
+ if(!combined)return false;
+ const hit=p=>{const main=Number(p.main.some(t=>t.join('-')===actual)),upset=Number(p.upset.some(t=>t.join('-')===actual));return {mainHits:main,upsetHits:upset,eitherHits:Number(main||upset)};};
+ const all={...methods,ensemble:combined};
+ const venueBucket=bucket.venues[venue]??={matched:0,methods:{}};
+ for(const group of [bucket,venueBucket]){
+  group.matched++;
+  for(const [key,p] of Object.entries(all)){
+   const counts=group.methods[key]??={mainHits:0,upsetHits:0,eitherHits:0};
+   for(const [k,n] of Object.entries(hit(p)))counts[k]+=n;
+   counts.eitherRate=Math.round(counts.eitherHits*10000/group.matched)/100;
+   counts.mainRate=Math.round(counts.mainHits*10000/group.matched)/100;
+   counts.upsetRate=Math.round(counts.upsetHits*10000/group.matched)/100;
+  }
+ }
+ return true;
+}
 function summarizeFrozenGPair(pair,date,venue,race,result,now=Date.now()){
  const snapshots=pair?.snapshots,validPicks=p=>p?.main?.length===10&&p?.upset?.length===4&&[...p.main,...p.upset].every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===14;
  if(date<'20261202'||pair?.date!==date||pair.venue!==venue||pair.race!==race||!Array.isArray(snapshots)||snapshots.length!==2)return {status:'invalid'};
@@ -1603,7 +1635,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v5');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v6');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -1615,6 +1647,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   let cursor,unknownKeys=0;
   const gBucket=()=>({stored:0,missing:0,invalid:0,unmatched:0,matched:0,gMain:0,gUpset:0,gHits:0,leftHits:0,rightHits:0,gOnlyLeft:0,leftOnly:0,gOnlyRight:0,rightOnly:0});
   const researchG={version:'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{}};
+  const overlapComparison={version:'equal_overlap_10_4_v1',three:{matched:0,methods:{},venues:{}},seven:{matched:0,methods:{},venues:{}},note:'Retrospective equal-vote comparison using predeadline archived picks only; same races per cohort. No live prediction changes.'};
   const gPairStatus=new Map(),gCoverageBucket=()=>({eligible:0,saved:0,noPair:0,noG:0,invalid:0,baseMismatch:0});
   const gCoverage={morningAvailable:false,open:gCoverageBucket(),closed:gCoverageBucket(),venues:{},manualSD:{pairs:0,complete:0,partial:0,unentered:0},note:'Exact morning race ID and capturedAt join against KV pair index; KV mirror may lag durable storage. No write or backfill.'};
   try{
@@ -1645,6 +1678,14 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
             gCoverage.manualSD.pairs++;
             const count=styles.filter(Boolean).length;
             gCoverage.manualSD[count===6?'complete':count?'partial':'unentered']++;
+           }
+           if(g.status==='matched'&&resultArchive?.date===date&&!resultArchive.exclusions?.[venue+':'+race]){
+            const [left,right]=parsed.snapshots;
+            const actual=resultRecords[venue+':'+race].finishOrder.slice(0,3).join('-');
+            const base={left:left.picks,right:right.picks,G:left.researchG};
+            accumulateOverlapComparison(overlapComparison.three,base,actual,venue);
+            if([left,right].every(p=>p.comparisonB?.version==='boat_penalty8_v1'&&p.comparisonF?.version==='boat_penalty8_rank4_gap3_boost2_v1'))
+             accumulateOverlapComparison(overlapComparison.seven,{...base,leftB:left.comparisonB,rightB:right.comparisonB,leftF:left.comparisonF,rightF:right.comparisonF},actual,venue);
            }
            for(const q of [researchG,v]){
             q.stored++;q[g.status]++;
@@ -1751,7 +1792,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
      researchG.independent=independent;
     }
     researchG.coverage=gCoverage;
-    const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,provisional:true,exclusionPolicy:'verified six-boat finish only; archived recognized nonfinish exclusions reported separately; individual refund flags unavailable'};
+    const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,overlapComparison,provisional:true,exclusionPolicy:'verified six-boat finish only; archived recognized nonfinish exclusions reported separately; individual refund flags unavailable'};
     if(summaryCache){try{await summaryCache.put(summaryCacheKey,new Response(JSON.stringify(summary),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=900'}}));}catch(error){console.warn('yellow_summary_cache_write_failed',String(error));}}
     return reply(request,summary);
   }catch(error){console.error('yellow_daily_summary_failed',date,error?.name||'Error',String(error?.message||error));return reply(request,{error:'Storage read failed'},503);}
