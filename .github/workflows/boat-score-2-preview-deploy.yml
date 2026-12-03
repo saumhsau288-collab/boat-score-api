@@ -331,12 +331,22 @@ jobs:
           const v=d.result.deployments[0].versions;
           assert.equal(v.length,1);assert.equal(v[0].percentage,100);
           assert.match(v[0].version_id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
-          assert.equal(v[0].version_id,'f383eadd-1152-4062-b1ce-d05b1f223d6b','Active version differs from known authenticated recovery target');
+          assert.ok(!v[0].version_id.startsWith('1d12024c'),'Previous unauthenticated version is active; stop');
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version';
           const anon=await fetch(base,{redirect:'manual',signal:AbortSignal.timeout(15000)});
           assert.ok([302,303,307,308,401,403].includes(anon.status));await anon.body?.cancel();
           const svc=await fetch(base,{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
-          assert.equal(svc.status,200);assert.ok((svc.headers.get('content-type')||'').includes('application/json'));await svc.body?.cancel();
+          assert.equal(svc.status,200);assert.ok((svc.headers.get('content-type')||'').includes('application/json'));
+          const identity=await svc.json();
+          assert.equal(identity.app,'AXIS 6 preview');
+          assert.equal(identity.sourceBranch,'fix-boat-score-2-syntax-20261115');
+          for(const path of ['/','/admin/access','/api/access/users']){
+            const deny=await fetch(new URL(path,base),{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
+            assert.equal(deny.status,403);await deny.body?.cancel();
+          }
+          const confirm=await fetch(api,{headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
+          const verified=await confirm.json();assert.ok(confirm.ok&&verified.success);
+          assert.deepEqual(verified.result.deployments[0].versions,v,'Active deployment changed during verification');
           fs.writeFileSync(e.RUNNER_TEMP+'/axis-rollback-target.json',JSON.stringify({version_id:v[0].version_id}),{mode:0o600});
           console.log('AXIS_ROLLBACK_TARGET verified '+v[0].version_id);
           NODE
@@ -399,7 +409,8 @@ jobs:
           const e=process.env;
           assert.match(e.CLOUDFLARE_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
           const target=JSON.parse(fs.readFileSync(e.RUNNER_TEMP+'/axis-rollback-target.json','utf8')).version_id;
-          assert.equal(target,'f383eadd-1152-4062-b1ce-d05b1f223d6b');
+          assert.match(target,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
+          assert.ok(!target.startsWith('1d12024c'),'Refusing unauthenticated recovery target');
           const api='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/boat-score-2-preview/deployments';
           const headers={Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'};
           const get=async()=>{const r=await fetch(api,{headers,redirect:'error',signal:AbortSignal.timeout(15000)});const d=await r.json();assert.ok(r.ok&&d.success);return d.result.deployments[0].versions;};
@@ -416,7 +427,13 @@ jobs:
             const b=await fetch(url,{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
             const ok=[302,303,307,308,401,403].includes(a.status)&&b.status===200&&(b.headers.get('content-type')||'').includes('application/json');
             await a.body?.cancel();await b.body?.cancel();
-            if(ok){console.log('AXIS_ROLLBACK verified');process.exit(0);}
+            if(ok){
+              for(const path of ['/','/admin/access','/api/access/users']){
+                const denied=await fetch(new URL(path,url),{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
+                assert.equal(denied.status,403);await denied.body?.cancel();
+              }
+              console.log('AXIS_ROLLBACK verified');process.exit(0);
+            }
             if(i<5)await new Promise(r=>setTimeout(r,10000));
           }
           throw Error('Rollback traffic verification failed; manual inspection required');
