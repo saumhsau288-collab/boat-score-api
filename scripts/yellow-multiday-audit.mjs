@@ -33,6 +33,32 @@ function auditFirstPlaceBonus(rows,rank){
  for(const q of [total,...Object.values(days),...Object.values(venues)])if(q.hit8-q.hit18!==q.gain8-q.loss8)throw Error('Bonus reconciliation failed');
  return {total,days,venues};
 }
+// Chronological adaptive bonus test: thresholds fitted on earlier dates only.
+function auditAdaptiveOneBonus(train,test,rank){
+ const bonuses=[8,12,18],thresholds=[-20,-10,-5,0,5,10,15,20];
+ const prepare=xs=>xs.map(x=>{
+  const scores=new Map(x.s.map(z=>[z.boat,z.score])),gap=scores.get(1)-Math.max(scores.get(2),scores.get(3)),actual=x.actual.join('-'),hits={};
+  for(const b of bonuses){const p=rank(x.s,b,null,0);if(p?.main?.length!==10||new Set(p.main.map(t=>t.join('-'))).size!==10)throw Error('Invalid adaptive main ten');hits[b]=p.main.some(t=>t.join('-')===actual);}
+  return {...x,gap,hits};
+ });
+ const tr=prepare(train),te=prepare(test);
+ const rules=[{name:'fixed18',fixed:18},{name:'fixed12',fixed:12},{name:'fixed8',fixed:8},...thresholds.flatMap(lo=>thresholds.filter(hi=>hi>lo).map(hi=>({name:'adaptive',lo,hi})))];
+ const pick=(x,r)=>r.fixed??(x.gap<r.lo?8:x.gap<r.hi?12:18);
+ const bucket=()=>({n:0,hit:0,baseline:0,gain:0,loss:0,uses:{8:0,12:0,18:0},oneFirst:{n:0,hit:0,baseline:0},oneSecond:{n:0,hit:0,baseline:0}});
+ const evaluate=(xs,r,details=false)=>{
+  const total=bucket(),days={},venues={};
+  for(const x of xs){const b=pick(x,r),h=x.hits[b],g=x.hits[18];for(const q of details?[total,days[x.date]??=bucket(),venues[x.venue]??=bucket()]:[total]){
+   q.n++;q.hit+=+h;q.baseline+=+g;q.gain+=+(h&&!g);q.loss+=+(g&&!h);q.uses[b]++;
+   for(const [pos,k] of [[0,'oneFirst'],[1,'oneSecond']])if(x.actual[pos]===1){q[k].n++;q[k].hit+=+h;q[k].baseline+=+g;}
+  }}
+  for(const q of [total,...Object.values(days),...Object.values(venues)])if(q.hit-q.baseline!==q.gain-q.loss||Object.values(q.uses).reduce((a,b)=>a+b,0)!==q.n)throw Error('Adaptive reconciliation failed');
+  return {total,days,venues};
+ };
+ const ranked=rules.map(r=>({rule:r,training:evaluate(tr,r).total})).sort((a,b)=>b.training.hit-a.training.hit||a.training.loss-b.training.loss||b.training.uses[18]-a.training.uses[18]);
+ const chosen=ranked[0].rule,adaptive=ranked.find(x=>x.rule.name==='adaptive').rule;
+ const fixed=Object.fromEntries(rules.filter(r=>r.fixed).map(r=>[r.name,evaluate(te,r,true)]));
+ return {gapDefinition:'score1 - max(score2,score3)',thresholdGrid:thresholds,trainingN:tr.length,testN:te.length,trainingRanking:ranked,chosen,chosenTest:evaluate(te,chosen,true),bestAdaptive:adaptive,adaptiveTest:evaluate(te,adaptive,true),fixedTest:fixed,predeclaredTest:evaluate(te,{name:'adaptive',lo:0,hi:10},true),note:'Earlier dates select thresholds; later dates never choose them. Same 10 main tickets, morning scores only. Exploratory because dates inspected previously; no live writes.'};
+}
 async function auditGOneMidpoint(){
  const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
@@ -61,6 +87,7 @@ async function auditGOneMidpoint(){
  const tr=rows.filter(x=>trainDates.includes(x.date)),te=rows.filter(x=>testDates.includes(x.date));
  const bonusRank=runInNewContext(extract('function rankServerYellowTrifectaCandidates(','\nfunction rankTrifectaCandidates(')+'\nrankServerYellowTrifectaCandidates');
  console.log('ONE_BONUS_8_VS_18 '+JSON.stringify({coverage,all:auditFirstPlaceBonus(rows,bonusRank),historical:auditFirstPlaceBonus(tr,bonusRank),recent:auditFirstPlaceBonus(te,bonusRank),note:'Morning archived score replay; exact same ten main tickets count, no upset tickets, no direct G formula change, no live writes. No verified predeadline course or recent data in this cohort.'}));
+ console.log('ONE_ADAPTIVE_BONUS_AUDIT '+JSON.stringify(auditAdaptiveOneBonus(tr,te,bonusRank)));
  if(!tr.length||!te.length||coverage.some(x=>!x.matched))throw Error('Incomplete midpoint cohort');
  const mean=xs=>xs.length?xs.reduce((a,x)=>a+x.delta,0)/xs.length:null;
  const secondTrain=tr.filter(x=>x.actual[1]===1),allDelta=mean(tr),secondDelta=mean(secondTrain);
