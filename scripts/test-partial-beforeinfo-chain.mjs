@@ -380,3 +380,18 @@ try {
  assert.equal(q.supportDetails.GAllThree.strict[1].eitherHits+q.supportDetails.GLeftOnly.strict[1].eitherHits+q.supportDetails.GRightOnly.strict[1].eitherHits+q.supportDetails.GOnly.strict[1].eitherHits,q.familyDetails.G.strict[1].eitherHits);
  console.log('G_FAMILY_SUPPORT_PARTITION passed');
 }
+
+
+{
+ const {summarizeVenueHistory}=await import('./venue-history-audit.mjs');
+ const accumulate=new Function(extract('rankOverlapEnsemble','function summarizeFrozenGPair')+';return accumulateVenueHistory;')();
+ const all=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)all.push([a,b,c]);
+ const picks={main:all.slice(0,10),upset:all.slice(10,14)},actual=all[0].join('-');
+ const mk=(date,venue,version,hit)=>{const venues={};assert.equal(accumulate(venues,venue,'leftA',version,picks,hit?actual:'6-5-4'),true);return {date,status:'ok',venuePerformance:{version:'saved_venue_history_v1',venues}};};
+ const days=[mk('20261201',1,'v1',true),mk('20261202',1,'v2',false),mk('20261203',24,'v2',true)];
+ const q=summarizeVenueHistory(days);
+ assert.equal(Object.keys(q.venues).length,24);assert.equal(q.venues[1].methods.leftA.matched,2);assert.equal(q.venues[1].methods.leftA.eitherRate,50);assert.equal(q.venues[1].methods.leftA.versions.v1.eitherRate,100);assert.equal(q.venues[24].methods.leftA.eitherRate,100);assert.deepEqual(q.venues[2].methods,{});assert.equal(q.matchedDates.length,3);
+ assert.throws(()=>summarizeVenueHistory([days[0],days[0]]));
+ assert.equal(accumulate({},25,'leftA','v1',picks,actual),false);
+ console.log('VENUE_HISTORY_ARCHIVED_VERSION_COUNTS passed');
+}
