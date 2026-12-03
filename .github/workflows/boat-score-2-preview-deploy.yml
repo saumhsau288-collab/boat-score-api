@@ -250,6 +250,10 @@ jobs:
         env:
           CF_API_TOKEN: ${{ secrets.CF_ACCESS_ADMIN_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AXIS_ACCESS_ISSUER: ${{ secrets.AXIS_ACCESS_ISSUER }}
+          AXIS_ADMIN_EMAILS: ${{ secrets.AXIS_ADMIN_EMAILS }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -280,7 +284,21 @@ jobs:
           const normalize=v=>{let t=String(v??'').toLowerCase();if(t.startsWith('https://'))t=t.slice(8);else if(t.startsWith('http://'))t=t.slice(7);while(t.endsWith('/'))t=t.slice(0,-1);return t;};
           const matches=apps.filter(a=>normalize(a.domain)===host||(a.destinations||[]).some(d=>normalize(d.uri)===host||(d.type==='worker'&&d.worker_name===worker)));
           console.log('AXIS_APP_AUDIT '+JSON.stringify({totalApps:apps.length,complete,matches:matches.length,destinationTypes:[...new Set(apps.flatMap(a=>(a.destinations||[]).map(d=>d.type)))],applications:matches.map(a=>({type:a.type,autoRedirect:a.auto_redirect_to_identity??null,allowedProviderCount:a.allowed_idps?.length??null,otpAllowed:p?p.some(x=>x.type==='onetimepin'&&(a.allowed_idps||[]).includes(x.id)):null}))}));
-          if(!p||!complete||matches.length!==1)process.exitCode=1;
+          if(!p||!complete||matches.length!==1)throw Error('Exact application and providers required');
+          const app=matches[0];
+          if(app.domain!==host&&app.domain!==host+'/')throw Error('Unexpected app domain');
+          if(!/^[a-f0-9]{64}$/i.test(app.aud||''))throw Error('Application audience missing');
+          const policyResult=await get('access/apps/'+encodeURIComponent(app.id)+'/policies');
+          const policies=policyResult?.result;
+          if(!Array.isArray(policies))throw Error('Cannot verify access policies');
+          const admin=policies.find(x=>x.name==='AXIS6-Admin'&&x.decision==='allow');
+          const service=policies.find(x=>x.name==='AXIS6-GitHub'&&x.decision==='non_identity');
+          const emails=(admin?.include||[]).map(x=>x.email?.email).filter(x=>typeof x==='string'&&x.includes('@'));
+          const adminExact=!!admin&&emails.length===1&&admin.include.length===1;
+          const serviceExact=!!service&&service.include?.length===1&&typeof service.include[0]?.service_token?.token_id==='string';
+          console.log('AXIS_ENABLE_READINESS '+JSON.stringify({audiencePresent:true,adminExact,adminEmailCount:emails.length,serviceExact,policyCount:policies.length,otpAllowed:p.some(x=>x.type==='onetimepin'&&(app.allowed_idps||[]).includes(x.id)),teamIssuerConfigured:String(process.env.AXIS_ACCESS_ISSUER||"").endsWith(".cloudflareaccess.com"),adminEmailConfigured:!!process.env.AXIS_ADMIN_EMAILS,adminEmailMatches:adminExact&&emails[0].toLowerCase()===String(process.env.AXIS_ADMIN_EMAILS||'').trim().toLowerCase(),serviceCredentialsPresent:!!process.env.CF_ACCESS_CLIENT_ID&&!!process.env.CF_ACCESS_CLIENT_SECRET}));
+          if(!adminExact||!serviceExact||policies.length!==2)throw Error('Unexpected access policy configuration');
+          console.log('AXIS_ENABLE_POLICY_AUDIT passed');
           NODE
 
   access-preflight:
