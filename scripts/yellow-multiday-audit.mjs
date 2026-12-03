@@ -25,14 +25,18 @@ async function main(){
  }
  console.log(JSON.stringify({dates,totals:summarize(days),provisional:true,limitations:'Six-boat verified finishes only; individual accident/refund flags unavailable'},null,2));
  const cohorts={};
- for(const cohort of ['three','seven']){
+ for(const cohort of ['three','seven','family']){
   const total={matched:0,methods:{},venues:{},availableDays:0};
   const add=(to,from)=>{
    to.matched+=from.matched;for(const [key,row] of Object.entries(from.methods||{})){const x=to.methods[key]??={mainHits:0,upsetHits:0,eitherHits:0};for(const k of ['mainHits','upsetHits','eitherHits'])x[k]+=row[k];}
-   for(const [threshold,row] of Object.entries(from.strict||{})){
-    const x=(to.strict??={})[threshold]??={matched:0,selected:0,full14:0,mainPoints:0,upsetPoints:0,mainHits:0,upsetHits:0,eitherHits:0};
-    for(const k of Object.keys(x))x[k]+=row[k];
-   }
+   const mergeStrict=(dest,src)=>{
+    for(const [threshold,row] of Object.entries(src||{})){
+     const x=dest[threshold]??={matched:0,selected:0,full14:0,mainPoints:0,upsetPoints:0,mainHits:0,upsetHits:0,eitherHits:0};
+     for(const k of Object.keys(x))x[k]+=row[k];
+    }
+   };
+   mergeStrict(to.strict??={},from.strict);
+   for(const [name,row] of Object.entries(from.familyDetails||{}))mergeStrict((to.familyDetails??={})[name]??={},row.strict);
   };
   for(const day of days){
    const data=day.overlapComparison?.[cohort];if(!data)continue;
@@ -40,7 +44,7 @@ async function main(){
    for(const [venue,row] of Object.entries(data.venues||{}))add(total.venues[venue]??={matched:0,methods:{}},row);
   }
   for(const group of [total,...Object.values(total.venues)])for(const row of Object.values(group.methods)){for(const k of ['main','upset','either'])row[k+'Rate']=group.matched?Math.round(10000*row[k+'Hits']/group.matched)/100:null;}
-  for(const group of [total,...Object.values(total.venues)])for(const row of Object.values(group.strict||{})){
+  for(const group of [total,...Object.values(total.venues)])for(const row of [...Object.values(group.strict||{}),...Object.values(group.familyDetails||{}).flatMap(x=>Object.values(x))]){
    for(const k of ['main','upset','either'])row[k+'Rate']=row.matched?Math.round(10000*row[k+'Hits']/row.matched)/100:null;
    row.selectedRate=row.selected?Math.round(10000*row.eitherHits/row.selected)/100:null;
    row.averagePoints=row.matched?Math.round(100*(row.mainPoints+row.upsetPoints)/row.matched)/100:null;
@@ -48,6 +52,6 @@ async function main(){
   }
   cohorts[cohort]=total;
  }
- console.log('AXIS_OVERLAP_MULTIDAY '+JSON.stringify({dates,cohorts,version:'equal_overlap_10_4_v2'}));
+ console.log('AXIS_OVERLAP_MULTIDAY '+JSON.stringify({dates,cohorts,version:'equal_overlap_10_4_v3'}));
 }
 if(process.argv[1]&&import.meta.url===new URL('file://'+process.argv[1]).href)main().catch(e=>{console.error(e);process.exitCode=1;});
