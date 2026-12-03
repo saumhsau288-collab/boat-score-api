@@ -288,3 +288,28 @@ try {
   } finally {globalThis.Date=RealDate;}
 } finally {globalThis.fetch=originalFetch;Date.now=originalNow;fs.unlinkSync(temp);}
 }
+
+
+{
+ const {rankOverlapEnsemble:rank,accumulateOverlapComparison:accumulate}=new Function(extract('rankOverlapEnsemble','function summarizeFrozenGPair')+';return {rankOverlapEnsemble,accumulateOverlapComparison};')();
+ const all=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)all.push([a,b,c]);
+ const p={main:all.slice(0,10),upset:all.slice(10,14)},q={main:all.slice(0,8).concat(all.slice(20,22)),upset:all.slice(10,12).concat(all.slice(22,24))},r={main:all.slice(0,6).concat(all.slice(30,34)),upset:all.slice(10,14)};
+ const result=rank([p,q,r]);
+ assert.equal(result.main.length,10);
+ assert.equal(result.upset.length,4);
+ assert.equal(new Set([...result.main,...result.upset].map(t=>t.join('-'))).size,14);
+ assert.deepEqual(result.main[0],all[0]);
+ assert.ok(result.upset.some(t=>t.join('-')===all[10].join('-')));
+ assert.deepEqual(rank([r,p,q]),result);
+ assert.deepEqual(rank([p,p,p]).main,p.main);
+ assert.deepEqual(rank([p,p,p]).upset,p.upset);
+ assert.equal(rank([p,{main:p.main,upset:[p.main[0],...p.upset.slice(1)]}]),null);
+ assert.equal(rank([p]),null);
+ const bucket={matched:0,methods:{},venues:{}};
+ assert.equal(accumulate(bucket,{left:p,right:q,G:r},all[0].join('-'),2),true);
+ assert.equal(accumulate(bucket,{left:p,right:q,G:r},all[119].join('-'),2),true);
+ assert.equal(bucket.matched,2);
+ assert.equal(bucket.methods.ensemble.eitherRate,50);
+ assert.equal(bucket.venues[2].methods.ensemble.eitherHits,1);
+ console.log('OVERLAP_ENSEMBLE_10_4 passed');
+}
