@@ -15,6 +15,24 @@ export function summarize(days) {
  return totals.map(t=>({...t,...Object.fromEntries(['main','upset','either'].map(k=>[k+'Rate',t.matched?100*t[k+'Hits']/t.matched:null]))}));
 }
 // Fixed chronological replay of the proposed boat-1 midpoint correction.
+// Compare identical ten-ticket cohorts with only the explicit first-place bonus changed.
+function auditFirstPlaceBonus(rows,rank){
+ const bucket=()=>({n:0,hit0:0,hit8:0,hit18:0,gain8:0,loss8:0,changed8:0,oneSecondN:0,oneSecondHit8:0,oneSecondHit18:0,oneFirstN:0,oneFirstHit8:0,oneFirstHit18:0});
+ const total=bucket(),days={},venues={};
+ for(const x of rows){
+  const picks=[0,8,18].map(b=>rank(x.s,b,null,0));
+  if(!picks.every(p=>p?.main?.length===10&&new Set(p.main.map(t=>t.join('-'))).size===10))throw Error('Invalid main ten');
+  const actual=x.actual.join('-'),[h0,h8,h18]=picks.map(p=>p.main.some(t=>t.join('-')===actual));
+  const changed=JSON.stringify(picks[1].main)!==JSON.stringify(picks[2].main);
+  for(const q of [total,days[x.date]??=bucket(),venues[x.venue]??=bucket()]){
+   q.n++;q.hit0+=+h0;q.hit8+=+h8;q.hit18+=+h18;q.gain8+=+(h8&&!h18);q.loss8+=+(h18&&!h8);q.changed8+=+changed;
+   if(x.actual[1]===1){q.oneSecondN++;q.oneSecondHit8+=+h8;q.oneSecondHit18+=+h18;}
+   if(x.actual[0]===1){q.oneFirstN++;q.oneFirstHit8+=+h8;q.oneFirstHit18+=+h18;}
+  }
+ }
+ for(const q of [total,...Object.values(days),...Object.values(venues)])if(q.hit8-q.hit18!==q.gain8-q.loss8)throw Error('Bonus reconciliation failed');
+ return {total,days,venues};
+}
 async function auditGOneMidpoint(){
  const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
@@ -41,6 +59,8 @@ async function auditGOneMidpoint(){
   }coverage.push({date,matched:n});
  }
  const tr=rows.filter(x=>trainDates.includes(x.date)),te=rows.filter(x=>testDates.includes(x.date));
+ const bonusRank=runInNewContext(extract('function rankServerYellowTrifectaCandidates(','\nfunction rankTrifectaCandidates(')+'\nrankServerYellowTrifectaCandidates');
+ console.log('ONE_BONUS_8_VS_18 '+JSON.stringify({coverage,all:auditFirstPlaceBonus(rows,bonusRank),historical:auditFirstPlaceBonus(tr,bonusRank),recent:auditFirstPlaceBonus(te,bonusRank),note:'Morning archived score replay; exact same ten main tickets count, no upset tickets, no direct G formula change, no live writes. No verified predeadline course or recent data in this cohort.'}));
  if(!tr.length||!te.length||coverage.some(x=>!x.matched))throw Error('Incomplete midpoint cohort');
  const mean=xs=>xs.length?xs.reduce((a,x)=>a+x.delta,0)/xs.length:null;
  const secondTrain=tr.filter(x=>x.actual[1]===1),allDelta=mean(tr),secondDelta=mean(secondTrain);
