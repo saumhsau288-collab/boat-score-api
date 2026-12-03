@@ -84,6 +84,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Test yellow prediction and beforeinfo lifecycle offline
+        run: node scripts/test-partial-beforeinfo-chain.mjs
       - name: Test actual Worker access lifecycle offline
         run: |
           node --input-type=module <<'NODE'
@@ -875,6 +877,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Test yellow prediction and beforeinfo lifecycle offline
+        run: node scripts/test-partial-beforeinfo-chain.mjs
       - name: Test actual Worker access lifecycle offline
         run: |
           node --input-type=module <<'NODE'
