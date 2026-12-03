@@ -1001,6 +1001,8 @@ export async function axisAccessVerify(request,env){
    return allowed?{status:200,role:'service'}:{status:403};
   }
   const email=typeof claims.email==='string'?claims.email.trim().toLowerCase():'';
+  // Only log identity shape after cryptographic verification, never identity values.
+  if(env.AXIS_AUTH_DIAGNOSTIC==='1')console.log('AXIS_SIGNED_IDENTITY',JSON.stringify({emailPresent:!!email,emailValid:!!email&&email.length<=254&&email.includes('@'),subjectPresent:typeof claims.sub==='string'&&!!claims.sub,adminMatches:axisAccessList(env.AXIS_ADMIN_EMAILS).has(email)}));
   if(!email||email.length>254||!email.includes('@')||typeof claims.sub!=='string'||!claims.sub)return {status:403};
   // Explicit allowlists, checked on every external request. Never trust unsigned identity headers.
   
