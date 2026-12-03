@@ -72,7 +72,7 @@ concurrency:
 
 jobs:
   authenticated-deploy:
-    if: ${{ false }} # freeze until current authenticated rollback version is verified
+    if: ${{ inputs.authenticated_deploy_enable && inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 15
@@ -331,7 +331,7 @@ jobs:
           const v=d.result.deployments[0].versions;
           assert.equal(v.length,1);assert.equal(v[0].percentage,100);
           assert.match(v[0].version_id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
-          assert.equal(v[0].version_id,'eee348f0-df0c-4803-917b-f8e575b6fb9b','Active version differs from known authenticated recovery target');
+          assert.equal(v[0].version_id,'4c54767c-8fc8-4256-bf3b-5679ac36ff22','Active version differs from known authenticated recovery target');
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version';
           const anon=await fetch(base,{redirect:'manual',signal:AbortSignal.timeout(15000)});
           assert.ok([302,303,307,308,401,403].includes(anon.status));await anon.body?.cancel();
@@ -399,7 +399,7 @@ jobs:
           const e=process.env;
           assert.match(e.CLOUDFLARE_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
           const target=JSON.parse(fs.readFileSync(e.RUNNER_TEMP+'/axis-rollback-target.json','utf8')).version_id;
-          assert.equal(target,'eee348f0-df0c-4803-917b-f8e575b6fb9b');
+          assert.equal(target,'4c54767c-8fc8-4256-bf3b-5679ac36ff22');
           const api='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/boat-score-2-preview/deployments';
           const headers={Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'};
           const get=async()=>{const r=await fetch(api,{headers,redirect:'error',signal:AbortSignal.timeout(15000)});const d=await r.json();assert.ok(r.ok&&d.success);return d.result.deployments[0].versions;};
