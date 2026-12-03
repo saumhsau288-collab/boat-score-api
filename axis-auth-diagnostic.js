@@ -18,6 +18,19 @@ export default {
    }catch{}
   }
   console.log('AXIS_INGRESS_CHECK',JSON.stringify({assertionPresent:request.headers.has('Cf-Access-Jwt-Assertion'),accessContextPresent:!!access,contextAudienceMatches:!!access&&access.aud===env.AXIS_ACCESS_AUD,identityAvailable,adminMatches}));
+  // Diagnostic only: compare claim shape and exact expected audience without logging identifiers.
+  try{
+   const raw=request.headers.get('Cf-Access-Jwt-Assertion')||'';
+   if(raw.length>0&&raw.length<=16384){
+    const p=raw.split('.');
+    if(p.length===3){
+     const b=p[1].replace(/-/g,'+').replace(/_/g,'/');
+     const claims=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.padEnd(Math.ceil(b.length/4)*4,'=')),c=>c.charCodeAt(0))));
+     const list=Array.isArray(claims.aud)?claims.aud:typeof claims.aud==='string'?[claims.aud]:[];
+     console.log('AXIS_AUDIENCE_SHAPE',JSON.stringify({type:Array.isArray(claims.aud)?'array':typeof claims.aud,count:list.length,expectedMatches:list.includes(env.AXIS_ACCESS_AUD),runtimeMatches:typeof access?.aud==='string'&&list.includes(access.aud),runtimeExpectedMatches:access?.aud===env.AXIS_ACCESS_AUD}));
+    }
+   }
+  }catch{console.log('AXIS_AUDIENCE_SHAPE unavailable');}
   const result=await axisAccessVerify(request,{
    AXIS_ACCESS_ISSUER:env.AXIS_ACCESS_ISSUER,
    AXIS_ACCESS_AUD:env.AXIS_ACCESS_AUD,
