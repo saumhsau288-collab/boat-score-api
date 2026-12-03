@@ -1342,8 +1342,8 @@ if(u.pathname==='/api/morning/race-predictions'){
  if(yellowRow&&Number.isFinite(yellowCutoff)&&Date.now()<yellowCutoff){
   const shared=await readSharedVerifiedBeforeinfo(env,date,venue,race);
   yellowEvidence=yellowCollectEvidence(yellowRow,yellowDeadline,pairValid?storedPair.evidence:null,validBefore?before:null,beforeArchive?.partialRecords?.[venue+':'+race],env.YELLOW_LIVE_EVIDENCE||[],evidence,shared);
-  // Fetch directly from the official race page when stored evidence is incomplete. No KV write or recursive Durable Object call.
-  if(date===jstDateFromUtc(new Date())&&(!yellowEvidence.before?.exhibition?.verified||!yellowStartValid(yellowEvidence.before?.start)||!yellowEvidence.before?.weather?.verified)){
+  // Fetch directly only inside the same 15-minute evidence acceptance window. Outside it, a response would be discarded. No KV write or recursive Durable Object call.
+  if(date===jstDateFromUtc(new Date())&&yellowCutoff-Date.now()<=900000&&(!yellowEvidence.before?.exhibition?.verified||!yellowStartValid(yellowEvidence.before?.start)||!yellowEvidence.before?.weather?.verified)){
    try{
     const url=new URL('https://www.boatrace.jp/owpc/pc/race/beforeinfo');url.search=new URLSearchParams({hd:date,jcd:String(venue).padStart(2,'0'),rno:String(race)}).toString();
     let html=null;

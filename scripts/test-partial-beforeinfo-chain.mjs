@@ -75,14 +75,14 @@ const temp='.yellow-manual-test-'+process.pid+'.mjs';
 fs.copyFileSync('worker.js',temp);
 const originalNow=Date.now, originalFetch=globalThis.fetch;
 try {
-  globalThis.fetch=async()=>{throw Error('Network forbidden in yellow fixture');};
+  let beforeRequests=0;globalThis.fetch=async url=>{if(String(url).includes('/beforeinfo?'))beforeRequests++;throw Error('Network forbidden in yellow fixture');};
   const {default:worker,YellowRaceLock}=await import(pathToFileURL(process.cwd()+'/'+temp).href);
   const now=Date.now(), date=new Date(now+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
   // Fixed future deadline within the same JST day; use a synthetic clock.
   const dayStart=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00+09:00');
-  const clock=dayStart+12*3600000, deadline=clock+600000;
+  const clock=dayStart+12*3600000, deadline=clock+600000;let simulatedNow=clock-1200000;
   const RealDate=globalThis.Date;
-  globalThis.Date=class extends RealDate {constructor(...a){super(...(a.length?a:[Date.now()]));} static now(){return clock;}};
+  globalThis.Date=class extends RealDate {constructor(...a){super(...(a.length?a:[Date.now()]));} static now(){return simulatedNow;}};
   try {
     const capturedAt=new Date(clock-3600000).toISOString(),deadlineAt=new Date(deadline).toISOString();
     const rankedScores=[1,2,3,4,5,6].map(boat=>({boat,score:100-boat*5}));
@@ -97,8 +97,12 @@ try {
     const origin='https://fixture.invalid',url=origin+'/api/morning/race-predictions?date='+date+'&venue=1&race=1';
     const call=async(input)=>{const r=await worker.fetch(new Request(url,input===undefined?{}:{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(input)}),env);return {status:r.status,body:await r.json()};};
     const check=(r,boats,styles,kado,follower)=>{assert.equal(r.status,200);assert.deepEqual(r.body.yellowSaveStatuses,['saved','saved']);for(const p of r.body.yellowSnapshots){assert.equal(p.picks.main.length,10);assert.equal(p.picks.upset.length,4);assert.equal(new Set([...p.picks.main,...p.picks.upset].map(x=>x.join('-'))).size,14);assert.deepEqual(p.startInfo.boats,boats);assert.deepEqual(p.startInfo.styles,styles);assert.equal(p.picks.kadoBoat,kado);assert.equal(p.picks.kadoFollower,follower);assert.equal(p.manualRevision,r.body.manualEntry.revision);}};
+    const early=await call();assert.equal(early.status,200);assert.equal(beforeRequests,0,'No direct official beforeinfo fetch 30 minutes before deadline');
+    simulatedNow=deadline-900001;await call();assert.equal(beforeRequests,0,'No direct fetch just outside 15-minute window');
+    simulatedNow=deadline-900000;await call();assert.equal(beforeRequests,1,'Fetch allowed at 15-minute boundary');
+    simulatedNow=clock;
     const boats=[1,3,2,5,4,6],styles=['S','S','D','D','D','D'];
-    const first=await call({boats,styles,expectedRevision:null});check(first,boats,styles,2,5);
+    const first=await call({boats,styles,expectedRevision:null});check(first,boats,styles,2,5);assert.equal(beforeRequests,2,'Fetch still allowed within window');
     const g=first.body.yellowResearchG;
     if(date>='20261202'){
       assert.equal(g.version,'fixed_20261202_gap5_10_4_v1');
@@ -133,7 +137,7 @@ try {
       const g=restored.body.yellowResearchG;
       data.set('result-archive:v1:'+date,JSON.stringify({records:{'1:1':{date,venue:1,race:1,verified:true,finishOrder:[...g.main[0],...[1,2,3,4,5,6].filter(b=>!g.main[0].includes(b))]}}}));
     }
-    const closed=await call();check(closed,nextBoats,nextStyles,4,6);
+    const countAtClose=beforeRequests;const closed=await call();check(closed,nextBoats,nextStyles,4,6);assert.equal(beforeRequests,countAtClose,'Closed race must not fetch beforeinfo');console.log('YELLOW_BEFOREINFO_FETCH_WINDOW passed');
     assert.equal(data.get(pairKey),saved);
     if(date>='20261202'){
       assert.deepEqual(closed.body.yellowResearchG.main,first.body.yellowResearchG.main);
