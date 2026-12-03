@@ -1397,6 +1397,22 @@ jobs:
                   const names=['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED','AXIS_ACCESS_DIRECTORY','AXIS_ACCESS_ISSUER','AXIS_ACCESS_AUD','AXIS_SERVICE_CLIENT_ID'];
                   console.log('AXIS_BINDING_DIAG '+JSON.stringify({status:r.status,success:d.success===true,bindings:Object.fromEntries(names.map(name=>{const x=bindings.find(b=>b.name===name);return [name,{present:!!x,type:x?.type??null,...(['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED'].includes(name)?{enabled:x?.text==='1'}:{})}]}))}));
                 }catch(e){console.log('AXIS_BINDING_DIAG '+JSON.stringify({errorType:e.name}));}
+                try{
+                  const root='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/boat-score-2-preview';
+                  const get=async path=>{const r=await fetch(root+path,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(12000)});const d=await r.json();if(!r.ok||!d.success)throw Error('HTTP '+r.status);return d.result;};
+                  const deployments=await get('/deployments');
+                  const history=deployments.deployments.slice(0,5);
+                  const ids=[...new Set(history.flatMap(x=>x.versions.map(v=>v.version_id)).concat('2dade740-ff19-463e-91ed-8ecb98008a77'))];
+                  console.log('AXIS_DEPLOYMENT_HISTORY '+JSON.stringify(history.map(x=>({created:x.created_on,versions:x.versions.map(v=>({id:v.version_id,percentage:v.percentage}))}))));
+                  for(const id of ids){
+                    if(!/^[a-f0-9-]{36}$/i.test(id))continue;
+                    try{
+                      const v=await get('/versions/'+id),bindings=v.resources?.bindings;
+                      const required=['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED','AXIS_ACCESS_DIRECTORY','AXIS_ACCESS_ISSUER','AXIS_ACCESS_AUD','AXIS_ADMIN_EMAILS','AXIS_SERVICE_CLIENT_ID','MORNING_KV','YELLOW_RACE_LOCK'];
+                      console.log('AXIS_VERSION_DIAG '+JSON.stringify({id,created:v.metadata?.created_on??null,bindingsAvailable:Array.isArray(bindings),missing:Array.isArray(bindings)?required.filter(n=>!bindings.some(b=>b.name===n)):null,authEnabled:Array.isArray(bindings)&&['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED'].every(n=>bindings.some(b=>b.name===n&&b.text==='1'))}));
+                    }catch(e){console.log('AXIS_VERSION_DIAG '+JSON.stringify({id,errorType:e.name}));}
+                  }
+                }catch(e){console.log('AXIS_DEPLOYMENT_HISTORY '+JSON.stringify({errorType:e.name}));}
               }else console.log('AXIS_BINDING_DIAG credentials unavailable');
             }
             const anonymous=await probe({});
