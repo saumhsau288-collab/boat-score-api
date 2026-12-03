@@ -635,6 +635,18 @@ function mergeArchivedPartialBeforeinfo(previous,observation){
  }
  return result;
 }
+// Ignore timestamps alone; scheduler-health remains the latest execution heartbeat.
+function beforeArchiveFingerprint(state){
+ const {updatedAt,lastScan,...data}=state;
+ if(lastScan){const {at,...scan}=lastScan;data.lastScan=scan;}
+ return JSON.stringify(data);
+}
+async function persistBeforeArchiveIfChanged(kv,key,state,previousFingerprint){
+ if(beforeArchiveFingerprint(state)===previousFingerprint)return false;
+ state.updatedAt=new Date().toISOString();
+ await kv.put(key,JSON.stringify(state),{expirationTtl:31536000});
+ return true;
+}
 // Research-only time-stamped pre-deadline observations; never replace morning records.
 async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
@@ -643,6 +655,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  
  const key='before-archive:v1:'+date;
  const state=JSON.parse(await env.MORNING_KV.get(key)||'null')||{date,version:1,records:{},attempts:{}};
+ const previousFingerprint=beforeArchiveFingerprint(state);
  const candidates=new Map();
  const validIdentity=row=>row?.date===date&&Number.isInteger(row.venue)&&row.venue>=1&&row.venue<=24&&Number.isInteger(row.race)&&row.race>=1&&row.race<=12&&Number.isFinite(Date.parse(row.deadlineAt||''));
  const morningByRace=new Map();
@@ -741,9 +754,8 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  state.lastScan.deferredCount=rows.filter(x=>x.deferred).length;
  state.lastScan.failureReasons={};
  for(const item of rows)if(!item.record&&!item.deferred){const reason=item.reason||'unknown';state.lastScan.failureReasons[reason]=(state.lastScan.failureReasons[reason]||0)+1;}
- console.log('before_archive_scan',JSON.stringify({date,...state.lastScan}));
- state.updatedAt=new Date().toISOString();
- await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});
+ const archiveWritten=await persistBeforeArchiveIfChanged(env.MORNING_KV,key,state,previousFingerprint);
+ console.log('before_archive_scan',JSON.stringify({date,...state.lastScan,archiveWritten}));
  // Final snapshots use the same verified server endpoint as the interactive view.
  const finalCandidates=Object.values(state.records).filter(b=>b.researchPrediction&&b.localResearchPrediction&&Date.parse(b.deadlineAt)>Date.now()+5000);
  const finalArchiveStats={attempted:0,complete:0,fallback:0,failed:0,skipped:0,yellowDuplicateSkipped:0};
@@ -782,7 +794,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
   await mapOfficialLimited(yellowCandidates.filter(b=>!yellowCompletedThisScan.has(b.venue+':'+b.race)),2,async b=>{try{const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});await workerFetchForArchive(new Request('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/morning/race-predictions?'+params),env);}catch(e){console.warn('yellow_fallback_archive_failed',b.venue+':'+b.race,String(e?.message||e));}});
  }
  if(shared){shared.date=date;shared.morning=morning;shared.before=state;}
- const archiveSummary={date,status:accessDenied?'access_denied':'finished',cooldownUntil:state.cooldownUntil||null,scanAt:new Date().toISOString(),eligible:finalCandidates.length,...finalArchiveStats};
+ const archiveSummary={date,status:accessDenied?'access_denied':'finished',cooldownUntil:state.cooldownUntil||null,scanAt:new Date().toISOString(),archiveWritten,eligible:finalCandidates.length,...finalArchiveStats};
  console.log('automatic_final_archive_scan',JSON.stringify(archiveSummary));
  return archiveSummary;
 }
