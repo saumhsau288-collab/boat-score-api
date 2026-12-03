@@ -560,12 +560,14 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  const previousMetadata=previousState?JSON.stringify([previousState.venues,previousState.targetCount,previousState.verifiedCount,previousState.status]):null;
  if(!state||state.date!==date)state={date,version:1,records:{},attempts:{},updatedAt:null};
  const targets=venues.flatMap(venue=>Array.from({length:12},(_,i)=>({venue,race:i+1})));
+ state.exclusions??={};
+ const retryAllowed=id=>!state.records[id]&&!state.exclusions[id]&&((state.attempts[id]||0)<(today?3:6)||(today&&(state.attempts[id]||0)===3&&state.failures?.[id]==='result_rows_incomplete_or_nonstandard'));
  const due=new Set();
  let settledVenuesSkipped=0;
  if(today){
   for(const venue of venues){
    // No timetable read is needed when every race is already saved or has exhausted today's retry budget.
-   if(Array.from({length:12},(_,i)=>venue+':'+(i+1)).every(id=>state.records[id]||(state.attempts[id]||0)>=3)){settledVenuesSkipped++;continue;}
+   if(Array.from({length:12},(_,i)=>venue+':'+(i+1)).every(id=>!retryAllowed(id))){settledVenuesSkipped++;continue;}
    let table=null;try{table=JSON.parse(await env.MORNING_KV.get('display-timetable:v1:'+date+':'+venue)||'null');}catch{}
    if(table?.date!==date||table.venue!==venue||!Array.isArray(table.times)||table.times.length!==12||!table.times.every((t,i)=>Number.isFinite(Date.parse(t))&&jstDateFromUtc(new Date(t))===date&&(i===0||Date.parse(t)>Date.parse(table.times[i-1])))){
     for(const row of (Array.isArray(morning?.records)?morning.records:[])){if(row.venue===venue&&validSavedMorningRecord(row,date)&&Date.parse(row.deadlineAt)+15*60000<=scheduledTime)due.add(venue+':'+row.race);}
@@ -574,24 +576,25 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    table.times.forEach((t,i)=>{if(Date.parse(t)+15*60000<=scheduledTime)due.add(venue+':'+(i+1));});
   }
  }
- const pending=targets.filter(({venue,race})=>{const id=venue+':'+race;return !state.records[id]&&(!today||due.has(id))&&(state.attempts[id]||0)<(today?3:6);}).sort((a,b)=>(state.attempts[a.venue+':'+a.race]||0)-(state.attempts[b.venue+':'+b.race]||0)).slice(0,12);
+ const pending=targets.filter(({venue,race})=>{const id=venue+':'+race;return retryAllowed(id)&&(!today||due.has(id));}).sort((a,b)=>(state.attempts[a.venue+':'+a.race]||0)-(state.attempts[b.venue+':'+b.race]||0)).slice(0,12);
  const rows=await mapOfficialLimited(pending,3,async ({venue,race})=>{
   const id=venue+':'+race,source='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
   try{const response=await fetch(source,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(12000)});
    if(!response.ok)return {id,reason:'http_'+response.status};
    const html=await response.text();if(html.length>1000000)return {id,reason:'response_too_large'};
    const result=parseOfficialFinishOrder(html);
+   if(result.reason==='official_nonfinish_excluded'&&result.excludedBoats?.length)return {id,reason:result.reason,exclusion:{date,venue,race,boats:result.excludedBoats,source,capturedAt:new Date().toISOString()}};
    if(result.verified!==true)return {id,reason:result.reason||'unverified'};
    return {id,record:{date,venue,race,finishOrder:result.finishOrder,verified:true,source,capturedAt:new Date().toISOString()}};
   }catch{return {id,reason:'fetch_failed'};}
  });
  if(!state.failures)state.failures={};
- for(const row of rows){state.attempts[row.id]=(state.attempts[row.id]||0)+1;if(row.record){state.records[row.id]=row.record;delete state.failures[row.id];}else state.failures[row.id]=row.reason;}
+ for(const row of rows){state.attempts[row.id]=(state.attempts[row.id]||0)+1;if(row.record){state.records[row.id]=row.record;delete state.failures[row.id];}else if(row.exclusion){state.exclusions[row.id]=row.exclusion;delete state.failures[row.id];}else state.failures[row.id]=row.reason;}
  state.venues=venues;state.targetCount=targets.length;state.updatedAt=new Date().toISOString();
  state.verifiedCount=Object.keys(state.records).length;
  state.lastScan={...summarizeResultScan(targets,due,pending,rows,today),settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets'};
  console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
- state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>state.records[venue+':'+race]||(state.attempts[venue+':'+race]||0)>=6)?'incomplete':'partial';
+ state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>state.records[venue+':'+race]||state.exclusions[venue+':'+race]||(state.attempts[venue+':'+race]||0)>=6)?'incomplete':'partial';
  const nextMetadata=JSON.stringify([state.venues,state.targetCount,state.verifiedCount,state.status]);
  if(rows.length||previousMetadata!==nextMetadata)await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});
  // Write derived audits only if their serialized contents changed; a failed read must not be treated as empty.
@@ -5747,6 +5750,11 @@ function parseOfficialFinishOrder(html) {
     diagnostics.nonNumericRanks=Math.max(diagnostics.nonNumericRanks,found.filter(x=>!/^[1-6]$/.test(x.rank)).length);
     const numeric=found.filter(x=>/^[1-6]$/.test(x.rank)).map(x=>({rank:Number(x.rank),boat:Number(x.boat)}));
     const ranks=new Set(numeric.map(x=>x.rank)),boats=new Set(numeric.map(x=>x.boat));
+    const nonFinish=found.filter(x=>!/^[1-6]$/.test(x.rank));
+    const recognized=/^(?:転|落|F|L|欠|失|妨|不|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/;
+    if(found.length===6&&new Set(found.map(x=>x.boat)).size===6&&nonFinish.length>0&&numeric.length>0&&ranks.size===numeric.length&&numeric.every(x=>x.rank<=numeric.length)&&nonFinish.every(x=>recognized.test(x.rank))){
+      return {verified:false,finishOrder:[],podiumVerified:false,podium:[],reason:'official_nonfinish_excluded',excludedBoats:nonFinish.map(x=>({boat:Number(x.boat),status:x.rank})),parserDiagnostics:diagnostics};
+    }
     if(found.length!==6||numeric.length!==6||ranks.size!==6||boats.size!==6)continue;
     numeric.sort((x,y)=>x.rank-y.rank);
     return {verified:true,finishOrder:numeric.map(x=>x.boat),podiumVerified:true,podium:numeric.slice(0,3).map(x=>x.boat),reason:null,parserDiagnostics:diagnostics};
