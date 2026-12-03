@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       authenticated_deploy_enable:
-        description: 'BLOCKED - authenticated deployment disabled pending investigation'
+        description: 'Deploy isolated diagnostic ONLY (never normal AXIS)'
         type: boolean
         required: false
         default: false
 
       authenticated_deploy_prepare_only:
-        description: 'Prepare authenticated AXIS deployment; read-only, no deployment'
+        description: 'Prepare isolated diagnostic; read-only, no deployment'
         type: boolean
         required: false
         default: false
@@ -285,7 +285,7 @@ jobs:
         if: always()
         run: rm -f wrangler.toml "$RUNNER_TEMP/axis-auth-secrets.json" "$RUNNER_TEMP/axis-deploy.log"
   authenticated-deploy-preparation:
-    if: ${{ !inputs.authenticated_deploy_enable && (inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
+    if: ${{ false }} # superseded by isolated diagnostic preparation
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 10
@@ -1098,7 +1098,7 @@ jobs:
           })));
           NODE
   deploy-preview:
-    if: ${{ !inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only))))))) }}
+    if: ${{ false }} # freeze ordinary deployment during authentication recovery
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     env:
@@ -1262,7 +1262,7 @@ jobs:
           const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
           const jwk={...publicKey.export({format:'jwk'}),kid:'fixture-key',alg:'RS256',use:'sig'};
           let directory={revision:0,entries:[],audit:[]},offline=false;
-          const verify=vm.runInNewContext(source.slice(start,end)+'\naxisAccessVerify',{crypto:webcrypto,atob,TextDecoder,TextEncoder,Uint8Array,AbortSignal,fetch:async url=>{assert.equal(url,issuer+'/cdn-cgi/access/certs');return Response.json({keys:[jwk]});}});
+          const verify=vm.runInNewContext(source.slice(start,end).replace('export async function axisAccessVerify','async function axisAccessVerify')+'\naxisAccessVerify',{crypto:webcrypto,atob,TextDecoder,TextEncoder,Uint8Array,AbortSignal,fetch:async url=>{assert.equal(url,issuer+'/cdn-cgi/access/certs');return Response.json({keys:[jwk]});}});
           const env={AXIS_ACCESS_ISSUER:issuer,AXIS_ACCESS_AUD:aud,AXIS_ADMIN_EMAILS:'owner@example.invalid',AXIS_USER_EMAILS:'member@example.invalid',AXIS_BLOCKED_EMAILS:'blocked@example.invalid',AXIS_DIRECTORY_REQUIRED:'1',AXIS_ACCESS_DIRECTORY:{idFromName:x=>x,get:()=>({fetch:async()=>{if(offline)throw Error('fixture unavailable');return Response.json(directory);}})}};
           const now=Math.floor(Date.now()/1000);
           const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
@@ -2762,3 +2762,76 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'Import official racer course counts [skip ci]'
           git push origin HEAD:refs/heads/fix-boat-score-2-syntax-20261115
+  isolated-auth-diagnostic:
+    if: ${{ (inputs.authenticated_deploy_enable != inputs.authenticated_deploy_prepare_only) && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix-boat-score-2-syntax-20261115
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify dedicated Access application and prepare isolated configuration
+        env:
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_ACCESS_ADMIN_API_TOKEN }}
+          AXIS_ACCESS_ISSUER: ${{ secrets.AXIS_ACCESS_ISSUER }}
+          AXIS_ADMIN_EMAILS: ${{ secrets.AXIS_ADMIN_EMAILS }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const e=process.env,host='boat-score-2-auth-diagnostic.saumh-sau-288.workers.dev';
+          assert.match(e.CF_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
+          assert.ok(e.CF_API_TOKEN&&e.AXIS_ADMIN_EMAILS&&e.CF_ACCESS_CLIENT_ID);
+          const issuer=new URL(e.AXIS_ACCESS_ISSUER);
+          assert.ok(issuer.protocol==='https:'&&issuer.hostname.endsWith('.cloudflareaccess.com')&&issuer.origin===e.AXIS_ACCESS_ISSUER);
+          const api=async path=>{const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+'/access/'+path,{headers:{Authorization:'Bearer '+e.CF_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});const d=await r.json();if(!r.ok||d.success!==true)throw Error('Access lookup failed HTTP '+r.status);return d.result;};
+          const apps=await api('apps?per_page=100&page=1');
+          const matches=apps.filter(a=>a.domain===host&&a.type==='self_hosted'&&a.name==='boat-score-2-auth-diagnostic');
+          if(matches.length!==1)throw Error('Dedicated diagnostic Access application missing or ambiguous; no deployment');
+          const app=matches[0];assert.match(app.aud,/^[a-f0-9]{64}$/i);
+          assert.ok(!apps.some(a=>a.domain==='boat-score-2-preview.saumh-sau-288.workers.dev'&&a.aud===app.aud));
+          const policies=await api('apps/'+encodeURIComponent(app.id)+'/policies');
+          assert.equal(policies.length,2);
+          const admin=policies.find(p=>p.name==='AXIS6-Admin'&&p.decision==='allow');
+          const service=policies.find(p=>p.name==='AXIS6-GitHub'&&p.decision==='non_identity');
+          assert.equal(admin?.include?.length,1);
+          assert.ok(admin.include[0]?.email?.email?.toLowerCase()===e.AXIS_ADMIN_EMAILS.trim().toLowerCase());
+          assert.equal(service?.include?.length,1);
+          assert.ok(service.include[0]?.service_token?.token_id);
+          const config={name:'boat-score-2-auth-diagnostic',main:'axis-auth-diagnostic.js',compatibility_date:'2026-11-01',workers_dev:true,preview_urls:false,vars:{AXIS_DIAGNOSTIC_HOST:host,AXIS_ACCESS_REQUIRED:'1',AXIS_ACCESS_ISSUER:issuer.origin,AXIS_ACCESS_AUD:app.aud},observability:{enabled:true}};
+          fs.writeFileSync('wrangler.axis-diagnostic.json',JSON.stringify(config),{mode:0o600});
+          fs.writeFileSync(e.RUNNER_TEMP+'/axis-diagnostic-secrets.json',JSON.stringify({AXIS_ADMIN_EMAILS:e.AXIS_ADMIN_EMAILS,AXIS_SERVICE_CLIENT_ID:e.CF_ACCESS_CLIENT_ID}),{mode:0o600});
+          console.log('AXIS_DIAGNOSTIC_CONFIG passed; no KV, directory or scheduled triggers');
+          NODE
+      - name: Deploy only isolated diagnostic
+        if: ${{ inputs.authenticated_deploy_enable }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          node -e "const c=require('./wrangler.axis-diagnostic.json');if(c.name!=='boat-score-2-auth-diagnostic'||c.main!=='axis-auth-diagnostic.js'||c.preview_urls!==false)process.exit(1)"
+          npx --yes wrangler@4.169.1 deploy --config wrangler.axis-diagnostic.json --secrets-file "$RUNNER_TEMP/axis-diagnostic-secrets.json" > "$RUNNER_TEMP/axis-diagnostic-deploy.log" 2>&1 || { echo 'Diagnostic deployment failed; review configuration'; exit 1; }
+          echo 'AXIS_DIAGNOSTIC uploaded'
+      - name: Check isolated endpoint
+        if: ${{ inputs.authenticated_deploy_enable }}
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          const url='https://boat-score-2-auth-diagnostic.saumh-sau-288.workers.dev/verify';
+          const probe=async headers=>{const r=await fetch(url,{headers,redirect:'manual',signal:AbortSignal.timeout(20000)});let role=null;if(r.status===200){const d=await r.json();role=d.role==='service'?'service':null;}else await r.body?.cancel();return {status:r.status,role};};
+          const anonymous=await probe({}),service=await probe({'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET});
+          console.log('AXIS_DIAGNOSTIC_LIVE '+JSON.stringify({anonymous,service}));
+          if(![302,303,307,308,401,403].includes(anonymous.status)||service.status!==200||service.role!=='service')process.exitCode=1;
+          NODE
+      - name: Remove temporary configuration
+        if: ${{ always() }}
+        run: rm -f wrangler.axis-diagnostic.json "$RUNNER_TEMP/axis-diagnostic-secrets.json" "$RUNNER_TEMP/axis-diagnostic-deploy.log"
