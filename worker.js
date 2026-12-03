@@ -264,9 +264,12 @@ async function runScheduledMorningRecovery(env,scheduledTime,shared=null){
   }
   const selected=[...pending.values()].sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)).slice(0,6);
   if(!selected.length)return {date,status:'no_known_missing',added:0};
-  const rows=await mapOfficialLimited(selected,1,async ({venue,race})=>{
+  let recoveryDenied=false;
+  const rows=await mapOfficialLimited(selected,1,async ({venue,race,deadlineAt})=>{
+    if(recoveryDenied||Date.now()+1000>=Date.parse(deadlineAt))return null;
     try{
       const official=await fetchOfficialRacers(date,venue,race);
+      if(['official_http_403','official_http_429'].includes(official?.reason))recoveryDenied=true;
       const row=buildMorningRaceInputs(date,venue,race,official);
       if(row.ready!==true)return null;
       const capturedAt=new Date().toISOString();
@@ -279,8 +282,8 @@ async function runScheduledMorningRecovery(env,scheduledTime,shared=null){
     }catch(error){console.warn('morning_recovery_fetch_failed',venue,race,String(error));return null;}
   });
   const valid=rows.filter(row=>validSavedMorningRecord(row,date));
-  if(!valid.length)return {date,status:'no_verified_rows',added:0};
-  return {status:'processed',...await saveMorningRecoveryBatch(env,date,valid)};
+  if(!valid.length)return {date,status:recoveryDenied?'access_denied':'no_verified_rows',added:0};
+  return {status:recoveryDenied?'partial_access_denied':'processed',...await saveMorningRecoveryBatch(env,date,valid)};
 }
 async function runScheduledMorning(env,scheduledTime) {
   const date=jstDateFromUtc(new Date(scheduledTime));
@@ -658,6 +661,13 @@ function classifyAutomaticYellowSave(ok,data,date,venue,race){
  if(!Array.isArray(snapshots)||snapshots.length!==2||!snapshots.every((p,i)=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===i&&Number.isFinite(Date.parse(p.savedAt))&&Date.parse(p.savedAt)>=Date.parse(p.morningCapturedAt)&&Date.parse(p.savedAt)<Date.parse(p.deadlineAt)&&p.picks?.main?.length===10&&p.picks?.upset?.length===4))return 'failed';
  return snapshots.every(p=>p.beforeComplete===true&&p.recent===true&&p.recentCount===6)?'complete':'saved_partial';
 }
+// Seed missing timetable identities from a verified race card, not prediction evidence.
+function discoverVenueDeadlines(html,date,venue,known,now=Date.now()){
+ if(!Number.isInteger(venue)||venue<1||venue>24||extractOfficialBoatRows(html).verified!==true)return [];
+ const times=Array.from({length:12},(_,i)=>extractOfficialRaceDeadline(html,date,i+1));
+ if(times.some(t=>!t)||times.some((t,i)=>i>0&&Date.parse(t)<=Date.parse(times[i-1])))return [];
+ return times.map((deadlineAt,i)=>({date,venue,race:i+1,deadlineAt})).filter(row=>!known.has(venue+':'+row.race)&&Date.parse(row.deadlineAt)>now+1000);
+}
 // Research-only time-stamped pre-deadline observations; never replace morning records.
 async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
@@ -689,7 +699,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  const noteDenied=res=>{if(res.status!==403&&res.status!==429)return;accessDenied=true;const raw=res.headers?.get?.('Retry-After');const seconds=raw&&/^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw||'')-Date.now();const delay=Math.max(res.status===403?1800000:900000,Number.isFinite(seconds)?seconds:0);const until=Date.now()+delay;if(!Number.isFinite(Date.parse(state.cooldownUntil||''))||until>Date.parse(state.cooldownUntil)){state.cooldownUntil=new Date(until).toISOString();state.cooldownReason='http_'+res.status;}};
  const discovered=await mapOfficialLimited(missing,1,async ({venue,race})=>{
   const id=venue+':'+race;
-  if(accessDenied)return {id,deferred:true};
+  if(accessDenied||candidates.has(id))return {id,deferred:true};
   try{
    const url='https://www.boatrace.jp/owpc/pc/race/racelist?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
    const res=await fetch(url,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(15000)});
@@ -699,7 +709,10 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
    const deadlineAt=extractOfficialRaceDeadline(html,date,race);
    if(!deadlineAt)return {id,reason:'deadline_unverified'};
    if(extractOfficialBoatRows(html).verified!==true)return {id,reason:'six_boat_rows_unverified'};
-   return {id,row:{date,venue,race,deadlineAt},confirmedThisScan:true};
+   const row={date,venue,race,deadlineAt};
+   const seeded=discoverVenueDeadlines(html,date,venue,candidates);
+   for(const item of seeded){const k=venue+':'+item.race;state.deadlines[k]=item;candidates.set(k,item);delete state.discoveryFailures[k];}
+   return {id,row,confirmedThisScan:true,seeded:seeded.length};
   }catch(e){return {id,reason:'fetch_or_parse_'+String(e?.name||'error')};}
  });
  for(const item of discovered){if(item.deferred)continue;state.discoveryAttempts[item.id]=(state.discoveryAttempts[item.id]||0)+1;if(item.row){state.deadlines[item.id]=item.row;candidates.set(item.id,item.row);delete state.discoveryFailures[item.id];}else state.discoveryFailures[item.id]={reason:item.reason||'unknown',at:new Date().toISOString()};}
@@ -709,7 +722,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  }).sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt));
  const pending=eligible.slice(0,18);
  const confirmedThisScan=new Set(discovered.filter(x=>x.confirmedThisScan).map(x=>x.id));
- state.lastScan={at:new Date().toISOString(),targetCount:venues.length*12,knownDeadlineCount:candidates.size,discoveryBatch:missing.length,eligibleCount:eligible.length,selectedCount:pending.length,expiredUnverified:[...candidates.values()].filter(row=>Date.parse(row.deadlineAt)<=now&&!state.records[row.venue+':'+row.race]).length,futureCount:[...candidates.values()].filter(row=>Date.parse(row.deadlineAt)>now+900000).length};
+ state.lastScan={at:new Date().toISOString(),targetCount:venues.length*12,knownDeadlineCount:candidates.size,discoveryBatch:missing.length,discoveryFetched:discovered.filter(x=>!x.deferred).length,discoverySeeded:discovered.reduce((n,x)=>n+(x.seeded||0),0),eligibleCount:eligible.length,selectedCount:pending.length,expiredUnverified:[...candidates.values()].filter(row=>Date.parse(row.deadlineAt)<=now&&!state.records[row.venue+':'+row.race]).length,futureCount:[...candidates.values()].filter(row=>Date.parse(row.deadlineAt)>now+900000).length};
  const rows=await mapOfficialLimited(pending,1,async row=>{
   const id=row.venue+':'+row.race;let deadline=Date.parse(row.deadlineAt),stage='deadline_recheck';
   if(accessDenied)return {id,deferred:true};
