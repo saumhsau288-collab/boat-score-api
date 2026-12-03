@@ -47,6 +47,26 @@ assert.equal(changed.exhibition.data.rows.filter(x=>x.exhibitionTime!==null).len
 console.log('SCHEDULED_PARTIAL_EXHIBITION_MERGE passed');
 
 {
+ const date='20261203',now=Date.parse('2026-12-03T10:00:00+09:00');
+ const schedule='<table><tr>'+['レース',...Array.from({length:12},(_,i)=>(i+1)+'R')].map(v=>'<th>'+v+'</th>').join('')+'</tr><tr>'+['締切予定時刻',...Array.from({length:12},(_,i)=>String(10+Math.floor(i/2))+':'+(i%2?'45':'15'))].map(v=>'<td>'+v+'</td>').join('')+'</tr></table>';
+ const code=extract('discoverVenueDeadlines','// Research-only time-stamped pre-deadline observations')+extract('extractOfficialRaceDeadline','\nfunction buildMorningRaceInputs');
+ const make=verified=>new Function('extractOfficialBoatRows',code+';return discoverVenueDeadlines;')(()=>({verified}));
+ const seed=make(true),known=new Map([['2:2',{deadlineAt:'existing'}]]);
+ const result=seed(schedule,date,2,known,now);
+ assert.equal(result.length,11);
+ assert.equal(result[0].deadlineAt,'2026-12-03T01:15:00.000Z');
+ assert.ok(result.every(x=>x.date===date&&x.venue===2&&x.race!==2));
+ assert.equal(known.size,1);
+ assert.equal(seed(schedule,date,2,new Map(),now+3600000).length,10);
+ assert.equal(make(false)(schedule,date,2,new Map(),now).length,0);
+ assert.equal(seed(schedule.replace('10:45','10:15'),date,2,new Map(),now).length,0);
+ assert.equal(seed(schedule,date,25,new Map(),now).length,0);
+ assert.equal(seed(schedule,date,2,new Map(),now+8*3600000).length,0);
+ console.log('VERIFIED_VENUE_DEADLINE_SEED passed');
+}
+
+
+{
  const classify=new Function(extract('classifyAutomaticYellowSave','// Research-only time-stamped pre-deadline observations')+';return classifyAutomaticYellowSave;')();
  const date='20261203',venue=1,race=1;
  const stamp='2026-12-03T02:00:00Z',deadline='2026-12-03T02:10:00Z';
