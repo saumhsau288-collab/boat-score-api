@@ -1466,6 +1466,19 @@ jobs:
           const venueDates=Array.from({length:14},(_,i)=>new Date(today.getTime()-(14-i)*86400000).toISOString().slice(0,10).replaceAll('-',''));
           console.log('VENUE_AUDIT_DATES='+venueDates.join(' '));
           NODE
+      - name: Current-day morning and schedule coverage (read-only)
+        run: |
+          node --input-type=module <<'NODE'
+          const date=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const read=async path=>{const r=await fetch(base+path+'?date='+date,{redirect:'error',signal:AbortSignal.timeout(60000)});if(!r.ok)throw Error(path+' HTTP '+r.status);const d=await r.json();if(d.date!==date)throw Error('Date mismatch');return d;};
+          const [m,q,r]=await Promise.all(['/api/morning/snapshot','/api/research/archive-quality','/api/research/result-archive'].map(read));
+          const validVenue=v=>Number.isInteger(v)&&v>=1&&v<=24;
+          const morningVenues=(m.venues||[]).filter(validVenue),resultVenues=(r.venues||[]).filter(validVenue);
+          const venues=[...new Set([...morningVenues,...resultVenues])].sort((a,b)=>a-b);
+          const rows=venues.map(venue=>({venue,inMorningSchedule:morningVenues.includes(venue),inResultSchedule:resultVenues.includes(venue),morningVerified:m.verifiedRacesByVenue?.[venue]??0,officialResults:Object.values(r.records||{}).filter(x=>x.date===date&&x.venue===venue&&x.verified===true&&Array.isArray(x.finishOrder)&&x.finishOrder.length===6&&new Set(x.finishOrder).size===6&&x.finishOrder.every(b=>Number.isInteger(b)&&b>=1&&b<=6)).length,excluded:Object.values(r.exclusions||{}).filter(x=>x.date===date&&x.venue===venue).length}));
+          console.log('AXIS_MORNING_COVERAGE '+JSON.stringify({date,morningStatus:m.status,scheduleLastCheck:m.scheduleLastCheck,morningVenues,resultVenues,completedVenues:m.completedVenues,failedVenues:m.failedVenues,exhaustedVenues:m.exhaustedVenues,evidence:m.evidence,categoryCoverage:m.categoryCoverage,archiveQuality:q,rows,note:'Original morning archive only; planned slots are not confirmed races. No refresh, writes or deployment.'}));
+          NODE
       - name: Ashiya G durable and KV reconciliation (read-only)
         run: |
           node --input-type=module <<'NODE'
