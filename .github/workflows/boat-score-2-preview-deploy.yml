@@ -2828,7 +2828,14 @@ jobs:
           node --input-type=module <<'NODE'
           const url='https://boat-score-2-auth-diagnostic.saumh-sau-288.workers.dev/verify';
           const probe=async headers=>{const r=await fetch(url,{headers,redirect:'manual',signal:AbortSignal.timeout(20000)});let role=null;if(r.status===200){const d=await r.json();role=d.role==='service'?'service':null;}else await r.body?.cancel();return {status:r.status,role};};
-          const anonymous=await probe({}),service=await probe({'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET});
+          let anonymous,service;
+          for(let attempt=1;attempt<=6;attempt++){
+            anonymous=await probe({});
+            service=await probe({'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET});
+            console.log('AXIS_DIAGNOSTIC_ATTEMPT '+JSON.stringify({attempt,anonymous,service}));
+            if(anonymous.status!==404&&service.status!==404)break;
+            if(attempt<6)await new Promise(resolve=>setTimeout(resolve,10000));
+          }
           console.log('AXIS_DIAGNOSTIC_LIVE '+JSON.stringify({anonymous,service}));
           if(![302,303,307,308,401,403].includes(anonymous.status)||service.status!==200||service.role!=='service')process.exitCode=1;
           NODE
