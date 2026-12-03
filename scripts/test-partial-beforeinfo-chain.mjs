@@ -200,6 +200,27 @@ try {
     assert.equal(restored.body.manualEntry.revision,final.body.manualEntry.revision);
     globalThis.Date=class extends RealDate {constructor(...a){super(...(a.length?a:[Date.now()]));} static now(){return deadline+1;}};
     assert.equal((await call({boats,styles,expectedRevision:final.body.manualEntry.revision})).status,409);
+    const resultKey='result-archive:v1:'+date;
+    const podium=restored.body.yellowSnapshots[0].picks.main[0];
+    const resultRecord=order=>({date,venue:1,race:1,verified:true,finishOrder:order});
+    data.set(resultKey,JSON.stringify({records:{'1:1':resultRecord(podium)}}));
+    const partialResult=await call();
+    assert.equal(partialResult.body.yellowActual,null);
+    assert.ok(partialResult.body.yellowSnapshots.every(p=>p.hit===null));
+    const fullOrder=[...podium,...[1,2,3,4,5,6].filter(b=>!podium.includes(b))];
+    data.set(resultKey,JSON.stringify({records:{'1:1':resultRecord(fullOrder)},exclusions:{'1:1':{boats:[{boat:6,status:'F'}]}}}));
+    const excluded=await call();
+    assert.equal(excluded.body.yellowActual,null);
+    assert.ok(excluded.body.yellowSnapshots.every(p=>p.hit===null));
+    data.set(resultKey,JSON.stringify({records:{'1:1':resultRecord([1,2,3,4,5,5])}}));
+    const duplicateResult=await call();
+    assert.equal(duplicateResult.body.yellowActual,null);
+    assert.ok(duplicateResult.body.yellowSnapshots.every(p=>p.hit===null));
+    data.set(resultKey,JSON.stringify({records:{'1:1':resultRecord(fullOrder)}}));
+    const validResult=await call();
+    assert.equal(validResult.body.yellowActual,podium.join('-'));
+    assert.equal(validResult.body.yellowSnapshots[0].hit.main,true);
+    console.log('YELLOW_FULL_RESULT_EXCLUSION passed');
     if(date>='20261202'){
       const g=restored.body.yellowResearchG;
       data.set('result-archive:v1:'+date,JSON.stringify({records:{'1:1':{date,venue:1,race:1,verified:true,finishOrder:[...g.main[0],...[1,2,3,4,5,6].filter(b=>!g.main[0].includes(b))]}}}));
