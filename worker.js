@@ -1088,7 +1088,7 @@ const workerHandler = {
       }
       // The machine identity is limited to explicit, read-only diagnostic endpoints.
       if(access.role==='service'){
-        const allowed=new Set(['/api/version','/api/morning/snapshot','/api/research/morning-records','/api/research/scheduler-health','/api/research/archive-quality','/api/research/result-archive','/api/research/before-audit','/api/research/before-observations','/api/research/yellow-daily-summary']);
+        const allowed=new Set(['/api/version','/api/morning/snapshot','/api/research/morning-records','/api/research/scheduler-health','/api/research/archive-quality','/api/research/result-archive','/api/research/before-audit','/api/research/before-observations','/api/research/yellow-daily-summary','/api/research/g-storage-audit']);
         if(request.method!=='GET'||!allowed.has(u.pathname)||u.searchParams.has('refreshDeadlines'))return reply(request,{error:'Service scope denied'},403);
         return workerHandler.fetch(request,env,axisAccessInternal);
       }
@@ -1130,7 +1130,7 @@ add.onclick=()=>{if(emailInput.checkValidity()&&emailInput.value.trim())change(e
         return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
       }
       // Manual updates affect shared records; restrict them and operational diagnostics to administrators.
-      const adminOnlyPaths=new Set(['/tools/makulabo-screenshot','/api/makulabo/screenshot-review','/api/research/scheduler-health','/api/research/archive-inventory','/api/official/source-diagnostics','/api/research/replay-response','/api/research/replay-layout']);
+      const adminOnlyPaths=new Set(['/api/research/g-storage-audit','/tools/makulabo-screenshot','/api/makulabo/screenshot-review','/api/research/scheduler-health','/api/research/archive-inventory','/api/official/source-diagnostics','/api/research/replay-response','/api/research/replay-layout']);
       if(access.role!=='admin'&&(adminOnlyPaths.has(u.pathname)||(u.pathname==='/api/morning/race-predictions'&&request.method==='POST')))return reply(request,{error:'Administrator required'},403);
     }
     if (request.method === 'OPTIONS') return new Response(null, {status:204,headers:{...cors(request),'Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600'}});
@@ -1439,6 +1439,33 @@ if(u.pathname==='/api/research/white-yellow-paired'){
   report.details.sort((a,b)=>a.venue-b.venue||a.race-b.race);
   return reply(request,{...report,status:'ok',morningRecords:rows.length,note:'Paired original predeadline saved tickets; leftMethods separates old 6+6 and new 10+4; overall totals may mix methods. No retrospective regeneration. Verified six-boat finish only; refund and accident flags not independently available.'});
  }catch(e){return reply(request,{error:'Storage read failed'},503);}
+}
+if(u.pathname==='/api/research/g-storage-audit'){
+ if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
+ if(env?.AXIS_ACCESS_REQUIRED!=='1')return reply(request,{error:'Authenticated deployment required'},403);
+ const date=u.searchParams.get('date')||'',venue=Number(u.searchParams.get('venue'));
+ if(!/^20[0-9]{6}$/.test(date)||date<'20261202'||date>jstDateFromUtc(new Date())||!Number.isInteger(venue)||venue<1||venue>24)return reply(request,{error:'Invalid date or venue'},400);
+ const day=new Date(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
+ if(!Number.isFinite(day.getTime())||day.toISOString().slice(0,10).replace(/-/g,'')!==date)return reply(request,{error:'Invalid date'},400);
+ if(!env?.MORNING_KV||!env?.YELLOW_RACE_LOCK)return reply(request,{error:'Storage unavailable'},503);
+ try{
+  const morning=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
+  if(!Array.isArray(morning?.records))return reply(request,{date,venue,status:'morning_unavailable'},404);
+  const rows=[...new Map(morning.records.filter(row=>row?.venue===venue&&validSavedMorningRecord(row,date)).map(row=>[row.race,row])).values()];
+  const now=Date.now(),records=[];
+  for(const row of rows){
+   const q=new URLSearchParams({date,venue:String(venue),race:String(row.race)});
+   const stub=env.YELLOW_RACE_LOCK.get(env.YELLOW_RACE_LOCK.idFromName(date+':'+venue+':'+row.race));
+   const response=await stub.fetch(new Request('https://yellow.internal/internal/research-g-audit?'+q));
+   if(!response.ok)throw Error('Durable audit unavailable');
+   const durable=await response.json();
+   const read=async key=>{const raw=await env.MORNING_KV.get(key);try{return raw===null?null:JSON.parse(raw);}catch{return {invalid:true};}};
+   const [g,pair]=await Promise.all([read('research-g:v1:'+date+':'+venue+':'+row.race),read('yellow-final:v2:'+date+':'+venue+':'+row.race+':pair')]);
+   const classify=(record,kind)=>{if(!record)return 'absent';const p=kind==='pair'?record.snapshots?.[0]:record;if(!p||p.date!==date||p.venue!==venue||p.race!==row.race)return 'invalid';if(!validFrozenResearchG(kind==='pair'?p.researchG:p.prediction))return kind==='pair'&&!p.researchG?'noG':'invalid';const saved=Date.parse(p.savedAt);if(p.morningCapturedAt!==row.capturedAt||Date.parse(p.deadlineAt)!==Date.parse(row.deadlineAt))return 'baseMismatch';return Number.isFinite(saved)&&saved>=Date.parse(row.capturedAt)&&saved<Date.parse(row.deadlineAt)&&saved<=now?'saved':'invalid';};
+   records.push({race:row.race,closed:now>=Date.parse(row.deadlineAt),independentDurable:classify(durable.independent,'independent'),independentKV:classify(g,'independent'),pairDurable:classify(durable.pair,'pair'),pairKV:classify(pair,'pair'),independentMirrorPending:durable.independentMirrorPending===true,pairMirrorPending:durable.pairMirrorPending===true});
+  }
+  return new Response(JSON.stringify({date,venue,status:'ok',records,note:'Read-only archive presence and timestamp audit; no predictions generated or modified.'}),{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+ }catch(error){console.warn('G_STORAGE_AUDIT_FAILED',error?.name||'Error');return reply(request,{error:'Storage read failed'},503);}
 }
 if (u.pathname === '/api/research/yellow-daily-summary') {
   if (request.method !== 'GET') {
@@ -4983,7 +5010,15 @@ export class YellowRaceLock {
  }
  async handle(request){
   const u=new URL(request.url),date=u.searchParams.get('date')||'',venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
-  if(!['/api/morning/race-predictions','/internal/yellow-evidence','/internal/research-g-save'].includes(u.pathname)||!/^20[0-9]{6}$/.test(date)||!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12)return reply(request,{error:'Invalid race'},400);
+  if(!['/api/morning/race-predictions','/internal/yellow-evidence','/internal/research-g-save','/internal/research-g-audit'].includes(u.pathname)||!/^20[0-9]{6}$/.test(date)||!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12)return reply(request,{error:'Invalid race'},400);
+  if(u.pathname==='/internal/research-g-audit'){
+   if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
+   const storage=this.state.storage;
+   const independent=await storage.get('independentResearchG')??null;
+   const raw=await storage.get('pair');let pair=null;
+   if(raw!==undefined&&raw!==null){try{pair=JSON.parse(raw);}catch{pair={invalid:true};}}
+   return reply(request,{independent,pair,independentMirrorPending:!!(await storage.get('independentResearchGMirrorPending')),pairMirrorPending:!!(await storage.get('mirrorPending'))});
+  }
   if(u.pathname==='/internal/research-g-save'){
    if(request.method!=='POST')return reply(request,{error:'Method not allowed'},405);
    const row=await request.json(),storage=this.state.storage,kv=this.env.MORNING_KV;
