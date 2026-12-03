@@ -99,7 +99,7 @@ const legacy={...original,race:2,capturedAt:null,predictedOrder:null};
 const rejected={...original,race:3,statsVerified:false};
 const originalJSON=JSON.stringify({date:row.date,records:[original,legacy,rejected]});
 const fixtureEnv={MORNING_KV:{async get(){return originalJSON;}}};
-const avgStart=src.indexOf('function archivedAverageST('),avgEnd=src.indexOf('function savedMorningHit(',avgStart);
+const avgStart=src.indexOf('function archivedAbilityStats('),avgEnd=src.indexOf('function savedMorningHit(',avgStart);
 assert.ok(avgStart>=0&&avgEnd>avgStart);
 const handler=vm.runInNewContext(src.slice(avgStart,avgEnd)+'\n(async (request,env,u)=>{'+src.slice(recordsStart,recordsEnd)+'})',{
  reply:(_request,data,status=200)=>({data,status})
@@ -115,13 +115,21 @@ assert.equal(response.data.records[0].averageST.length,6);
 assert.equal(response.data.records[0].averageST[0].st,.15);
 assert.equal(response.data.records[0].averageST[5].st,null);
 assert.equal(response.data.records[1].averageST,null);
+assert.equal(response.data.records[0].ability,undefined);
+const abilityResponse=await handler({method:'GET'},fixtureEnv,new URL('https://example.invalid/api/research/morning-records?date='+row.date+'&ability=1'));
+assert.equal(abilityResponse.data.records[0].ability.length,6);
+assert.equal(abilityResponse.data.records[0].ability[0].national,null);
+assert.equal(abilityResponse.data.records[0].ability[0].averageST,.15);
+assert.equal(abilityResponse.data.records[1].ability,null);
 assert.equal((await handler({method:'POST'},fixtureEnv,new URL('https://example.invalid/api/research/morning-records?date='+row.date))).status,405);
 console.log('Archived research API: original records preserved, unverified rows excluded, legacy timestamps not invented.');
 
 
 // Partial verified observations must survive failed full captures, without
 // being promoted to complete six-boat pre-deadline evidence.
-const beforeStart=src.indexOf('async function runScheduledBeforeArchive(');
+const beforeStart=src.indexOf('function mergeArchivedPartialBeforeinfo(');
+const exMergeStart=src.indexOf('function mergeBeforeinfoExhibition('),exMergeEnd=src.indexOf('\nfunction validBeforeinfoStart(',exMergeStart);
+assert.ok(exMergeStart>=0&&exMergeEnd>exMergeStart);
 const beforeEnd=src.indexOf('\nfunction buildArchiveInventory(',beforeStart);
 assert.ok(beforeStart>=0&&beforeEnd>beforeStart);
 const fixtureNow=Date.now(),fixtureDate=new Date(fixtureNow+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
@@ -130,11 +138,11 @@ const partialStore=new Map();
 partialStore.set('morning:'+fixtureDate,JSON.stringify({date:fixtureDate,venues:[1],records:Array.from({length:12},(_,i)=>({date:fixtureDate,venue:1,race:i+1,ready:true,deadlineAt:i===0?cutoff:new Date(fixtureNow+3600000).toISOString()}))}));
 const fixtureKV={async get(k){return partialStore.get(k)||null;},async put(k,v){partialStore.set(k,v);}};
 let fullCapture=false;
-const collectBefore=vm.runInNewContext(src.slice(beforeStart,beforeEnd)+'\nrunScheduledBeforeArchive;',{
+const collectBefore=vm.runInNewContext(src.slice(exMergeStart,exMergeEnd)+'\n'+src.slice(beforeStart,beforeEnd)+'\nrunScheduledBeforeArchive;',{
  jstDateFromUtc:()=>fixtureDate,mapOfficialLimited:async(items,_limit,fn)=>Promise.all(items.map(fn)),
  fetch:async()=>({ok:true,text:async()=>'<fixture>'}),AbortSignal,
  extractOfficialRaceDeadline:()=>cutoff,extractOfficialBoatRows:()=>({verified:true}),
- extractOfficialExhibition:()=>({verified:true,rows:boats,candidateCount:6}),
+ extractOfficialExhibition:()=>({verified:true,rows:boats.map(x=>({...x,exhibitionTime:6.8,tilt:0})),candidateCount:6}),
  extractOfficialStartExhibition:()=>({verified:fullCapture,rows:fullCapture?boats:[],candidateCount:fullCapture?6:0}),
  enrichGamagoriStart:async(_date,_venue,_race,start)=>start,
  extractOfficialWeather:()=>({verified:true}),
