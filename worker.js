@@ -647,6 +647,17 @@ async function persistBeforeArchiveIfChanged(kv,key,state,previousFingerprint){
  await kv.put(key,JSON.stringify(state),{expirationTtl:31536000});
  return true;
 }
+// Report actual automatic yellow save outcome, not merely an HTTP success.
+function classifyAutomaticYellowSave(ok,data,date,venue,race){
+ if(!ok||!data||data.date!==date||data.venue!==venue||data.race!==race)return 'failed';
+ const statuses=data.yellowSaveStatuses;
+ if(!Array.isArray(statuses)||statuses.length!==2||statuses.includes('save_failed'))return 'failed';
+ if(!statuses.every(x=>x==='saved'||x==='not_saved'))return 'failed';
+ if(!statuses.every(x=>x==='saved'))return 'incomplete';
+ const snapshots=data.yellowSnapshots;
+ if(!Array.isArray(snapshots)||snapshots.length!==2||!snapshots.every((p,i)=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===i&&Number.isFinite(Date.parse(p.savedAt))&&Date.parse(p.savedAt)>=Date.parse(p.morningCapturedAt)&&Date.parse(p.savedAt)<Date.parse(p.deadlineAt)&&p.picks?.main?.length===10&&p.picks?.upset?.length===4))return 'failed';
+ return snapshots.every(p=>p.beforeComplete===true&&p.recent===true&&p.recentCount===6)?'complete':'saved_partial';
+}
 // Research-only time-stamped pre-deadline observations; never replace morning records.
 async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
@@ -758,7 +769,9 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  console.log('before_archive_scan',JSON.stringify({date,...state.lastScan,archiveWritten}));
  // Final snapshots use the same verified server endpoint as the interactive view.
  const finalCandidates=Object.values(state.records).filter(b=>b.researchPrediction&&b.localResearchPrediction&&Date.parse(b.deadlineAt)>Date.now()+5000);
- const finalArchiveStats={attempted:0,complete:0,fallback:0,failed:0,skipped:0,yellowDuplicateSkipped:0};
+ const finalArchiveStats={attempted:0,complete:0,fallback:0,failed:0,skipped:0,yellowDuplicateSkipped:0,yellowAttempted:0,yellowSavedComplete:0,yellowSavedPartial:0,yellowIncomplete:0,yellowFailed:0};
+ const yellowOutcomes=new Map();
+ const noteYellowOutcome=(b,outcome)=>yellowOutcomes.set(b.venue+':'+b.race,outcome);
  const yellowCompletedThisScan=new Set();
  await mapOfficialLimited(accessDenied?[]:finalCandidates.sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)).slice(0,18),3,async b=>{
   const id=b.venue+':'+b.race;
@@ -776,7 +789,9 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
    if(Date.now()>=Date.parse(b.deadlineAt))return;
    const response=await workerFetchForArchive(new Request(origin+'/api/morning/race-predictions?'+params),env);
    const data=await response.json();
-   if(response.ok&&data.yellowSaveStatuses?.length===2&&data.yellowSaveStatuses.every(x=>x==='saved')&&data.yellowSnapshots?.length===2&&data.yellowSnapshots.every(x=>x?.beforeComplete===true&&x?.recent===true&&x?.recentCount===6)&&(date<'20261202'||validFrozenResearchG(data.yellowResearchG)))yellowCompletedThisScan.add(id);
+   const outcome=classifyAutomaticYellowSave(response.ok,data,date,b.venue,b.race);
+   noteYellowOutcome(b,outcome);
+   if(outcome==='complete'&&(date<'20261202'||validFrozenResearchG(data.yellowResearchG)))yellowCompletedThisScan.add(id);
    if(data.finalStatus==='saved'){finalArchiveStats.complete++;return;}
    const cutoff=Date.parse(b.deadlineAt),savedAt=new Date().toISOString();
    if(!response.ok||!data.beforeAverage||!data.beforeLocal||Date.parse(savedAt)>=cutoff)return;
@@ -791,7 +806,11 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  if(env.YELLOW_RACE_LOCK){
   const yellowCandidates=[...morningByRace.values()].filter(b=>Date.parse(b.deadlineAt)>Date.now()+5000&&Date.parse(b.deadlineAt)-Date.now()<=900000).sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)).slice(0,18);
   finalArchiveStats.yellowDuplicateSkipped=yellowCandidates.filter(b=>yellowCompletedThisScan.has(b.venue+':'+b.race)).length;
-  await mapOfficialLimited(yellowCandidates.filter(b=>!yellowCompletedThisScan.has(b.venue+':'+b.race)),2,async b=>{try{const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});await workerFetchForArchive(new Request('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/morning/race-predictions?'+params),env);}catch(e){console.warn('yellow_fallback_archive_failed',b.venue+':'+b.race,String(e?.message||e));}});
+  await mapOfficialLimited(yellowCandidates.filter(b=>!yellowCompletedThisScan.has(b.venue+':'+b.race)),2,async b=>{try{const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});const response=await workerFetchForArchive(new Request('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/morning/race-predictions?'+params),env);const outcome=classifyAutomaticYellowSave(response.ok,await response.json(),date,b.venue,b.race);noteYellowOutcome(b,outcome);if(outcome==='failed')console.warn('yellow_fallback_archive_failed',b.venue+':'+b.race,response.status);}catch(e){noteYellowOutcome(b,'failed');console.warn('yellow_fallback_archive_failed',b.venue+':'+b.race,String(e?.message||e));}});
+ }
+ for(const outcome of yellowOutcomes.values()){
+  finalArchiveStats.yellowAttempted++;
+  finalArchiveStats[{complete:'yellowSavedComplete',saved_partial:'yellowSavedPartial',incomplete:'yellowIncomplete',failed:'yellowFailed'}[outcome]]++;
  }
  if(shared){shared.date=date;shared.morning=morning;shared.before=state;}
  const archiveSummary={date,status:accessDenied?'access_denied':'finished',cooldownUntil:state.cooldownUntil||null,scanAt:new Date().toISOString(),archiveWritten,eligible:finalCandidates.length,...finalArchiveStats};
