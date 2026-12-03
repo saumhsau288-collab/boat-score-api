@@ -36,8 +36,10 @@ export default {
    AXIS_ACCESS_AUD:env.AXIS_ACCESS_AUD,
    AXIS_ADMIN_EMAILS:env.AXIS_ADMIN_EMAILS,
    AXIS_SERVICE_CLIENT_ID:env.AXIS_SERVICE_CLIENT_ID,
+   AXIS_AUTH_DIAGNOSTIC:'1',
    AXIS_DIRECTORY_REQUIRED:'1'
   });
+  console.log('AXIS_DIAGNOSTIC_RESULT',JSON.stringify({status:result.status,admin:result.role==='admin',service:result.role==='service'}));
   if(result.status===200&&['admin','service'].includes(result.role))return reply(200,{ok:true,role:result.role});
   return reply(result.status===200?403:result.status,{ok:false});
  }
