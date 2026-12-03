@@ -973,11 +973,11 @@ function yellowManualStartForScoring(formation,observed){
  return {...observed,rows:formation.rows.map(x=>{const actual=observed.rows.find(y=>y.boat===x.boat);return {...actual,boat:x.boat,course:x.course,startStyle:x.startStyle,startStyleVerified:x.startStyleVerified,originalCourse:actual?.course??null};})};
 }
 // G: frozen research method; separate from the existing yellow scoring and S/D logic.
-function rankFrozenResearchG(rows,version='fixed_20261202_gap5_10_4_v1'){
+function rankFrozenResearchG(rows,version='fixed_20261202_gap5_10_4_v1',recentBonus=null){
  const revised=version==='fixed_20261204_boat1_15_adj5_v2';
  if(!yellowScoresValid(rows))return null;
  const raw=new Map(rows.map(x=>[x.boat,x.score]));
- const ranked=rows.map(x=>({...x,score:x.score+(revised?(x.boat===1?15:raw.get(x.boat)-raw.get(x.boat-1)>=5?4:0):0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat);
+ const ranked=rows.map(x=>({...x,score:x.score+(revised?(x.boat===1?15:raw.get(x.boat)-raw.get(x.boat-1)>=5?4:0):0)+(recentBonus?.get(x.boat)||0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat);
  const counts=[[0,541,136,120,97,51,20],[0,156,254,228,143,121,63],[0,93,172,183,181,171,165]],weights=[6,5,4,3,2,1],blend=[.35,.5,.5];
  const gap=ranked[2].score-ranked[3].score,comb=[];
  for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++){
@@ -1048,6 +1048,24 @@ function historicalGPlus(row,pair){
  const evidence={before:valid(pair.evidence?.before,900000)?pair.evidence.before:null,recent:valid(pair.evidence?.recent,86400000)?pair.evidence.recent:null};
  const m=pair.manual,manual=m&&m.date===l.date&&m.venue===l.venue&&m.race===l.race&&m.revision===l.manualRevision&&m.morningCapturedAt===row.capturedAt&&m.deadlineAt===l.deadlineAt&&Date.parse(m.savedAt)<=saved&&Date.parse(m.savedAt)<end?manualYellowFormation(m.boats,m.styles):null;
  return rankResearchGPlus(row,evidence,manual);
+}
+function auditGRecentOnly(row,pair,actual,audit){
+ const l=pair?.snapshots?.[0],g=l?.researchG,e=pair?.evidence?.recent;
+ if(!row||!l||!validSavedMorningRecord(row,l.date)||row.venue!==l.venue||row.race!==l.race||row.capturedAt!==l.morningCapturedAt||row.deadlineAt!==l.deadlineAt||!validFrozenResearchG(g)){audit.skipped++;return;}
+ const t=Date.parse(e?.capturedAt),end=Date.parse(l.deadlineAt),saved=Date.parse(l.savedAt);
+ if(!Number.isFinite(t)||!(t<end&&t<=saved&&end-t<=86400000)||e.deadlineAt!==l.deadlineAt||row.raceCard?.racers?.length!==6){audit.skipped++;return;}
+ const recent=yellowRecentRows(e.rows,row);
+ if(recent.length!==6){audit.skipped++;return;}
+ const baseline=rankFrozenResearchG(row.rankedScores,g.version);
+ if(JSON.stringify([baseline.main,baseline.upset])!==JSON.stringify([g.main,g.upset])){audit.skipped++;return;}
+ const hit=(p,k)=>p[k].some(x=>x.join('-')===actual);
+ const baseHit=hit(baseline,'main')||hit(baseline,'upset');
+ audit.matched++;
+ for(const cap of [0,3,5,10]){
+  const bonus=new Map(recent.map(x=>[x.boat,cap*x.counts[0]/x.runs]));
+  const p=rankFrozenResearchG(row.rankedScores,g.version,bonus),m=hit(p,'main'),u=hit(p,'upset'),h=m||u,q=audit.methods[cap];
+  q.main+=+m;q.upset+=+u;q.hit+=+h;q.gain+=+(h&&!baseHit);q.loss+=+(!h&&baseHit);
+ }
 }
 function newGPlusBucket(){return {matched:0,gMain:0,gUpset:0,gHits:0,plusMain:0,plusUpset:0,plusHits:0,plusOnly:0,gOnly:0,changed:0};}
 function addGPlusAudit(a,g,p,actual,venue){
@@ -1810,7 +1828,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v13');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v14');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -1825,6 +1843,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   const researchG={version:date>='20261204'?'fixed_20261204_boat1_15_adj5_v2':'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{},missAudit:newFrozenGMissAudit()};
   const overlapComparison={version:'equal_overlap_10_4_v4',three:{matched:0,methods:{},venues:{}},seven:{matched:0,methods:{},venues:{}},family:{matched:0,methods:{},venues:{},rule:'Left and right variants each require 2/3 agreement; each family and G has one vote; no fill.'},note:'Retrospective equal-vote comparison using predeadline archived picks only; same races per cohort. No live prediction changes.'};
   const gPlusAudit={version:'research_g_plus_v1',...newGPlusBucket(),unavailable:0,venues:{},conditions:{},note:'Retrospective replay of predeadline evidence only; no saved prediction modified; experimental course proxy and kado bonus; weather not scored.'};
+  const recentOnlyAudit={matched:0,skipped:0,methods:Object.fromEntries([0,3,5,10].map(n=>[n,{main:0,upset:0,hit:0,gain:0,loss:0}])),note:'Paired retrospective replay, complete six-boat recent evidence only, fixed cap times first-place fraction; no live prediction changes.'};
   const gPairStatus=new Map(),gCoverageBucket=()=>({eligible:0,saved:0,noPair:0,noG:0,invalid:0,baseMismatch:0});
   const gCoverage={morningAvailable:false,open:gCoverageBucket(),closed:gCoverageBucket(),venues:{},manualSD:{pairs:0,complete:0,partial:0,unentered:0},note:'Exact morning race ID and capturedAt join against KV pair index; KV mirror may lag durable storage. No write or backfill.'};
   try{
@@ -1861,6 +1880,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
            if(g.status==='matched'&&resultArchive?.date===date&&!resultArchive.exclusions?.[venue+':'+race]){
             const [left,right]=parsed.snapshots;
             const actual=resultRecords[venue+':'+race].finishOrder.slice(0,3).join('-');
+            auditGRecentOnly(gRows.get(venue+':'+race),parsed,actual,recentOnlyAudit);
             const plus=historicalGPlus(gRows.get(venue+':'+race),parsed);
             if(validResearchGPlus(plus))addGPlusAudit(gPlusAudit,left.researchG,plus,actual,Number(venue));else gPlusAudit.unavailable++;
             const base={left:left.picks,right:right.picks,G:left.researchG};
@@ -1982,6 +2002,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     if(researchG.missAudit.matched!==researchG.matched||researchG.missAudit.hit!==researchG.gHits)throw Error('Paired G audit reconciliation failed');
     if(gPlusAudit.matched!==gPlusAudit.gMain+gPlusAudit.gUpset+(gPlusAudit.matched-gPlusAudit.gHits)||gPlusAudit.plusHits!==gPlusAudit.plusMain+gPlusAudit.plusUpset||gPlusAudit.plusHits-gPlusAudit.gHits!==gPlusAudit.plusOnly-gPlusAudit.gOnly)throw Error('G plus audit reconciliation failed');
     researchG.plusAudit=gPlusAudit;
+    researchG.recentOnlyAudit=recentOnlyAudit;
     researchG.coverage=gCoverage;
     const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,overlapComparison,venuePerformance,provisional:true,exclusionPolicy:'verified six-boat finish only; archived recognized nonfinish exclusions reported separately; individual refund flags unavailable'};
     if(summaryCache){try{await summaryCache.put(summaryCacheKey,new Response(JSON.stringify(summary),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=900'}}));}catch(error){console.warn('yellow_summary_cache_write_failed',String(error));}}
