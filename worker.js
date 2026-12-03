@@ -1088,7 +1088,7 @@ const workerHandler = {
       }
       // The machine identity is limited to explicit, read-only diagnostic endpoints.
       if(access.role==='service'){
-        const allowed=new Set(['/api/version','/api/morning/snapshot','/api/research/morning-records','/api/research/scheduler-health','/api/research/archive-quality','/api/research/result-archive','/api/research/before-audit','/api/research/yellow-daily-summary']);
+        const allowed=new Set(['/api/version','/api/morning/snapshot','/api/research/morning-records','/api/research/scheduler-health','/api/research/archive-quality','/api/research/result-archive','/api/research/before-audit','/api/research/before-observations','/api/research/yellow-daily-summary']);
         if(request.method!=='GET'||!allowed.has(u.pathname)||u.searchParams.has('refreshDeadlines'))return reply(request,{error:'Service scope denied'},403);
         return workerHandler.fetch(request,env,axisAccessInternal);
       }
