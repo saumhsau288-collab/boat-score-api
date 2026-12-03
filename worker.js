@@ -958,7 +958,7 @@ async function axisReadDirectory(env){
 }
 // Log only fixed diagnostic codes; never include JWTs, claims, headers or identity values.
 function axisAuthReject(code){console.warn('AXIS_AUTH_REJECT',code);return {status:401};}
-async function axisAccessVerify(request,env){
+export async function axisAccessVerify(request,env){
  const issuer=env.AXIS_ACCESS_ISSUER,audience=env.AXIS_ACCESS_AUD;
  if(typeof issuer!=='string'||!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer)||typeof audience!=='string'||!audience.trim())return {status:503};
  const token=request.headers.get('Cf-Access-Jwt-Assertion');
