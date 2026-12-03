@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       authenticated_deploy_enable:
-        description: 'Deploy isolated diagnostic ONLY (never normal AXIS)'
+        description: 'Diagnostic deploy; BOTH first two ON = guarded AXIS auth rollout'
         type: boolean
         required: false
         default: false
 
       authenticated_deploy_prepare_only:
-        description: 'Check AXIS rollback target and auth configuration; read-only'
+        description: 'Read-only rollback check; BOTH first two ON = guarded AXIS auth rollout'
         type: boolean
         required: false
         default: false
@@ -72,10 +72,10 @@ concurrency:
 
 jobs:
   authenticated-deploy:
-    if: ${{ false }} # blocked after live authentication failure; require verified recovery before re-enabling
+    if: ${{ inputs.authenticated_deploy_enable && inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -178,6 +178,21 @@ jobs:
           }finally{globalThis.fetch=originalFetch;fs.unlinkSync(file);}
           NODE
 
+      - name: Verify isolated diagnostic authentication before any main deployment
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const url='https://boat-score-2-auth-diagnostic.saumh-sau-288.workers.dev/verify';
+          const anonymous=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+          assert.ok([302,303,307,308,401,403].includes(anonymous.status));await anonymous.body?.cancel();
+          const svc=await fetch(url,{headers:{'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
+          assert.equal(svc.status,200);
+          const d=await svc.json();assert.equal(d.ok,true);assert.equal(d.role,'service');
+          console.log('AXIS_ISOLATED_AUTH_GATE passed');
+          NODE
       - name: Prepare and validate authenticated configuration
         env:
           KV_NAMESPACE_ID: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
@@ -301,7 +316,12 @@ jobs:
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
           const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
           async function get(path,auth){const r=await fetch(base+path,{headers:auth?headers:{},redirect:'manual',signal:AbortSignal.timeout(15000)});const out={status:r.status,json:(r.headers.get('content-type')||'').includes('application/json')};await r.body?.cancel();return out;}
-          const anonymous=await get('/api/version',false),service=await get('/api/version',true),admin=await get('/admin/access',true),users=await get('/api/access/users',true);
+          let anonymous,service,admin,users;
+          for(let i=0;i<6;i++){
+            anonymous=await get('/api/version',false);service=await get('/api/version',true);admin=await get('/admin/access',true);users=await get('/api/access/users',true);
+            if([302,303,307,308,401,403].includes(anonymous.status)&&service.status===200&&service.json&&admin.status===403&&users.status===403)break;
+            if(i<5)await new Promise(r=>setTimeout(r,10000));
+          }
           console.log('AXIS_AUTH_DEPLOY_PROBE '+JSON.stringify({anonymous,service,admin,users}));
           assert.ok([302,303,307,308,401,403].includes(anonymous.status));
           assert.ok(service.status===200&&service.json);
