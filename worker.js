@@ -301,6 +301,15 @@ async function runScheduledMorningRecovery(env,scheduledTime,shared=null){
   if(!valid.length)return {date,status:recoveryDenied?'access_denied':'no_verified_rows',added:0};
   return {status:recoveryDenied?'partial_access_denied':'processed',...await saveMorningRecoveryBatch(env,date,valid)};
 }
+// Stop starting new morning requests on explicit upstream access limits.
+function morningAccessCooldown(official,now=Date.now()){
+ const reason=official?.reason;
+ if(reason!=='official_http_403'&&reason!=='official_http_429')return null;
+ const raw=official.retryAfter;
+ const requested=typeof raw==='string'&&/^\d+$/.test(raw)?Number(raw)*1000:typeof raw==='string'?Date.parse(raw)-now:0;
+ const delay=Math.max(reason==='official_http_403'?1800000:900000,Number.isFinite(requested)?requested:0);
+ return {reason,until:new Date(Math.min(now+delay,now+86400000)).toISOString()};
+}
 async function runScheduledMorning(env,scheduledTime) {
   const date=jstDateFromUtc(new Date(scheduledTime));
   if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
@@ -313,6 +322,7 @@ async function runScheduledMorning(env,scheduledTime) {
   // Compare meaningful archived state, ignoring only generated refresh timestamps.
   const stableMorningPayload=value=>JSON.stringify(value,(k,v)=>['updatedAt','boatOneRankedAt'].includes(k)?undefined:v);
   const previousMorningPayload=stableMorningPayload(state);
+  if(state?.date===date&&Date.parse(state.morningCooldownUntil||'')>Date.now())return {date,status:'cooldown',until:state.morningCooldownUntil,reason:state.morningCooldownReason};
   const freshVenues=await officialScheduleVenueCandidates(date);
   const venues=freshVenues?.length?freshVenues:
     (state?.date===date&&Array.isArray(state.venues)&&state.venues.length?state.venues:null);
@@ -376,15 +386,21 @@ async function runScheduledMorning(env,scheduledTime) {
     await persistMorningState(env,key,state);
     return;
   }
+  let accessCooldown=null;
   for(const venue of remaining){
-    state.attempts[venue]=(state.attempts[venue]||0)+1;
+    if(accessCooldown)break;
+    const previousAttempts=state.attempts[venue]||0;
+    state.attempts[venue]=previousAttempts+1;
     try{
       // Retry only missing races; never mark a venue complete after a partial scan.
       const completedRaces=new Set(state.records.filter(x=>x.venue===venue&&validSavedMorningRecord(x,date)).map(x=>x.race));
       const missingRaces=Array.from({length:12},(_,i)=>i+1).filter(r=>!completedRaces.has(r));
       const rows=await mapOfficialLimited(missingRaces,3,async race=>{
+        if(accessCooldown)return {date,venue,race,deferred:true};
         try {
         const official=await fetchOfficialRacers(date,venue,race);
+        const cooldown=morningAccessCooldown(official);
+        if(cooldown&&(!accessCooldown||Date.parse(cooldown.until)>Date.parse(accessCooldown.until)))accessCooldown=cooldown;
         const row=buildMorningRaceInputs(date,venue,race,official);
         if(row.ready!==true)return {...row,date,venue,race,reason:official?.reason||row.reason};
         const capturedAt=new Date().toISOString();
@@ -402,6 +418,7 @@ async function runScheduledMorning(env,scheduledTime) {
       const incoming=rows.filter(x=>validSavedMorningRecord(x,date));
       state.collectionFailures=state.collectionFailures||{};
       for(const row of rows){
+        if(row.deferred)continue;
         const id=venue+':'+row.race;
         if(validSavedMorningRecord(row,date))delete state.collectionFailures[id];
         else state.collectionFailures[id]={reason:row.reason||'invalid_morning_evidence',attempt:state.attempts[venue],at:new Date().toISOString()};
@@ -423,6 +440,11 @@ async function runScheduledMorning(env,scheduledTime) {
         state.failedVenues.push(venue);
       }
     }catch(e){state.collectionFailures=state.collectionFailures||{};state.collectionFailures['venue:'+venue]={reason:String(e?.message||e).slice(0,300),attempt:state.attempts[venue],at:new Date().toISOString()};if(!state.failedVenues.includes(venue))state.failedVenues.push(venue);}
+    if(accessCooldown){
+      state.attempts[venue]=previousAttempts;
+      state.morningCooldownUntil=accessCooldown.until;
+      state.morningCooldownReason=accessCooldown.reason;
+    }
     state.updatedAt=new Date().toISOString();
     state.categories=buildVerifiedMorningCategories(state.records,date);
     state.categoryEvidenceVersion=2;
@@ -433,6 +455,7 @@ async function runScheduledMorning(env,scheduledTime) {
     state.exhaustedVenues=exhausted;
     await persistMorningState(env,key,state);
   }
+  if(accessCooldown)return {date,status:'cooldown',...accessCooldown};
 }
 // Separate, bounded official result archive. Never overwrite a verified result with a failed fetch.
 // Daily research audit: use only archived pre-deadline scores and verified official results.
@@ -6253,7 +6276,7 @@ async function fetchOfficialRacersUncached(date,venue,race,options={}){
 
     if (!response.ok) {
       return { verified: false, statsVerified: false, statsByBoat: [], racers: [],
-        reason: 'official_http_'+response.status };
+        reason: 'official_http_'+response.status,retryAfter:response.headers.get('Retry-After') };
     }
 
     const contentType = response.headers.get('content-type') || '';
