@@ -1068,9 +1068,19 @@ function buildFamilyOverlap(methods){
  const two=rankOverlapEnsemble(groups,2,true),three=rankOverlapEnsemble(groups,3,true);
  return two&&three?{left,right,G,two,three}:null;
 }
+// Research partition: every G ticket belongs to exactly one support bucket.
+function partitionFamilySupport({left,right,G}){
+ const keys=p=>new Set([...p.main,...p.upset].map(t=>t.join('-')));
+ const l=keys(left),r=keys(right),g=keys(G);
+ const support=t=>Number(l.has(t.join('-')))+Number(r.has(t.join('-')));
+ const filter=(p,predicate)=>({main:p.main.filter(predicate),upset:p.upset.filter(predicate)});
+ const bothWithoutG=rankOverlapEnsemble([left,right],2,true);
+ return {GOnly:filter(G,t=>support(t)===0),GLeftOnly:filter(G,t=>l.has(t.join('-'))&&!r.has(t.join('-'))),GRightOnly:filter(G,t=>r.has(t.join('-'))&&!l.has(t.join('-'))),GAllThree:filter(G,t=>support(t)===2),GAnySupport:filter(G,t=>support(t)>=1),leftRightWithoutG:filter(bothWithoutG,t=>!g.has(t.join('-')))};
+}
 function accumulateFamilyOverlap(bucket,methods,actual,venue){
  const combined=buildFamilyOverlap(methods);if(!combined)return false;
  const {left,right,G,two,three}=combined;
+ const support=partitionFamilySupport(combined);
  const v=bucket.venues[venue]??={matched:0,methods:{}};
 
  for(const group of [bucket,v]){
@@ -1078,6 +1088,10 @@ function accumulateFamilyOverlap(bucket,methods,actual,venue){
   for(const [n,p] of [[2,two],[3,three]])accumulateStrictOverlap(group,p,actual,n);
   for(const [name,p] of Object.entries({leftFamily:left,rightFamily:right,G})){
    const q=(group.familyDetails??={})[name]??={};
+   accumulateStrictOverlap(q,p,actual,1);
+  }
+  for(const [name,p] of Object.entries(support)){
+   const q=(group.supportDetails??={})[name]??={};
    accumulateStrictOverlap(q,p,actual,1);
   }
  }
@@ -1685,7 +1699,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v8');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v9');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -1697,7 +1711,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   let cursor,unknownKeys=0;
   const gBucket=()=>({stored:0,missing:0,invalid:0,unmatched:0,matched:0,gMain:0,gUpset:0,gHits:0,leftHits:0,rightHits:0,gOnlyLeft:0,leftOnly:0,gOnlyRight:0,rightOnly:0});
   const researchG={version:'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{}};
-  const overlapComparison={version:'equal_overlap_10_4_v3',three:{matched:0,methods:{},venues:{}},seven:{matched:0,methods:{},venues:{}},family:{matched:0,methods:{},venues:{},rule:'Left and right variants each require 2/3 agreement; each family and G has one vote; no fill.'},note:'Retrospective equal-vote comparison using predeadline archived picks only; same races per cohort. No live prediction changes.'};
+  const overlapComparison={version:'equal_overlap_10_4_v4',three:{matched:0,methods:{},venues:{}},seven:{matched:0,methods:{},venues:{}},family:{matched:0,methods:{},venues:{},rule:'Left and right variants each require 2/3 agreement; each family and G has one vote; no fill.'},note:'Retrospective equal-vote comparison using predeadline archived picks only; same races per cohort. No live prediction changes.'};
   const gPairStatus=new Map(),gCoverageBucket=()=>({eligible:0,saved:0,noPair:0,noG:0,invalid:0,baseMismatch:0});
   const gCoverage={morningAvailable:false,open:gCoverageBucket(),closed:gCoverageBucket(),venues:{},manualSD:{pairs:0,complete:0,partial:0,unentered:0},note:'Exact morning race ID and capturedAt join against KV pair index; KV mirror may lag durable storage. No write or backfill.'};
   try{
