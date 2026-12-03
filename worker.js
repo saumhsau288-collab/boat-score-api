@@ -969,7 +969,8 @@ export async function axisAccessVerify(request,env){
   const head=decode(parts[0]),claims=decode(parts[1]),now=Math.floor(Date.now()/1000);
   if(head.alg!=='RS256'||typeof head.kid!=='string'||!head.kid||head.crit!==undefined)return axisAuthReject('token_header');
   if(claims.iss!==issuer)return axisAuthReject('issuer_mismatch');
-  if(!Array.isArray(claims.aud)||!claims.aud.includes(audience))return axisAuthReject('audience_mismatch');
+  const audienceMatches=typeof claims.aud==='string'?claims.aud===audience:Array.isArray(claims.aud)&&claims.aud.length>0&&claims.aud.every(a=>typeof a==='string')&&claims.aud.includes(audience);
+  if(!audienceMatches)return axisAuthReject('audience_mismatch');
   if(!Number.isFinite(claims.exp)||claims.exp<=now)return axisAuthReject('expiration_invalid');
   if(!Number.isFinite(claims.iat)||claims.iat>now+30||(claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||claims.nbf>now)))return axisAuthReject('issued_or_not_before_invalid');
   let cached=axisAccessKeys.get(issuer);
