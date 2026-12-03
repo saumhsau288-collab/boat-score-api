@@ -1479,6 +1479,37 @@ jobs:
           const rows=venues.map(venue=>({venue,inMorningSchedule:morningVenues.includes(venue),inResultSchedule:resultVenues.includes(venue),morningVerified:m.verifiedRacesByVenue?.[venue]??0,officialResults:Object.values(r.records||{}).filter(x=>x.date===date&&x.venue===venue&&x.verified===true&&Array.isArray(x.finishOrder)&&x.finishOrder.length===6&&new Set(x.finishOrder).size===6&&x.finishOrder.every(b=>Number.isInteger(b)&&b>=1&&b<=6)).length,excluded:Object.values(r.exclusions||{}).filter(x=>x.date===date&&x.venue===venue).length}));
           console.log('AXIS_MORNING_COVERAGE '+JSON.stringify({date,morningStatus:m.status,scheduleLastCheck:m.scheduleLastCheck,morningVenues,resultVenues,completedVenues:m.completedVenues,failedVenues:m.failedVenues,exhaustedVenues:m.exhaustedVenues,evidence:m.evidence,categoryCoverage:m.categoryCoverage,archiveQuality:q,rows,note:'Original morning archive only; planned slots are not confirmed races. No refresh, writes or deployment.'}));
           NODE
+      - name: Diagnose missing morning venues against official source (read-only)
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const source=fs.readFileSync('worker.js','utf8');
+          const extract=(name,end)=>{const i=source.indexOf('function '+name+'('),j=source.indexOf(end,i);if(i<0||j<=i)throw Error('Missing parser '+name);return source.slice(i,j);};
+          const parse=new Function(extract('extractOfficialRaceDeadline','\nfunction buildMorningRaceInputs')+extract('extractOfficialBoatStats','// Per-isolate cache: only fully verified official six-boat statistics.')+';return {extractOfficialRaceDeadline,extractOfficialBoatStats,extractOfficialBoatRows};')();
+          const date=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const response=await fetch(base+'/api/morning/snapshot?date='+date,{redirect:'error',signal:AbortSignal.timeout(60000)});
+          if(!response.ok)throw Error('Morning snapshot HTTP '+response.status);
+          const m=await response.json();
+          if(m.date!==date)throw Error('Morning date mismatch');
+          const missing=(m.venues||[]).filter(v=>Number.isInteger(v)&&v>=1&&v<=24&&(m.verifiedRacesByVenue?.[v]??0)<12).slice(0,6);
+          let stopped=false;
+          for(const venue of missing){
+            for(const race of [1,12]){
+              if(stopped)break;
+              const url='https://www.boatrace.jp/owpc/pc/race/racelist?hd='+date+'&jcd='+String(venue).padStart(2,'0')+'&rno='+race;
+              try{
+                const r=await fetch(url,{headers:{Accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(15000)});
+                if(!r.ok){console.log('AXIS_MORNING_SOURCE_CHECK '+JSON.stringify({date,venue,race,http:r.status}));if([403,429].includes(r.status))stopped=true;continue;}
+                const html=await r.text();if(html.length>1000000)throw Error('Oversize response');
+                const boats=parse.extractOfficialBoatRows(html),stats=parse.extractOfficialBoatStats(html),deadlineAt=parse.extractOfficialRaceDeadline(html,date,race);
+                const match=boats.verified&&stats.verified&&stats.rows.every((x,i)=>x.boat===boats.racers[i]?.boat&&x.racerId===boats.racers[i]?.racerId);
+                console.log('AXIS_MORNING_SOURCE_CHECK '+JSON.stringify({date,venue,race,http:r.status,boatRows:boats.candidateCount,statsRows:stats.candidateCount,verified:boats.verified,statsVerified:match,deadlineAt,note:'Current official response, not historical predeadline evidence; never saved.'}));
+              }catch(e){console.log('AXIS_MORNING_SOURCE_CHECK '+JSON.stringify({date,venue,race,error:String(e?.name||'Error')}));}
+              await new Promise(resolve=>setTimeout(resolve,1000));
+            }
+          }
+          NODE
       - name: Ashiya G durable and KV reconciliation (read-only)
         run: |
           node --input-type=module <<'NODE'
