@@ -201,6 +201,40 @@ jobs:
             assert.equal(directoryResponse.headers.get('cache-control'),'no-store');
             assert.ok((await directoryResponse.json()).users.some(u=>u.email===trial&&u.status==='blocked'));
             console.log('AXIS_ADMIN_EMAIL_SEARCH_FIXTURE passed');
+            // Run the actual G summary browser functions against synthetic archived data.
+            {
+              const code=fs.readFileSync('worker.js','utf8');
+              const ui=code.slice(code.indexOf('function formatFixedGVenueSummary(g)'),code.indexOf('function renderSavedMorningBlue(){'));
+              assert.ok(ui.includes('async function showFixedGThreeDays()'));
+              const el={fixedGDailySummary:{textContent:''},fixedGThreeDays:{textContent:''}};
+              let chosen='20261203';const requested=[];
+              const bucket=(eligible,saved,matched,mainHits,upsetHits,excluded=0,pending=0)=>({eligible,saved,absent:eligible-saved,invalid:0,matched,mainHits,upsetHits,eitherHits:mainHits+upsetHits,misses:matched-mainHits-upsetHits,excluded,pending});
+              const pair=(matched,gHits,leftHits,rightHits)=>({matched,gHits,leftHits,rightHits});
+              const day=(date,q,independent)=>({status:'ok',date,researchG:{...q,venues:{21:q},independent}});
+              const open=bucket(2,2,0,0,0),closed=bucket(10,10,6,3,1,2,2);
+              const current=day('20261203',pair(5,3,2,1),{open,closed,venues:{21:{open,closed}}});
+              const data={'20261130':day('20261130',pair(0,0,0,0),null),'20261202':day('20261202',pair(3,2,1,2),{closed:bucket(4,4,4,2,1)}),'20261203':current};
+              const fetchFixture=async url=>{const date=new URL(url,'https://fixture.invalid').searchParams.get('date');requested.push(date);return data[date]?Response.json(data[date]):new Response(null,{status:503});};
+              const browser=new Function('document','dateCode','fetch',ui+';return {formatFixedGThreeDays,showFixedGThreeDays,showFixedGDailySummary};')({getElementById:id=>el[id]},()=>chosen,fetchFixture);
+              await browser.showFixedGDailySummary();
+              assert.match(el.fixedGDailySummary.textContent,/保存 12\/12件/);
+              assert.match(el.fixedGDailySummary.textContent,/事故等除外 2件／結果待ち 2件/);
+              assert.match(el.fixedGDailySummary.textContent,/不的中 2件/);
+              assert.match(el.fixedGDailySummary.textContent,/芦屋/);
+              requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,['20261130','20261201','20261202']);
+              assert.match(el.fixedGThreeDays.textContent,/取得 2\/3日／共通比較 1日／G独立 1日/);
+              assert.match(el.fixedGThreeDays.textContent,/取得不可（集計外）/);
+              assert.match(el.fixedGThreeDays.textContent,/共通 3R／G 2\/3（66\.7%）/);
+              assert.match(el.fixedGThreeDays.textContent,/G独立 3\/4（75\.0%）/);
+              const inconsistent=day('20261202',pair(3,2,1,2),null);inconsistent.researchG.venues={21:pair(2,1,1,1)};
+              assert.match(browser.formatFixedGThreeDays([{date:'20261202',data:inconsistent}]),/集計整合性未確認/);
+              chosen='20260301';requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,['20260226','20260227','20260228']);
+              chosen='20260230';requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,[]);assert.match(el.fixedGThreeDays.textContent,/日付を選択/);
+              console.log('AXIS_G_SUMMARY_UI_FIXTURE passed');
+            }
             const source=fs.readFileSync('worker.js','utf8');
             for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：まくらぼ（外部提供データ）','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
             assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
@@ -616,6 +650,40 @@ jobs:
             assert.equal(directoryResponse.headers.get('cache-control'),'no-store');
             assert.ok((await directoryResponse.json()).users.some(u=>u.email===trial&&u.status==='blocked'));
             console.log('AXIS_ADMIN_EMAIL_SEARCH_FIXTURE passed');
+            // Run the actual G summary browser functions against synthetic archived data.
+            {
+              const code=fs.readFileSync('worker.js','utf8');
+              const ui=code.slice(code.indexOf('function formatFixedGVenueSummary(g)'),code.indexOf('function renderSavedMorningBlue(){'));
+              assert.ok(ui.includes('async function showFixedGThreeDays()'));
+              const el={fixedGDailySummary:{textContent:''},fixedGThreeDays:{textContent:''}};
+              let chosen='20261203';const requested=[];
+              const bucket=(eligible,saved,matched,mainHits,upsetHits,excluded=0,pending=0)=>({eligible,saved,absent:eligible-saved,invalid:0,matched,mainHits,upsetHits,eitherHits:mainHits+upsetHits,misses:matched-mainHits-upsetHits,excluded,pending});
+              const pair=(matched,gHits,leftHits,rightHits)=>({matched,gHits,leftHits,rightHits});
+              const day=(date,q,independent)=>({status:'ok',date,researchG:{...q,venues:{21:q},independent}});
+              const open=bucket(2,2,0,0,0),closed=bucket(10,10,6,3,1,2,2);
+              const current=day('20261203',pair(5,3,2,1),{open,closed,venues:{21:{open,closed}}});
+              const data={'20261130':day('20261130',pair(0,0,0,0),null),'20261202':day('20261202',pair(3,2,1,2),{closed:bucket(4,4,4,2,1)}),'20261203':current};
+              const fetchFixture=async url=>{const date=new URL(url,'https://fixture.invalid').searchParams.get('date');requested.push(date);return data[date]?Response.json(data[date]):new Response(null,{status:503});};
+              const browser=new Function('document','dateCode','fetch',ui+';return {formatFixedGThreeDays,showFixedGThreeDays,showFixedGDailySummary};')({getElementById:id=>el[id]},()=>chosen,fetchFixture);
+              await browser.showFixedGDailySummary();
+              assert.match(el.fixedGDailySummary.textContent,/保存 12\/12件/);
+              assert.match(el.fixedGDailySummary.textContent,/事故等除外 2件／結果待ち 2件/);
+              assert.match(el.fixedGDailySummary.textContent,/不的中 2件/);
+              assert.match(el.fixedGDailySummary.textContent,/芦屋/);
+              requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,['20261130','20261201','20261202']);
+              assert.match(el.fixedGThreeDays.textContent,/取得 2\/3日／共通比較 1日／G独立 1日/);
+              assert.match(el.fixedGThreeDays.textContent,/取得不可（集計外）/);
+              assert.match(el.fixedGThreeDays.textContent,/共通 3R／G 2\/3（66\.7%）/);
+              assert.match(el.fixedGThreeDays.textContent,/G独立 3\/4（75\.0%）/);
+              const inconsistent=day('20261202',pair(3,2,1,2),null);inconsistent.researchG.venues={21:pair(2,1,1,1)};
+              assert.match(browser.formatFixedGThreeDays([{date:'20261202',data:inconsistent}]),/集計整合性未確認/);
+              chosen='20260301';requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,['20260226','20260227','20260228']);
+              chosen='20260230';requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,[]);assert.match(el.fixedGThreeDays.textContent,/日付を選択/);
+              console.log('AXIS_G_SUMMARY_UI_FIXTURE passed');
+            }
             const source=fs.readFileSync('worker.js','utf8');
             for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：まくらぼ（外部提供データ）','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
             assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
@@ -924,6 +992,40 @@ jobs:
             assert.equal(directoryResponse.headers.get('cache-control'),'no-store');
             assert.ok((await directoryResponse.json()).users.some(u=>u.email===trial&&u.status==='blocked'));
             console.log('AXIS_ADMIN_EMAIL_SEARCH_FIXTURE passed');
+            // Run the actual G summary browser functions against synthetic archived data.
+            {
+              const code=fs.readFileSync('worker.js','utf8');
+              const ui=code.slice(code.indexOf('function formatFixedGVenueSummary(g)'),code.indexOf('function renderSavedMorningBlue(){'));
+              assert.ok(ui.includes('async function showFixedGThreeDays()'));
+              const el={fixedGDailySummary:{textContent:''},fixedGThreeDays:{textContent:''}};
+              let chosen='20261203';const requested=[];
+              const bucket=(eligible,saved,matched,mainHits,upsetHits,excluded=0,pending=0)=>({eligible,saved,absent:eligible-saved,invalid:0,matched,mainHits,upsetHits,eitherHits:mainHits+upsetHits,misses:matched-mainHits-upsetHits,excluded,pending});
+              const pair=(matched,gHits,leftHits,rightHits)=>({matched,gHits,leftHits,rightHits});
+              const day=(date,q,independent)=>({status:'ok',date,researchG:{...q,venues:{21:q},independent}});
+              const open=bucket(2,2,0,0,0),closed=bucket(10,10,6,3,1,2,2);
+              const current=day('20261203',pair(5,3,2,1),{open,closed,venues:{21:{open,closed}}});
+              const data={'20261130':day('20261130',pair(0,0,0,0),null),'20261202':day('20261202',pair(3,2,1,2),{closed:bucket(4,4,4,2,1)}),'20261203':current};
+              const fetchFixture=async url=>{const date=new URL(url,'https://fixture.invalid').searchParams.get('date');requested.push(date);return data[date]?Response.json(data[date]):new Response(null,{status:503});};
+              const browser=new Function('document','dateCode','fetch',ui+';return {formatFixedGThreeDays,showFixedGThreeDays,showFixedGDailySummary};')({getElementById:id=>el[id]},()=>chosen,fetchFixture);
+              await browser.showFixedGDailySummary();
+              assert.match(el.fixedGDailySummary.textContent,/保存 12\/12件/);
+              assert.match(el.fixedGDailySummary.textContent,/事故等除外 2件／結果待ち 2件/);
+              assert.match(el.fixedGDailySummary.textContent,/不的中 2件/);
+              assert.match(el.fixedGDailySummary.textContent,/芦屋/);
+              requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,['20261130','20261201','20261202']);
+              assert.match(el.fixedGThreeDays.textContent,/取得 2\/3日／共通比較 1日／G独立 1日/);
+              assert.match(el.fixedGThreeDays.textContent,/取得不可（集計外）/);
+              assert.match(el.fixedGThreeDays.textContent,/共通 3R／G 2\/3（66\.7%）/);
+              assert.match(el.fixedGThreeDays.textContent,/G独立 3\/4（75\.0%）/);
+              const inconsistent=day('20261202',pair(3,2,1,2),null);inconsistent.researchG.venues={21:pair(2,1,1,1)};
+              assert.match(browser.formatFixedGThreeDays([{date:'20261202',data:inconsistent}]),/集計整合性未確認/);
+              chosen='20260301';requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,['20260226','20260227','20260228']);
+              chosen='20260230';requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,[]);assert.match(el.fixedGThreeDays.textContent,/日付を選択/);
+              console.log('AXIS_G_SUMMARY_UI_FIXTURE passed');
+            }
             const source=fs.readFileSync('worker.js','utf8');
             for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：まくらぼ（外部提供データ）','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
             assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
@@ -1918,6 +2020,40 @@ jobs:
             assert.equal(directoryResponse.headers.get('cache-control'),'no-store');
             assert.ok((await directoryResponse.json()).users.some(u=>u.email===trial&&u.status==='blocked'));
             console.log('AXIS_ADMIN_EMAIL_SEARCH_FIXTURE passed');
+            // Run the actual G summary browser functions against synthetic archived data.
+            {
+              const code=fs.readFileSync('worker.js','utf8');
+              const ui=code.slice(code.indexOf('function formatFixedGVenueSummary(g)'),code.indexOf('function renderSavedMorningBlue(){'));
+              assert.ok(ui.includes('async function showFixedGThreeDays()'));
+              const el={fixedGDailySummary:{textContent:''},fixedGThreeDays:{textContent:''}};
+              let chosen='20261203';const requested=[];
+              const bucket=(eligible,saved,matched,mainHits,upsetHits,excluded=0,pending=0)=>({eligible,saved,absent:eligible-saved,invalid:0,matched,mainHits,upsetHits,eitherHits:mainHits+upsetHits,misses:matched-mainHits-upsetHits,excluded,pending});
+              const pair=(matched,gHits,leftHits,rightHits)=>({matched,gHits,leftHits,rightHits});
+              const day=(date,q,independent)=>({status:'ok',date,researchG:{...q,venues:{21:q},independent}});
+              const open=bucket(2,2,0,0,0),closed=bucket(10,10,6,3,1,2,2);
+              const current=day('20261203',pair(5,3,2,1),{open,closed,venues:{21:{open,closed}}});
+              const data={'20261130':day('20261130',pair(0,0,0,0),null),'20261202':day('20261202',pair(3,2,1,2),{closed:bucket(4,4,4,2,1)}),'20261203':current};
+              const fetchFixture=async url=>{const date=new URL(url,'https://fixture.invalid').searchParams.get('date');requested.push(date);return data[date]?Response.json(data[date]):new Response(null,{status:503});};
+              const browser=new Function('document','dateCode','fetch',ui+';return {formatFixedGThreeDays,showFixedGThreeDays,showFixedGDailySummary};')({getElementById:id=>el[id]},()=>chosen,fetchFixture);
+              await browser.showFixedGDailySummary();
+              assert.match(el.fixedGDailySummary.textContent,/保存 12\/12件/);
+              assert.match(el.fixedGDailySummary.textContent,/事故等除外 2件／結果待ち 2件/);
+              assert.match(el.fixedGDailySummary.textContent,/不的中 2件/);
+              assert.match(el.fixedGDailySummary.textContent,/芦屋/);
+              requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,['20261130','20261201','20261202']);
+              assert.match(el.fixedGThreeDays.textContent,/取得 2\/3日／共通比較 1日／G独立 1日/);
+              assert.match(el.fixedGThreeDays.textContent,/取得不可（集計外）/);
+              assert.match(el.fixedGThreeDays.textContent,/共通 3R／G 2\/3（66\.7%）/);
+              assert.match(el.fixedGThreeDays.textContent,/G独立 3\/4（75\.0%）/);
+              const inconsistent=day('20261202',pair(3,2,1,2),null);inconsistent.researchG.venues={21:pair(2,1,1,1)};
+              assert.match(browser.formatFixedGThreeDays([{date:'20261202',data:inconsistent}]),/集計整合性未確認/);
+              chosen='20260301';requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,['20260226','20260227','20260228']);
+              chosen='20260230';requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,[]);assert.match(el.fixedGThreeDays.textContent,/日付を選択/);
+              console.log('AXIS_G_SUMMARY_UI_FIXTURE passed');
+            }
             console.log('AXIS_ACTUAL_WORKER_ACCESS_LIFECYCLE passed');
           }finally{globalThis.fetch=originalFetch;fs.unlinkSync(file);}
           NODE
