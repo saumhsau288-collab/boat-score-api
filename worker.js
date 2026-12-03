@@ -2351,6 +2351,21 @@ async function yellowHistoricalPointDisplay(snapshot,mode,el,generation,key){
  el.textContent=lines.join(String.fromCharCode(10));
  }catch{el.textContent='本命点数別・過去実績：取得できません／検証中';}
 }
+function formatFixedGVenueSummary(g){
+ const names={"1":"桐生","2":"戸田","3":"江戸川","4":"平和島","5":"多摩川","6":"浜名湖","7":"蒲郡","8":"常滑","9":"津","10":"三国","11":"びわこ","12":"住之江","13":"尼崎","14":"鳴門","15":"丸亀","16":"児島","17":"宮島","18":"徳山","19":"下関","20":"若松","21":"芦屋","22":"福岡","23":"唐津","24":"大村"};
+ const lines=['','【開催場別・G方式実績】'];
+ const entries=Object.entries(g.venues||{}).filter(([id,v])=>Object.hasOwn(names,id)&&v?.open&&v?.closed).sort((a,b)=>Number(a[0])-Number(b[0]));
+ if(!entries.length)return lines.concat('開催場別の保存データなし');
+ const rate=(h,n)=>n?(100*h/n).toFixed(1)+'%':'照合なし';
+ for(const [id,v] of entries){
+  const o=v.open,c=v.closed,n=o.eligible+c.eligible,s=o.saved+c.saved;
+  lines.push(names[id]+'　保存 '+s+'/'+n+'件');
+  lines.push('  合計 '+c.eitherHits+'/'+c.matched+'件（'+rate(c.eitherHits,c.matched)+'）');
+  lines.push('  本命 '+c.mainHits+'／穴 '+c.upsetHits+'／不的中 '+(c.misses??(c.matched-c.eitherHits))+'件');
+  lines.push('  除外 '+(c.excluded??'未確認')+'／結果待ち '+(c.pending??'未確認')+'／締切前 '+o.eligible+'件');
+ }
+ return lines;
+}
 let fixedGDailyRequest=0;
 async function showFixedGDailySummary(){
  const el=document.getElementById('fixedGDailySummary'),date=dateCode(),request=++fixedGDailyRequest;
@@ -2365,7 +2380,7 @@ async function showFixedGDailySummary(){
   if(data.date!==date||data.status!=='ok'||!g?.open||!g?.closed){el.textContent=date+'：独立保存集計なし';return;}
   const o=g.open,c=g.closed,n=o.eligible+c.eligible,s=o.saved+c.saved;
   const rate=(hits,total)=>total?Number(100*hits/total).toFixed(1)+'%':'照合なし';
-  el.textContent=[date+' G方式・独立保存（黄色欄左右比較とは別）','保存 '+s+'/'+n+'件（'+rate(s,n)+'）','未保存 '+(o.absent+c.absent)+'件／無効 '+(o.invalid+c.invalid)+'件','締切済 '+c.saved+'/'+c.eligible+'件／締切前 '+o.saved+'/'+o.eligible+'件','結果照合 '+c.matched+'件','事故等除外 '+(c.excluded??'未確認')+'件／結果待ち '+(c.pending??'未確認')+'件','不的中 '+(c.misses??(c.matched-c.eitherHits))+'件','本命 '+c.mainHits+'件（'+rate(c.mainHits,c.matched)+'）','穴 '+c.upsetHits+'件（'+rate(c.upsetHits,c.matched)+'）','合計 '+c.eitherHits+'件（'+rate(c.eitherHits,c.matched)+'）','過去実績・結果未照合は分母外'].join(String.fromCharCode(10));
+  el.textContent=[date+' G方式・独立保存（黄色欄左右比較とは別）','保存 '+s+'/'+n+'件（'+rate(s,n)+'）','未保存 '+(o.absent+c.absent)+'件／無効 '+(o.invalid+c.invalid)+'件','締切済 '+c.saved+'/'+c.eligible+'件／締切前 '+o.saved+'/'+o.eligible+'件','結果照合 '+c.matched+'件','事故等除外 '+(c.excluded??'未確認')+'件／結果待ち '+(c.pending??'未確認')+'件','不的中 '+(c.misses??(c.matched-c.eitherHits))+'件','本命 '+c.mainHits+'件（'+rate(c.mainHits,c.matched)+'）','穴 '+c.upsetHits+'件（'+rate(c.upsetHits,c.matched)+'）','合計 '+c.eitherHits+'件（'+rate(c.eitherHits,c.matched)+'）','過去実績・結果未照合は分母外',...formatFixedGVenueSummary(g)].join(String.fromCharCode(10));
  }catch{if(request===fixedGDailyRequest)el.textContent='日別集計取得失敗。再取得してください。';}
 }
 function renderSavedMorningBlue(){
