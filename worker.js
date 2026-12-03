@@ -1019,6 +1019,8 @@ export async function axisAccessVerify(request,env){
   }else if(env.AXIS_DIRECTORY_REQUIRED==='1')return {status:503};
   if(entry?.status==='blocked')return {status:403};
   if(entry?.status==='trial'){
+   // Check the account deadline even when the browser cookie has been removed.
+   if(entry.expiresAt!==null&&(!Number.isSafeInteger(entry.expiresAt)||entry.expiresAt<=Date.now()))return {status:403,reason:'trial_expired'};
    try{const cookie=(request.headers.get('Cookie')||'').match(/(?:^|;\s*)__Host-axis-browser=([a-f0-9-]{36})(?:;|$)/i);if(!cookie)return {status:428,deviceSetup:true};const device=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(cookie[1].toLowerCase()))),b=>b.toString(16).padStart(2,'0')).join('');const r=await axisDirectoryStub(env).fetch('https://axis-directory.internal/trial',{method:'POST',body:JSON.stringify({email,device})});if(r.status===403){const d=await r.json();return {status:403,reason:d.error==='Trial expired'?'trial_expired':d.error==='Administrator review required'?'review_required':'denied'};}if(!r.ok)return {status:503};const d=await r.json();if(!Number.isSafeInteger(d.expiresAt)||d.expiresAt<=Date.now())return {status:403,reason:'trial_expired'};return {status:200,role:'member',email,expiresAt:d.expiresAt};}catch{return {status:503};}
   }
   return entry?.status==='allowed'||users.has(email)?{status:200,role:'member',email}:{status:403};
