@@ -100,9 +100,11 @@ try {
     const early=await call();assert.equal(early.status,200);assert.equal(beforeRequests,0,'No direct official beforeinfo fetch 30 minutes before deadline');
     simulatedNow=deadline-900001;await call();assert.equal(beforeRequests,0,'No direct fetch just outside 15-minute window');
     simulatedNow=deadline-900000;await call();assert.equal(beforeRequests,1,'Fetch allowed at 15-minute boundary');
+    simulatedNow=deadline-899999;await call();assert.equal(beforeRequests,1,'Immediate repeat must reuse existing evidence without fetching');
+    simulatedNow=deadline-870000;await call();assert.equal(beforeRequests,2,'Retry allowed after 30 seconds');
     simulatedNow=clock;
     const boats=[1,3,2,5,4,6],styles=['S','S','D','D','D','D'];
-    const first=await call({boats,styles,expectedRevision:null});check(first,boats,styles,2,5);assert.equal(beforeRequests,2,'Fetch still allowed within window');
+    const first=await call({boats,styles,expectedRevision:null});check(first,boats,styles,2,5);assert.equal(beforeRequests,3,'Fetch still allowed within window');
     const g=first.body.yellowResearchG;
     if(date>='20261202'){
       assert.equal(g.version,'fixed_20261202_gap5_10_4_v1');
@@ -113,6 +115,7 @@ try {
     const nextBoats=[1,2,3,4,6,5],nextStyles=['S','S','S','D','D','D'];
     const second=await call({boats:nextBoats,styles:nextStyles,expectedRevision:first.body.manualEntry.revision});check(second,nextBoats,nextStyles,4,6);
     assert.notEqual(first.body.manualEntry.revision,second.body.manualEntry.revision);
+    assert.equal(beforeRequests,3,'Manual edits within cooldown must not repeat upstream fetch');
     // Partial styles must remain provisional, and contradictory S/D must not save.
     const bad=await call({boats:nextBoats,styles:['S','D','S',null,null,null],expectedRevision:second.body.manualEntry.revision});
     assert.equal(bad.status,400);
