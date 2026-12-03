@@ -1012,27 +1012,42 @@ async function archiveIndependentResearchG(env,date,records){
  console.log('G_INDEPENDENT_ARCHIVE',JSON.stringify({date,summary}));
 }
 // Equal-vote ensemble: deterministic, no outcome-dependent selection or retrospective weights.
-function rankOverlapEnsemble(methods){
+function rankOverlapEnsemble(methods,minVotes=1){
  if(!Array.isArray(methods)||methods.length<2||!methods.every(p=>p?.main?.length===10&&p?.upset?.length===4&&[...p.main,...p.upset].every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===14))return null;
  const votes=new Map();
  for(const p of methods)for(const kind of ['main','upset'])p[kind].forEach((t,i)=>{
   const key=t.join('-'),v=votes.get(key)||{key,boats:t.slice(),main:0,upset:0,rank:0};
   v[kind]++;v.rank+=(kind==='main'?14:4)-i;votes.set(key,v);
  });
- const sorted=[...votes.values()].sort((a,b)=>(b.main+b.upset)-(a.main+a.upset)||b.main-a.main||b.rank-a.rank||a.key.localeCompare(b.key));
+ if(!Number.isInteger(minVotes)||minVotes<1||minVotes>methods.length)return null;
+ const sorted=[...votes.values()].filter(v=>v.main+v.upset>=minVotes).sort((a,b)=>(b.main+b.upset)-(a.main+a.upset)||b.main-a.main||b.rank-a.rank||a.key.localeCompare(b.key));
  const main=sorted.filter(x=>x.main>0).slice(0,10),used=new Set(main.map(x=>x.key));
- const upset=sorted.filter(x=>!used.has(x.key)).sort((a,b)=>b.upset-a.upset||(b.main+b.upset)-(a.main+a.upset)||b.rank-a.rank||a.key.localeCompare(b.key)).slice(0,4);
- if(main.length!==10||upset.length!==4)return null;
- return {main:main.map(x=>x.boats),upset:upset.map(x=>x.boats),uniqueCandidates:votes.size};
+ const upset=sorted.filter(x=>!used.has(x.key)&&(minVotes===1||x.upset>0)).sort((a,b)=>b.upset-a.upset||(b.main+b.upset)-(a.main+a.upset)||b.rank-a.rank||a.key.localeCompare(b.key)).slice(0,4);
+ if(minVotes===1&&(main.length!==10||upset.length!==4))return null;
+ return {main:main.map(x=>x.boats),upset:upset.map(x=>x.boats),uniqueCandidates:votes.size,qualifiedCandidates:sorted.length};
+}
+function accumulateStrictOverlap(group,picks,actual,minVotes){
+ const q=(group.strict??={})[minVotes]??={matched:0,selected:0,full14:0,mainPoints:0,upsetPoints:0,mainHits:0,upsetHits:0,eitherHits:0};
+ q.matched++;
+ const n=picks.main.length+picks.upset.length;
+ q.selected+=Number(n>0);q.full14+=Number(n===14);
+ q.mainPoints+=picks.main.length;q.upsetPoints+=picks.upset.length;
+ const mh=Number(picks.main.some(t=>t.join('-')===actual)),uh=Number(picks.upset.some(t=>t.join('-')===actual));
+ q.mainHits+=mh;q.upsetHits+=uh;q.eitherHits+=Number(mh||uh);
+ q.eitherRate=Math.round(10000*q.eitherHits/q.matched)/100;
+ q.selectedRate=q.selected?Math.round(10000*q.eitherHits/q.selected)/100:null;
+ q.averagePoints=Math.round(100*(q.mainPoints+q.upsetPoints)/q.matched)/100;
 }
 function accumulateOverlapComparison(bucket,methods,actual,venue){
  const combined=rankOverlapEnsemble(Object.values(methods));
  if(!combined)return false;
  const hit=p=>{const main=Number(p.main.some(t=>t.join('-')===actual)),upset=Number(p.upset.some(t=>t.join('-')===actual));return {mainHits:main,upsetHits:upset,eitherHits:Number(main||upset)};};
  const all={...methods,ensemble:combined};
+ const strict=Array.from({length:Object.keys(methods).length-1},(_,i)=>[i+2,rankOverlapEnsemble(Object.values(methods),i+2)]);
  const venueBucket=bucket.venues[venue]??={matched:0,methods:{}};
  for(const group of [bucket,venueBucket]){
   group.matched++;
+  for(const [minVotes,picks] of strict)accumulateStrictOverlap(group,picks,actual,minVotes);
   for(const [key,p] of Object.entries(all)){
    const counts=group.methods[key]??={mainHits:0,upsetHits:0,eitherHits:0};
    for(const [k,n] of Object.entries(hit(p)))counts[k]+=n;
@@ -1635,7 +1650,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v6');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v7');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -1647,7 +1662,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   let cursor,unknownKeys=0;
   const gBucket=()=>({stored:0,missing:0,invalid:0,unmatched:0,matched:0,gMain:0,gUpset:0,gHits:0,leftHits:0,rightHits:0,gOnlyLeft:0,leftOnly:0,gOnlyRight:0,rightOnly:0});
   const researchG={version:'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{}};
-  const overlapComparison={version:'equal_overlap_10_4_v1',three:{matched:0,methods:{},venues:{}},seven:{matched:0,methods:{},venues:{}},note:'Retrospective equal-vote comparison using predeadline archived picks only; same races per cohort. No live prediction changes.'};
+  const overlapComparison={version:'equal_overlap_10_4_v2',three:{matched:0,methods:{},venues:{}},seven:{matched:0,methods:{},venues:{}},note:'Retrospective equal-vote comparison using predeadline archived picks only; same races per cohort. No live prediction changes.'};
   const gPairStatus=new Map(),gCoverageBucket=()=>({eligible:0,saved:0,noPair:0,noG:0,invalid:0,baseMismatch:0});
   const gCoverage={morningAvailable:false,open:gCoverageBucket(),closed:gCoverageBucket(),venues:{},manualSD:{pairs:0,complete:0,partial:0,unentered:0},note:'Exact morning race ID and capturedAt join against KV pair index; KV mirror may lag durable storage. No write or backfill.'};
   try{
