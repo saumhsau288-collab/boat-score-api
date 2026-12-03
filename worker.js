@@ -1450,8 +1450,10 @@ if(u.pathname==='/api/morning/race-predictions'){
    else if(Date.now()<yellowCutoff)yellowDrafts=next;
   }
  }else if(request.method==='POST')return reply(request,{error:'締切済み'},409);
-  const resultRow=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null')?.records?.[venue+':'+race];
- const actual=resultRow?.verified===true&&resultRow.date===date&&resultRow.venue===venue&&resultRow.race===race&&Array.isArray(resultRow.finishOrder)&&resultRow.finishOrder.length>=3&&new Set(resultRow.finishOrder.slice(0,3)).size===3&&resultRow.finishOrder.slice(0,3).every(n=>Number.isInteger(n)&&n>=1&&n<=6)?resultRow.finishOrder.slice(0,3).join('-'):null;
+  const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
+ const resultId=venue+':'+race;
+ const resultRow=resultArchive?.exclusions?.[resultId]?null:resultArchive?.records?.[resultId];
+ const actual=resultRow?.verified===true&&resultRow.date===date&&resultRow.venue===venue&&resultRow.race===race&&Array.isArray(resultRow.finishOrder)&&resultRow.finishOrder.length===6&&new Set(resultRow.finishOrder).size===6&&resultRow.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6)?resultRow.finishOrder.slice(0,3).join('-'):null;
 
  const yellowSnapshots=snapshots.map((snapshot,i)=>{if(yellowSaveStatuses[i]!=='save_failed')yellowSaveStatuses[i]=snapshot?'saved':'not_saved';const hit=snapshot&&actual&&Date.now()>=yellowCutoff?{main:snapshot.picks.main.some(x=>x.join('-')===actual),upset:snapshot.picks.upset.some(x=>x.join('-')===actual)}:null;return snapshot?{...snapshot,hit}:null;});
  const gSnapshot=yellowSnapshots[0];
