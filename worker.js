@@ -925,9 +925,12 @@ function yellowModels(base,evidence,formation=null){
  return [avg,local].map((p,i)=>{
   const ex=applyVerifiedExhibitionAdjustment(p.rankedScores,b?.exhibition);
   const scoringStart=yellowManualStartForScoring(formation,b?.start);
-  const st=yellowStartValid(scoringStart)?applyVerifiedStartAdjustment(ex.rankedScores,scoringStart,base.raceCard?.statsByBoat||[]):{applied:false,rankedScores:ex.rankedScores};
+  const observedStart=yellowStartValid(scoringStart);
+  const st=applyVerifiedStartAdjustment(ex.rankedScores,observedStart?scoringStart:null,base.raceCard?.statsByBoat||[]);
+  const substituted=st.averageSTSubstitutions?.length||0,scored=6-(st.excludedBoats?.length||0);
+  const startBasis=!st.applied?'none':!observedStart||substituted===scored?'averageST':substituted?'exhibitionAndAverageST':'exhibitionST';
   const rankedScores=st.rankedScores.map(x=>({...x,score:x.score+(byBoat.has(x.boat)?Math.round(byBoat.get(x.boat).counts[0]/byBoat.get(x.boat).runs*1000)/100:0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat);
-  return {rankedScores,firstPlaceBonus:p.firstPlaceBonus===18?18:0,before:ex.applied||st.applied||yellowStartValid(b?.start),beforeComplete:ex.applied&&b?.exhibition?.verified===true&&!(ex.excludedBoats||[]).length&&st.applied&&!(st.excludedBoats||[]).length&&yellowStartValid(b?.start)&&b?.weather?.verified===true,exhibitionApplied:ex.applied,startApplied:st.applied,weatherAvailable:b?.weather?.verified===true,recent:recent.length>0,recentCount:recent.length,localFallback:localFallback&&i===1||nationalFallbackBoats.length>0,nationalFallbackBoats};
+  return {rankedScores,firstPlaceBonus:p.firstPlaceBonus===18?18:0,before:ex.applied||yellowStartValid(b?.start),startBasis,scoringVersion:'yellow_avg_st_fallback_v1',beforeComplete:ex.applied&&b?.exhibition?.verified===true&&!(ex.excludedBoats||[]).length&&st.applied&&!(st.excludedBoats||[]).length&&yellowStartValid(b?.start)&&b?.weather?.verified===true,exhibitionApplied:ex.applied,startApplied:st.applied,weatherAvailable:b?.weather?.verified===true,recent:recent.length>0,recentCount:recent.length,localFallback:localFallback&&i===1||nationalFallbackBoats.length>0,nationalFallbackBoats};
  });
 }
 async function yellowFallbackBase(date,venue,race){
@@ -1368,11 +1371,11 @@ if(u.pathname==='/api/morning/race-predictions'){
   const next=[0,1].map(mode=>{
    let source=models[mode];if(!source)return null;
    const old=snapshots[mode],oldCount=old?.recentCount??(old?.recent?6:0);
-   if(old&&(old.manualRevision??null)===(manual?.revision??null)&&yellowScoresValid(old.rows)&&((old.before&&!source.before)||oldCount>source.recentCount||(old.beforeComplete&&!source.beforeComplete)))source={...source,rankedScores:old.rows,before:old.before===true,recent:old.recent===true,recentCount:oldCount,beforeComplete:false,exhibitionApplied:old.exhibitionApplied===true,startApplied:old.startApplied===true,weatherAvailable:old.weatherAvailable===true,localFallback:old.localFallback===true,nationalFallbackBoats:old.nationalFallbackBoats||[],legacyScoreRetained:true};
+   if(old&&(old.manualRevision??null)===(manual?.revision??null)&&yellowScoresValid(old.rows)&&((old.before&&!source.before)||oldCount>source.recentCount||(old.beforeComplete&&!source.beforeComplete)))source={...source,rankedScores:old.rows,before:old.before===true,recent:old.recent===true,recentCount:oldCount,beforeComplete:false,exhibitionApplied:old.exhibitionApplied===true,startApplied:old.startApplied===true,startBasis:old.startBasis??null,scoringVersion:old.scoringVersion??'legacy',weatherAvailable:old.weatherAvailable===true,localFallback:old.localFallback===true,nationalFallbackBoats:old.nationalFallbackBoats||[],legacyScoreRetained:true};
    const picks=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation);
    const comparisonB=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation,8);
    const comparisonF=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation,8,2);
-   const flags={beforeComplete:source.beforeComplete===true,exhibitionApplied:source.exhibitionApplied===true,startApplied:source.startApplied===true,weatherAvailable:source.weatherAvailable===true,recentCount:source.recentCount,localFallback:source.localFallback===true,nationalFallbackBoats:source.nationalFallbackBoats||[],legacyScoreRetained:source.legacyScoreRetained===true};
+   const flags={beforeComplete:source.beforeComplete===true,exhibitionApplied:source.exhibitionApplied===true,startApplied:source.startApplied===true,startBasis:source.startBasis??null,scoringVersion:source.scoringVersion??'legacy',weatherAvailable:source.weatherAvailable===true,recentCount:source.recentCount,localFallback:source.localFallback===true,nationalFallbackBoats:source.nationalFallbackBoats||[],legacyScoreRetained:source.legacyScoreRetained===true};
    const signature=JSON.stringify({rows:source.rankedScores,bonus:source.firstPlaceBonus,before:source.before,recent:source.recent,flags,startInfo,manualRevision:manual?.revision??null});
    return picks.ready?{date,venue,race,mode,deadlineAt:yellowDeadline,morningCapturedAt:yellowRow.capturedAt,savedAt,picks,comparisonB:comparisonB.ready?{main:comparisonB.main,upset:comparisonB.upset,version:'boat_penalty8_v1'}:null,comparisonF:comparisonF.ready?{main:comparisonF.main,upset:comparisonF.upset,version:'boat_penalty8_rank4_gap3_boost2_v1'}:null,researchG:mode===0?researchCandidate:null,rows:source.rankedScores,before:source.before===true,recent:source.recent===true,...flags,startInfo,signature,baseSource:yellowRow.baseSource||'morning_saved',manualRevision:manual?.revision??null,manualInput:manual?{boats:manual.boats,styles:manual.styles,savedAt:manual.savedAt}:null}:null;
   });
@@ -1484,7 +1487,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v4');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v5');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -2503,13 +2506,13 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  el.textContent=(closed?'締切済／':'')+(provisional?'未保存の暫定予想／':'')+(beforeComplete?'直前情報取得済み':appliedBefore?'直前情報一部反映':'直前情報未取得・基礎予想')+'／近況データ '+recentCount+'/6艇'+(snapshot.baseSource==='official_fallback'?'／公式出走表から基礎評価':'')+(snapshot.localFallback?'／当地不足・全国等で代用'+(snapshot.nationalFallbackBoats?.length?'（'+snapshot.nationalFallbackBoats.join('・')+'号艇）':''):'')+(String.fromCharCode(10)+'【本命10点】'+String.fromCharCode(10))+picks.main.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'【穴4点】'+String.fromCharCode(10))+picks.upset.map(x=>x.join('-')).join(String.fromCharCode(10))+(String.fromCharCode(10)+'予想順位：')+displayRows.map(x=>x.boat).join('-')+(picks.firstPlaceBonus===18&&Array.isArray(picks.firstPlaceOrder)?String.fromCharCode(10)+'1着評価順位（1号艇＋18）：'+picks.firstPlaceOrder.join('-'):'');
  if(snapshot.startInfo){const si=snapshot.startInfo;el.textContent+=String.fromCharCode(10)+(si.source==='manual'?'手動進入':si.source==='official'?'公式展示進入':'進入未確認・枠順仮定')+'：'+si.boats.join('-')+' ／ S/D '+si.styles.map(x=>x||'?').join('');}
  else if(snapshot.manualInput)el.textContent+=String.fromCharCode(10)+'手動進入：'+snapshot.manualInput.boats.join('-')+' ／ S/D '+snapshot.manualInput.styles.map(x=>x||'?').join('');
- if(snapshot.exhibitionApplied!==undefined)el.textContent+=String.fromCharCode(10)+'展示タイム '+(snapshot.exhibitionApplied?'反映':'未反映')+' ／ 展示ST '+(snapshot.startApplied?'反映':'未反映')+' ／ 風波 '+(snapshot.weatherAvailable?'取得済・点数未反映':'未取得');
+ if(snapshot.exhibitionApplied!==undefined)el.textContent+=String.fromCharCode(10)+'展示タイム '+(snapshot.exhibitionApplied?'反映':'未反映')+' ／ ST '+(snapshot.startBasis==='averageST'?'平均STで補正':snapshot.startBasis==='exhibitionAndAverageST'?'展示・平均STで補正':snapshot.startBasis==='exhibitionST'?'展示STで補正':snapshot.startApplied?'反映（旧保存）':'未反映')+' ／ 風波 '+(snapshot.weatherAvailable?'取得済・点数未反映':'未取得');
  if(snapshot.legacyScoreRetained)el.textContent+=String.fromCharCode(10)+'保存済みの評価点を維持（元情報再照合待ち）';
  if(picks.tiedUpset)el.textContent+=String.fromCharCode(10)+'穴：最高評価同点艇の2・3着を含む';
  if(data.yellowSaveStatuses?.[i]==='save_failed')el.textContent+=String.fromCharCode(10)+'更新保存失敗／以前の保存予想を表示';
  if(closed&&snapshot.hit){const {main,upset}=snapshot.hit;el.textContent+=String.fromCharCode(10)+(main?'🎯 本命':upset?'🎯 穴':'不的中');}
  el.appendChild(document.createTextNode(String.fromCharCode(10)+(snapshot.startInfo?.source==='manual'&&snapshot.startInfo?.styles?.some(Boolean)?'手動S/D反映済み':'手動S/D未反映')));
- if(!snapshot.exhibitionApplied||!snapshot.startApplied)el.appendChild(document.createTextNode(String.fromCharCode(10)+'直前未反映理由：締切前15分以内の公式照合済みデータ不足、または有効値不足'));
+ if(!snapshot.beforeComplete)el.appendChild(document.createTextNode(String.fromCharCode(10)+'直前未反映理由：締切前15分以内の公式照合済みデータ不足、または有効値不足'));
  if(picks.kadoStatus==='provisional_course4')el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇暫定：4コース固定'));
  else if(picks.kadoStatus==='verified')el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇：S/D反映済み'));
  else if(picks.kadoStatus==='inferred_partial')el.appendChild(document.createTextNode(String.fromCharCode(10)+'角艇：部分S/Dから境界を推定'));

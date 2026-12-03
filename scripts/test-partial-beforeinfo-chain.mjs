@@ -44,16 +44,16 @@ const st=f.applyVerifiedStartAdjustment(base.rankedScores,start,stats);
 assert.ok(st.averageSTSubstitutions.some(x=>x.boat===1&&x.reason==='exhibition_slower_than_average'));
 assert.ok(st.averageSTSubstitutions.some(x=>x.boat===2&&x.reason==='invalid_or_missing_exhibition_st'));
 const noBefore=models.yellowModels(base,{before:null,recent:null});
-assert.equal(noBefore.length,2);assert.ok(noBefore.every(x=>!x.before&&!x.startApplied));
+assert.equal(noBefore.length,2);assert.ok(noBefore.every(x=>!x.before&&x.startApplied&&x.startBasis==='averageST'));
 const exOnly=models.yellowModels(base,{before,recent:null});
 assert.ok(exOnly.every(x=>x.exhibitionApplied&&!x.beforeComplete));
-// Current known gap: yellow requires verified start rows even when average ST is available.
-// Keep this diagnostic explicit rather than silently altering the saved prediction version.
-assert.ok(exOnly.every(x=>!x.startApplied));
+assert.ok(exOnly.every(x=>x.startApplied&&x.startBasis==='averageST'&&!x.beforeComplete));
 assert.equal(f.applyVerifiedStartAdjustment(base.rankedScores,null,stats).applied,true);
-console.log('YELLOW_AVERAGE_ST_WITHOUT_EXHIBITION_GAP confirmed');
+const missingStats={...base,raceCard:{statsByBoat:stats.map(x=>({...x,averageST:null}))}};
+assert.ok(models.yellowModels(missingStats,{before:null,recent:null}).every(x=>!x.startApplied&&x.startBasis==='none'&&!x.before));
+console.log('YELLOW_AVERAGE_ST_WITHOUT_EXHIBITION_FALLBACK passed');
 const complete=models.yellowModels(base,{before:{...before,start,weather:{verified:true}},recent:null});
-assert.ok(complete.every(x=>x.startApplied&&x.beforeComplete));
+assert.ok(complete.every(x=>x.startApplied&&x.beforeComplete&&x.startBasis==='exhibitionAndAverageST'));
 const trace=models.yellowModels(base,{before:{...before,start},recent:{rows:[{boat:1,runs:50,counts:[10,10,10,10,5,5]}]}});
 for(let i=0;i<2;i++){
  assert.ok(trace[i].recent&&trace[i].recentCount===1);
