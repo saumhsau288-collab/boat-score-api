@@ -362,3 +362,21 @@ try {
  assert.equal(saved([pair[0],{...pair[1],savedAt:deadlineAt}],date,1,1,deadlineAt,null,now),null);
  console.log('FAMILY_OVERLAP_EQUAL_VOTE_AND_SAVED_UI passed');
 }
+
+
+{
+ const {partitionFamilySupport:partition,accumulateFamilyOverlap:accumulate}=new Function(extract('rankOverlapEnsemble','function summarizeFrozenGPair')+';return {partitionFamilySupport,accumulateFamilyOverlap};')();
+ const all=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)all.push([a,b,c]);
+ const make=(ids)=>({main:ids.slice(0,10).map(i=>all[i]),upset:ids.slice(10).map(i=>all[i])});
+ const G=make(Array.from({length:14},(_,i)=>i));
+ const left=make([0,1,10,11,14,15,16,17,18,19,20,21,22,23]);
+ const right=make([0,2,10,12,14,15,16,24,25,26,27,28,29,30]);
+ const p=partition({left,right,G});
+ const ids=x=>[...x.main,...x.upset].map(t=>all.indexOf(t)).sort((a,b)=>a-b);
+ assert.deepEqual(ids(p.GAllThree),[0,10]);assert.deepEqual(ids(p.GLeftOnly),[1,11]);assert.deepEqual(ids(p.GRightOnly),[2,12]);assert.deepEqual(ids(p.GOnly),[3,4,5,6,7,8,9,13]);assert.deepEqual(ids(p.GAnySupport),[0,1,2,10,11,12]);assert.deepEqual(ids(p.leftRightWithoutG),[14,15,16]);
+ const q={matched:0,methods:{},venues:{}},methods={left,leftB:left,leftF:left,right,rightB:right,rightF:right,G};
+ for(const i of [0,1,2,3,14,50])assert.equal(accumulate(q,methods,all[i].join('-'),1),true);
+ assert.equal(q.matched,6);assert.equal(q.supportDetails.GAnySupport.strict[1].eitherHits,3);assert.equal(q.supportDetails.GOnly.strict[1].eitherHits,1);assert.equal(q.supportDetails.leftRightWithoutG.strict[1].eitherHits,1);
+ assert.equal(q.supportDetails.GAllThree.strict[1].eitherHits+q.supportDetails.GLeftOnly.strict[1].eitherHits+q.supportDetails.GRightOnly.strict[1].eitherHits+q.supportDetails.GOnly.strict[1].eitherHits,q.familyDetails.G.strict[1].eitherHits);
+ console.log('G_FAMILY_SUPPORT_PARTITION passed');
+}
