@@ -665,3 +665,57 @@ function auditAbilityInner(samples,courseSamples){
 }
 
 console.log('MORNING_ABILITY_INNER_AUDIT '+JSON.stringify(auditAbilityInner(samples,courseSamples)));
+
+
+function auditAbilityThresholds(samples,courseSamples){
+ const key=x=>x.date+':'+x.venue+':'+x.race,actual=new Map(courseSamples.map(x=>[key(x),x]));
+ const validNum=(x,max)=>typeof x==='number'&&Number.isFinite(x)&&x>0&&x<=max;
+ const wins=[.3,.5,1],starts=[.01,.02,.03],split='20261201',out={};
+ const bucket=()=>({n:0,first:0,second:0,third:0,out:0,outerWins:0,outerWinOneSecond:0,outerWinOneOut:0,techniqueKnown:0,techniques:{}});
+ function add(q,x,b){
+  const f=x.finish.indexOf(1),win=x.finish[0]===b;
+  q.n++;q[['first','second','third','out','out','out'][f]]++;q.outerWins+=+win;
+  q.outerWinOneSecond+=+(win&&f===1);q.outerWinOneOut+=+(win&&f>=3);
+  if(win&&x.technique!=null){q.techniqueKnown++;q.techniques[x.technique]=(q.techniques[x.technique]||0)+1;}
+ }
+ for(const field of ['national','local']){
+  const rows=samples.flatMap(x=>{
+   const a=x.ability;
+   if(!Array.isArray(a)||a.length!==6||new Set(a.map(z=>z.boat)).size!==6||!a.every(z=>Number.isInteger(z.boat)&&z.boat>=1&&z.boat<=6&&validNum(z[field],10)&&validNum(z.averageST,.5)))return [];
+   const by=Object.fromEntries(a.map(z=>[z.boat,z])),finish=x.fullFinish.split('-').map(Number);
+   if(finish.length!==6||new Set(finish).size!==6||!finish.every(b=>b>=1&&b<=6))return [];
+   return [{date:x.date,venue:x.venue,by,finish,technique:actual.get(key(x))?.technique}];
+  });
+  const sets={all:rows,train:rows.filter(x=>x.date<split),test:rows.filter(x=>x.date>=split)};
+  const baselines={},rules={};
+  for(const b of [2,3,4,5,6]){
+   baselines[b]={};
+   for(const [name,xs] of Object.entries(sets)){const q=bucket();for(const x of xs)add(q,x,b);baselines[b][name]=q;}
+   for(const w of wins)for(const st of starts)for(const type of b===2?['parity_fast','strong_fast']:['strong_fast','parity_12_strong_fast','parity_12_fast','fast_only','strong_only']){
+    const id=[b,type,w,st].join('|');
+    const match=x=>{
+     const a=x.by,delta=a[b][field]-a[b-1][field],speed=a[b-1].averageST-a[b].averageST,parity=Math.abs(a[1][field]-a[2][field])<=w+1e-9,fast=speed>=st-1e-9,strong=delta>=w-1e-9;
+     return type==='parity_fast'?parity&&fast:type==='parity_12_strong_fast'?parity&&strong&&fast:type==='parity_12_fast'?parity&&fast:type==='fast_only'?fast:type==='strong_only'?strong:strong&&fast;
+    };
+    const r={boat:b,type,winGap:w,stGap:st,groups:{}};
+    for(const [name,xs] of Object.entries(sets)){
+     const yes=bucket(),no=bucket();for(const x of xs)add(match(x)?yes:no,x,b);
+     if(yes.n+no.n!==xs.length||yes.outerWins+no.outerWins!==baselines[b][name].outerWins)throw Error('Threshold partition mismatch');
+     r.groups[name]={yes,no};
+    }
+    rules[id]=r;
+   }
+  }
+  // Freeze selection to early dates only; later samples assess the chosen conditions.
+  // Ranking uses shrinkage towards the boat-specific training baseline and minimum support.
+  const chosen={};
+  for(const b of [2,3,4,5,6]){
+   const base=baselines[b].train,p=base.n?base.outerWins/base.n:0;
+   chosen[b]=Object.entries(rules).filter(([id,r])=>r.boat===b&&r.groups.train.yes.n>=30).map(([id,r])=>({id,score:(r.groups.train.yes.outerWins+30*p)/(r.groups.train.yes.n+30)-p})).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id)).slice(0,3);
+  }
+  out[field]={coverage:Object.fromEntries(Object.entries(sets).map(([k,v])=>[k,v.length])),baselines,rules,chosen};
+ }
+ return {split,wins,starts,...out,note:'Complete six-boat original positive win rates and average ST only. No imputation. Same cohort yes/no. Boat numbers as provisional entry; actual technique is diagnostic only. Earlier dates choose candidate rules, later dates evaluate; exploratory because dates already inspected. No turn-position evidence or live model changes.'};
+}
+
+console.log('MORNING_ABILITY_THRESHOLD_AUDIT '+JSON.stringify(auditAbilityThresholds(samples,courseSamples)));
