@@ -28,6 +28,25 @@ for(const base of [scores,scores.map(x=>({...x,score:40-x.boat}))]){
 assert.equal(await f.readSharedVerifiedBeforeinfo(env,'20261129',3,2),null);
 console.log('Partial HTML -> KV -> merge -> exhibition/ST -> 12 unique picks: passed (synthetic fixtures)');
 
+const archiveMerge=new Function('mergeBeforeinfoExhibition',extract('mergeArchivedPartialBeforeinfo','// Research-only time-stamped pre-deadline observations')+';return mergeArchivedPartialBeforeinfo;')(f.mergeBeforeinfoExhibition);
+const end=Date.parse('2026-12-03T12:00:00+09:00'),stamp=x=>new Date(x).toISOString();
+const obs=(ex,t=end-600000,d=end)=>({exhibition:ex,capturedAt:stamp(t),deadlineAt:stamp(d),source:'fixture'});
+const a1=archiveMerge({},obs(first));
+assert.equal(a1.exhibition.data.partialVerified,true);
+assert.equal(a1.exhibition.data.verified,false);
+assert.equal(a1.exhibition.data.rows.filter(x=>x.exhibitionTime!==null).length,5);
+const a2=archiveMerge(a1,obs(f.extractOfficialExhibition(html([6])),end-300000));
+assert.equal(a2.exhibition.data.verified,true);
+assert.equal(a2.exhibition.data.rows.filter(x=>x.exhibitionTime!==null).length,6);
+assert.deepEqual(archiveMerge(a2,obs(first,end-700000)),a2);
+assert.deepEqual(archiveMerge(a1,obs(merged,end)),a1);
+assert.deepEqual(archiveMerge(a1,obs(merged,end-900001)),a1);
+const changed=archiveMerge(a1,obs(f.extractOfficialExhibition(html([6])),end-300000,end+60000));
+assert.equal(changed.exhibition.data.verified,false);
+assert.equal(changed.exhibition.data.rows.filter(x=>x.exhibitionTime!==null).length,1);
+console.log('SCHEDULED_PARTIAL_EXHIBITION_MERGE passed');
+
+
  // Actual yellow scoring and formation functions; no production requests or writes.
 const scoringCode=extract('validBeforeinfoStart','\nfunction mergeBeforeinfo(')+extract('yellowScoresValid','\nfunction yellowStylesComplete')+extract('yellowManualStartForScoring','// G: frozen research method')+extract('buildMorningRaceInputs','\n// Independent screening for boat 1 winning.')+extract('yellowModels','\nasync function yellowFallbackBase');
 const models=new Function('applyVerifiedExhibitionAdjustment','applyVerifiedStartAdjustment','rankTrifectaCandidates',scoringCode+';return {yellowModels,buildMorningRaceInputs};')(f.applyVerifiedExhibitionAdjustment,f.applyVerifiedStartAdjustment,f.rankTrifectaCandidates);
