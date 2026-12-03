@@ -24,5 +24,18 @@ async function main(){
   const d=await res.json();if(d.date!==date)throw Error('Date mismatch');days.push(d);
  }
  console.log(JSON.stringify({dates,totals:summarize(days),provisional:true,limitations:'Six-boat verified finishes only; individual accident/refund flags unavailable'},null,2));
+ const cohorts={};
+ for(const cohort of ['three','seven']){
+  const total={matched:0,methods:{},venues:{},availableDays:0};
+  const add=(to,from)=>{to.matched+=from.matched;for(const [key,row] of Object.entries(from.methods||{})){const x=to.methods[key]??={mainHits:0,upsetHits:0,eitherHits:0};for(const k of ['mainHits','upsetHits','eitherHits'])x[k]+=row[k];}};
+  for(const day of days){
+   const data=day.overlapComparison?.[cohort];if(!data)continue;
+   total.availableDays++;add(total,data);
+   for(const [venue,row] of Object.entries(data.venues||{}))add(total.venues[venue]??={matched:0,methods:{}},row);
+  }
+  for(const group of [total,...Object.values(total.venues)])for(const row of Object.values(group.methods)){for(const k of ['main','upset','either'])row[k+'Rate']=group.matched?Math.round(10000*row[k+'Hits']/group.matched)/100:null;}
+  cohorts[cohort]=total;
+ }
+ console.log('AXIS_OVERLAP_MULTIDAY '+JSON.stringify({dates,cohorts,version:'equal_overlap_10_4_v1'}));
 }
 if(process.argv[1]&&import.meta.url===new URL('file://'+process.argv[1]).href)main().catch(e=>{console.error(e);process.exitCode=1;});
