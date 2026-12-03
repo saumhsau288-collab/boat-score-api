@@ -336,3 +336,29 @@ try {
  assert.equal(empty.strict[2].selected,0);assert.equal(empty.strict[2].selectedRate,null);assert.equal(empty.strict[2].eitherRate,0);
  console.log('STRICT_OVERLAP_NO_FILL passed');
 }
+
+
+{
+ const code=extract('rankOverlapEnsemble','function summarizeFrozenGPair');
+ const {buildFamilyOverlap:build,savedFamilyPrediction:saved,accumulateFamilyOverlap:accumulate}=new Function('validFrozenResearchG',code+';return {buildFamilyOverlap,savedFamilyPrediction,accumulateFamilyOverlap};')(p=>p?.version==='fixed_20261202_gap5_10_4_v1');
+ const all=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)all.push([a,b,c]);
+ const make=n=>({main:all.slice(n,n+10),upset:all.slice(n+10,n+14)});
+ const left=make(0),right=make(30),G={...make(60),version:'fixed_20261202_gap5_10_4_v1'};
+ const methods={left,leftB:left,leftF:left,right,rightB:right,rightF:right,G};
+ assert.equal(build(methods).two.main.length,0);assert.equal(build(methods).two.upset.length,0);
+ const common={...G,main:[left.main[0],...G.main.slice(1)]};
+ const result=build({...methods,G:common});
+ assert.deepEqual(result.two.main,[left.main[0]]);assert.equal(result.three.main.length,0);
+ assert.equal(build({...methods,leftB:null}),null);
+ const q={matched:0,methods:{},venues:{}};
+ assert.equal(accumulate(q,{...methods,G:common},left.main[0].join('-'),1),true);
+ assert.equal(q.strict[2].eitherHits,1);assert.equal(q.strict[3].selected,0);
+ assert.equal(q.familyDetails.leftFamily.strict[1].eitherHits,1);
+ const date='20261203',deadlineAt='2026-12-03T10:00:00Z',savedAt='2026-12-03T09:50:00Z',now=Date.parse(deadlineAt);
+ const pair=[left,right].map((p,mode)=>({date,venue:1,race:1,mode,deadlineAt,savedAt,morningCapturedAt:'2026-12-03T00:00:00Z',manualRevision:null,picks:p,comparisonB:{...p,version:'boat_penalty8_v1'},comparisonF:{...p,version:'boat_penalty8_rank4_gap3_boost2_v1'},researchG:mode===0?common:null}));
+ assert.equal(saved(pair,date,1,1,deadlineAt,left.main[0].join('-'),now).two.hit.main,true);
+ assert.equal(saved(pair,date,1,1,deadlineAt,left.main[0].join('-'),now-60000).two.hit,null);
+ assert.equal(saved(pair,date,1,2,deadlineAt,null,now),null);
+ assert.equal(saved([pair[0],{...pair[1],savedAt:deadlineAt}],date,1,1,deadlineAt,null,now),null);
+ console.log('FAMILY_OVERLAP_EQUAL_VOTE_AND_SAVED_UI passed');
+}
