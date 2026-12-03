@@ -1119,6 +1119,25 @@ function savedFamilyPrediction(snapshots,date,venue,race,deadlineAt,actual,now=D
  const decorate=x=>({...x,hit:actual&&now>=Date.parse(deadlineAt)?{main:x.main.some(t=>t.join('-')===actual),upset:x.upset.some(t=>t.join('-')===actual)}:null});
  return {version:'family_overlap_v1',source:'derived_from_saved_pair',savedAt:l.savedAt,two:decorate(p.two),three:decorate(p.three),complete:snapshots.every(x=>x.beforeComplete&&x.recentCount===6&&!x.localFallback)};
 }
+// G audit only: classify original frozen tickets; do not change generation or storage.
+function classifyFrozenGMiss(prediction,finish){
+ const actual=finish.slice(0,3),tickets=[...prediction.main,...prediction.upset];
+ const [a,b,c]=actual,key=actual.join('-'),sorted=actual.slice().sort((x,y)=>x-y).join('-');
+ if(tickets.some(t=>t.join('-')===key))return 'hit';
+ if(tickets.some(t=>t.slice().sort((x,y)=>x-y).join('-')===sorted))return 'wrongOrder';
+ if(!tickets.some(t=>t[0]===a))return 'winnerMissing';
+ if(!tickets.some(t=>t[0]===a&&t[1]===b))return 'secondMissing';
+ return 'thirdMissing';
+}
+function newFrozenGMissAudit(){
+ return {matched:0,hit:0,wrongOrder:0,winnerMissing:0,secondMissing:0,thirdMissing:0,venues:{},details:[]};
+}
+function addFrozenGMissAudit(a,prediction,finish,venue,race){
+ const category=classifyFrozenGMiss(prediction,finish);
+ const v=a.venues[venue]??={matched:0,hit:0,wrongOrder:0,winnerMissing:0,secondMissing:0,thirdMissing:0};
+ for(const q of [a,v]){q.matched++;q[category]++;}
+ if(category!=='hit')a.details.push({venue,race,actual:finish.slice(0,3),category,firstCandidates:[...new Set([...prediction.main,...prediction.upset].map(t=>t[0]))].sort((a,b)=>a-b),rank4Gap:Number.isFinite(prediction.rank4Gap)?prediction.rank4Gap:null,rank4Boost:prediction.rank4Boost===true});
+}
 function summarizeFrozenGPair(pair,date,venue,race,result,now=Date.now()){
  const snapshots=pair?.snapshots,validPicks=p=>p?.main?.length===10&&p?.upset?.length===4&&[...p.main,...p.upset].every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===14;
  if(date<'20261202'||pair?.date!==date||pair.venue!==venue||pair.race!==race||!Array.isArray(snapshots)||snapshots.length!==2)return {status:'invalid'};
@@ -1712,7 +1731,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v10');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v11');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -1724,7 +1743,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   let cursor,unknownKeys=0;
   const venuePerformance={version:'saved_venue_history_v1',venues:{}};
   const gBucket=()=>({stored:0,missing:0,invalid:0,unmatched:0,matched:0,gMain:0,gUpset:0,gHits:0,leftHits:0,rightHits:0,gOnlyLeft:0,leftOnly:0,gOnlyRight:0,rightOnly:0});
-  const researchG={version:'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{}};
+  const researchG={version:'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{},missAudit:newFrozenGMissAudit()};
   const overlapComparison={version:'equal_overlap_10_4_v4',three:{matched:0,methods:{},venues:{}},seven:{matched:0,methods:{},venues:{}},family:{matched:0,methods:{},venues:{},rule:'Left and right variants each require 2/3 agreement; each family and G has one vote; no fill.'},note:'Retrospective equal-vote comparison using predeadline archived picks only; same races per cohort. No live prediction changes.'};
   const gPairStatus=new Map(),gCoverageBucket=()=>({eligible:0,saved:0,noPair:0,noG:0,invalid:0,baseMismatch:0});
   const gCoverage={morningAvailable:false,open:gCoverageBucket(),closed:gCoverageBucket(),venues:{},manualSD:{pairs:0,complete:0,partial:0,unentered:0},note:'Exact morning race ID and capturedAt join against KV pair index; KV mirror may lag durable storage. No write or backfill.'};
@@ -1768,6 +1787,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
              accumulateFamilyOverlap(overlapComparison.family,variants,actual,venue);
             }
            }
+           if(g.status==='matched')addFrozenGMissAudit(researchG.missAudit,parsed.snapshots[0].researchG,resultRecords[venue+':'+race].finishOrder,Number(venue),Number(race));
            for(const q of [researchG,v]){
             q.stored++;q[g.status]++;
             if(g.status==='matched'){
@@ -1846,7 +1866,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
      const morning=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
      gCoverage.morningAvailable=Array.isArray(morning?.records);
      const independentBucket=()=>({eligible:0,saved:0,absent:0,invalid:0,matched:0,excluded:0,pending:0,misses:0,mainHits:0,upsetHits:0,eitherHits:0});
-     const independent={open:independentBucket(),closed:independentBucket(),venues:{},note:'Independent original G records only; not merged into paired comparison.'};
+     const independent={open:independentBucket(),closed:independentBucket(),venues:{},missAudit:newFrozenGMissAudit(),note:'Independent original G records only; not merged into paired comparison.'};
      const seen=new Set(),now=Date.now();
      for(const row of Array.isArray(morning?.records)?morning.records:[]){
        if(!row||typeof row!=='object')continue;
@@ -1866,13 +1886,16 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       const matched=valid&&phase==='closed'&&result?.verified===true&&result.date===date&&result.venue===row.venue&&result.race===row.race&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
       const exclusion=resultArchive?.date===date?resultArchive.exclusions?.[id]:null;
       const excluded=valid&&phase==='closed'&&!matched&&!result&&exclusion?.date===date&&exclusion.venue===row.venue&&exclusion.race===row.race&&Array.isArray(exclusion.boats)&&exclusion.boats.length>0&&exclusion.boats.length<=5&&new Set(exclusion.boats.map(x=>x?.boat)).size===exclusion.boats.length&&exclusion.boats.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&/^(?:転|落|F|L|欠|失|妨|不|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/.test(x.status));
+      if(matched)addFrozenGMissAudit(independent.missAudit,record.prediction,order,row.venue,row.race);
       for(const q of [independent[phase],iv[phase]]){
        q.eligible++;q[valid?'saved':raw===null?'absent':'invalid']++;
        if(matched){const actual=order.slice(0,3).join('-'),main=record.prediction.main.some(x=>x.join('-')===actual),upset=record.prediction.upset.some(x=>x.join('-')===actual);q.matched++;q.mainHits+=Number(main);q.upsetHits+=Number(upset);q.eitherHits+=Number(main||upset);q.misses+=Number(!main&&!upset);}else if(excluded){q.excluded++;}else if(valid&&phase==='closed'){q.pending++;}
       }
      }
+     if(independent.missAudit.matched!==independent.closed.matched||independent.missAudit.hit!==independent.closed.eitherHits)throw Error('Independent G audit reconciliation failed');
      researchG.independent=independent;
     }
+    if(researchG.missAudit.matched!==researchG.matched||researchG.missAudit.hit!==researchG.gHits)throw Error('Paired G audit reconciliation failed');
     researchG.coverage=gCoverage;
     const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,overlapComparison,venuePerformance,provisional:true,exclusionPolicy:'verified six-boat finish only; archived recognized nonfinish exclusions reported separately; individual refund flags unavailable'};
     if(summaryCache){try{await summaryCache.put(summaryCacheKey,new Response(JSON.stringify(summary),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=900'}}));}catch(error){console.warn('yellow_summary_cache_write_failed',String(error));}}
