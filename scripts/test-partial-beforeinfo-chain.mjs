@@ -313,3 +313,26 @@ try {
  assert.equal(bucket.venues[2].methods.ensemble.eitherHits,1);
  console.log('OVERLAP_ENSEMBLE_10_4 passed');
 }
+
+
+{
+ const {rankOverlapEnsemble:rank,accumulateOverlapComparison:accumulate}=new Function(extract('rankOverlapEnsemble','function summarizeFrozenGPair')+';return {rankOverlapEnsemble,accumulateOverlapComparison};')();
+ const all=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)all.push([a,b,c]);
+ const p={main:all.slice(0,10),upset:all.slice(10,14)};
+ const q={main:[all[0],...all.slice(14,23)],upset:[all[10],...all.slice(23,26)]};
+ const r={main:[all[0],...all.slice(26,35)],upset:all.slice(35,39)};
+ const two=rank([p,q,r],2),three=rank([p,q,r],3);
+ assert.deepEqual(two.main,[all[0]]);assert.deepEqual(two.upset,[all[10]]);
+ assert.deepEqual(three.main,[all[0]]);assert.equal(three.upset.length,0);
+ assert.equal(rank([p,q,r],4),null);
+ const disjoint={main:all.slice(50,60),upset:all.slice(60,64)};
+ assert.equal(rank([p,disjoint],2).main.length,0);assert.equal(rank([p,disjoint],2).upset.length,0);
+ const bucket={matched:0,methods:{},venues:{}};
+ accumulate(bucket,{left:p,right:q,G:r},all[10].join('-'),1);
+ accumulate(bucket,{left:p,right:q,G:r},all[119].join('-'),1);
+ assert.equal(bucket.strict[2].matched,2);assert.equal(bucket.strict[2].selected,2);assert.equal(bucket.strict[2].eitherRate,50);assert.equal(bucket.strict[2].averagePoints,2);assert.equal(bucket.strict[3].eitherRate,0);assert.equal(bucket.strict[3].full14,0);
+ const empty={matched:0,methods:{},venues:{}};
+ accumulate(empty,{left:p,right:disjoint},all[0].join('-'),2);
+ assert.equal(empty.strict[2].selected,0);assert.equal(empty.strict[2].selectedRate,null);assert.equal(empty.strict[2].eitherRate,0);
+ console.log('STRICT_OVERLAP_NO_FILL passed');
+}
