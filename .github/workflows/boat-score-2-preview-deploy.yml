@@ -1119,6 +1119,22 @@ jobs:
             print(json.dumps(result,ensure_ascii=False),flush=True)
           print("Connectivity-only probe; HTTP success does not verify six racer records.")
           PY
+      - name: Prevent normal deployment from disabling active application authentication
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID, token=process.env.CLOUDFLARE_API_TOKEN;
+          if(!/^[a-f0-9]{32}$/i.test(account||'')||!token)throw Error('Missing deployment credentials');
+          const url='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/boat-score-2-preview/settings';
+          const r=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(20000)});
+          const d=await r.json();
+          if(!r.ok||d.success!==true||!Array.isArray(d.result?.bindings))throw Error('Cannot verify deployed authentication settings; deployment stopped');
+          const modes=d.result.bindings.filter(b=>b.name==='AXIS_ACCESS_REQUIRED');
+          if(modes.length!==1||modes[0].type!=='plain_text'||modes[0].text!=='0')throw Error('Authentication active or unknown; legacy deployment stopped to prevent access downgrade');
+          console.log('AXIS_LEGACY_DEPLOY_GUARD passed');
+          NODE
       - name: Configure isolated morning storage and schedule
         env:
           KV_NAMESPACE_ID: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
