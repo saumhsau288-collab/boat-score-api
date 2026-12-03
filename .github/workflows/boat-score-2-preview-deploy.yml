@@ -3,6 +3,12 @@ name: Deploy Boat Score 2 isolated preview
 on:
   workflow_dispatch:
     inputs:
+      authenticated_deploy_prepare_only:
+        description: 'Prepare authenticated AXIS deployment; read-only, no deployment'
+        type: boolean
+        required: false
+        default: false
+
       admin_search_test_only:
         description: 'Offline administrator search and access lifecycle test only; no deployment'
         type: boolean
@@ -59,8 +65,182 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  authenticated-deploy-preparation:
+    if: ${{ inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix-boat-score-2-syntax-20261115
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test actual Worker access lifecycle offline
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {generateKeyPairSync,sign} from 'node:crypto';
+          import {pathToFileURL} from 'node:url';
+          const file='.axis-access-test-'+process.pid+'.mjs';
+          fs.copyFileSync('worker.js',file);
+          const originalFetch=globalThis.fetch;
+          try{
+            const {default:worker,AxisAccessDirectory}=await import(pathToFileURL(process.cwd()+'/'+file).href);
+            const issuer='https://fixture.cloudflareaccess.com',aud='test-audience',origin='https://axis.fixture.invalid';
+            const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+            const jwk={...publicKey.export({format:'jwk'}),kid:'test',alg:'RS256',use:'sig'};
+            globalThis.fetch=async url=>{assert.equal(url,issuer+'/cdn-cgi/access/certs');return Response.json({keys:[jwk]});};
+            const env={AXIS_ACCESS_REQUIRED:'1',AXIS_DIRECTORY_REQUIRED:'1',AXIS_ACCESS_ISSUER:issuer,AXIS_ACCESS_AUD:aud,AXIS_ADMIN_EMAILS:'owner@example.invalid'};
+            let saved=null;
+            const storage={get:async()=>saved,transaction:async fn=>fn({get:async()=>saved?structuredClone(saved):null,put:async(k,v)=>{saved=structuredClone(v);}})};
+            const directory=new AxisAccessDirectory({storage},env);
+            env.AXIS_ACCESS_DIRECTORY={idFromName:x=>x,get:()=>({fetch:(url,opts)=>directory.fetch(new Request(url,opts))})};
+            const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+            const token=email=>{const now=Math.floor(Date.now()/1000),d=enc({alg:'RS256',kid:'test'})+'.'+enc({iss:issuer,aud:[aud],sub:email,email,iat:now-1,exp:now+300});return d+'.'+sign('RSA-SHA256',Buffer.from(d),privateKey).toString('base64url');};
+            const owner='owner@example.invalid',trial='trial@example.invalid',unknown='unknown@example.invalid';
+            let cookie='';
+            const call=(path,email,options={})=>worker.fetch(new Request(origin+path,{...options,headers:{...(email?{'Cf-Access-Jwt-Assertion':token(email)}:{}),...(cookie?{Cookie:cookie}:{}),...options.headers}}),env);
+            const change=(email,action,revision)=>call('/api/access/users',owner,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({email,action,revision})});
+            for(const path of ['/','/api/version','/api/access/session','/admin/access','/api/morning/race-predictions'])assert.equal((await call(path)).status,401);
+            assert.equal((await call('/api/version',unknown)).status,403);
+            assert.equal((await change(trial,'trial',0)).status,200);
+            const first=await call('/',trial);assert.equal(first.status,303);cookie=first.headers.get('Set-Cookie').split(';')[0];assert.match(cookie,/^__Host-axis-browser=/);
+            const session=await call('/api/access/session',trial);assert.equal(session.status,200);const d=await session.json();assert.equal(d.role,'member');assert.ok(d.expiresAt-d.serverNow>86390000);
+            assert.equal((await call('/api/version',trial)).status,200);
+            assert.equal((await call('/admin/access',trial)).status,403);
+            assert.equal((await call('/api/access/users',trial)).status,403);
+            assert.equal((await call('/api/morning/race-predictions',trial,{method:'POST'})).status,403);
+            assert.equal((await call('/api/access/users',owner,{method:'POST',headers:{Origin:'https://other.invalid','Content-Type':'application/json'},body:'{}'})).status,403);
+            saved.entries.find(x=>x.email===trial).expiresAt=Date.now()-1;
+            const expired=await call('/api/version',trial);assert.equal(expired.status,403);assert.equal((await expired.json()).reason,'trial_expired');
+            const page=await call('/',trial);assert.equal(page.status,403);assert.match(await page.text(),/24時間のお試し利用が終了しました/);
+            assert.equal((await change(trial,'allow',saved.revision)).status,200);
+            const permanent=await call('/api/access/session',trial);assert.equal(permanent.status,200);assert.equal((await permanent.json()).expiresAt,null);
+            assert.equal((await change(trial,'block',saved.revision)).status,200);
+            assert.equal((await call('/api/version',trial)).status,403);
+            const admin=await call('/admin/access',owner);assert.equal(admin.status,200);
+            const html=await admin.text();assert.match(html,/showInviteQr/);
+            for(const id of ['userSearch','userFilter','userCounts','userSearchResult','clearUserSearch'])assert.ok(html.includes('id="'+id+'"'));
+            const js=html.slice(html.indexOf('<script>')+8,html.indexOf('</script>'));
+            const searchSource=js.slice(js.indexOf('function userState('),js.indexOf('function controls('));
+            assert.ok(searchSource.includes('function matchingUsers('));
+            const {userState,matchingUsers}=new Function(searchSource+';return {userState,matchingUsers};')();
+            const now=Date.now(),users=[
+              {email:'owner@example.invalid',role:'admin',status:'allowed'},
+              {email:'Trial@example.invalid',role:'member',status:'allowed',trial:true,expiresAt:now+60000},
+              {email:'pending@example.invalid',role:'member',status:'allowed',trial:true,expiresAt:null},
+              {email:'expired@example.invalid',role:'member',status:'allowed',trial:true,expiresAt:now},
+              {email:'active@example.invalid',role:'member',status:'allowed',trial:false},
+              {email:'blocked@example.invalid',role:'member',status:'blocked',trial:true,expiresAt:now+60000},
+              {email:'unassigned@example.invalid',role:'unassigned',status:'allowed'}
+            ];
+            assert.deepEqual(users.map(u=>userState(u,now)),['admin','trial','pending','expired','active','blocked','unassigned']);
+            assert.deepEqual(matchingUsers(users,' TRIAL@EXAMPLE.INVALID ','all',now),[users[1]]);
+            assert.deepEqual(matchingUsers(users,'example','blocked',now),[users[5]]);
+            assert.equal(matchingUsers(users,'no-match','all',now).length,0);
+            assert.equal(matchingUsers(users,'','all',now).length,7);
+            assert.equal(matchingUsers(users,'trial','active',now).length,0);
+            assert.equal((await call('/api/access/users',unknown)).status,403);
+            const directoryResponse=await call('/api/access/users',owner);
+            assert.equal(directoryResponse.status,200);
+            assert.equal(directoryResponse.headers.get('cache-control'),'no-store');
+            assert.ok((await directoryResponse.json()).users.some(u=>u.email===trial&&u.status==='blocked'));
+            console.log('AXIS_ADMIN_EMAIL_SEARCH_FIXTURE passed');
+            const source=fs.readFileSync('worker.js','utf8');
+            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：まくらぼ（外部提供データ）','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
+            assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
+            console.log('AXIS_TRACE_LABEL_FIXTURE passed');
+            // Exercise signed service claims through the actual worker, not a mocked authorization decision.
+            env.AXIS_SERVICE_CLIENT_ID='fixture.access';
+            const serviceToken=(claims={})=>{const now=Math.floor(Date.now()/1000),d=enc({alg:'RS256',kid:'test'})+'.'+enc({iss:issuer,aud:[aud],sub:'',common_name:'fixture.access',iat:now-1,exp:now+300,...claims});return d+'.'+sign('RSA-SHA256',Buffer.from(d),privateKey).toString('base64url');};
+            const machine=(path,claims={},method='GET')=>worker.fetch(new Request(origin+path,{method,headers:{'Cf-Access-Jwt-Assertion':serviceToken(claims)}}),env);
+            assert.equal((await machine('/api/version')).status,200);
+            for(const p of ['/','/admin/access','/api/access/users','/api/access/session','/api/morning/snapshot?date=20261203&refreshDeadlines=1'])assert.equal((await machine(p)).status,403,p);
+            assert.equal((await machine('/api/version',{},'POST')).status,403);
+            assert.equal((await machine('/api/version',{common_name:'other.access'})).status,403);
+            assert.equal((await machine('/api/version',{aud:['wrong']})).status,401);
+            assert.equal((await machine('/api/version',{exp:Math.floor(Date.now()/1000)-1})).status,401);
+            delete env.AXIS_SERVICE_CLIENT_ID;
+            assert.equal((await machine('/api/version')).status,403);
+            assert.equal((await call('/admin/access',owner)).status,200);
+            console.log('AXIS_SERVICE_SCOPE_FIXTURE passed');
+            console.log('AXIS_ACTUAL_WORKER_ACCESS_LIFECYCLE passed');
+          }finally{globalThis.fetch=originalFetch;fs.unlinkSync(file);}
+          NODE
+
+      - name: Prepare authenticated configuration without deployment
+        env:
+          KV_NAMESPACE_ID: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_ACCESS_ADMIN_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AXIS_ACCESS_ISSUER: ${{ secrets.AXIS_ACCESS_ISSUER }}
+          AXIS_ADMIN_EMAILS: ${{ secrets.AXIS_ADMIN_EMAILS }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          cat > wrangler.toml <<'TOML'
+          name = "boat-score-2-preview"
+          main = "worker.js"
+          compatibility_date = "2026-11-01"
+          workers_dev = true
+          preview_urls = false
+          [vars]
+          AXIS_DEPLOYMENT_MODE = "preview"
+          AXIS_ACCESS_REQUIRED = "1"
+          AXIS_DIRECTORY_REQUIRED = "1"
+          AXIS_ACCESS_ISSUER = "__ISSUER__"
+          AXIS_ACCESS_AUD = "__AUDIENCE__"
+          [[durable_objects.bindings]]
+          name = "YELLOW_RACE_LOCK"
+          class_name = "YellowRaceLock"
+          [[migrations]]
+          tag = "yellow-race-lock-v1"
+          new_sqlite_classes = ["YellowRaceLock"]
+          [[durable_objects.bindings]]
+          name = "AXIS_ACCESS_DIRECTORY"
+          class_name = "AxisAccessDirectory"
+          [[migrations]]
+          tag = "axis-access-directory-v1"
+          new_sqlite_classes = ["AxisAccessDirectory"]
+          [triggers]
+          crons = ["*/5 23 * * *", "*/5 15-22 * * *", "*/5 0-14 * * *"]
+          TOML
+          printf '\n[[kv_namespaces]]\nbinding = "MORNING_KV"\nid = "%s"\n' "$KV_NAMESPACE_ID" >> wrangler.toml
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const e=process.env,host='boat-score-2-preview.saumh-sau-288.workers.dev';
+          assert.match(e.KV_NAMESPACE_ID||'',/^[a-f0-9]{32}$/i);
+          assert.match(e.CF_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
+          assert.ok(e.CF_API_TOKEN&&e.CF_ACCESS_CLIENT_SECRET&&e.CF_ACCESS_CLIENT_ID);
+          const issuer=new URL(e.AXIS_ACCESS_ISSUER);
+          assert.ok(issuer.protocol==='https:'&&issuer.hostname.endsWith('.cloudflareaccess.com')&&issuer.origin===e.AXIS_ACCESS_ISSUER);
+          const api=async path=>{const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+'/access/'+path,{headers:{Authorization:'Bearer '+e.CF_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});const d=await r.json();if(!r.ok||d.success!==true)throw Error('Access configuration lookup failed HTTP '+r.status);return d.result;};
+          const apps=(await api('apps?per_page=100&page=1')).filter(a=>a.domain===host&&a.type==='self_hosted'&&a.name==='boat-score-2-preview');
+          assert.equal(apps.length,1);
+          const app=apps[0];assert.match(app.aud,/^[a-f0-9]{64}$/i);
+          const policies=await api('apps/'+encodeURIComponent(app.id)+'/policies');
+          assert.equal(policies.length,2);
+          const admin=policies.find(p=>p.name==='AXIS6-Admin'&&p.decision==='allow');
+          const service=policies.find(p=>p.name==='AXIS6-GitHub'&&p.decision==='non_identity');
+          assert.equal(admin?.include?.length,1);
+          assert.ok(admin.include[0]?.email?.email?.toLowerCase()===e.AXIS_ADMIN_EMAILS.trim().toLowerCase(),'Administrator mismatch');
+          assert.equal(service?.include?.length,1);assert.ok(service.include[0]?.service_token?.token_id);
+          const keys=await fetch(issuer.origin+'/cdn-cgi/access/certs',{redirect:'error',signal:AbortSignal.timeout(10000)});
+          assert.ok(keys.ok&&Array.isArray((await keys.json()).keys),'Signing keys unavailable');
+          let config=fs.readFileSync('wrangler.toml','utf8').replace('__ISSUER__',issuer.origin).replace('__AUDIENCE__',app.aud);
+          assert.ok(config.includes('AXIS_ACCESS_REQUIRED = "1"')&&config.includes('AXIS_DIRECTORY_REQUIRED = "1"'));
+          fs.writeFileSync('wrangler.toml',config,{mode:0o600});
+          console.log('AXIS_AUTH_CONFIG_PREPARATION passed; no deploy; administrator and service bindings still require deployment-time provisioning');
+          NODE
+          rm -f wrangler.toml
   admin-search-test:
-    if: ${{ inputs.admin_search_test_only }}
+    if: ${{ !inputs.authenticated_deploy_prepare_only && (inputs.admin_search_test_only) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -166,7 +346,7 @@ jobs:
           NODE
 
   access-otp-enable:
-    if: ${{ !inputs.admin_search_test_only && (inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
+    if: ${{ !inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 5
@@ -241,7 +421,7 @@ jobs:
           NODE
 
   access-idp-audit:
-    if: ${{ !inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (inputs.access_idp_audit_only)) }}
+    if: ${{ !inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (inputs.access_idp_audit_only))) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 5
@@ -302,7 +482,7 @@ jobs:
           NODE
 
   access-preflight:
-    if: ${{ !inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (inputs.access_preflight_only))) }}
+    if: ${{ !inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (inputs.access_preflight_only)))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -362,7 +542,7 @@ jobs:
           NODE
 
   access-probe:
-    if: ${{ !inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (inputs.access_probe_only)))) }}
+    if: ${{ !inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (inputs.access_probe_only))))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -394,7 +574,7 @@ jobs:
           NODE
 
   yellow-three-day-audit:
-    if: ${{ !inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only))))) }}
+    if: ${{ !inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)))))) }}
     runs-on: ubuntu-latest
     env:
       CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
@@ -631,7 +811,7 @@ jobs:
           })));
           NODE
   deploy-preview:
-    if: ${{ !inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only))))) }}
+    if: ${{ !inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)))))) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     env:
@@ -1914,7 +2094,7 @@ jobs:
           exit 1
 
   research-two-days:
-    if: ${{ !inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only))))) }}
+    if: ${{ !inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only)))))) }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -2251,7 +2431,7 @@ jobs:
           git push origin HEAD:refs/heads/fix-boat-score-2-syntax-20261115
 
   import-course-data:
-    if: ${{ !inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.course_data_only))))) }}
+    if: ${{ !inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.course_data_only)))))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
