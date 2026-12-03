@@ -35,16 +35,16 @@ function auditFirstPlaceBonus(rows,rank){
 }
 // Chronological adaptive bonus test: thresholds fitted on earlier dates only.
 function auditAdaptiveOneBonus(train,test,rank){
- const bonuses=[8,12,15,18],thresholds=[-20,-10,-5,0,5,10,15,20];
+ const bonuses=[8,12,15,16,17,18,19,20,21,22,23,24],thresholds=[-20,-10,-5,0,5,10,15,20];
  const prepare=xs=>xs.map(x=>{
   const scores=new Map(x.s.map(z=>[z.boat,z.score])),gap=scores.get(1)-Math.max(scores.get(2),scores.get(3)),actual=x.actual.join('-'),hits={};
   for(const b of bonuses){const p=rank(x.s,b,null,0);if(p?.main?.length!==10||new Set(p.main.map(t=>t.join('-'))).size!==10)throw Error('Invalid adaptive main ten');hits[b]=p.main.some(t=>t.join('-')===actual);}
   return {...x,gap,hits};
  });
  const tr=prepare(train),te=prepare(test);
- const rules=[{name:'fixed18',fixed:18},{name:'fixed15',fixed:15},{name:'fixed12',fixed:12},{name:'fixed8',fixed:8},...thresholds.flatMap(lo=>thresholds.filter(hi=>hi>lo).map(hi=>({name:'adaptive',lo,hi})))];
+ const rules=[{name:'fixed18',fixed:18},...bonuses.filter(b=>![8,12,18].includes(b)).map(b=>({name:'fixed'+b,fixed:b})),{name:'fixed12',fixed:12},{name:'fixed8',fixed:8},...thresholds.flatMap(lo=>thresholds.filter(hi=>hi>lo).map(hi=>({name:'adaptive',lo,hi})))];
  const pick=(x,r)=>r.fixed??(x.gap<r.lo?8:x.gap<r.hi?12:18);
- const bucket=()=>({n:0,hit:0,baseline:0,gain:0,loss:0,uses:{8:0,12:0,15:0,18:0},oneFirst:{n:0,hit:0,baseline:0},oneSecond:{n:0,hit:0,baseline:0}});
+ const bucket=()=>({n:0,hit:0,baseline:0,gain:0,loss:0,uses:Object.fromEntries(bonuses.map(b=>[b,0])),oneFirst:{n:0,hit:0,baseline:0},oneSecond:{n:0,hit:0,baseline:0}});
  const evaluate=(xs,r,details=false)=>{
   const total=bucket(),days={},venues={};
   for(const x of xs){const b=pick(x,r),h=x.hits[b],g=x.hits[18];for(const q of details?[total,days[x.date]??=bucket(),venues[x.venue]??=bucket()]:[total]){
