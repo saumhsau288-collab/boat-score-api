@@ -1246,7 +1246,7 @@ jobs:
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/';
           const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
           const dates=[...new Set([...process.env.VENUE_AUDIT_DATES.split(' '),today])].filter(d=>d>='20261202');
-          const get=async(path,date)=>{for(let attempt=0;attempt<3;attempt++){const r=await fetch(base+path+'?date='+date,{signal:AbortSignal.timeout(60000)});if(r.status===404&&path==='morning-records')return null;if([429,503].includes(r.status)&&attempt<2){const raw=r.headers.get('retry-after');const seconds=raw&&/^\d+$/.test(raw)?Number(raw):raw?Math.max(0,(Date.parse(raw)-Date.now())/1000):15*(attempt+1);if(!Number.isFinite(seconds)||seconds>120)throw Error(path+' '+date+' HTTP '+r.status+'; retry deferred');await r.body?.cancel();console.warn(path+' HTTP '+r.status+'; retry in '+Math.max(15,seconds)+'s');await new Promise(resolve=>setTimeout(resolve,1000*Math.max(15,seconds)));continue;}if(!r.ok)throw Error(path+' '+date+' HTTP '+r.status);if(!/application\/json/i.test(r.headers.get('content-type')||''))throw Error(path+' '+date+' unexpected content type');return r.json()}};
+          const get=async(path,date)=>{for(let attempt=0;attempt<3;attempt++){const r=await fetch(base+path+'?date='+date,{signal:AbortSignal.timeout(60000)});if(r.status===404&&['morning-records','result-archive'].includes(path))return null;if([429,503].includes(r.status)&&attempt<2){const raw=r.headers.get('retry-after');const seconds=raw&&/^\d+$/.test(raw)?Number(raw):raw?Math.max(0,(Date.parse(raw)-Date.now())/1000):15*(attempt+1);if(!Number.isFinite(seconds)||seconds>120)throw Error(path+' '+date+' HTTP '+r.status+'; retry deferred');await r.body?.cancel();console.warn(path+' HTTP '+r.status+'; retry in '+Math.max(15,seconds)+'s');await new Promise(resolve=>setTimeout(resolve,1000*Math.max(15,seconds)));continue;}if(!r.ok)throw Error(path+' '+date+' HTTP '+r.status);if(!/application\/json/i.test(r.headers.get('content-type')||''))throw Error(path+' '+date+' unexpected content type');return r.json()}};
           const keys=['stored','missing','invalid','unmatched','matched','gMain','gUpset','gHits','leftHits','rightHits','gOnlyLeft','leftOnly','gOnlyRight','rightOnly'];
           const totals=Object.fromEntries(keys.map(k=>[k,0])),venues={};
           function validate(q){
@@ -1263,9 +1263,28 @@ jobs:
             for(const r of m?.records||[]){
               const a=r.rankedScores,c=Date.parse(r.capturedAt),e=Date.parse(r.deadlineAt),day=t=>new Date(t+9*3600000).toISOString().slice(0,10).replaceAll('-','');
               if(r.date!==date||!Number.isInteger(r.venue)||r.venue<1||r.venue>24||!Number.isInteger(r.race)||r.race<1||r.race>12||!Number.isFinite(c)||!(c<e)||day(c)!==date||day(e)!==date||!Array.isArray(a)||a.length!==6||new Set(a.map(x=>x.boat)).size!==6||!a.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))||JSON.stringify(r.predictedOrder)!==JSON.stringify(a.slice().sort((x,y)=>y.score-x.score||x.boat-y.boat).map(x=>x.boat)))continue;
-              eligible.set(r.venue+':'+r.race,{venue:r.venue,closed:Date.now()>=e});
+              eligible.set(r.venue+':'+r.race,{venue:r.venue,race:r.race,deadlineAt:r.deadlineAt,closed:Date.now()>=e});
             }
             const byVenue={};for(const r of eligible.values()){const v=byVenue[r.venue]??={eligible:0,closed:0};v.eligible++;v.closed+=Number(r.closed);}
+            if(date===today){
+              const archive=await get('result-archive',date);
+              if(archive&&archive.date!==date)throw Error('Result archive identity mismatch');
+              const health=await get('scheduler-health',date);
+              if(health?.date!==date)throw Error('Scheduler health identity mismatch');
+              const now=Date.now(),missing=[],counts={};
+              let verified=0;
+              for(const [id,row] of eligible){
+                if(!row.closed)continue;
+                const result=archive?.records?.[id],order=result?.finishOrder,attempts=archive?.attempts?.[id]||0;
+                const valid=result?.verified===true&&result.date===date&&result.venue===row.venue&&result.race===row.race&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+                if(valid){verified++;continue;}
+                const ageMinutes=Math.floor((now-Date.parse(row.deadlineAt))/60000);
+                const reason=result?'invalid_result_record':!archive?'archive_absent':ageMinutes<15?'waiting_15_minutes':attempts>=3?'daily_retry_limit':attempts?'attempt_failed':'not_attempted';
+                counts[reason]=(counts[reason]||0)+1;
+                missing.push({venue:row.venue,race:row.race,deadlineAt:row.deadlineAt,ageMinutes,attempts,reason,lastFailure:archive?.failures?.[id]||null});
+              }
+              console.log('G_RESULT_GAP_AUDIT '+JSON.stringify({date,verified,missing,counts,archiveUpdatedAt:archive?.updatedAt??null,lastScan:archive?.lastScan??null,schedulerResult:health?.modes?.result??null,note:'Read-only result archive audit against eligible closed morning races; absence is not a loss or confirmed cancellation.'}));
+            }
             console.log('G_SAVED_DAILY '+JSON.stringify({date,today:date===today,morningAvailable:!!m,morningEligible:eligible.size,morningClosed:[...eligible.values()].filter(x=>x.closed).length,morningByVenue:byVenue,officialResults:d.officialResults,researchG:g,note:'G saved valid=matched+unmatched; paired snapshot coverage is not a race-ID join with morning list. KV mirror may lag durable storage. Today is incomplete.'}));
           }
           console.log('G_SAVED_TOTAL '+JSON.stringify({dates,totals,venues,includesIncompleteToday:true}));
