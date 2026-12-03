@@ -1088,7 +1088,7 @@ const workerHandler = {
       }
       // The machine identity is limited to explicit, read-only diagnostic endpoints.
       if(access.role==='service'){
-        const allowed=new Set(['/api/version','/api/morning/snapshot','/api/research/morning-records','/api/research/scheduler-health','/api/research/archive-quality','/api/research/result-archive','/api/research/before-audit','/api/research/before-observations','/api/research/yellow-daily-summary','/api/research/g-storage-audit']);
+        const allowed=new Set(['/api/version','/api/morning/snapshot','/api/research/morning-records','/api/research/scheduler-health','/api/research/archive-quality','/api/research/result-archive','/api/research/before-audit','/api/research/before-observations','/api/research/yellow-daily-summary','/api/research/g-storage-audit','/api/research/white-yellow-paired']);
         if(request.method!=='GET'||!allowed.has(u.pathname)||u.searchParams.has('refreshDeadlines'))return reply(request,{error:'Service scope denied'},403);
         return workerHandler.fetch(request,env,axisAccessInternal);
       }
@@ -1479,7 +1479,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261202-read-v2');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v3');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -1598,6 +1598,8 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     if(date>='20261202'){
      const morning=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
      gCoverage.morningAvailable=Array.isArray(morning?.records);
+     const independentBucket=()=>({eligible:0,saved:0,absent:0,invalid:0,matched:0,mainHits:0,upsetHits:0,eitherHits:0});
+     const independent={open:independentBucket(),closed:independentBucket(),venues:{},note:'Independent original G records only; not merged into paired comparison.'};
      const seen=new Set(),now=Date.now();
      for(const row of Array.isArray(morning?.records)?morning.records:[]){
        if(!row||typeof row!=='object')continue;
@@ -1608,7 +1610,19 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       const v=gCoverage.venues[row.venue]??={open:gCoverageBucket(),closed:gCoverageBucket()};
       const status=!p?'noPair':p.status==='missing'?'noG':p.status==='invalid'?'invalid':p.capturedAt!==row.capturedAt||Date.parse(p.deadlineAt)!==Date.parse(row.deadlineAt)?'baseMismatch':'saved';
       for(const q of [gCoverage[phase],v[phase]]){q.eligible++;q[status]++;}
+      const raw=await env.MORNING_KV.get('research-g:v1:'+date+':'+id);
+      let record=null;try{record=raw?JSON.parse(raw):null;}catch{}
+      const saved=Date.parse(record?.savedAt),deadline=Date.parse(row.deadlineAt);
+      const valid=record?.date===date&&record.venue===row.venue&&record.race===row.race&&record.morningCapturedAt===row.capturedAt&&Date.parse(record.deadlineAt)===deadline&&saved>=Date.parse(row.capturedAt)&&saved<deadline&&saved<=now&&validFrozenResearchG(record.prediction);
+      const iv=independent.venues[row.venue]??={open:independentBucket(),closed:independentBucket()};
+      const result=resultRecords[id],order=result?.finishOrder;
+      const matched=valid&&phase==='closed'&&result?.verified===true&&result.date===date&&result.venue===row.venue&&result.race===row.race&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+      for(const q of [independent[phase],iv[phase]]){
+       q.eligible++;q[valid?'saved':raw===null?'absent':'invalid']++;
+       if(matched){const actual=order.slice(0,3).join('-'),main=record.prediction.main.some(x=>x.join('-')===actual),upset=record.prediction.upset.some(x=>x.join('-')===actual);q.matched++;q.mainHits+=Number(main);q.upsetHits+=Number(upset);q.eitherHits+=Number(main||upset);}
+      }
      }
+     researchG.independent=independent;
     }
     researchG.coverage=gCoverage;
     const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,provisional:true,exclusionPolicy:'verified six-boat finish only; individual refund and accident flags unavailable'};
