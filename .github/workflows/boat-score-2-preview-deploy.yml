@@ -72,7 +72,7 @@ concurrency:
 
 jobs:
   authenticated-deploy:
-    if: ${{ inputs.authenticated_deploy_enable && inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    if: ${{ false }} # freeze until current authenticated rollback version is verified
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 15
@@ -380,6 +380,9 @@ jobs:
           const observation=await get('/api/research/before-observations?date=invalid',true);
           assert.equal(observation.status,400);assert.ok(observation.json);
           console.log('AXIS_BEFORE_OBSERVATIONS_LIVE_SCOPE passed; invalid date rejected before KV access');
+          const storageAudit=await get('/api/research/g-storage-audit?date=invalid&venue=21',true);
+          assert.equal(storageAudit.status,400);assert.ok(storageAudit.json);
+          console.log('AXIS_G_STORAGE_LIVE_SCOPE passed; invalid date rejected before storage access');
           console.log('AXIS_AUTH_DEPLOY_PROBE passed');
           NODE
       - name: Recover previous version if upload or verification fails
