@@ -15,6 +15,15 @@ function reply(request, data, status=200) {
 // Verified beforeinfo only: short-lived per-isolate reuse for the same exact race.
 // A cache miss or worker restart simply falls back to the official fetch.
 const verifiedBeforeinfoCache=new Map();
+// Bound repeat yellow fallback requests, including failed and incomplete responses.
+const yellowBeforeinfoAttempts=new Map();
+function claimYellowBeforeinfoAttempt(date,venue,race,now=Date.now()){
+  const key=beforeinfoCacheKey(date,venue,race),last=yellowBeforeinfoAttempts.get(key);
+  if(Number.isFinite(last)&&now>=last&&now-last<30000)return false;
+  yellowBeforeinfoAttempts.delete(key);
+  if(yellowBeforeinfoAttempts.size>=288)yellowBeforeinfoAttempts.delete(yellowBeforeinfoAttempts.keys().next().value);
+  yellowBeforeinfoAttempts.set(key,now);return true;
+}
 function beforeinfoCacheKey(date,venue,race){return date+':'+Number(venue)+':'+Number(race);}
 function getVerifiedBeforeinfo(date,venue,race){
   const key=beforeinfoCacheKey(date,venue,race),item=verifiedBeforeinfoCache.get(key);
@@ -1343,7 +1352,7 @@ if(u.pathname==='/api/morning/race-predictions'){
   const shared=await readSharedVerifiedBeforeinfo(env,date,venue,race);
   yellowEvidence=yellowCollectEvidence(yellowRow,yellowDeadline,pairValid?storedPair.evidence:null,validBefore?before:null,beforeArchive?.partialRecords?.[venue+':'+race],env.YELLOW_LIVE_EVIDENCE||[],evidence,shared);
   // Fetch directly only inside the same 15-minute evidence acceptance window. Outside it, a response would be discarded. No KV write or recursive Durable Object call.
-  if(date===jstDateFromUtc(new Date())&&yellowCutoff-Date.now()<=900000&&(!yellowEvidence.before?.exhibition?.verified||!yellowStartValid(yellowEvidence.before?.start)||!yellowEvidence.before?.weather?.verified)){
+  if(date===jstDateFromUtc(new Date())&&yellowCutoff-Date.now()<=900000&&yellowCutoff-Date.now()>1000&&(!yellowEvidence.before?.exhibition?.verified||!yellowStartValid(yellowEvidence.before?.start)||!yellowEvidence.before?.weather?.verified)&&claimYellowBeforeinfoAttempt(date,venue,race)){
    try{
     const url=new URL('https://www.boatrace.jp/owpc/pc/race/beforeinfo');url.search=new URLSearchParams({hd:date,jcd:String(venue).padStart(2,'0'),rno:String(race)}).toString();
     let html=null;
