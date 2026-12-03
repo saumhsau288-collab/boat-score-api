@@ -1202,6 +1202,21 @@ jobs:
           const venueDates=Array.from({length:14},(_,i)=>new Date(today.getTime()-(14-i)*86400000).toISOString().slice(0,10).replaceAll('-',''));
           console.log('VENUE_AUDIT_DATES='+venueDates.join(' '));
           NODE
+      - name: Ashiya G durable and KV reconciliation (read-only)
+        run: |
+          node --input-type=module <<'NODE'
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const today=new Date(Date.now()+9*3600000);
+          for(const offset of [1,0]){
+            const date=new Date(today.getTime()-offset*86400000).toISOString().slice(0,10).replaceAll('-','');
+            const url=base+'/api/research/g-storage-audit?date='+date+'&venue=21';
+            const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(60000)});
+            if(!response.ok)throw Error('Storage audit HTTP '+response.status);
+            const data=await response.json();
+            if(data.date!==date||data.venue!==21||data.status!=='ok'||!Array.isArray(data.records))throw Error('Invalid storage audit response');
+            console.log('G_STORAGE_ASHIYA '+JSON.stringify({date,records:data.records}));
+          }
+          NODE
       - name: G saved prediction coverage including today (read-only)
         run: |
           node --input-type=module <<'NODE'
