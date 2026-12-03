@@ -1074,7 +1074,9 @@ function partitionFamilySupport({left,right,G}){
  const l=keys(left),r=keys(right),g=keys(G);
  const support=t=>Number(l.has(t.join('-')))+Number(r.has(t.join('-')));
  const filter=(p,predicate)=>({main:p.main.filter(predicate),upset:p.upset.filter(predicate)});
- const bothWithoutG=rankOverlapEnsemble([left,right],2,true);
+ const mainKeys=new Set([...left.main,...right.main].map(t=>t.join('-')));
+ const other=[...left.main,...left.upset].filter(t=>r.has(t.join('-'))&&!g.has(t.join('-')));
+ const bothWithoutG={main:other.filter(t=>mainKeys.has(t.join('-'))),upset:other.filter(t=>!mainKeys.has(t.join('-')))};
  return {GOnly:filter(G,t=>support(t)===0),GLeftOnly:filter(G,t=>l.has(t.join('-'))&&!r.has(t.join('-'))),GRightOnly:filter(G,t=>r.has(t.join('-'))&&!l.has(t.join('-'))),GAllThree:filter(G,t=>support(t)===2),GAnySupport:filter(G,t=>support(t)>=1),leftRightWithoutG:filter(bothWithoutG,t=>!g.has(t.join('-')))};
 }
 function accumulateFamilyOverlap(bucket,methods,actual,venue){
