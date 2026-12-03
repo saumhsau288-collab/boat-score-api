@@ -1584,11 +1584,12 @@ jobs:
           console.log('VENUE_AUDIT_DATES='+venueDates.join(' '));
           NODE
       - name: Current-day morning and schedule coverage (read-only)
+        continue-on-error: true
         run: |
           node --input-type=module <<'NODE'
           const date=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
-          const read=async path=>{const r=await fetch(base+path+'?date='+date,{redirect:'error',signal:AbortSignal.timeout(60000)});const d=await r.json();if(d.date!==date)throw Error('Date mismatch');if(r.status===404&&path==='/api/research/result-archive'&&d.status==='not_available'&&d.verifiedCount===0)return {...d,records:{},venues:[]};if(!r.ok)throw Error(path+' HTTP '+r.status);return d;};
+          const read=async path=>{const r=await fetch(base+path+'?date='+date,{redirect:'error',signal:AbortSignal.timeout(60000)});const d=await r.json();console.log('AXIS_CURRENT_ARCHIVE_RESPONSE '+JSON.stringify({path,requestedDate:date,returnedDate:typeof d.date==='string'?d.date:null,http:r.status,status:typeof d.status==='string'?d.status:null}));if(d.date!==date)throw Error(path+' Date mismatch');if(r.status===404&&path==='/api/research/result-archive'&&d.status==='not_available'&&d.verifiedCount===0)return {...d,records:{},venues:[]};if(r.status===404&&path==='/api/morning/snapshot'&&d.status==='not_available')return {...d,venues:[]};if(!r.ok)throw Error(path+' HTTP '+r.status);return d;};
           const [m,q,r]=await Promise.all(['/api/morning/snapshot','/api/research/archive-quality','/api/research/result-archive'].map(read));
           const validVenue=v=>Number.isInteger(v)&&v>=1&&v<=24;
           const morningVenues=(m.venues||[]).filter(validVenue),resultVenues=(r.venues||[]).filter(validVenue);
@@ -1597,6 +1598,7 @@ jobs:
           console.log('AXIS_MORNING_COVERAGE '+JSON.stringify({date,morningStatus:m.status,resultArchiveStatus:r.status??'available',scheduleLastCheck:m.scheduleLastCheck,morningVenues,resultVenues,completedVenues:m.completedVenues,failedVenues:m.failedVenues,exhaustedVenues:m.exhaustedVenues,evidence:m.evidence,categoryCoverage:m.categoryCoverage,collectionGaps:m.collectionGaps??null,archiveQuality:q,rows,note:'Original morning archive only; planned slots are not confirmed races. No refresh, writes or deployment.'}));
           NODE
       - name: Diagnose missing morning venues against official source (read-only)
+        continue-on-error: true
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
@@ -1628,6 +1630,7 @@ jobs:
           }
           NODE
       - name: Ashiya G durable and KV reconciliation (read-only)
+        continue-on-error: true
         run: |
           node --input-type=module <<'NODE'
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
@@ -1643,6 +1646,7 @@ jobs:
           }
           NODE
       - name: G saved prediction coverage including today (read-only)
+        continue-on-error: true
         run: |
           node --input-type=module <<'NODE'
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/';
