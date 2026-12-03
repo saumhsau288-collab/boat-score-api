@@ -781,6 +781,7 @@ jobs:
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          AXIS_ACCESS_ISSUER: ${{ secrets.AXIS_ACCESS_ISSUER }}
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -801,6 +802,28 @@ jobs:
             if(![302,303,307,308,401,403].includes(anonymous.status)) throw Error('Anonymous access is not blocked; service authentication cannot be established');
             if(service.status!==200 || !service.json) throw Error('Service request did not return JSON success');
             console.log('AXIS_ACCESS_PROBE passed');
+            // Access may return an application JWT in a CF_Authorization cookie.
+            // Inspect and cryptographically verify in memory only; never print tokens or claims.
+            const response=await fetch(url,{headers:{'CF-Access-Client-Id':id,'CF-Access-Client-Secret':secret},redirect:'manual',signal:AbortSignal.timeout(15000)});
+            const cookies=response.headers.getSetCookie?.()||[];
+            const jwt=cookies.map(c=>c.match(/^CF_Authorization=([^;]+)/i)?.[1]).find(Boolean);
+            await response.body?.cancel();
+            if(!jwt){console.log('AXIS_LIVE_JWT_CHECK '+JSON.stringify({cookiePresent:false,note:'Response does not expose the assertion passed to the Worker; isolated ingress test still required'}));return;}
+            const issuer=process.env.AXIS_ACCESS_ISSUER;
+            if(!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer||''))throw Error('Issuer configuration invalid');
+            const parts=jwt.split('.');
+            if(parts.length!==3)throw Error('Unexpected JWT format');
+            const decode=p=>JSON.parse(Buffer.from(p,'base64url').toString('utf8'));
+            const head=decode(parts[0]),claims=decode(parts[1]);
+            const keyResponse=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'error',signal:AbortSignal.timeout(10000)});
+            if(!keyResponse.ok)throw Error('Signing keys unavailable');
+            const keys=(await keyResponse.json()).keys;
+            const jwk=keys.find(k=>k.kid===head.kid&&k.kty==='RSA');
+            let signatureValid=false;
+            if(jwk&&head.alg==='RS256'){const {createPublicKey,verify}=await import('node:crypto');signatureValid=verify('RSA-SHA256',Buffer.from(parts[0]+'.'+parts[1]),createPublicKey({key:jwk,format:'jwk'}),Buffer.from(parts[2],'base64url'));}
+            const now=Math.floor(Date.now()/1000);
+            console.log('AXIS_LIVE_JWT_CHECK '+JSON.stringify({cookiePresent:true,issuerMatches:claims.iss===issuer,audienceArray:Array.isArray(claims.aud),signatureValid,expirationValid:Number.isFinite(claims.exp)&&claims.exp>now,issuedAtValid:Number.isFinite(claims.iat)&&claims.iat<=now+30,subjectEmpty:claims.sub==='',emailPresent:!!claims.email,serviceIdMatches:claims.common_name===id}));
+            if(!signatureValid||claims.iss!==issuer)throw Error('Live JWT verification failed');
           } catch(e) { console.error('AXIS_ACCESS_PROBE failed:', e.name==='Error'?e.message:'request failed'); process.exitCode=1; }
           NODE
 
