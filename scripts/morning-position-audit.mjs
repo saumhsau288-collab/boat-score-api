@@ -3,7 +3,7 @@ const get=async(p,d)=>{const r=await fetch(base+'/api/research/'+p+'?date='+d,{s
 const valid=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
 const groups={},venues={},samples=[],coverage=[];let matched=0;
 function add(key,finish){const g=groups[key]??={n:0,first:0,second:0,third:0};g.n++;if(finish<3)g[['first','second','third'][finish]]++;}
-for(const date of process.argv.slice(2)){const [m,r]=await Promise.all([get('morning-records',date),get('result-archive',date)]);if(!m||!r){coverage.push({date,status:'archive_unavailable',missing:[!m?'morning-records':null,!r?'result-archive':null].filter(Boolean)});continue;}if(m.date&&m.date!==date||r.date&&r.date!==date||!Array.isArray(m.records)||!r.records||typeof r.records!=='object')throw Error('Unexpected archive response '+date);const before=matched;const seen=new Set();for(const x of m.records||[]){const id=x.venue+':'+x.race,y=r.records?.[id],rows=x.rankedScores;if(seen.has(id)||x.date!==date||y?.date!==date||y?.venue!==x.venue||y?.race!==x.race||y?.verified!==true||!valid(y.finishOrder)||!Array.isArray(rows)||!valid(rows.map(z=>z.boat))||!rows.every(z=>Number.isFinite(z.score))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)))continue;seen.add(id);matched++;const v=venues[x.venue]??={n:0,boats:{},ranks:{},boatRank:{},orders:{},days:{}};v.n++;v.days[date]=(v.days[date]||0)+1;const order=y.finishOrder.slice(0,3).join('-');v.orders[order]=(v.orders[order]||0)+1;const a=rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);samples.push({date,venue:String(x.venue),race:x.race,deadlineAt:x.deadlineAt,averageST:x.averageST??null,rank:a.map(z=>z.boat),scores:a.map(z=>({boat:z.boat,score:z.score})),fullFinish:y.finishOrder.join('-'),finish:y.finishOrder.slice(0,3).join('-')});a.forEach((z,i)=>{const f=y.finishOrder.indexOf(z.boat);add('boat:'+z.boat+':rank:'+(i+1),f);for(const [map,key] of [[v.boats,z.boat],[v.ranks,i+1],[v.boatRank,z.boat+':'+(i+1)]]){const counts=map[key]??=[0,0,0,0,0,0];counts[f]++;}if(i===3){const gap=a[2].score-z.score;add('rank4:gap:'+ (gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}if(i===0&&z.boat===1){const gap=z.score-a[1].score;add('boat1leader:gap:'+(gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}}); }coverage.push({date,status:matched>before?'available':'no_matched_finishes',matched:matched-before});}
+for(const date of process.argv.slice(2)){const [m,r]=await Promise.all([get('morning-records',date+'&ability=1'),get('result-archive',date)]);if(!m||!r){coverage.push({date,status:'archive_unavailable',missing:[!m?'morning-records':null,!r?'result-archive':null].filter(Boolean)});continue;}if(m.date&&m.date!==date||r.date&&r.date!==date||!Array.isArray(m.records)||!r.records||typeof r.records!=='object')throw Error('Unexpected archive response '+date);const before=matched;const seen=new Set();for(const x of m.records||[]){const id=x.venue+':'+x.race,y=r.records?.[id],rows=x.rankedScores;if(seen.has(id)||x.date!==date||y?.date!==date||y?.venue!==x.venue||y?.race!==x.race||y?.verified!==true||!valid(y.finishOrder)||!Array.isArray(rows)||!valid(rows.map(z=>z.boat))||!rows.every(z=>Number.isFinite(z.score))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)))continue;seen.add(id);matched++;const v=venues[x.venue]??={n:0,boats:{},ranks:{},boatRank:{},orders:{},days:{}};v.n++;v.days[date]=(v.days[date]||0)+1;const order=y.finishOrder.slice(0,3).join('-');v.orders[order]=(v.orders[order]||0)+1;const a=rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);samples.push({date,venue:String(x.venue),race:x.race,deadlineAt:x.deadlineAt,averageST:x.averageST??null,ability:x.ability??null,rank:a.map(z=>z.boat),scores:a.map(z=>({boat:z.boat,score:z.score})),fullFinish:y.finishOrder.join('-'),finish:y.finishOrder.slice(0,3).join('-')});a.forEach((z,i)=>{const f=y.finishOrder.indexOf(z.boat);add('boat:'+z.boat+':rank:'+(i+1),f);for(const [map,key] of [[v.boats,z.boat],[v.ranks,i+1],[v.boatRank,z.boat+':'+(i+1)]]){const counts=map[key]??=[0,0,0,0,0,0];counts[f]++;}if(i===3){const gap=a[2].score-z.score;add('rank4:gap:'+ (gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}if(i===0&&z.boat===1){const gap=z.score-a[1].score;add('boat1leader:gap:'+(gap<=1?'0-1':gap<=3?'1-3':gap<=5?'3-5':'>5'),f);}}); }coverage.push({date,status:matched>before?'available':'no_matched_finishes',matched:matched-before});}
 console.log('MORNING_VENUE_COVERAGE '+JSON.stringify(coverage));
 console.log(JSON.stringify({matched,groups,limitations:'Morning scores only; verified six-boat finishes; individual refund/accident flags unavailable. Descriptive, not prospective validation.'},null,2));
 
@@ -633,3 +633,35 @@ for(const group of Object.values(fixedGroups))for(const q of Object.values(group
  if(q.n!==group.baseline.n||q.hit!==q.main+q.upset||q.n!==q.hit+q.winnerMissing+q.secondPrefixMissing+q.thirdPrefixMissing||q.hit-group.baseline.hit!==q.gain-q.loss)throw Error('Fixed holdout reconciliation');
 }
 console.log('MORNING_FIXED_HOLDOUT '+JSON.stringify({version:'20261202-v1',start:fixedStart,training:fixedPrior,coverage:fixedCoverage,groups:fixedGroups,status:fixedCoverage.n?'available':'awaiting_completed_dates',limitations:'Frozen reference counts and coefficients; retrospective replay of archived pre-deadline inputs on new completed dates, not timestamped live predictions. Rolling archive window; no deployment. Same-cohort comparisons only. No result on dates without verified records.'}));
+
+
+function auditAbilityInner(samples,courseSamples){
+ const key=x=>x.date+':'+x.venue+':'+x.race,actual=new Map(courseSamples.map(x=>[key(x),x])),groups={},coverage={races:samples.length,national:0,local:0,averageST:0,actualCourse:0};
+ const winBand=d=>d<-.5?'inner_stronger':d>.5?'outer_stronger':'within_0.5';
+ const stBand=d=>d<-.025?'inner_faster':d>.025?'outer_faster':'within_0.025';
+ const validNum=(x,max)=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=max;
+ const add=(k,f,win,technique)=>{const g=groups[k]??={n:0,oneFirst:0,oneSecond:0,oneThird:0,oneOut:0,outerWins:0,techniques:{}};g.n++;g[f===0?'oneFirst':f===1?'oneSecond':f===2?'oneThird':'oneOut']++;g.outerWins+=+win;if(win&&technique!=null)g.techniques[technique]=(g.techniques[technique]||0)+1;};
+ for(const x of samples){
+  const a=x.ability;if(!Array.isArray(a)||a.length!==6||new Set(a.map(z=>z.boat)).size!==6||!a.every(z=>Number.isInteger(z.boat)&&z.boat>=1&&z.boat<=6))continue;
+  const by=new Map(a.map(z=>[z.boat,z])),order=x.fullFinish.split('-').map(Number),f=order.indexOf(1),c=actual.get(key(x)),hasST=a.every(z=>validNum(z.averageST,.5));coverage.averageST+=+hasST;coverage.actualCourse+=+!!c;
+  for(const field of ['national','local']){
+   if(!a.every(z=>validNum(z[field],10)&&z[field]>0))continue;coverage[field]++;
+   const g12=winBand(by.get(2)[field]-by.get(1)[field]),st12=hasST?stBand(by.get(1).averageST-by.get(2).averageST):'missing',tech=c?.technique;
+   add(field+'|one_two|'+g12,f,order[0]===2,tech);add(field+'|one_two|'+g12+'|'+st12,f,order[0]===2,tech);
+   // Denominators include ALL eligible races for each outer boat; no winner-only selection.
+   for(let b=2;b<=6;b++){
+    const inner=by.get(b-1),outer=by.get(b),g=winBand(outer[field]-inner[field]),st=hasST?stBand(inner.averageST-outer.averageST):'missing';
+    add(field+'|boat'+b+'|'+g,f,order[0]===b,tech);add(field+'|boat'+b+'|'+g+'|'+st,f,order[0]===b,tech);
+    if(b>=3)add(field+'|boat'+b+'|one_two:'+g12+'|'+g+'|'+st,f,order[0]===b,tech);
+   }
+   if(c){
+    const rs=c.rows.slice().sort((a,b)=>a.course-b.course);if(rs[0].boat!==1)continue;
+    for(let i=1;i<6;i++){const inner=by.get(rs[i-1].boat),outer=by.get(rs[i].boat),g=winBand(outer[field]-inner[field]),st=hasST?stBand(inner.averageST-outer.averageST):'missing';add(field+'|actualCourse'+(i+1)+'|'+g+'|'+st,f,order[0]===outer.boat,tech);}
+   }
+  }
+ }
+ for(const g of Object.values(groups))if(g.n!==g.oneFirst+g.oneSecond+g.oneThird+g.oneOut||g.outerWins>g.n)throw Error('Ability count reconciliation');
+ return {coverage,groups,note:'National and local win rates independent; local 0 excluded, no substitution. Thresholds exploratory: win rate 0.5, average ST 0.025 s. Actual course and technique are post-race diagnostics. No direct turn-position evidence. No saved predictions changed.'};
+}
+
+console.log('MORNING_ABILITY_INNER_AUDIT '+JSON.stringify(auditAbilityInner(samples,courseSamples)));
