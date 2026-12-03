@@ -3338,7 +3338,7 @@ function updatePositionHeatmap(){
  out.textContent='【50走の着順回数】\n'+rows.slice().sort((a,b)=>a.boat-b.boat).map(x=>x.boat+'号艇 '+x.runs+'走：1着'+x.counts[0]+'／2着'+x.counts[1]+'／3着'+x.counts[2]).join('\n')+
  '\n\n【本命6点】\n反映前：'+top('before',()=>true)+'\n反映後：'+top('after',()=>true)+
  '\n\n【外枠1着・穴6点】\n反映前：'+top('before',x=>x.first>=4)+'\n反映後：'+top('after',x=>x.first>=4)+
- '\n\n※各着順の回数÷走数を着順別に最大10点加算する未検証の試算。データ出典（まくらぼ）の「優位」指数そのものではありません。通常予想は変更しません。';
+ '\n\n※各着順の回数÷走数を着順別に最大10点加算する未検証の試算。外部提供元の「優位」指数そのものではありません。通常予想は変更しません。';
 }
 function recent50SupplementForSelection(){
  if(!verifiedMakulabo||verifiedMakulabo.key!==dateCode()+':'+venue.value+':'+race.value)return null;
