@@ -71,6 +71,56 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  authenticated-preview-recovery:
+    if: ${{ inputs.authenticated_deploy_prepare_only && inputs.access_probe_only && !inputs.authenticated_deploy_enable && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Restore previously verified authenticated preview version only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const e=process.env;
+          assert.match(e.CLOUDFLARE_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
+          assert.ok(e.CLOUDFLARE_API_TOKEN&&e.CF_ACCESS_CLIENT_ID&&e.CF_ACCESS_CLIENT_SECRET);
+          const target='3783271b-bfc4-4361-9e5b-fcf2be534d1c',broken='69cce203-43c9-43b8-93d3-307ae50d473a';
+          const root='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/boat-score-2-preview';
+          const api=async(path,body)=>{const r=await fetch(root+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(20000),...(body?{body:JSON.stringify(body)}:{})});const d=await r.json();assert.ok(r.ok&&d.success,'Cloudflare API HTTP '+r.status);return d.result;};
+          const active=async()=>{const d=await api('/deployments');const v=d.deployments[0].versions;assert.equal(v.length,1);assert.equal(v[0].percentage,100);return v[0].version_id;};
+          const v=await api('/versions/'+target),bindings=v.resources?.bindings;
+          assert.ok(Array.isArray(bindings));
+          for(const n of ['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED','AXIS_ACCESS_DIRECTORY','AXIS_ACCESS_ISSUER','AXIS_ACCESS_AUD','AXIS_ADMIN_EMAILS','AXIS_SERVICE_CLIENT_ID','MORNING_KV','YELLOW_RACE_LOCK'])assert.ok(bindings.some(b=>b.name===n),'Missing '+n);
+          for(const n of ['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED'])assert.ok(bindings.some(b=>b.name===n&&b.text==='1'));
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const headers={'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET};
+          const blocked=s=>[302,303,307,308,401,403].includes(s);
+          const probe=async(path,auth)=>{const r=await fetch(base+path,{headers:auth?headers:{},redirect:'manual',signal:AbortSignal.timeout(15000)});const out={status:r.status,json:(r.headers.get('content-type')||'').includes('application/json')};if(out.json&&r.status===200&&path==='/api/version'){const d=await r.json();out.identity=d.app==='AXIS 6 preview'&&d.sourceBranch==='fix-boat-score-2-syntax-20261115';}else await r.body?.cancel();return out;};
+          assert.ok(blocked((await probe('/api/version',false)).status),'Outer access protection absent');
+          const current=await active();assert.ok([target,broken].includes(current),'Unexpected active version; no change');
+          if(current===broken){
+            assert.equal((await probe('/api/version',true)).status,503,'Incident no longer matches');
+            assert.equal(await active(),broken,'Active version changed');
+            await api('/deployments',{strategy:'percentage',versions:[{version_id:target,percentage:100}]});
+          }
+          assert.equal(await active(),target);
+          let ok=false;
+          for(let i=0;i<6;i++){
+            const anon=await probe('/api/version',false),svc=await probe('/api/version',true),admin=await probe('/admin/access',true),users=await probe('/api/access/users',true),home=await probe('/',true);
+            console.log('AXIS_RECOVERY_PROBE '+JSON.stringify({anon,svc,admin,users,home}));
+            ok=blocked(anon.status)&&svc.status===200&&svc.identity===true&&admin.status===403&&users.status===403&&home.status===403;
+            if(ok)break;
+            if(i<5)await new Promise(r=>setTimeout(r,5000));
+          }
+          assert.ok(ok,'Recovery verification failed; stop and inspect manually');
+          console.log('AXIS_RECOVERY verified '+target);
+          NODE
+
   authenticated-deploy:
     if: ${{ inputs.authenticated_deploy_enable && inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
     runs-on: ubuntu-latest
