@@ -808,7 +808,7 @@ jobs:
             const cookies=response.headers.getSetCookie?.()||[];
             const jwt=cookies.map(c=>c.match(/^CF_Authorization=([^;]+)/i)?.[1]).find(Boolean);
             await response.body?.cancel();
-            if(!jwt){console.log('AXIS_LIVE_JWT_CHECK '+JSON.stringify({cookiePresent:false,note:'Response does not expose the assertion passed to the Worker; isolated ingress test still required'}));return;}
+            if(!jwt){console.log('AXIS_LIVE_JWT_CHECK '+JSON.stringify({cookiePresent:false,note:'Response does not expose the assertion passed to the Worker; isolated ingress test still required'}));process.exit(0);}
             const issuer=process.env.AXIS_ACCESS_ISSUER;
             if(!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer||''))throw Error('Issuer configuration invalid');
             const parts=jwt.split('.');
