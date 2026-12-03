@@ -46,6 +46,31 @@ assert.equal(changed.exhibition.data.verified,false);
 assert.equal(changed.exhibition.data.rows.filter(x=>x.exhibitionTime!==null).length,1);
 console.log('SCHEDULED_PARTIAL_EXHIBITION_MERGE passed');
 
+{
+ const funcs=new Function(extract('beforeArchiveFingerprint','// Research-only time-stamped pre-deadline observations')+';return {beforeArchiveFingerprint,persistBeforeArchiveIfChanged};')();
+ const {beforeArchiveFingerprint:fingerprint,persistBeforeArchiveIfChanged:persist}=funcs;
+ const state={date:'20261203',version:1,records:{},attempts:{},updatedAt:'2026-12-03T00:00:00Z',lastScan:{at:'2026-12-03T00:00:00Z',eligibleCount:0}};
+ const previous=fingerprint(state),writes=[];
+ const kv={put:async(...args)=>writes.push(args)};
+ state.lastScan.at='2026-12-03T00:05:00Z';
+ assert.equal(await persist(kv,'archive',state,previous),false);
+ assert.equal(writes.length,0);
+ assert.equal(state.updatedAt,'2026-12-03T00:00:00Z');
+ state.lastScan.eligibleCount=1;
+ assert.equal(await persist(kv,'archive',state,previous),true);
+ assert.equal(writes.length,1);
+ const beforeRecord=fingerprint(state);
+ state.records['1:1']={verified:true};
+ assert.equal(await persist(kv,'archive',state,beforeRecord),true);
+ assert.equal(writes.length,2);
+ assert.deepEqual(JSON.parse(writes[1][1]).records,state.records);
+ const beforeFailure=fingerprint(state);
+ state.attempts['1:2']=1;
+ await assert.rejects(persist({put:async()=>{throw Error('quota fixture')}},'archive',state,beforeFailure),/quota fixture/);
+ console.log('BEFORE_ARCHIVE_UNCHANGED_KV_WRITE_SKIP passed');
+}
+
+
 
  // Actual yellow scoring and formation functions; no production requests or writes.
 const scoringCode=extract('validBeforeinfoStart','\nfunction mergeBeforeinfo(')+extract('yellowScoresValid','\nfunction yellowStylesComplete')+extract('yellowManualStartForScoring','// G: frozen research method')+extract('buildMorningRaceInputs','\n// Independent screening for boat 1 winning.')+extract('yellowModels','\nasync function yellowFallbackBase');
