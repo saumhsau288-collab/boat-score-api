@@ -67,8 +67,8 @@ async function auditGOneMidpoint(){
  const original=extract('function rankFrozenResearchG(','// G+ v1:');
  const rank=runInNewContext(validSource+original+'\nrankFrozenResearchG');
  // For the position-specific variant only the second-place rank is recalculated.
- const secondSource=original.replace('function rankFrozenResearchG(rows){','function rankFrozenResearchG(rows,delta=0){').replace(' const counts=',' const second=rows.map(x=>({...x,score:x.score+(x.boat===1?delta:0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat);\n const counts=').replace('weights[ranked.findIndex(x=>x.boat===boat)]','weights[(j===1?second:ranked).findIndex(x=>x.boat===boat)]');
- if(secondSource===original||!secondSource.includes('j===1?second:ranked'))throw Error('G second rank injection failed');
+ const secondSource=original.replace(/^function rankFrozenResearchG\([^\n]*\)\{/,'function rankFrozenResearchG(rows,delta=0){\n const version=\'fixed_20261202_gap5_10_4_v1\',recentBonus=null;').replace(' const counts=',' const second=rows.map(x=>({...x,score:x.score+(x.boat===1?delta:0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat);\n const counts=').replace('weights[ranked.findIndex(x=>x.boat===boat)]','weights[(j===1?second:ranked).findIndex(x=>x.boat===boat)]');
+ if(secondSource===original||!secondSource.startsWith('function rankFrozenResearchG(rows,delta=0){')||!secondSource.includes('j===1?second:ranked'))throw Error('G second rank injection failed');
  const secondRank=runInNewContext(validSource+secondSource+'\nrankFrozenResearchG');
  const trainDates=['20261129','20261130','20261201'],testDates=['20261202','20261203'];
  const rows=[],coverage=[];
