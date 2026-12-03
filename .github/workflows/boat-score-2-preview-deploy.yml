@@ -1359,12 +1359,15 @@ jobs:
     if: ${{ !inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (inputs.access_probe_only)))))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    environment: boat-score-2-preview
     steps:
       - name: Verify service token against isolated preview
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           AXIS_ACCESS_ISSUER: ${{ secrets.AXIS_ACCESS_ISSUER }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -1375,10 +1378,27 @@ jobs:
             const r=await fetch(url,{headers,redirect:'manual',signal:AbortSignal.timeout(20000)});
             const type=r.headers.get('content-type')||'';
             const result={status:r.status,json:/application\/json/i.test(type)};
-            await r.body?.cancel();
+            if(result.json&&r.status===503){
+              try{const d=await r.json();result.workerAccessUnavailable=d?.error==='Access configuration unavailable';result.reasonPresent=typeof d?.reason==='string';}catch{result.jsonParsed=false;}
+            }else await r.body?.cancel();
             return result;
           }
           try {
+            {
+              const issuer=process.env.AXIS_ACCESS_ISSUER,account=process.env.CLOUDFLARE_ACCOUNT_ID,token=process.env.CLOUDFLARE_API_TOKEN;
+              const issuerValid=/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer||'');
+              if(issuerValid){
+                try{const r=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'manual',signal:AbortSignal.timeout(10000)});const d=r.ok?await r.json():null;console.log('AXIS_CERT_DIAG '+JSON.stringify({status:r.status,keys:Array.isArray(d?.keys)?d.keys.length:null}));}catch(e){console.log('AXIS_CERT_DIAG '+JSON.stringify({errorType:e.name}));}
+              }else console.log('AXIS_CERT_DIAG issuer configuration invalid');
+              if(/^[a-f0-9]{32}$/i.test(account||'')&&token){
+                try{
+                  const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/boat-score-2-preview/settings',{headers:{Authorization:'Bearer '+token},redirect:'manual',signal:AbortSignal.timeout(15000)});
+                  const d=await r.json(),bindings=Array.isArray(d.result?.bindings)?d.result.bindings:[];
+                  const names=['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED','AXIS_ACCESS_DIRECTORY','AXIS_ACCESS_ISSUER','AXIS_ACCESS_AUD','AXIS_SERVICE_CLIENT_ID'];
+                  console.log('AXIS_BINDING_DIAG '+JSON.stringify({status:r.status,success:d.success===true,bindings:Object.fromEntries(names.map(name=>{const x=bindings.find(b=>b.name===name);return [name,{present:!!x,type:x?.type??null,...(['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED'].includes(name)?{enabled:x?.text==='1'}:{})}]}))}));
+                }catch(e){console.log('AXIS_BINDING_DIAG '+JSON.stringify({errorType:e.name}));}
+              }else console.log('AXIS_BINDING_DIAG credentials unavailable');
+            }
             const anonymous=await probe({});
             const service=await probe({'CF-Access-Client-Id':id,'CF-Access-Client-Secret':secret});
             console.log('AXIS_ACCESS_PROBE '+JSON.stringify({anonymous,service}));
