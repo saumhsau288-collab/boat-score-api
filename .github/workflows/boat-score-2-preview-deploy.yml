@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       authenticated_deploy_enable:
-        description: 'ENABLE authenticated AXIS preview deployment (administrator access)'
+        description: 'BLOCKED - authenticated deployment disabled pending investigation'
         type: boolean
         required: false
         default: false
@@ -72,7 +72,7 @@ concurrency:
 
 jobs:
   authenticated-deploy:
-    if: ${{ inputs.authenticated_deploy_enable && !inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    if: ${{ false }} # blocked after live authentication failure; require verified recovery before re-enabling
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 10
@@ -559,6 +559,18 @@ jobs:
             delete env.AXIS_SERVICE_CLIENT_ID;
             assert.equal((await machine('/api/version')).status,403);
             assert.equal((await call('/admin/access',owner)).status,200);
+            const warnings=[],originalWarn=console.warn;
+            console.warn=(...args)=>warnings.push(args);
+            try{
+              env.AXIS_SERVICE_CLIENT_ID='fixture.access';
+              assert.equal((await machine('/api/version',{iss:'https://wrong.invalid'})).status,401);
+              assert.equal((await machine('/api/version',{aud:['wrong']})).status,401);
+              assert.equal((await machine('/api/version',{exp:Math.floor(Date.now()/1000)-1})).status,401);
+              assert.equal((await call('/api/version')).status,401);
+              assert.deepEqual(warnings.filter(x=>x[0]==='AXIS_AUTH_REJECT').map(x=>x[1]),['issuer_mismatch','audience_mismatch','expiration_invalid','token_missing_or_oversize']);
+              assert.ok(warnings.every(x=>x.length===2));
+            }finally{console.warn=originalWarn;}
+            console.log('AXIS_REDACTED_DIAGNOSTICS_FIXTURE passed');
             console.log('AXIS_SERVICE_SCOPE_FIXTURE passed');
             console.log('AXIS_ACTUAL_WORKER_ACCESS_LIFECYCLE passed');
           }finally{globalThis.fetch=originalFetch;fs.unlinkSync(file);}
