@@ -176,6 +176,45 @@ jobs:
             assert.equal((await call(observationPath,null)).status,401);
             assert.equal(readCount,1);delete env.MORNING_KV;
             console.log('AXIS_BEFORE_OBSERVATIONS_READONLY_FIXTURE passed');
+            // Audit both stores using only synthetic data, and ensure neither store is modified.
+            {
+              const {YellowRaceLock}=await import(pathToFileURL(process.cwd()+'/'+file).href);
+              const auditDate='20261203',capturedAt='2026-12-02T23:00:00.000Z',deadlineAt='2026-12-03T01:00:00.000Z',savedAt='2026-12-02T23:05:00.000Z';
+              const scores=Array.from({length:6},(_,i)=>({boat:i+1,score:60-i}));
+              const rows=[1,2,3,4].map(race=>({date:auditDate,venue:21,race,ready:true,officialVerified:true,statsVerified:true,capturedAt,deadlineAt,rankedScores:scores,predictedOrder:[1,2,3,4,5,6]}));
+              const tickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
+              const prediction={version:'fixed_20261202_gap5_10_4_v1',source:'morning_saved',trainingN:965,main:tickets.slice(0,10),upset:tickets.slice(10,14)};
+              const record=(race,changes={})=>({date:auditDate,venue:21,race,morningCapturedAt:capturedAt,deadlineAt,savedAt,prediction,...changes});
+              const pair=race=>({date:auditDate,venue:21,race,snapshots:[{...record(race),researchG:null}]});
+              const map=new Map([['morning:'+auditDate,JSON.stringify({records:rows})],['research-g:v1:'+auditDate+':21:1',JSON.stringify(record(1))],['yellow-final:v2:'+auditDate+':21:1:pair',JSON.stringify(pair(1))],['research-g:v1:'+auditDate+':21:3',JSON.stringify(record(3,{savedAt:deadlineAt}))]]);
+              let reads=0,writes=0;
+              const denyWrite=async()=>{writes++;throw Error('Unexpected audit write');};
+              env.MORNING_KV={get:async k=>{reads++;return map.get(k)??null;},put:denyWrite,delete:denyWrite};
+              env.YELLOW_RACE_LOCK={idFromName:x=>x,get:id=>{
+                const race=Number(id.split(':').at(-1));assert.ok(race>=1&&race<=4);
+                const data=new Map();
+                if(race<=2)data.set('independentResearchG',record(race));
+                if(race===2)data.set('independentResearchGMirrorPending',true);
+                if(race===1)data.set('pair',JSON.stringify(pair(race)));
+                if(race===4)data.set('independentResearchG',record(race,{morningCapturedAt:'2026-12-02T23:01:00.000Z'}));
+                const lock=new YellowRaceLock({storage:{get:async k=>data.get(k),put:denyWrite,delete:denyWrite}},env);
+                return {fetch:req=>lock.fetch(req)};
+              }};
+              const auditPath='/api/research/g-storage-audit?date='+auditDate+'&venue=21';
+              const audit=await machine(auditPath);assert.equal(audit.status,200);assert.equal(audit.headers.get('cache-control'),'no-store');
+              const data=await audit.json();assert.equal(data.records.length,4);
+              assert.equal(data.records[0].independentDurable,'saved');assert.equal(data.records[0].independentKV,'saved');assert.equal(data.records[0].pairDurable,'noG');assert.equal(data.records[0].pairKV,'noG');
+              assert.equal(data.records[1].independentDurable,'saved');assert.equal(data.records[1].independentKV,'absent');assert.equal(data.records[1].independentMirrorPending,true);
+              assert.equal(data.records[2].independentKV,'invalid');assert.equal(data.records[3].independentDurable,'baseMismatch');
+              assert.equal((await machine(auditPath,{},'POST')).status,403);
+              assert.equal((await call(auditPath)).status,401);
+              assert.equal((await machine(auditPath,{common_name:'other.access'})).status,403);
+              assert.equal((await machine(auditPath.replace('venue=21','venue=25'))).status,400);
+              assert.equal((await machine(auditPath+'&refreshDeadlines=1')).status,403);
+              assert.equal(reads,9);assert.equal(writes,0);
+              delete env.MORNING_KV;delete env.YELLOW_RACE_LOCK;
+              console.log('AXIS_G_STORAGE_READONLY_FIXTURE passed');
+            }
             for(const p of ['/','/admin/access','/api/access/users','/api/access/session','/api/morning/snapshot?date=20261203&refreshDeadlines=1'])assert.equal((await machine(p)).status,403,p);
             assert.equal((await machine('/api/version',{},'POST')).status,403);
             assert.equal((await machine('/api/version',{common_name:'other.access'})).status,403);
@@ -487,6 +526,45 @@ jobs:
             assert.equal((await call(observationPath,null)).status,401);
             assert.equal(readCount,1);delete env.MORNING_KV;
             console.log('AXIS_BEFORE_OBSERVATIONS_READONLY_FIXTURE passed');
+            // Audit both stores using only synthetic data, and ensure neither store is modified.
+            {
+              const {YellowRaceLock}=await import(pathToFileURL(process.cwd()+'/'+file).href);
+              const auditDate='20261203',capturedAt='2026-12-02T23:00:00.000Z',deadlineAt='2026-12-03T01:00:00.000Z',savedAt='2026-12-02T23:05:00.000Z';
+              const scores=Array.from({length:6},(_,i)=>({boat:i+1,score:60-i}));
+              const rows=[1,2,3,4].map(race=>({date:auditDate,venue:21,race,ready:true,officialVerified:true,statsVerified:true,capturedAt,deadlineAt,rankedScores:scores,predictedOrder:[1,2,3,4,5,6]}));
+              const tickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
+              const prediction={version:'fixed_20261202_gap5_10_4_v1',source:'morning_saved',trainingN:965,main:tickets.slice(0,10),upset:tickets.slice(10,14)};
+              const record=(race,changes={})=>({date:auditDate,venue:21,race,morningCapturedAt:capturedAt,deadlineAt,savedAt,prediction,...changes});
+              const pair=race=>({date:auditDate,venue:21,race,snapshots:[{...record(race),researchG:null}]});
+              const map=new Map([['morning:'+auditDate,JSON.stringify({records:rows})],['research-g:v1:'+auditDate+':21:1',JSON.stringify(record(1))],['yellow-final:v2:'+auditDate+':21:1:pair',JSON.stringify(pair(1))],['research-g:v1:'+auditDate+':21:3',JSON.stringify(record(3,{savedAt:deadlineAt}))]]);
+              let reads=0,writes=0;
+              const denyWrite=async()=>{writes++;throw Error('Unexpected audit write');};
+              env.MORNING_KV={get:async k=>{reads++;return map.get(k)??null;},put:denyWrite,delete:denyWrite};
+              env.YELLOW_RACE_LOCK={idFromName:x=>x,get:id=>{
+                const race=Number(id.split(':').at(-1));assert.ok(race>=1&&race<=4);
+                const data=new Map();
+                if(race<=2)data.set('independentResearchG',record(race));
+                if(race===2)data.set('independentResearchGMirrorPending',true);
+                if(race===1)data.set('pair',JSON.stringify(pair(race)));
+                if(race===4)data.set('independentResearchG',record(race,{morningCapturedAt:'2026-12-02T23:01:00.000Z'}));
+                const lock=new YellowRaceLock({storage:{get:async k=>data.get(k),put:denyWrite,delete:denyWrite}},env);
+                return {fetch:req=>lock.fetch(req)};
+              }};
+              const auditPath='/api/research/g-storage-audit?date='+auditDate+'&venue=21';
+              const audit=await machine(auditPath);assert.equal(audit.status,200);assert.equal(audit.headers.get('cache-control'),'no-store');
+              const data=await audit.json();assert.equal(data.records.length,4);
+              assert.equal(data.records[0].independentDurable,'saved');assert.equal(data.records[0].independentKV,'saved');assert.equal(data.records[0].pairDurable,'noG');assert.equal(data.records[0].pairKV,'noG');
+              assert.equal(data.records[1].independentDurable,'saved');assert.equal(data.records[1].independentKV,'absent');assert.equal(data.records[1].independentMirrorPending,true);
+              assert.equal(data.records[2].independentKV,'invalid');assert.equal(data.records[3].independentDurable,'baseMismatch');
+              assert.equal((await machine(auditPath,{},'POST')).status,403);
+              assert.equal((await call(auditPath)).status,401);
+              assert.equal((await machine(auditPath,{common_name:'other.access'})).status,403);
+              assert.equal((await machine(auditPath.replace('venue=21','venue=25'))).status,400);
+              assert.equal((await machine(auditPath+'&refreshDeadlines=1')).status,403);
+              assert.equal(reads,9);assert.equal(writes,0);
+              delete env.MORNING_KV;delete env.YELLOW_RACE_LOCK;
+              console.log('AXIS_G_STORAGE_READONLY_FIXTURE passed');
+            }
             for(const p of ['/','/admin/access','/api/access/users','/api/access/session','/api/morning/snapshot?date=20261203&refreshDeadlines=1'])assert.equal((await machine(p)).status,403,p);
             assert.equal((await machine('/api/version',{},'POST')).status,403);
             assert.equal((await machine('/api/version',{common_name:'other.access'})).status,403);
@@ -705,6 +783,45 @@ jobs:
             assert.equal((await call(observationPath,null)).status,401);
             assert.equal(readCount,1);delete env.MORNING_KV;
             console.log('AXIS_BEFORE_OBSERVATIONS_READONLY_FIXTURE passed');
+            // Audit both stores using only synthetic data, and ensure neither store is modified.
+            {
+              const {YellowRaceLock}=await import(pathToFileURL(process.cwd()+'/'+file).href);
+              const auditDate='20261203',capturedAt='2026-12-02T23:00:00.000Z',deadlineAt='2026-12-03T01:00:00.000Z',savedAt='2026-12-02T23:05:00.000Z';
+              const scores=Array.from({length:6},(_,i)=>({boat:i+1,score:60-i}));
+              const rows=[1,2,3,4].map(race=>({date:auditDate,venue:21,race,ready:true,officialVerified:true,statsVerified:true,capturedAt,deadlineAt,rankedScores:scores,predictedOrder:[1,2,3,4,5,6]}));
+              const tickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
+              const prediction={version:'fixed_20261202_gap5_10_4_v1',source:'morning_saved',trainingN:965,main:tickets.slice(0,10),upset:tickets.slice(10,14)};
+              const record=(race,changes={})=>({date:auditDate,venue:21,race,morningCapturedAt:capturedAt,deadlineAt,savedAt,prediction,...changes});
+              const pair=race=>({date:auditDate,venue:21,race,snapshots:[{...record(race),researchG:null}]});
+              const map=new Map([['morning:'+auditDate,JSON.stringify({records:rows})],['research-g:v1:'+auditDate+':21:1',JSON.stringify(record(1))],['yellow-final:v2:'+auditDate+':21:1:pair',JSON.stringify(pair(1))],['research-g:v1:'+auditDate+':21:3',JSON.stringify(record(3,{savedAt:deadlineAt}))]]);
+              let reads=0,writes=0;
+              const denyWrite=async()=>{writes++;throw Error('Unexpected audit write');};
+              env.MORNING_KV={get:async k=>{reads++;return map.get(k)??null;},put:denyWrite,delete:denyWrite};
+              env.YELLOW_RACE_LOCK={idFromName:x=>x,get:id=>{
+                const race=Number(id.split(':').at(-1));assert.ok(race>=1&&race<=4);
+                const data=new Map();
+                if(race<=2)data.set('independentResearchG',record(race));
+                if(race===2)data.set('independentResearchGMirrorPending',true);
+                if(race===1)data.set('pair',JSON.stringify(pair(race)));
+                if(race===4)data.set('independentResearchG',record(race,{morningCapturedAt:'2026-12-02T23:01:00.000Z'}));
+                const lock=new YellowRaceLock({storage:{get:async k=>data.get(k),put:denyWrite,delete:denyWrite}},env);
+                return {fetch:req=>lock.fetch(req)};
+              }};
+              const auditPath='/api/research/g-storage-audit?date='+auditDate+'&venue=21';
+              const audit=await machine(auditPath);assert.equal(audit.status,200);assert.equal(audit.headers.get('cache-control'),'no-store');
+              const data=await audit.json();assert.equal(data.records.length,4);
+              assert.equal(data.records[0].independentDurable,'saved');assert.equal(data.records[0].independentKV,'saved');assert.equal(data.records[0].pairDurable,'noG');assert.equal(data.records[0].pairKV,'noG');
+              assert.equal(data.records[1].independentDurable,'saved');assert.equal(data.records[1].independentKV,'absent');assert.equal(data.records[1].independentMirrorPending,true);
+              assert.equal(data.records[2].independentKV,'invalid');assert.equal(data.records[3].independentDurable,'baseMismatch');
+              assert.equal((await machine(auditPath,{},'POST')).status,403);
+              assert.equal((await call(auditPath)).status,401);
+              assert.equal((await machine(auditPath,{common_name:'other.access'})).status,403);
+              assert.equal((await machine(auditPath.replace('venue=21','venue=25'))).status,400);
+              assert.equal((await machine(auditPath+'&refreshDeadlines=1')).status,403);
+              assert.equal(reads,9);assert.equal(writes,0);
+              delete env.MORNING_KV;delete env.YELLOW_RACE_LOCK;
+              console.log('AXIS_G_STORAGE_READONLY_FIXTURE passed');
+            }
             for(const p of ['/','/admin/access','/api/access/users','/api/access/session','/api/morning/snapshot?date=20261203&refreshDeadlines=1'])assert.equal((await machine(p)).status,403,p);
             assert.equal((await machine('/api/version',{},'POST')).status,403);
             assert.equal((await machine('/api/version',{common_name:'other.access'})).status,403);
