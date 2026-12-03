@@ -241,6 +241,31 @@ for(const window of [3,7,14]){
 }
 console.log('MORNING_10_4_ROLLING_SELECTION '+JSON.stringify({windows:rolling14,minRaces:30,limitations:'Research only; calendar windows, earlier dates only, same evaluation cohort; window comparison is exploratory, not independent validation.'}));
 
+// Fixed candidate selection based on the Dec 2 completed-day audit. Do not
+// select retrospectively from the evaluation period or activate live predictions.
+const lockedVenueCandidates=new Set(['3','12','14','15','19','20','23']);
+const lockedFrom='20261204',lockedThrough='20261210';
+const lockedTotals={n:0,common:0,local:0,selected:0,localRaces:0};
+const lockedVenues={};
+for(let i=1;i<=24;i++){
+ const venue=String(i),candidate=lockedVenueCandidates.has(venue);
+ const q={candidate,n:0,common:0,local:0,selected:0,localRaces:0,days:{},winningDays:0,losingDays:0};
+ for(const [date,d] of Object.entries(ticketComparisons[venue]?.days||{}).sort(([a],[b])=>a.localeCompare(b))){
+  if(date<lockedFrom||date>lockedThrough)continue;
+  if(!Number.isInteger(d.n)||d.n<1||!['common','local'].every(k=>Number.isInteger(d[k])&&d[k]>=0&&d[k]<=d.n))throw Error('Locked venue audit invalid cohort '+venue);
+  q.n+=d.n;q.common+=d.common;q.local+=d.local;q.selected+=candidate?d.local:d.common;q.localRaces+=candidate?d.n:0;
+  q.winningDays+=Number(d.local>d.common);q.losingDays+=Number(d.local<d.common);
+  q.days[date]={n:d.n,common:d.common,local:d.local,selected:candidate?d.local:d.common};
+ }
+ q.gainPoints=q.n?100*(q.local-q.common)/q.n:null;
+ q.status=!candidate?'common_control':q.n<30?'insufficient_future_evidence':q.local>q.common?'positive_future_evidence':'no_future_gain';
+ lockedVenues[venue]=q;
+ for(const k of Object.keys(lockedTotals))lockedTotals[k]+=q[k];
+}
+if(lockedTotals.selected-lockedTotals.common!==Object.values(lockedVenues).filter(v=>v.candidate).reduce((s,v)=>s+v.local-v.common,0))throw Error('Locked selection reconciliation');
+const lockedCoverage=coverage.filter(x=>x.date>=lockedFrom&&x.date<=lockedThrough);
+console.log('MORNING_10_4_LOCKED_FUTURE '+JSON.stringify({selectionAsOf:'20261202',evaluation:{from:lockedFrom,through:lockedThrough},minFutureRaces:30,candidates:[...lockedVenueCandidates],totals:lockedTotals,venues:lockedVenues,coverage:lockedCoverage,limitations:'Predeclared venue selection; rolling prior-day experimental morning model; not saved production predictions. No automatic activation. Missing dates or incomplete archives limit evidence; positive status is descriptive, not statistical proof.'}));
+
 const pairedRows=[];
 const pairedAudit={n:0,oldRight:0,common:0,local:0,venues:{},coverage:[]};
 for(const date of process.argv.slice(2)){
