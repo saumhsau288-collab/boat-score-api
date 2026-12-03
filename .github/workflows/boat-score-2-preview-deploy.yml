@@ -573,6 +573,30 @@ jobs:
             console.log('AXIS_REDACTED_DIAGNOSTICS_FIXTURE passed');
             console.log('AXIS_SERVICE_SCOPE_FIXTURE passed');
             console.log('AXIS_ACTUAL_WORKER_ACCESS_LIFECYCLE passed');
+            // Copy both modules with .mjs extensions for Node's offline module loader.
+            const diagnosticFile='.axis-diagnostic-test-'+process.pid+'.mjs';
+            fs.writeFileSync(diagnosticFile,fs.readFileSync('axis-auth-diagnostic.js','utf8').replace("'./worker.js'","'./"+file+"'"));
+            try{
+              const {default:diagnostic}=await import(pathToFileURL(process.cwd()+'/'+diagnosticFile).href);
+              const host='boat-score-2-auth-diagnostic.saumh-sau-288.workers.dev';
+              const config={AXIS_DIAGNOSTIC_HOST:host,AXIS_ACCESS_REQUIRED:'1',AXIS_ACCESS_ISSUER:issuer,AXIS_ACCESS_AUD:aud,AXIS_ADMIN_EMAILS:owner,AXIS_SERVICE_CLIENT_ID:'fixture.access'};
+              const check=(jwt,opts={})=>diagnostic.fetch(new Request(opts.url||'https://'+host+'/verify',{method:opts.method||'GET',headers:jwt?{'Cf-Access-Jwt-Assertion':jwt}:{}}),opts.env||config);
+              assert.equal((await check()).status,401);
+              const human=await check(token(owner));assert.equal(human.status,200);assert.deepEqual(await human.json(),{ok:true,role:'admin'});
+              const service=await check(serviceToken());assert.equal(service.status,200);assert.deepEqual(await service.json(),{ok:true,role:'service'});
+              assert.equal((await check(token(unknown))).status,503);
+              assert.equal((await check(serviceToken({common_name:'wrong.access'}))).status,403);
+              assert.equal((await check(serviceToken({aud:['wrong']}))).status,401);
+              const valid=serviceToken(),parts=valid.split('.');parts[2]=(parts[2][0]==='A'?'B':'A')+parts[2].slice(1);
+              assert.equal((await check(parts.join('.'))).status,401);
+              for(const url of ['https://'+host+'/','https://'+host+'/verify?x=1','https://other.invalid/verify'])assert.equal((await check(token(owner),{url})).status,404);
+              assert.equal((await check(token(owner),{method:'POST'})).status,404);
+              assert.equal((await check(token(owner),{env:{...config,AXIS_ACCESS_REQUIRED:'0'}})).status,503);
+              assert.equal((await check(token(owner),{env:{...config,AXIS_ADMIN_EMAILS:''}})).status,503);
+              assert.equal((await check(token(owner),{env:{...config,AXIS_DIAGNOSTIC_HOST:'other.invalid'}})).status,404);
+              assert.equal((await check(token(owner))).headers.get('cache-control'),'no-store');
+              console.log('AXIS_ISOLATED_DIAGNOSTIC_FIXTURE passed');
+            }finally{fs.unlinkSync(diagnosticFile);}
           }finally{globalThis.fetch=originalFetch;fs.unlinkSync(file);}
           NODE
 
