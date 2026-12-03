@@ -1023,6 +1023,11 @@ function rankResearchGPlus(row,evidence,manual=null){
  return {version:'research_g_plus_v1',main:main.map(x=>x.boats),upset:upset.map(x=>x.boats),rankedScores:ranked,exhibition:ex.applied===true,exhibitionComplete:ex.applied===true&&!(ex.excludedBoats||[]).length,st:st.applied===true,stComplete:st.applied===true&&!(st.excludedBoats||[]).length,course:!!course,manual:!!manual,recentCount:recent.length,weatherAvailable:evidence?.before?.weather?.verified===true,kado,kadoBasis};
 }
 function validResearchGPlus(p){return p?.version==='research_g_plus_v1'&&p.main?.length===10&&p.upset?.length===4&&[...p.main,...p.upset].every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===14;}
+function manualYellowFormation(boats,styles){
+ if(!Array.isArray(boats)||boats.length!==6||new Set(boats).size!==6||!boats.every(b=>Number.isInteger(b)&&b>=1&&b<=6)||!Array.isArray(styles)||styles.length!==6||!styles.every(x=>x===null||x==='S'||x==='D'))return null;
+ if(!/^S*D*$/.test(styles.filter(Boolean).join('')))return null;
+ return {verified:true,manual:true,rows:boats.map((boat,i)=>({boat,course:i+1,startStyle:styles[i],startStyleVerified:styles[i]!==null}))};
+}
 function historicalGPlus(row,pair){
  const l=pair?.snapshots?.[0],g=l?.researchG;
  if(!row||!l||!validSavedMorningRecord(row,l.date)||row.venue!==l.venue||row.race!==l.race||row.capturedAt!==l.morningCapturedAt||row.deadlineAt!==l.deadlineAt||!validFrozenResearchG(g))return null;
@@ -1551,11 +1556,7 @@ if(u.pathname==='/api/research/morning-records'){
  const records=(Array.isArray(state.records)?state.records:[]).filter(x=>x?.date===date&&x.ready===true&&x.officialVerified===true&&x.statsVerified===true&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12).map(x=>({date,venue:x.venue,race:x.race,capturedAt:x.capturedAt||null,deadlineAt:x.deadlineAt||null,predictedOrder:x.predictedOrder||null,rankedScores:x.rankedScores||null,method:x.method||null,collectionPhase:x.collectionPhase||null,courseStats:x.courseStats||null,averageST:archivedAverageST(x,date)}));
  return reply(request,{date,status:'recorded',records,note:'Original archived fields only; missing values are not backfilled.'});
 }
-function manualYellowFormation(boats,styles){
- if(!Array.isArray(boats)||boats.length!==6||new Set(boats).size!==6||!boats.every(b=>Number.isInteger(b)&&b>=1&&b<=6)||!Array.isArray(styles)||styles.length!==6||!styles.every(x=>x===null||x==='S'||x==='D'))return null;
- if(!/^S*D*$/.test(styles.filter(Boolean).join('')))return null;
- return {verified:true,manual:true,rows:boats.map((boat,i)=>({boat,course:i+1,startStyle:styles[i],startStyleVerified:styles[i]!==null}))};
-}
+
 if(u.pathname==='/api/morning/race-predictions'){
  // Reject cross-origin writes before opening a Durable Object or reading KV.
  if(request.method==='POST'&&request.headers.get('Origin')!==u.origin)return reply(request,{error:'同一サイトから操作してください'},403);
@@ -1799,7 +1800,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v12');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v13');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
