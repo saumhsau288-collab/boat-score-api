@@ -973,9 +973,11 @@ function yellowManualStartForScoring(formation,observed){
  return {...observed,rows:formation.rows.map(x=>{const actual=observed.rows.find(y=>y.boat===x.boat);return {...actual,boat:x.boat,course:x.course,startStyle:x.startStyle,startStyleVerified:x.startStyleVerified,originalCourse:actual?.course??null};})};
 }
 // G: frozen research method; separate from the existing yellow scoring and S/D logic.
-function rankFrozenResearchG(rows){
+function rankFrozenResearchG(rows,version='fixed_20261202_gap5_10_4_v1'){
+ const revised=version==='fixed_20261204_boat1_15_adj5_v2';
  if(!yellowScoresValid(rows))return null;
- const ranked=rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);
+ const raw=new Map(rows.map(x=>[x.boat,x.score]));
+ const ranked=rows.map(x=>({...x,score:x.score+(revised?(x.boat===1?15:raw.get(x.boat)-raw.get(x.boat-1)>=5?4:0):0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat);
  const counts=[[0,541,136,120,97,51,20],[0,156,254,228,143,121,63],[0,93,172,183,181,171,165]],weights=[6,5,4,3,2,1],blend=[.35,.5,.5];
  const gap=ranked[2].score-ranked[3].score,comb=[];
  for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++){
@@ -989,7 +991,7 @@ function rankFrozenResearchG(rows){
  }
  comb.sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
  const main=comb.slice(0,10),used=new Set(main.map(x=>x.key)),upset=comb.filter(x=>!used.has(x.key)&&x.boats[0]!==ranked[0].boat).slice(0,4);
- return {version:'fixed_20261202_gap5_10_4_v1',main:main.map(x=>x.boats),upset:upset.map(x=>x.boats),rank4Gap:gap,rank4Boost:gap<=5,trainingN:965,source:'morning_saved'};
+ return {version,main:main.map(x=>x.boats),upset:upset.map(x=>x.boats),rank4Gap:gap,rank4Boost:gap<=5,trainingN:965,source:'morning_saved'};
 }
 // G+ v1: fixed experimental correction; never train on the outcomes under test.
 function rankResearchGPlus(row,evidence,manual=null){
@@ -1039,7 +1041,7 @@ function manualYellowFormation(boats,styles){
 function historicalGPlus(row,pair){
  const l=pair?.snapshots?.[0],g=l?.researchG;
  if(!row||!l||!validSavedMorningRecord(row,l.date)||row.venue!==l.venue||row.race!==l.race||row.capturedAt!==l.morningCapturedAt||row.deadlineAt!==l.deadlineAt||!validFrozenResearchG(g))return null;
- const replay=rankFrozenResearchG(row.rankedScores);
+ const replay=rankFrozenResearchG(row.rankedScores,g.version);
  if(JSON.stringify([replay.main,replay.upset])!==JSON.stringify([g.main,g.upset]))return null;
  const saved=Date.parse(l.savedAt),end=Date.parse(l.deadlineAt);
  const valid=(e,window)=>Number.isFinite(Date.parse(e?.capturedAt))&&Date.parse(e.capturedAt)<=saved&&Date.parse(e.capturedAt)<end&&end-Date.parse(e.capturedAt)<=window&&(!e.deadlineAt||e.deadlineAt===l.deadlineAt);
@@ -1055,7 +1057,7 @@ function addGPlusAudit(a,g,p,actual,venue){
  for(const q of [a,v,c]){q.matched++;q.gMain+=+gm;q.gUpset+=+gu;q.gHits+=+gh;q.plusMain+=+pm;q.plusUpset+=+pu;q.plusHits+=+ph;q.plusOnly+=+(ph&&!gh);q.gOnly+=+(gh&&!ph);q.changed+=+(JSON.stringify([g.main,g.upset])!==JSON.stringify([p.main,p.upset]));}
 }
 function validFrozenResearchG(p){
- return p?.version==='fixed_20261202_gap5_10_4_v1'&&p.source==='morning_saved'&&p.trainingN===965&&p.main?.length===10&&p.upset?.length===4&&[...p.main,...p.upset].every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===14;
+ return ['fixed_20261202_gap5_10_4_v1','fixed_20261204_boat1_15_adj5_v2'].includes(p?.version)&&p.source==='morning_saved'&&p.trainingN===965&&p.main?.length===10&&p.upset?.length===4&&[...p.main,...p.upset].every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===14;
 }
 async function saveIndependentResearchG(env,row,date){
  if(!env?.YELLOW_RACE_LOCK||date<'20261202'||!validSavedMorningRecord(row,date))return 'invalid_base';
@@ -1675,7 +1677,7 @@ if(u.pathname==='/api/morning/race-predictions'){
   const ordered=formation.rows.slice().sort((a,b)=>a.course-b.course);
   const startInfo={source:manual?'manual':yellowStartValid(observed)?'official':'provisional_frame_order',boats:ordered.map(x=>x.boat),styles:ordered.map(x=>x.startStyleVerified===true?x.startStyle:null),styleComplete:yellowStylesComplete(formation)};
   const models=yellowModels(yellowRow,yellowEvidence,formation),savedAt=new Date().toISOString();
-  const researchCandidate=date>='20261202'&&row&&row.capturedAt===yellowRow.capturedAt&&Date.parse(row.deadlineAt)===yellowCutoff&&Date.parse(savedAt)<yellowCutoff?rankFrozenResearchG(row.rankedScores):null;
+  const researchCandidate=date>='20261202'&&row&&row.capturedAt===yellowRow.capturedAt&&Date.parse(row.deadlineAt)===yellowCutoff&&Date.parse(savedAt)<yellowCutoff?rankFrozenResearchG(row.rankedScores,date>='20261204'?'fixed_20261204_boat1_15_adj5_v2':undefined):null;
   const gPlusCandidate=researchCandidate?rankResearchGPlus(row,yellowEvidence,manual?formation:null):null;
   const next=[0,1].map(mode=>{
    let source=models[mode];if(!source)return null;
@@ -1820,7 +1822,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   let cursor,unknownKeys=0;
   const venuePerformance={version:'saved_venue_history_v1',venues:{}};
   const gBucket=()=>({stored:0,missing:0,invalid:0,unmatched:0,matched:0,gMain:0,gUpset:0,gHits:0,leftHits:0,rightHits:0,gOnlyLeft:0,leftOnly:0,gOnlyRight:0,rightOnly:0});
-  const researchG={version:'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{},missAudit:newFrozenGMissAudit()};
+  const researchG={version:date>='20261204'?'fixed_20261204_boat1_15_adj5_v2':'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{},missAudit:newFrozenGMissAudit()};
   const overlapComparison={version:'equal_overlap_10_4_v4',three:{matched:0,methods:{},venues:{}},seven:{matched:0,methods:{},venues:{}},family:{matched:0,methods:{},venues:{},rule:'Left and right variants each require 2/3 agreement; each family and G has one vote; no fill.'},note:'Retrospective equal-vote comparison using predeadline archived picks only; same races per cohort. No live prediction changes.'};
   const gPlusAudit={version:'research_g_plus_v1',...newGPlusBucket(),unavailable:0,venues:{},conditions:{},note:'Retrospective replay of predeadline evidence only; no saved prediction modified; experimental course proxy and kado bonus; weather not scored.'};
   const gPairStatus=new Map(),gCoverageBucket=()=>({eligible:0,saved:0,noPair:0,noG:0,invalid:0,baseMismatch:0});
@@ -2816,9 +2818,9 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  window.dispatchEvent(new CustomEvent('boat-score-manual-state',{detail:data}));
  if(gEl){
   const g=data.yellowResearchG,closed=Number.isFinite(Date.parse(data.deadlineAt))&&Date.now()>=Date.parse(data.deadlineAt),nl=String.fromCharCode(10);
-  if(g?.version==='fixed_20261202_gap5_10_4_v1'&&g.main?.length===10&&g.upset?.length===4){
+  if(['fixed_20261202_gap5_10_4_v1','fixed_20261204_boat1_15_adj5_v2'].includes(g?.version)&&g.main?.length===10&&g.upset?.length===4){
    gEl.style.color='#ffffff';
-   gEl.textContent=(closed?'締切済／':'')+'締切前保存済み・朝の基礎評価点'+nl+'【本命10点】'+nl+g.main.map(x=>x.join('-')).join(nl)+nl+'【穴4点】'+nl+g.upset.map(x=>x.join('-')).join(nl)+nl+'3着点差補正：'+(g.rank4Boost?'適用':'なし')+nl+'穴は最高評価順位1位が1着以外の研究条件'+(g.hit?nl+(g.hit.main?'🎯 本命':g.hit.upset?'🎯 穴':'ハズレ'):closed?nl+'結果照合待ち':'');
+   gEl.textContent=(closed?'締切済／':'')+'締切前保存済み・朝の基礎評価点'+(g.version==='fixed_20261204_boat1_15_adj5_v2'?'／1号艇+15・隣接差5以上+4':'')+nl+'【本命10点】'+nl+g.main.map(x=>x.join('-')).join(nl)+nl+'【穴4点】'+nl+g.upset.map(x=>x.join('-')).join(nl)+nl+'3着点差補正：'+(g.rank4Boost?'適用':'なし')+nl+'穴は最高評価順位1位が1着以外の研究条件'+(g.hit?nl+(g.hit.main?'🎯 本命':g.hit.upset?'🎯 穴':'ハズレ'):closed?nl+'結果照合待ち':'');
   }else gEl.textContent=closed?'締切前の新研究方式保存なし':'朝の保存評価点・締切前保存を確認できません';
  }
  if(familyEl){
@@ -5515,7 +5517,7 @@ export class YellowRaceLock {
    let record=await storage.get('independentResearchG');
    if(!record){
     if(Date.now()>=deadline)return reply(request,{status:'closed'});
-    const prediction=rankFrozenResearchG(row.rankedScores);
+    const prediction=rankFrozenResearchG(row.rankedScores,date>='20261204'?'fixed_20261204_boat1_15_adj5_v2':undefined);
     if(!validFrozenResearchG(prediction))return reply(request,{status:'invalid_prediction'});
     const savedAt=new Date().toISOString();
     if(Date.parse(savedAt)>=deadline)return reply(request,{status:'closed'});
