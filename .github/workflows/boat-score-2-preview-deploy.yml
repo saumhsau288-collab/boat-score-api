@@ -72,7 +72,7 @@ concurrency:
 
 jobs:
   authenticated-deploy:
-    if: ${{ inputs.authenticated_deploy_enable && inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    if: ${{ false }} # freeze until current authenticated rollback version is verified
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 15
@@ -582,12 +582,16 @@ jobs:
           const v=d.result.deployments[0].versions;
           assert.equal(v.length,1);assert.equal(v[0].percentage,100);
           assert.match(v[0].version_id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
-          assert.ok(v[0].version_id.startsWith('1d12024c'),'Active version differs from known recovery target');
+          assert.ok(!v[0].version_id.startsWith('1d12024c'),'Previous unauthenticated version is active; stop');
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version';
           const anon=await fetch(base,{redirect:'manual',signal:AbortSignal.timeout(15000)});
           assert.ok([302,303,307,308,401,403].includes(anon.status));await anon.body?.cancel();
           const svc=await fetch(base,{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
           assert.equal(svc.status,200);assert.ok((svc.headers.get('content-type')||'').includes('application/json'));await svc.body?.cancel();
+          for(const path of ['/admin/access','/api/access/users']){
+            const deny=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev'+path,{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
+            assert.equal(deny.status,403);await deny.body?.cancel();
+          }
           fs.writeFileSync(e.RUNNER_TEMP+'/axis-rollback-target.json',JSON.stringify({version_id:v[0].version_id}),{mode:0o600});
           console.log('AXIS_ROLLBACK_TARGET verified '+v[0].version_id);
           NODE
