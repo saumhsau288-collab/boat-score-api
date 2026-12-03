@@ -1418,11 +1418,11 @@ const workerHandler = {
     if(!yellowInternal&&context!==axisAccessInternal&&!previewBypass&&!isolatedFixture){
       if(env?.AXIS_ACCESS_REQUIRED!=='1'||!env?.AXIS_ACCESS_DIRECTORY||env.AXIS_DIRECTORY_REQUIRED!=='1')return reply(request,{error:'Access configuration unavailable'},503);
       const access=await axisAccessVerify(request,env);
-      if(access.deviceSetup){const headers={'Cache-Control':'no-store','Set-Cookie':'__Host-axis-browser='+crypto.randomUUID()+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=7776000'};if(request.method==='GET'&&['/','/index.html'].includes(u.pathname))return new Response(null,{status:303,headers:{...headers,Location:'/'}});return new Response(JSON.stringify({error:'Open the application first'}),{status:428,headers:{...headers,'Content-Type':'application/json'}});}
+      if(access.deviceSetup){const headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive','Set-Cookie':'__Host-axis-browser='+crypto.randomUUID()+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=7776000'};if(request.method==='GET'&&['/','/index.html'].includes(u.pathname))return new Response(null,{status:303,headers:{...headers,Location:'/'}});return new Response(JSON.stringify({error:'Open the application first'}),{status:428,headers:{...headers,'Content-Type':'application/json'}});}
       if(access.status!==200){
         if(request.method==='GET'&&['/','/index.html'].includes(u.pathname)){
           const message=access.reason==='trial_expired'?'24時間のお試し利用が終了しました。本登録をご希望の場合は管理者にご連絡ください。':access.reason==='review_required'?'利用履歴の確認が必要です。管理者の承認をお待ちください。':access.status===503?'認証情報を確認できません。時間をおいて再度お試しください。':'利用権限がありません。管理者にご確認ください。';
-          return new Response('<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6 利用案内</title><body style="background:#0b1424;color:#e5f0ff;font:1rem system-ui;padding:24px"><h1>AXIS 6</h1><h2>利用できません</h2><p>'+message+'</p><p><a style="color:#72c8ff" href="/">再確認</a></p></body></html>',{status:access.status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'}});
+          return new Response('<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6 利用案内</title><body style="background:#0b1424;color:#e5f0ff;font:1rem system-ui;padding:24px"><h1>AXIS 6</h1><h2>利用できません</h2><p>'+message+'</p><p><a style="color:#72c8ff" href="/">再確認</a></p></body></html>',{status:access.status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive'}});
         }
         return reply(request,{error:access.status===503?'Access configuration unavailable':access.status===403?'Access denied':'Authentication required',reason:access.reason??null},access.status);
       }
@@ -1477,7 +1477,7 @@ add.onclick=()=>{if(emailInput.checkValidity()&&emailInput.value.trim())change(e
     
 if(u.pathname==='/robots.txt'){
  if(request.method!=='GET'&&request.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
- return new Response(request.method==='HEAD'?null:'User-agent: *\nDisallow: /\n',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=3600'}});
+ return new Response(request.method==='HEAD'?null:'User-agent: *\nDisallow: /\n',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=3600','X-Robots-Tag':'noindex, nofollow, noarchive'}});
 }
 if(u.pathname==='/axis6.webmanifest'||u.pathname==='/axis6-icon.svg'){
  if(request.method!=='GET'&&request.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
