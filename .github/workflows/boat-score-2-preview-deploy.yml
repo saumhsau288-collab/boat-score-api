@@ -595,6 +595,11 @@ jobs:
               assert.equal((await check(token(owner),{env:{...config,AXIS_ADMIN_EMAILS:''}})).status,503);
               assert.equal((await check(token(owner),{env:{...config,AXIS_DIAGNOSTIC_HOST:'other.invalid'}})).status,404);
               assert.equal((await check(token(owner))).headers.get('cache-control'),'no-store');
+              const singleAudience=await check(serviceToken({aud}));assert.equal(singleAudience.status,200);assert.deepEqual(await singleAudience.json(),{ok:true,role:'service'});
+              for(const invalid of ['wrong',aud+'extra','',null,{},[aud,123],[]])assert.equal((await check(serviceToken({aud:invalid}))).status,401);
+              const single=serviceToken({aud}).split('.');single[2]=(single[2][0]==='A'?'B':'A')+single[2].slice(1);
+              assert.equal((await check(single.join('.'))).status,401);
+              console.log('AXIS_STRING_AUDIENCE_FIXTURE passed');
               const trustedContext={access:{aud,getIdentity:async()=>({email:owner})}};
               assert.equal((await check(undefined,{ctx:trustedContext})).status,401);
               assert.equal((await check(parts.join('.'),{ctx:trustedContext})).status,401);
