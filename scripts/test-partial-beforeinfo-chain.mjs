@@ -65,6 +65,21 @@ console.log('SCHEDULED_PARTIAL_EXHIBITION_MERGE passed');
  console.log('VERIFIED_VENUE_DEADLINE_SEED passed');
 }
 
+{
+ const summarize=new Function('validSavedMorningRecord',extract('summarizeMorningCollectionGaps','async function persistMorningState')+';return summarizeMorningCollectionGaps;')((row,date)=>row.date===date&&row.valid===true);
+ const date='20261203',state={venues:[2,2,25],records:[{date,venue:2,race:1,valid:true},{date,venue:2,race:1,valid:true},{date,venue:2,race:2,valid:true,collectionPhase:'outside_morning_window'}],attempts:{2:3},collectionFailures:{'2:2':{reason:'official_http_429'},'2:3':{reason:'deadline_unverified'},'2:4':{reason:'race_fetch_or_build_failed:secret fixture'},'2:5':{reason:'private text'}}};
+ const summary=summarize(state,date);
+ assert.equal(summary.expectedSlots,12);
+ assert.equal(summary.verifiedSlots,1);
+ assert.equal(summary.missing.length,11);
+ assert.deepEqual(summary.counts,{official_http_429:1,deadline_unverified:1,race_fetch_or_build_failed:1,other_recorded_failure:1,no_failure_detail:7});
+ assert.ok(summary.missing.every(x=>x.attempts===3));
+ assert.ok(!JSON.stringify(summary).includes('secret fixture'));
+ assert.ok(!JSON.stringify(summary).includes('private text'));
+ console.log('MORNING_COLLECTION_GAP_DIAGNOSTICS passed');
+}
+
+
 
 {
  const classify=new Function(extract('classifyAutomaticYellowSave','// Research-only time-stamped pre-deadline observations')+';return classifyAutomaticYellowSave;')();
