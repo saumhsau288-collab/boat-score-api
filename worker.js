@@ -137,6 +137,14 @@ async function getVerifiedList(_key, producer) {
 function jstDateFromUtc(date) {
   return new Date(date.getTime()+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
 }
+// Research only: original pre-deadline ability metrics, never reconstructed.
+function archivedAbilityStats(row,date){
+ if(!validSavedMorningRecord(row,date))return null;
+ const rows=row?.raceCard?.statsByBoat;
+ if(!Array.isArray(rows)||rows.length!==6||new Set(rows.map(x=>x?.boat)).size!==6||!rows.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6))return null;
+ const metric=(v,max)=>{if(v==null||typeof v==='boolean'||!['number','string'].includes(typeof v)||String(v).trim()==='')return null;const n=Number(v);return Number.isFinite(n)&&n>=0&&n<=max?n:null;};
+ return rows.map(x=>({boat:x.boat,national:metric(x.nationwide?.winRate,10),local:metric(x.local?.winRate,10),averageST:metric(x.averageST,.5)})).sort((a,b)=>a.boat-b.boat);
+}
 function archivedAverageST(row,date){
  if(!validSavedMorningRecord(row,date))return null;
  const rows=row?.raceCard?.statsByBoat;
@@ -1553,7 +1561,7 @@ if(u.pathname==='/api/research/morning-records'){
  const raw=await env.MORNING_KV.get('morning:'+date);
  if(!raw)return reply(request,{date,status:'not_available',records:[]},404);
  const state=JSON.parse(raw);
- const records=(Array.isArray(state.records)?state.records:[]).filter(x=>x?.date===date&&x.ready===true&&x.officialVerified===true&&x.statsVerified===true&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12).map(x=>({date,venue:x.venue,race:x.race,capturedAt:x.capturedAt||null,deadlineAt:x.deadlineAt||null,predictedOrder:x.predictedOrder||null,rankedScores:x.rankedScores||null,method:x.method||null,collectionPhase:x.collectionPhase||null,courseStats:x.courseStats||null,averageST:archivedAverageST(x,date)}));
+ const records=(Array.isArray(state.records)?state.records:[]).filter(x=>x?.date===date&&x.ready===true&&x.officialVerified===true&&x.statsVerified===true&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12).map(x=>({date,venue:x.venue,race:x.race,capturedAt:x.capturedAt||null,deadlineAt:x.deadlineAt||null,predictedOrder:x.predictedOrder||null,rankedScores:x.rankedScores||null,method:x.method||null,collectionPhase:x.collectionPhase||null,courseStats:x.courseStats||null,averageST:archivedAverageST(x,date),...(u.searchParams.get('ability')==='1'?{ability:archivedAbilityStats(x,date)}:{})}));
  return reply(request,{date,status:'recorded',records,note:'Original archived fields only; missing values are not backfilled.'});
 }
 
