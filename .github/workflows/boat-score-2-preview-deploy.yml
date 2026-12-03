@@ -331,7 +331,7 @@ jobs:
           const v=d.result.deployments[0].versions;
           assert.equal(v.length,1);assert.equal(v[0].percentage,100);
           assert.match(v[0].version_id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
-          assert.equal(v[0].version_id,'1bc8b03f-e861-4348-aac2-b3a1a39cb238','Active version differs from known authenticated recovery target');
+          assert.equal(v[0].version_id,'f383eadd-1152-4062-b1ce-d05b1f223d6b','Active version differs from known authenticated recovery target');
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version';
           const anon=await fetch(base,{redirect:'manual',signal:AbortSignal.timeout(15000)});
           assert.ok([302,303,307,308,401,403].includes(anon.status));await anon.body?.cancel();
@@ -399,7 +399,7 @@ jobs:
           const e=process.env;
           assert.match(e.CLOUDFLARE_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
           const target=JSON.parse(fs.readFileSync(e.RUNNER_TEMP+'/axis-rollback-target.json','utf8')).version_id;
-          assert.equal(target,'1bc8b03f-e861-4348-aac2-b3a1a39cb238');
+          assert.equal(target,'f383eadd-1152-4062-b1ce-d05b1f223d6b');
           const api='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/boat-score-2-preview/deployments';
           const headers={Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'};
           const get=async()=>{const r=await fetch(api,{headers,redirect:'error',signal:AbortSignal.timeout(15000)});const d=await r.json();assert.ok(r.ok&&d.success);return d.result.deployments[0].versions;};
