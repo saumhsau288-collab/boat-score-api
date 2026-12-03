@@ -727,3 +727,67 @@ for(const field of ['national','local']){
   console.log('MORNING_ABILITY_THRESHOLD_GROUP '+JSON.stringify({field,boat,baseline:d.baselines[boat],chosen:d.chosen[boat].map(x=>({...x,...d.rules[x.id]})),grid:Object.entries(d.rules).filter(([k,r])=>r.boat===boat).map(([id,r])=>({id,counts:Object.fromEntries(Object.entries(r.groups).map(([k,v])=>[k,[v.yes.n,v.yes.outerWins,v.yes.second,v.yes.out,v.yes.outerWinOneSecond,v.yes.outerWinOneOut]]))}))}));
  }
 }
+
+
+function auditOneSurvival(samples,courseSamples){
+ const split='20261201',key=x=>x.date+':'+x.venue+':'+x.race,actual=new Map(courseSamples.map(x=>[key(x),x]));
+ const ok=(v,m)=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=m;
+ const bucket=()=>({n:0,first:0,second:0,third:0,out:0,winners:[0,0,0,0,0,0],lostToInner:0,lostToOuter:0});
+ const labels=['first','second','third','out'];
+ const add=(q,x)=>{q.n++;q[x.finish]++;q.winners[x.winner-1]++;q.lostToInner+=+(x.winner===2||x.winner===3);q.lostToOuter+=+(x.winner>=4);};
+ const thresholds={national:{2:[1,.02],3:[1,.02],4:[.5,.02],5:[1,.03]},local:{2:[1,.03],3:[1,.01],4:[.3,.03],5:[.3,.03]}};
+ const output={};
+ for(const field of ['national','local']){
+  const rows=samples.flatMap(x=>{
+   const a=x.ability;
+   if(!Array.isArray(a)||a.length!==6||new Set(a.map(z=>z.boat)).size!==6||!a.every(z=>Number.isInteger(z.boat)&&z.boat>=1&&z.boat<=6&&ok(z[field],10)&&ok(z.averageST,.5)))return [];
+   const b=Object.fromEntries(a.map(z=>[z.boat,z])),f=x.fullFinish.split('-').map(Number),pos=f.indexOf(1);
+   if(f.length!==6||new Set(f).size!==6||!f.every(z=>z>=1&&z<=6))return [];
+   const gap=b[1][field]-Math.max(...a.filter(z=>z.boat!==1).map(z=>z[field])),stGap=b[1].averageST-Math.min(...a.filter(z=>z.boat!==1).map(z=>z.averageST));
+   const ability=gap>=-.5-1e-9?'competitive':gap>=-1.5-1e-9?'moderate':'weak';
+   const speed=stGap<=.02+1e-9?'competitive':'slow';
+   const attacks=[2,3,4,5].filter(n=>{const [w,t]=thresholds[field][n];return b[n][field]-b[n-1][field]>=w-1e-9&&b[n-1].averageST-b[n].averageST>=t-1e-9;});
+   const threat=attacks.some(n=>n<=3)?(attacks.some(n=>n>=4)?'both':'inner'):attacks.length?'outer':'none';
+   const rank=1+a.filter(z=>z.boat!==1&&z[field]>b[1][field]).length;
+   return [{date:x.date,venue:x.venue,ability,speed,threat,attacks,rank:rank<=2?'top2':rank<=4?'mid':'bottom2',finish:labels[Math.min(pos,3)],winner:f[0],technique:actual.get(key(x))?.technique}];
+  });
+  const sets={all:rows,train:rows.filter(x=>x.date<split),test:rows.filter(x=>x.date>=split)};
+  const maps={};
+  const own=x=>x.ability+'|'+x.speed,combined=x=>own(x)+'|'+x.threat;
+  for(const [name,xs] of Object.entries(sets)){
+   const total=bucket(),ability={},speed={},rank={},threat={},ownGroups={},joint={},lossOnly={},attackGroups={},venues={};
+   for(const x of xs){
+    add(total,x);for(const [m,k] of [[ability,x.ability],[speed,x.speed],[rank,x.rank],[threat,x.threat],[ownGroups,own(x)],[joint,combined(x)]])add(m[k]??=bucket(),x);
+    if(x.finish!=='first'){const k=combined(x);add(lossOnly[k]??=bucket(),x);}
+    for(const n of x.attacks)add(attackGroups[n]??=bucket(),x);
+    add(venues[x.venue]??=bucket(),x);
+   }
+   for(const m of [ability,speed,rank,threat,ownGroups,joint,venues])if(Object.values(m).reduce((n,q)=>n+q.n,0)!==total.n)throw Error('One survival partition');
+   if(Object.values(lossOnly).reduce((n,q)=>n+q.n,0)!==total.n-total.first)throw Error('One survival losses');
+   maps[name]={total,ability,speed,rank,threat,ownGroups,joint,lossOnly,attackGroups,venues};
+  }
+  // Compare four-class probabilities on later dates, without using the later outcomes in fitting.
+  const tr=maps.train,models={baseline:{},own:{},ownThreat:{}};
+  const prior=labels.map(k=>(tr.total[k]+1)/(tr.total.n+4));
+  const shrink=(q,p)=>labels.map((k,i)=>((q?.[k]||0)+30*p[i])/((q?.n||0)+30));
+  for(const x of sets.test){
+   const pOwn=shrink(tr.ownGroups[own(x)],prior),pJoint=shrink(tr.joint[combined(x)],pOwn);
+   for(const [name,p] of [['baseline',prior],['own',pOwn],['ownThreat',pJoint]]){
+    const q=models[name];q.n=(q.n||0)+1;q.brier=(q.brier||0)+p.reduce((sum,v,i)=>sum+(v-Number(labels[i]===x.finish))**2,0);
+    q.logLoss=(q.logLoss||0)-Math.log(p[labels.indexOf(x.finish)]);
+    q.correct=(q.correct||0)+Number(labels[p.indexOf(Math.max(...p))]===x.finish);
+   }
+  }
+  for(const q of Object.values(models))if(q.n){q.brier/=q.n;q.logLoss/=q.n;}
+  output[field]={coverage:Object.fromEntries(Object.entries(sets).map(([k,v])=>[k,v.length])),thresholds:thresholds[field],maps,models};
+ }
+ return {split,...output,note:'Ability is boat 1 win rate relative to highest rival; competitive within 0.5, moderate within 1.5, weak below. ST competitive within 0.02 s of fastest rival. Attack flags from previous exploratory thresholds; boat numbers are provisional course. Earlier dates fit, later dates evaluate; reused dates, not independent validation. Loss-only groups descriptive, never predictor input. No turn evidence or live changes.'};
+}
+
+const oneSurvival=auditOneSurvival(samples,courseSamples);
+console.log('MORNING_ONE_SURVIVAL_COVERAGE '+JSON.stringify({split:oneSurvival.split,note:oneSurvival.note,national:oneSurvival.national.coverage,local:oneSurvival.local.coverage}));
+for(const field of ['national','local']){
+ const d=oneSurvival[field];
+ for(const [period,m] of Object.entries(d.maps))console.log('MORNING_ONE_SURVIVAL_GROUP '+JSON.stringify({field,period,...m}));
+ console.log('MORNING_ONE_SURVIVAL_MODELS '+JSON.stringify({field,models:d.models,thresholds:d.thresholds}));
+}
