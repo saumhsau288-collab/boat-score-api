@@ -37,6 +37,7 @@ async function main(){
    };
    mergeStrict(to.strict??={},from.strict);
    for(const [name,row] of Object.entries(from.familyDetails||{}))mergeStrict((to.familyDetails??={})[name]??={},row.strict);
+   for(const [name,row] of Object.entries(from.supportDetails||{}))mergeStrict((to.supportDetails??={})[name]??={},row.strict);
   };
   for(const day of days){
    const data=day.overlapComparison?.[cohort];if(!data)continue;
@@ -44,14 +45,15 @@ async function main(){
    for(const [venue,row] of Object.entries(data.venues||{}))add(total.venues[venue]??={matched:0,methods:{}},row);
   }
   for(const group of [total,...Object.values(total.venues)])for(const row of Object.values(group.methods)){for(const k of ['main','upset','either'])row[k+'Rate']=group.matched?Math.round(10000*row[k+'Hits']/group.matched)/100:null;}
-  for(const group of [total,...Object.values(total.venues)])for(const row of [...Object.values(group.strict||{}),...Object.values(group.familyDetails||{}).flatMap(x=>Object.values(x))]){
+  for(const group of [total,...Object.values(total.venues)])for(const row of [...Object.values(group.strict||{}),...Object.values(group.familyDetails||{}).flatMap(x=>Object.values(x)),...Object.values(group.supportDetails||{}).flatMap(x=>Object.values(x))]){
    for(const k of ['main','upset','either'])row[k+'Rate']=row.matched?Math.round(10000*row[k+'Hits']/row.matched)/100:null;
    row.selectedRate=row.selected?Math.round(10000*row.eitherHits/row.selected)/100:null;
    row.averagePoints=row.matched?Math.round(100*(row.mainPoints+row.upsetPoints)/row.matched)/100:null;
    row.averageSelectedPoints=row.selected?Math.round(100*(row.mainPoints+row.upsetPoints)/row.selected)/100:null;
+   row.hitPerTicket=(row.mainPoints+row.upsetPoints)?Math.round(10000*row.eitherHits/(row.mainPoints+row.upsetPoints))/100:null;
   }
   cohorts[cohort]=total;
  }
- console.log('AXIS_OVERLAP_MULTIDAY '+JSON.stringify({dates,cohorts,version:'equal_overlap_10_4_v3'}));
+ console.log('AXIS_OVERLAP_MULTIDAY '+JSON.stringify({dates,cohorts,version:'equal_overlap_10_4_v4'}));
 }
 if(process.argv[1]&&import.meta.url===new URL('file://'+process.argv[1]).href)main().catch(e=>{console.error(e);process.exitCode=1;});
