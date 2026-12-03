@@ -613,6 +613,28 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
   if(previous!==payload)await env.MORNING_KV.put(auditKey,payload,{expirationTtl:31536000});
  }
 }
+// Preserve verified individual exhibition readings across predeadline scans.
+function mergeArchivedPartialBeforeinfo(previous,observation){
+ const end=Date.parse(observation?.deadlineAt),captured=Date.parse(observation?.capturedAt);
+ const result={...previous};
+ if(!Number.isFinite(end)||!Number.isFinite(captured)||captured>=end||end-captured>900000)return result;
+ for(const k of ['exhibition','start','weather']){
+  const old=result[k],oldTime=Date.parse(old?.capturedAt);
+  const same=Date.parse(old?.deadlineAt)===end&&Number.isFinite(oldTime)&&oldTime<end&&end-oldTime<=900000;
+  const incoming=observation[k];
+  if(k==='exhibition'){
+   if(incoming?.verified!==true&&incoming?.partialVerified!==true)continue;
+   if(same&&oldTime>captured)continue;
+   const merged=mergeBeforeinfoExhibition(same?old.data:null,incoming);
+   if(!merged.partialVerified)continue;
+   if(same&&JSON.stringify(old.data)===JSON.stringify(merged))continue;
+   result[k]={capturedAt:observation.capturedAt,deadlineAt:observation.deadlineAt,source:observation.source,data:merged};
+  }else if(incoming?.verified===true&&!same){
+   result[k]={capturedAt:observation.capturedAt,deadlineAt:observation.deadlineAt,source:observation.source,data:incoming};
+  }
+ }
+ return result;
+}
 // Research-only time-stamped pre-deadline observations; never replace morning records.
 async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
@@ -707,7 +729,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
    return {id,record:observation};
   }catch(e){return {id,reason:stage+'_'+String(e?.name||'error')};}
  });
- for(const row of rows){if(row.deferred)continue;state.attempts[row.id]=(state.attempts[row.id]||0)+1;state.attemptHistory[row.id]=[...(state.attemptHistory[row.id]||[]),{at:new Date().toISOString(),outcome:row.record?'saved':row.reason||'unknown',details:row.details||null}].slice(-6);if(row.record&&!state.records[row.id]){state.records[row.id]=row.record;delete state.failures[row.id];}else if(!row.record){state.failures[row.id]={reason:row.reason||'unknown',details:row.details||null,at:new Date().toISOString()};if(row.partial){const p=state.partialRecords[row.id]||{};for(const k of ['exhibition','start','weather'])if(row.partial[k]?.verified===true&&!p[k])p[k]={capturedAt:row.partial.capturedAt,deadlineAt:row.partial.deadlineAt,source:row.partial.source,data:row.partial[k]};if(Object.keys(p).length)state.partialRecords[row.id]=p;}}}
+ for(const row of rows){if(row.deferred)continue;state.attempts[row.id]=(state.attempts[row.id]||0)+1;state.attemptHistory[row.id]=[...(state.attemptHistory[row.id]||[]),{at:new Date().toISOString(),outcome:row.record?'saved':row.reason||'unknown',details:row.details||null}].slice(-6);if(row.record&&!state.records[row.id]){state.records[row.id]=row.record;delete state.failures[row.id];}else if(!row.record){state.failures[row.id]={reason:row.reason||'unknown',details:row.details||null,at:new Date().toISOString()};if(row.partial){const p=mergeArchivedPartialBeforeinfo(state.partialRecords[row.id],row.partial);if(Object.keys(p).length)state.partialRecords[row.id]=p;}}}
  state.lastScan.accessDenied=accessDenied;
  state.lastScan.cooldownUntil=state.cooldownUntil||null;
  state.lastScan.cooldownReason=state.cooldownReason||null;
