@@ -79,6 +79,21 @@ console.log('SCHEDULED_PARTIAL_EXHIBITION_MERGE passed');
  console.log('MORNING_COLLECTION_GAP_DIAGNOSTICS passed');
 }
 
+{
+ const cooldown=new Function(extract('morningAccessCooldown','async function runScheduledMorning(env')+';return morningAccessCooldown;')();
+ const now=Date.parse('2026-12-03T00:00:00Z');
+ assert.equal(cooldown({reason:'official_http_403'},now).until,'2026-12-03T00:30:00.000Z');
+ assert.equal(cooldown({reason:'official_http_429'},now).until,'2026-12-03T00:15:00.000Z');
+ assert.equal(cooldown({reason:'official_http_429',retryAfter:'1200'},now).until,'2026-12-03T00:20:00.000Z');
+ assert.equal(cooldown({reason:'official_http_429',retryAfter:'Thu, 03 Dec 2026 00:25:00 GMT'},now).until,'2026-12-03T00:25:00.000Z');
+ assert.equal(cooldown({reason:'official_http_429',retryAfter:'bad'},now).until,'2026-12-03T00:15:00.000Z');
+ assert.equal(cooldown({reason:'official_timeout'},now),null);
+ assert.equal(cooldown({reason:'official_http_500'},now),null);
+ assert.equal(cooldown(null,now),null);
+ console.log('MORNING_UPSTREAM_COOLDOWN passed');
+}
+
+
 
 
 {
