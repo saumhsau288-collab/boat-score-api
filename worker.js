@@ -978,8 +978,10 @@ export async function axisAccessVerify(request,env){
   let cached=axisAccessKeys.get(issuer);
   if(!cached||cached.until<=Date.now()){
    verificationStage='key_fetch';
-   const res=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'error',signal:AbortSignal.timeout(5000)});
-   if(!res.ok)return {status:503};
+   // Older Workers compatibility dates reject redirect:'error' before sending the request.
+   // Manual mode plus strict HTTP 200 preserves fail-closed redirect handling.
+   const res=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'manual',signal:AbortSignal.timeout(5000)});
+   if(res.status!==200){console.warn('AXIS_AUTH_KEY_HTTP',res.status);return {status:503};}
    verificationStage='key_response';
    const data=await res.json();if(!Array.isArray(data.keys))return {status:503};
    cached={keys:data.keys,until:Date.now()+300000};axisAccessKeys.set(issuer,cached);
