@@ -692,6 +692,7 @@ function auditAbilityThresholds(samples,courseSamples){
    baselines[b]={};
    for(const [name,xs] of Object.entries(sets)){const q=bucket();for(const x of xs)add(q,x,b);baselines[b][name]=q;}
    for(const w of wins)for(const st of starts)for(const type of b===2?['parity_fast','strong_fast']:['strong_fast','parity_12_strong_fast','parity_12_fast','fast_only','strong_only']){
+    if((type==='fast_only'&&w!==wins[0])||(type==='strong_only'&&st!==starts[0]))continue;
     const id=[b,type,w,st].join('|');
     const match=x=>{
      const a=x.by,delta=a[b][field]-a[b-1][field],speed=a[b-1].averageST-a[b].averageST,parity=Math.abs(a[1][field]-a[2][field])<=w+1e-9,fast=speed>=st-1e-9,strong=delta>=w-1e-9;
@@ -718,4 +719,11 @@ function auditAbilityThresholds(samples,courseSamples){
  return {split,wins,starts,...out,note:'Complete six-boat original positive win rates and average ST only. No imputation. Same cohort yes/no. Boat numbers as provisional entry; actual technique is diagnostic only. Earlier dates choose candidate rules, later dates evaluate; exploratory because dates already inspected. No turn-position evidence or live model changes.'};
 }
 
-console.log('MORNING_ABILITY_THRESHOLD_AUDIT '+JSON.stringify(auditAbilityThresholds(samples,courseSamples)));
+const abilityThresholdAudit=auditAbilityThresholds(samples,courseSamples);
+console.log('MORNING_ABILITY_THRESHOLD_COVERAGE '+JSON.stringify({split:abilityThresholdAudit.split,note:abilityThresholdAudit.note,national:abilityThresholdAudit.national.coverage,local:abilityThresholdAudit.local.coverage}));
+for(const field of ['national','local']){
+ const d=abilityThresholdAudit[field];
+ for(const boat of [2,3,4,5,6]){
+  console.log('MORNING_ABILITY_THRESHOLD_GROUP '+JSON.stringify({field,boat,baseline:d.baselines[boat],chosen:d.chosen[boat].map(x=>({...x,...d.rules[x.id]})),grid:Object.entries(d.rules).filter(([k,r])=>r.boat===boat).map(([id,r])=>({id,counts:Object.fromEntries(Object.entries(r.groups).map(([k,v])=>[k,[v.yes.n,v.yes.outerWins,v.yes.second,v.yes.out,v.yes.outerWinOneSecond,v.yes.outerWinOneOut]]))}))}));
+ }
+}
