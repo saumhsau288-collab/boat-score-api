@@ -1069,6 +1069,17 @@ function buildFamilyOverlap(methods){
  return two&&three?{left,right,G,two,three}:null;
 }
 // Research partition: every G ticket belongs to exactly one support bucket.
+function accumulateVenueHistory(venues,venue,method,version,picks,actual){
+ if(!Number.isInteger(venue)||venue<1||venue>24||typeof version!=='string'||!rankOverlapEnsemble([picks,picks],2))return false;
+ const row=venues[venue]??={methods:{}};
+ const m=row.methods[method]??={versions:{}};
+ const hit=(p)=>Number(p.some(t=>t.join('-')===actual));
+ const main=hit(picks.main),upset=hit(picks.upset);
+ for(const q of [m,m.versions[version]??={}]){
+  q.matched=(q.matched||0)+1;q.mainHits=(q.mainHits||0)+main;q.upsetHits=(q.upsetHits||0)+upset;q.eitherHits=(q.eitherHits||0)+Number(main||upset);
+ }
+ return true;
+}
 function partitionFamilySupport({left,right,G}){
  const keys=p=>new Set([...p.main,...p.upset].map(t=>t.join('-')));
  const l=keys(left),r=keys(right),g=keys(G);
@@ -1701,7 +1712,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v9');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v10');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -1711,6 +1722,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   for(const m of modes)for(const c of [m,...Object.values(m.conditions)])c.mainPointComparison=Object.fromEntries([6,8,10].map(n=>[n,{hits:0,eitherHits:0}]));
   for(const m of modes){m.comparisonF={matched:0,mainHits:0,upsetHits:0,eitherHits:0,missing:0,invalid:0};m.confidenceGroups={};}
   let cursor,unknownKeys=0;
+  const venuePerformance={version:'saved_venue_history_v1',venues:{}};
   const gBucket=()=>({stored:0,missing:0,invalid:0,unmatched:0,matched:0,gMain:0,gUpset:0,gHits:0,leftHits:0,rightHits:0,gOnlyLeft:0,leftOnly:0,gOnlyRight:0,rightOnly:0});
   const researchG={version:'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{}};
   const overlapComparison={version:'equal_overlap_10_4_v4',three:{matched:0,methods:{},venues:{}},seven:{matched:0,methods:{},venues:{}},family:{matched:0,methods:{},venues:{},rule:'Left and right variants each require 2/3 agreement; each family and G has one vote; no fill.'},note:'Retrospective equal-vote comparison using predeadline archived picks only; same races per cohort. No live prediction changes.'};
@@ -1794,6 +1806,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
                 if(!v){if(f)f.missing++;continue;}
                 if((method!=='A'&&v.version!==version)||!Array.isArray(v.main)||!Array.isArray(v.upset)||v.main.length!==10||v.upset.length!==4||![...v.main,...v.upset].every(validPick)||new Set([...v.main,...v.upset].map(x=>x.join('-'))).size!==14){if(f)f.invalid++;continue;}
                 const mh=v.main.some(x=>x.join('-')===actual),uh=v.upset.some(x=>x.join('-')===actual);
+                if(resultArchive?.date===date&&!resultArchive.exclusions?.[venue+':'+race])accumulateVenueHistory(venuePerformance.venues,Number(venue),(Number(mode)===0?'left':'right')+method,version,v,actual);
                 const g=m.confidenceGroups[method+'|'+version+'|'+group]??={matched:0,mainHits:0,upsetHits:0,eitherHits:0};
                 const gapBand=x=>x===null?'unknown':x<=3?'0-3':x<=5?'3-5':'>5';
                 const firstCount=new Set(v.main.slice(0,6).map(x=>x[0])).size;
@@ -1861,7 +1874,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
      researchG.independent=independent;
     }
     researchG.coverage=gCoverage;
-    const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,overlapComparison,provisional:true,exclusionPolicy:'verified six-boat finish only; archived recognized nonfinish exclusions reported separately; individual refund flags unavailable'};
+    const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,overlapComparison,venuePerformance,provisional:true,exclusionPolicy:'verified six-boat finish only; archived recognized nonfinish exclusions reported separately; individual refund flags unavailable'};
     if(summaryCache){try{await summaryCache.put(summaryCacheKey,new Response(JSON.stringify(summary),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=900'}}));}catch(error){console.warn('yellow_summary_cache_write_failed',String(error));}}
     return reply(request,summary);
   }catch(error){console.error('yellow_daily_summary_failed',date,error?.name||'Error',String(error?.message||error));return reply(request,{error:'Storage read failed'},503);}
