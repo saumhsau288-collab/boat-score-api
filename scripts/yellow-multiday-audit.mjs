@@ -106,7 +106,7 @@ async function auditGOneMidpoint(){
  console.log('G_MAIN_UPSET_6_10_AUDIT '+JSON.stringify({version,coverage,total,venues,days,note:'Retrospective morning scores; same races for all four methods; upset excludes original main ten and top-ranked first boat; no verified course or recent data; no live writes. Previously examined dates, not independent validation.'}));
 
  // Exact saved main list, never reconstructed from later outcomes.
- const {summarizeGReplay}=await import('./g-exclude-main20-roi.mjs');
+ const {summarizeGReplay,parseTrifectaPayout}=await import('./g-exclude-main20-roi.mjs');
  const excludedKeys=new Set(),eligibleDates=new Set(),mainCoverage=[];
  for(const {date} of coverage){
   try{
@@ -121,7 +121,25 @@ async function auditGOneMidpoint(){
   }catch(e){mainCoverage.push({date,status:'excluded_day',reason:e.message});}
  }
  const replay=rows.filter(x=>eligibleDates.has(x.date)).map(x=>({...x,main:rank(x.s,'fixed_20261204_boat1_15_adj5_v2').main,payout:null}));
- console.log('G_EXCLUDE_MAIN20_REPLAY '+JSON.stringify({mainCoverage,...summarizeGReplay(replay,excludedKeys),note:'Exact saved main20 identities; dates without verified lists excluded. Payouts unavailable in archive; no ROI asserted. Morning score retrospective replay only.'}));
+ // Read only official results; bound requests and report missing payout coverage.
+ const payoutTargets=replay.filter(x=>!excludedKeys.has(x.date+':'+x.venue+':'+x.race));
+ const payoutFailures={};let payoutCursor=0;
+ await Promise.all(Array.from({length:2},async()=>{
+  while(payoutCursor<payoutTargets.length){
+   const x=payoutTargets[payoutCursor++];
+   try{
+    const url='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+x.race+'&jcd='+String(x.venue).padStart(2,'0')+'&hd='+x.date;
+    const response=await fetch(url,{redirect:'error',headers:{Accept:'text/html'},signal:AbortSignal.timeout(10000)});
+    if(!response.ok)throw Error('http_'+response.status);
+    const html=await response.text();if(html.length>1000000)throw Error('oversize');
+    x.payout=parseTrifectaPayout(html,x.actual);
+    if(x.payout===null)throw Error('unverified_payout');
+   }catch(e){const reason=e.message;payoutFailures[reason]=(payoutFailures[reason]||0)+1;}
+   await new Promise(resolve=>setTimeout(resolve,250));
+  }
+ }));
+ console.log('G_EXCLUDE_MAIN20_PAYOUT_COVERAGE '+JSON.stringify({requested:payoutTargets.length,verified:payoutTargets.filter(x=>x.payout!==null).length,failures:payoutFailures}));
+ console.log('G_EXCLUDE_MAIN20_REPLAY '+JSON.stringify({mainCoverage,...summarizeGReplay(replay,excludedKeys),note:'Exact saved main20 identities; dates without verified lists excluded. ROI uses only races with verified official payouts; missing payouts excluded from ROI, not hit rate. Morning score retrospective replay only.'}));
  const tr=rows.filter(x=>trainDates.includes(x.date)),te=rows.filter(x=>testDates.includes(x.date));
  const bonusRank=runInNewContext(extract('function rankServerYellowTrifectaCandidates(','\nfunction rankTrifectaCandidates(')+'\nrankServerYellowTrifectaCandidates');
  console.log('ONE_BONUS_8_VS_18 '+JSON.stringify({coverage,all:auditFirstPlaceBonus(rows,bonusRank),historical:auditFirstPlaceBonus(tr,bonusRank),recent:auditFirstPlaceBonus(te,bonusRank),note:'Morning archived score replay; exact same ten main tickets count, no upset tickets, no direct G formula change, no live writes. No verified predeadline course or recent data in this cohort.'}));
