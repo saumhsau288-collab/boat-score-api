@@ -63,7 +63,7 @@ export async function linkSavedPredictions(kv,index,venue,race){
  s.savedPredictions=linked;
  return linked;
 }
-export function selfTest(){
+export async function selfTest(){
  const date='20261204',base={date,venue:21,race:1},stats=Array.from({length:6},(_,i)=>({boat:i+1,racerId:String(4001+i)}));
  const m={date,venues:[21],records:[{...base,ready:true,officialVerified:true,statsVerified:true,capturedAt:'2026-12-04T00:00:00Z',deadlineAt:'2026-12-04T01:00:00Z',raceCard:{statsByBoat:stats},rankedScores:stats.map(x=>({boat:x.boat,score:50}))}]};
  const f={date,records:{'21:1':{...base,verified:true,finishOrder:[1,2,3,4,5,6]}}};
@@ -77,6 +77,25 @@ export function selfTest(){
  assert.equal(buildArchiveIndex(date,m,null,{date,records:{'21:2':f.records['21:1']}}).venues[21].races[1].result,null);
  assert.throws(()=>buildArchiveIndex('20260230',null,null,null));
  assert.throws(()=>buildArchiveIndex(date,{date:'20261203'},null,null));
+ const k='20261204:21:1',prefix='yellow-final:v2:'+k+':';
+ const snapshot={...base,morningCapturedAt:m.records[0].capturedAt,deadlineAt:m.records[0].deadlineAt,savedAt:'2026-12-04T00:30:00Z',manualRevision:null,picks:{main:Array(10).fill('1-2-3'),upset:Array(4).fill('1-3-2')}};
+ const pair={snapshots:[{...snapshot,mode:0},{...snapshot,mode:1}]};
+ const g={...snapshot,prediction:{fixture:true}};
+ const data=new Map([[prefix+'pair',pair],['research-g:v1:'+k,g]]);
+ const reads=[];const kv={async get(key){reads.push(key);return data.has(key)?JSON.stringify(data.get(key)):null;}};
+ let linked=await linkSavedPredictions(kv,a,21,1);
+ assert.equal(linked.yellowSource,'pair');assert.equal(linked.gStatus,'linked');assert.equal(reads.length,2);
+ assert.equal(a.venues[21].races[1].savedPredictions,linked);
+ data.set(prefix+'pair',{snapshots:[pair.snapshots[0],{...pair.snapshots[1],race:2}]});
+ data.set('research-g:v1:'+k,{...g,savedAt:g.deadlineAt});
+ linked=await linkSavedPredictions(kv,a,21,1);
+ assert.equal(linked.yellowStatus,'unverified');assert.equal(linked.gStatus,'unverified');
+ data.delete(prefix+'pair');data.delete('research-g:v1:'+k);data.set(prefix+'0',pair.snapshots[0]);data.set(prefix+'1',pair.snapshots[1]);
+ linked=await linkSavedPredictions(kv,a,21,1);
+ assert.equal(linked.yellowSource,'legacy');assert.equal(linked.gStatus,'mirror_not_found');
+ data.set(prefix+'1',{...pair.snapshots[1],manualRevision:'different'});
+ assert.equal((await linkSavedPredictions(kv,a,21,1)).yellowStatus,'not_linked');
+ await assert.rejects(()=>linkSavedPredictions(kv,a,24,1),/Unknown race/);
  console.log('AXIS_ARCHIVE_INDEX_FIXTURE passed');
 }
-if(process.argv.includes('--self-test'))selfTest();
+if(process.argv.includes('--self-test'))await selfTest();
