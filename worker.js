@@ -1300,11 +1300,11 @@ const yellowInternalEnvironments = new WeakSet();
 // Optional Access gate for a separately configured public environment.
 // The existing isolated preview remains unchanged until explicitly enabled.
 const axisAccessInternal = Symbol('axis-access-internal');
-const AXIS_TERMS_VERSION='2026-12-05-draft-1';
+const AXIS_TERMS_VERSION='2026-12-05-draft-2';
 const AXIS_PLANS={day:{days:1,price:1000},week:{days:7,price:5000},month:{days:30,price:10000}};
 function axisTermsPage(expired=false,trial=false){
  const content=expired?(trial?'24時間のお試し利用が終了しました。':'利用期間が終了しました。')+' 継続をご希望の場合は管理者へお問い合わせください。':'利用前に以下の条件をご確認ください。';
- return new Response('<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6 利用案内</title><body style="font:1rem system-ui;max-width:680px;margin:auto;padding:20px"><h1>AXIS 6</h1><p>'+content+'</p><h2>利用条件（案）</h2><p>20歳以上限定。統計分析は参考情報であり、的中・利益・損失回復を保証しません。舟券購入は自己判断で、生活費や借入金の使用、損失を追う購入は避けてください。</p><p>無料体験は初回利用から24時間。自動課金・自動更新なし。継続利用は管理者の承認制です。24時間1,000円、7日間5,000円、30日間10,000円（予定）。利用者都合の中止・未利用・不的中は原則返金なし。ただし法令上必要な返金は行います。緊急時等は予告なく停止・廃止することがあります。未提供期間は法令に従い対応します。</p><p>メールアドレス、同意日時・規約版、利用期限、重複試用防止用ブラウザ識別情報を認証・利用管理に使用します。第三者へのアカウント貸与は禁止です。本サービスは公式サービスではありません。</p><p>ギャンブルに問題を感じた場合は利用を中止し、相談窓口へご相談ください。</p>'+(expired?'':'<form method="post" action="/api/access/consent"><label><input required type="checkbox" name="age" value="yes">20歳以上です</label><br><label><input required type="checkbox" name="terms" value="yes">利用条件・非保証・個人情報の取扱いに同意します</label><input type="hidden" name="version" value="'+AXIS_TERMS_VERSION+'"><p><button>同意して利用する</button></p></form>')+'</body></html>',{status:expired?403:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+ return new Response('<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6 利用案内</title><body style="font:1rem system-ui;max-width:680px;margin:auto;padding:20px"><h1>AXIS 6</h1><p>'+content+'</p><h2>利用条件（案）</h2><p>20歳以上限定。統計分析は参考情報であり、的中・利益・損失回復を保証しません。舟券購入は自己判断で、生活費や借入金の使用、損失を追う購入は避けてください。</p><p>無料体験は初回利用から24時間。自動課金・自動更新なし。継続利用は管理者の承認制です。24時間1,000円、7日間5,000円、30日間10,000円（予定）。利用者都合の中止・未利用・不的中は原則返金なし。ただし法令上必要な返金は行います。緊急時等は予告なく停止・廃止することがあります。未提供期間は法令に従い対応します。</p><h2>個人情報の取扱い（案）</h2><p>メールアドレス、同意日時・規約版、利用期限、管理者承認履歴を認証、契約管理、不正防止および問い合わせ対応に使用します。重複試用防止用ブラウザ識別情報は90日間の照合に使用します。認証・保管にはCloudflareのサービスを利用します。法令に基づく場合等を除き、目的外の提供を行いません。開示・訂正・削除等の相談は紹介元の管理者へご連絡ください。正式な運営者情報・保存期間・問い合わせ窓口は公開前に確定します。</p><p>第三者へのアカウント貸与、認証回避、不正アクセスは禁止です。本サービスは公式サービスではありません。</p><p>ギャンブルに問題を感じた場合は利用を中止し、相談窓口へご相談ください。利用停止を希望する場合は管理者へお申し出ください。</p>'+(expired?'':'<form method="post" action="/api/access/consent"><label><input required type="checkbox" name="age" value="yes">20歳以上です</label><br><label><input required type="checkbox" name="terms" value="yes">利用条件・的中非保証を確認し、同意します</label><br><label><input required type="checkbox" name="privacy" value="yes">個人情報の取扱いを確認し、同意します</label><input type="hidden" name="version" value="'+AXIS_TERMS_VERSION+'"><p><button>同意して利用する</button></p></form>')+'</body></html>',{status:expired?403:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
 }
 const axisAccessKeys = new Map();
 function axisAccessDecode(part){
@@ -1470,7 +1470,7 @@ const workerHandler = {
           if(!(request.headers.get('Content-Type')||'').startsWith('application/x-www-form-urlencoded'))return reply(request,{error:'Form required'},415);
           const raw=await request.text();if(raw.length>2048)return reply(request,{error:'Payload too large'},413);
           const p=new URLSearchParams(raw);
-          if(p.get('age')!=='yes'||p.get('terms')!=='yes'||p.get('version')!==AXIS_TERMS_VERSION)return reply(request,{error:'Consent required'},400);
+          if(p.get('age')!=='yes'||p.get('terms')!=='yes'||p.get('privacy')!=='yes'||p.get('version')!==AXIS_TERMS_VERSION)return reply(request,{error:'Consent required'},400);
           const r=await axisDirectoryStub(env).fetch('https://axis-directory.internal/consent',{method:'POST',body:JSON.stringify({email:access.email,version:AXIS_TERMS_VERSION})});
           if(!r.ok)return reply(request,{error:'Consent not saved'},r.status);
           return new Response(null,{status:303,headers:{Location:'/', 'Cache-Control':'no-store'}});
@@ -5546,7 +5546,7 @@ export class AxisAccessDirectory {
     const data=await txn.get('directory:v1'),entry=data?.entries.find(x=>x.email===p.email);
     if(!entry||!['trial','paid','allowed'].includes(entry.status))return 403;
     if(entry.termsVersion===AXIS_TERMS_VERSION)return 200;
-    entry.termsVersion=AXIS_TERMS_VERSION;entry.termsAcceptedAt=new Date().toISOString();entry.ageConfirmed=true;
+    entry.termsVersion=AXIS_TERMS_VERSION;entry.termsAcceptedAt=new Date().toISOString();entry.ageConfirmed=true;entry.privacyAcceptedAt=entry.termsAcceptedAt;
     data.revision++;await txn.put('directory:v1',data);return 200;
    });return Response.json({ok:result===200},{status:result});
   }
