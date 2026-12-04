@@ -3692,6 +3692,12 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 3
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix-boat-score-2-syntax-20261115
+          persist-credentials: false
+      - name: Test unified archive index offline
+        run: node scripts/axis6-archive-index.mjs --self-test
       - name: Read-only development API checks
         env:
           TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
