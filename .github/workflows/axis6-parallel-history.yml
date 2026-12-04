@@ -1,0 +1,89 @@
+name: AXIS 6 parallel historical research
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-parallel-history.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {start: '2026-11-05', end: '2026-11-14', id: early}
+          - {start: '2026-11-15', end: '2026-11-24', id: middle}
+          - {start: '2026-11-25', end: '2026-12-04', id: late}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y lhasa
+      - run: python3 scripts/fetch_official_archives.py --start ${{ matrix.start }} --end ${{ matrix.end }} --max-days 10 --out raw
+      - name: Decode K results
+        run: |
+          shopt -s nullglob
+          files=(raw/K/*.lzh)
+          test "${#files[@]}" -gt 0
+          mkdir -p decoded
+          for f in "${files[@]}"; do
+            name=$(basename "$f" .lzh)
+            mkdir -p "decoded/$name"
+            (cd "decoded/$name" && lha x "../../raw/K/$name.lzh")
+          done
+      - run: |
+          python3 scripts/axis6-parse-k-archive.py --self-test
+          python3 scripts/axis6-parse-k-archive.py --root decoded --out profiles.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-history-${{ matrix.id }}
+          path: profiles.json
+          retention-days: 14
+  research:
+    needs: collect
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        topic: [venue, racer, semifinal, adjacent]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: axis6-history-*
+          path: history
+      - name: Independent research coverage
+        env:
+          TOPIC: ${{ matrix.topic }}
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, os, collections
+          topic=os.environ['TOPIC']
+          docs=[json.loads(p.read_text()) for p in pathlib.Path('history').rglob('profiles.json')]
+          records=[r for d in docs for r in d['raceRecords']]
+          keys=[(r['date'],r['venue'],r['race']) for r in records]
+          assert len(keys)==len(set(keys))
+          dates=sorted({d for doc in docs for d in doc['dates']})
+          print('AXIS_PARALLEL_COVERAGE',json.dumps(dict(topic=topic,dates=dates,races=len(records)),ensure_ascii=False))
+          if topic=='venue':
+              counts=collections.defaultdict(lambda:[[0]*3 for _ in range(6)])
+              n=collections.Counter(r['venue'] for r in records)
+              for r in records:
+                  for rank,boat,course,racer in r['rows'][:3]:counts[r['venue']][course-1][rank-1]+=1
+              for venue in sorted(n):print('AXIS_PARALLEL_VENUE',json.dumps(dict(venue=venue,n=n[venue],counts=counts[venue])))
+          elif topic=='racer':
+              n=collections.Counter(); moved=collections.Counter()
+              for r in records:
+                  if r.get('entryFixed'):continue
+                  for rank,boat,course,racer in r['rows']:
+                      if boat>=4:n[racer]+=1;moved[racer]+=int(course<boat)
+              print('AXIS_RACER_COVERAGE',json.dumps(dict(racers=len(n),atLeast10=sum(v>=10 for v in n.values()),inwardAtLeastOnce=sum(v>0 for v in moved.values()))))
+          elif topic=='semifinal':
+              labels=collections.Counter(r.get('raceLabel','') for r in records)
+              print('AXIS_SEMIFINAL_LABELS',json.dumps(dict(labels),ensure_ascii=False))
+              print('AXIS_SEMIFINAL_LIMITATION pre-race qualification confirmation timestamps not available; no effect estimate')
+          else:
+              print('AXIS_ADJACENT_LIMITATION result-only archives cannot establish pre-race ability differences; existing archived pre-race audit remains separate')
+          PY
