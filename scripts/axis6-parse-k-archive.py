@@ -10,7 +10,7 @@ def parse(text,date):
         nonlocal rows,method,race
         if race is None: return
         key=(venue,race)
-        if venue is not None and method in METHODS and len(rows)==6 and all(sorted(x[i] for x in rows)==list(range(1,7)) for i in (0,1,2)) and key not in seen:
+        if venue is not None and method in METHODS and len(rows)==6 and all(sorted(x[i] for x in rows)==list(range(1,7)) for i in (0,1,2)) and len(set(x[3] for x in rows))==6 and key not in seen:
             seen.add(key)
             out.append(dict(date=date,venue=venue,race=race,method=method,rows=sorted(rows)))
         else: rejected.append(dict(venue=venue,race=race,rows=len(rows),method=method))
@@ -31,7 +31,7 @@ def parse(text,date):
             method=next((x for x in sorted(METHODS,key=len,reverse=True) if line.rstrip().endswith(x)),None);continue
         if method is None:continue
         m=re.fullmatch(r'\s*(0[1-6])\s+([1-6])\s+(\d{4})\s+.+?\s+\d{1,3}\s+\d{1,3}\s+\d\.\d{2}\s+([1-6])\s+\d\.\d{2}\s+(?:\d+\.\d+\.\d+|\.\s*\.)\s*',line)
-        if m: rows.append((int(m[1]),int(m[2]),int(m[4])))
+        if m: rows.append((int(m[1]),int(m[2]),int(m[4]),m[3]))
     flush()
     return out,rejected
 def summarize(records):
@@ -40,15 +40,25 @@ def summarize(records):
         rs=[r for r in records if venue==0 or r['venue']==venue]
         counts=[[0]*3 for _ in range(6)];methods={m:0 for m in METHODS};by_course=[{m:0 for m in METHODS} for _ in range(6)]
         for r in rs:
-            for rank,boat,course in r['rows'][:3]:counts[course-1][rank-1]+=1
+            for rank,boat,course,racer in r['rows'][:3]:counts[course-1][rank-1]+=1
             methods[r['method']]+=1;by_course[r['rows'][0][2]-1][r['method']]+=1
         result.append(dict(venue=venue,n=len(rs),counts=counts,methods=methods,methodsByWinningCourse=by_course))
     return result
+def summarize_entry_changes(records):
+    players={}
+    for r in records:
+        for rank,boat,course,racer in r['rows']:
+            player=players.setdefault(racer,{})
+            row=player.setdefault(str(boat),dict(n=0,inward=0,outward=0,same=0,courseCounts=[0]*6))
+            row['n']+=1;row['inward']+=int(course<boat);row['outward']+=int(course>boat);row['same']+=int(course==boat);row['courseCounts'][course-1]+=1
+    return players
 def self_test():
     sample='21KBGN\n  1R 予選 H1800m 晴\n  着 艇 登番 選手名 ﾓｰﾀｰ ﾎﾞｰﾄ 展示 進入 ｽﾀｰﾄﾀｲﾐﾝｸ ﾚｰｽﾀｲﾑ まくり差し\n'
     sample+='\n'.join(f'  0{i}  {i} 506{i} 選 手 16 137 6.75 {7-i} 0.10 1.47.0' for i in range(1,7))+'\n21KEND\n'
     r,b=parse(sample,'20261204');assert len(r)==1 and not b and r[0]['method']=='まくり差し'
     assert summarize(r)[21]['counts'][5][0]==1
+    assert summarize_entry_changes(r)['5066']['6']['inward']==1
+    assert summarize_entry_changes(r)['5061']['1']['outward']==1
     assert not parse(sample.replace('06  6','転  6'),'20261204')[0]
     print('AXIS_K_ARCHIVE_FIXTURE passed')
 if __name__=='__main__':
@@ -64,6 +74,6 @@ if __name__=='__main__':
             dates.append(date);r,b=parse(f.read_bytes().decode('cp932'),date);records.extend(r);rejects.extend(b)
             print('AXIS_K_ARCHIVE_DAY',json.dumps(dict(date=date,accepted=len(r),rejected=len(b),venues=sorted(set(x['venue'] for x in r)),rejectedSample=b[:3]),ensure_ascii=False))
         if not records:raise ValueError('no complete races parsed')
-        result=dict(dates=dates,accepted=len(records),rejected=len(rejects),profiles=summarize(records),scope='official_K_archive_complete_normal_finish_only_parser_candidate_not_independently_checked')
+        result=dict(dates=dates,accepted=len(records),rejected=len(rejects),profiles=summarize(records),racerEntryProfiles=summarize_entry_changes(records),scope='official_K_archive_complete_normal_finish_only_parser_candidate_not_independently_checked')
         a.out.write_text(json.dumps(result,ensure_ascii=False),encoding='utf8')
         for row in result['profiles']:print('AXIS_K_VENUE',json.dumps(row,ensure_ascii=False))
