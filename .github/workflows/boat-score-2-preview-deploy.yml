@@ -3801,3 +3801,55 @@ jobs:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: node scripts/axis6-all-venue-audit.mjs
+      - name: Verify saved payout coverage and venue G rates (read only)
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const root='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
+          const day=new Date(Date.now()+9*3600000);
+          const dates=[1,2,3].map(n=>new Date(day.getTime()-n*86400000).toISOString().slice(0,10).replace(/-/g,''));
+          const fields=['matched','main6Hits','mainHits','upsetHits'];
+          const valid=b=>b&&fields.every(k=>Number.isSafeInteger(b[k])&&b[k]>=0&&b[k]<=b.matched)&&b.main6Hits<=b.mainHits&&b.mainHits+b.upsetHits<=b.matched;
+          const totals={},failures=[];
+          async function read(path,date){
+            const res=await fetch(root+path+'?date='+date,{headers,redirect:'manual',signal:AbortSignal.timeout(90000)});
+            if(res.status===404)return null;
+            if(!res.ok)throw Error(path+' HTTP '+res.status);
+            const d=await res.json();assert.equal(d.date,date);return d;
+          }
+          for(const date of dates){
+            try{
+              const a=await read('/api/research/result-archive',date);
+              if(a){
+                const counts={verified:0,excluded:0,verifiedPayout:0,excludedPayout:0,unknownRefund:0};
+                const rows=new Map();
+                for(const [id,r] of Object.entries(a.records||{}))if(r?.verified===true&&r.date===date&&id===r.venue+':'+r.race)rows.set(id,{r,excluded:r.refundStatus==='yes'});
+                for(const [id,r] of Object.entries(a.exclusions||{}))if(r?.date===date&&id===r.venue+':'+r.race)rows.set(id,{r,excluded:true});
+                for(const {r,excluded} of rows.values()){
+                  counts[excluded?'excluded':'verified']++;
+                  if(!['yes','none'].includes(r.refundStatus))counts.unknownRefund++;
+                  const p=r.payouts?.[0];
+                  const combo=p?.combination?.split('-');
+                  if(r.payouts?.length===1&&combo?.length===3&&new Set(combo).size===3&&combo.every(x=>/^[1-6]$/.test(x))&&Number.isSafeInteger(p.yen)&&p.yen>0&&(excluded||r.finishOrder?.slice(0,3).join('-')===p.combination))counts[excluded?'excludedPayout':'verifiedPayout']++;
+                }
+                console.log('AXIS_PAYOUT_COVERAGE '+JSON.stringify({date,...counts}));
+              }else console.log('AXIS_PAYOUT_COVERAGE '+JSON.stringify({date,status:'archive_missing'}));
+            }catch(e){failures.push({date,part:'payout',reason:String(e.message).slice(0,160)});}
+            try{
+              const d=await read('/api/research/yellow-daily-summary',date);
+              const g=d?.researchG?.independent,entries=Object.entries(g?.venues||{});
+              assert.equal(d?.status,'ok');
+              assert.ok(valid(g?.closed)&&entries.every(([v,x])=>/^([1-9]|1[0-9]|2[0-4])$/.test(v)&&valid(x.closed)));
+              assert.ok(fields.every(k=>entries.reduce((s,[,x])=>s+x.closed[k],0)===g.closed[k]));
+              console.log('AXIS_G_DAILY_COUNTS '+JSON.stringify({date,...Object.fromEntries(fields.map(k=>[k,g.closed[k]]))}));
+              for(const [v,x] of entries){totals[v]??=Object.fromEntries(fields.map(k=>[k,0]));for(const k of fields)totals[v][k]+=x.closed[k];}
+            }catch(e){failures.push({date,part:'G',reason:String(e.message).slice(0,160)});}
+          }
+          for(const [venue,b] of Object.entries(totals))console.log('AXIS_G_VENUE_COUNTS '+JSON.stringify({venue:Number(venue),...b}));
+          console.log('AXIS_SAVED_COVERAGE_STATUS '+JSON.stringify({dates,failures}));
+          if(failures.length)process.exitCode=1;
+          NODE
