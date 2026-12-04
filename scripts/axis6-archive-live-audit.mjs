@@ -112,6 +112,8 @@ for(const date of ['20261202','20261203','20261204']){
  const exhibition=summarizeExhibition(index);
  console.log('AXIS_EXHIBITION_COVERAGE '+JSON.stringify({date,...exhibition.coverage,scope:exhibition.scope}));
  for(const row of exhibition.rows)console.log('AXIS_EXHIBITION_STATS '+JSON.stringify({date,...row}));
+ for(const row of exhibition.styleRows)console.log('AXIS_SD_COVERAGE '+JSON.stringify({date,...row}));
+ for(const row of exhibition.kadoRows)console.log('AXIS_KADO_STATS '+JSON.stringify({date,...row}));
  const stats=summarizeRacers(index);
  for(const row of stats.rows.filter(x=>x.type==='venue_boat'))console.log('AXIS_VENUE_BOAT_STATS '+JSON.stringify({date,...row}));
  console.log('AXIS_RACER_STATS_COVERAGE '+JSON.stringify({date,uniqueRacers:stats.rows.filter(x=>x.type==='racer').length,missingPlayers:stats.missingPlayers,missingResult:stats.missingResult,excluded:stats.excluded}));
