@@ -289,25 +289,31 @@ async function runScheduledMorningRecovery(env,scheduledTime,shared=null){
   const selected=[...pending.values()].sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)).slice(0,6);
   if(!selected.length)return {date,status:'no_known_missing',added:0};
   let recoveryDenied=false;
+  const failures={};
+  const fail=reason=>{failures[reason]=(failures[reason]||0)+1;return null;};
+  const started=Date.now();
   const rows=await mapOfficialLimited(selected,1,async ({venue,race,deadlineAt})=>{
-    if(recoveryDenied||Date.now()+1000>=Date.parse(deadlineAt))return null;
+    if(recoveryDenied)return fail('access_deferred');
+    if(Date.now()-started>=90000)return fail('batch_budget_deferred');
+    if(Date.now()+30000>=Date.parse(deadlineAt))return fail('deadline_too_close');
     try{
       const official=await fetchOfficialRacers(date,venue,race);
       if(['official_http_403','official_http_429'].includes(official?.reason))recoveryDenied=true;
       const row=buildMorningRaceInputs(date,venue,race,official);
-      if(row.ready!==true)return null;
+      if(row.ready!==true)return fail(official?.reason||row.reason||'inputs_unverified');
       const capturedAt=new Date().toISOString();
-      if(!(Date.parse(capturedAt)<Date.parse(row.deadlineAt)))return null;
+      if(!(Date.parse(capturedAt)<Date.parse(row.deadlineAt)))return fail('deadline_unverified_or_passed');
+      if(Date.parse(row.deadlineAt)!==Date.parse(deadlineAt))return fail('deadline_conflict');
       const predictedOrder=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat);
       const averageMorning={...rankTrifectaCandidates(row.rankedScores),rankedScores:row.rankedScores,predictedOrder,method:row.method,capturedAt};
       const localMorning=row.localMorning?.ready?{...row.localMorning,capturedAt}:null;
       const savedRow={...row,averageMorning,localMorning,capturedAt,collectionPhase:'outside_morning_window',predictedOrder,evidenceVersion:2,raceCard:{racers:official.racers,statsByBoat:official.statsByBoat},courseStats:matchOfficialCourseStats(officialCourseData,date,official,null)};
       return {...savedRow,morningNew:buildMorningNewPrediction(savedRow,capturedAt)};
-    }catch(error){console.warn('morning_recovery_fetch_failed',venue,race,String(error));return null;}
+    }catch(error){console.warn('morning_recovery_fetch_failed',venue,race,String(error));return fail('recovery_exception');}
   });
   const valid=rows.filter(row=>validSavedMorningRecord(row,date));
-  if(!valid.length)return {date,status:recoveryDenied?'access_denied':'no_verified_rows',added:0};
-  return {status:recoveryDenied?'partial_access_denied':'processed',...await saveMorningRecoveryBatch(env,date,valid)};
+  if(!valid.length)return {date,status:recoveryDenied?'access_denied':'no_verified_rows',added:0,selected:selected.length,failures};
+  return {status:recoveryDenied?'partial_access_denied':'processed',...await saveMorningRecoveryBatch(env,date,valid),selected:selected.length,failures};
 }
 // Stop starting new morning requests on explicit upstream access limits.
 function morningAccessCooldown(official,now=Date.now()){
