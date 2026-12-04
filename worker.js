@@ -1819,21 +1819,27 @@ if(u.pathname==='/api/research/g-storage-audit'){
  if(!env?.MORNING_KV||!env?.YELLOW_RACE_LOCK)return reply(request,{error:'Storage unavailable'},503);
  try{
   const morning=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
-  if(!Array.isArray(morning?.records))return reply(request,{date,venue,status:'morning_unavailable'},404);
-  const rows=[...new Map(morning.records.filter(row=>row?.venue===venue&&validSavedMorningRecord(row,date)).map(row=>[row.race,row])).values()];
+  if(morning&&morning.date!==date)return reply(request,{error:'Archive date mismatch'},503);
+  const rows=[...new Map((morning?.records||[]).filter(row=>row?.venue===venue&&validSavedMorningRecord(row,date)).map(row=>[row.race,row])).values()];
+  const allSlots=u.searchParams.get('scope')==='all_slots';
+  const byRace=new Map(rows.map(row=>[row.race,row]));
+  const scheduled=morning?.venues?.includes(venue)===true;
+  const slots=allSlots?Array.from({length:12},(_,i)=>i+1):rows.map(row=>row.race);
   const now=Date.now(),records=[];
-  for(const row of rows){
-   const q=new URLSearchParams({date,venue:String(venue),race:String(row.race)});
-   const stub=env.YELLOW_RACE_LOCK.get(env.YELLOW_RACE_LOCK.idFromName(date+':'+venue+':'+row.race));
+  for(const race of slots){
+   const row=byRace.get(race)||null;
+   const q=new URLSearchParams({date,venue:String(venue),race:String(race)});
+   const stub=env.YELLOW_RACE_LOCK.get(env.YELLOW_RACE_LOCK.idFromName(date+':'+venue+':'+race));
    const response=await stub.fetch(new Request('https://yellow.internal/internal/research-g-audit?'+q));
    if(!response.ok)throw Error('Durable audit unavailable');
    const durable=await response.json();
    const read=async key=>{const raw=await env.MORNING_KV.get(key);try{return raw===null?null:JSON.parse(raw);}catch{return {invalid:true};}};
-   const [g,pair]=await Promise.all([read('research-g:v1:'+date+':'+venue+':'+row.race),read('yellow-final:v2:'+date+':'+venue+':'+row.race+':pair')]);
-   const classify=(record,kind)=>{if(!record)return 'absent';const p=kind==='pair'?record.snapshots?.[0]:record;if(!p||p.date!==date||p.venue!==venue||p.race!==row.race)return 'invalid';if(!validFrozenResearchG(kind==='pair'?p.researchG:p.prediction))return kind==='pair'&&!p.researchG?'noG':'invalid';const saved=Date.parse(p.savedAt);if(p.morningCapturedAt!==row.capturedAt||Date.parse(p.deadlineAt)!==Date.parse(row.deadlineAt))return 'baseMismatch';return Number.isFinite(saved)&&saved>=Date.parse(row.capturedAt)&&saved<Date.parse(row.deadlineAt)&&saved<=now?'saved':'invalid';};
-   records.push({race:row.race,closed:now>=Date.parse(row.deadlineAt),independentDurable:classify(durable.independent,'independent'),independentKV:classify(g,'independent'),pairDurable:classify(durable.pair,'pair'),pairKV:classify(pair,'pair'),independentMirrorPending:durable.independentMirrorPending===true,pairMirrorPending:durable.pairMirrorPending===true});
+   const [g,pair]=await Promise.all([read('research-g:v1:'+date+':'+venue+':'+race),read('yellow-final:v2:'+date+':'+venue+':'+race+':pair')]);
+   const classify=(record,kind)=>{if(!record)return 'absent';const p=kind==='pair'?record.snapshots?.[0]:record;if(!p||p.date!==date||p.venue!==venue||p.race!==race)return 'invalid';if(!validFrozenResearchG(kind==='pair'?p.researchG:p.prediction))return kind==='pair'&&!p.researchG?'noG':'invalid';const saved=Date.parse(p.savedAt);if(!row)return 'baseUnavailable';if(p.morningCapturedAt!==row.capturedAt||Date.parse(p.deadlineAt)!==Date.parse(row.deadlineAt))return 'baseMismatch';return Number.isFinite(saved)&&saved>=Date.parse(row.capturedAt)&&saved<Date.parse(row.deadlineAt)&&saved<=now?'saved':'invalid';};
+   const pairPresence=p=>!p?'absent':Array.isArray(p.snapshots)&&p.snapshots.length===2&&p.snapshots.every((x,i)=>x?.date===date&&x.venue===venue&&x.race===race&&x.mode===i)?'present':'invalid';
+   records.push({race,morningVerified:!!row,closed:row?now>=Date.parse(row.deadlineAt):null,yellowPairDurable:pairPresence(durable.pair),yellowPairKV:pairPresence(pair),independentDurable:classify(durable.independent,'independent'),independentKV:classify(g,'independent'),pairDurable:classify(durable.pair,'pair'),pairKV:classify(pair,'pair'),independentMirrorPending:durable.independentMirrorPending===true,pairMirrorPending:durable.pairMirrorPending===true});
   }
-  return new Response(JSON.stringify({date,venue,status:'ok',records,note:'Read-only archive presence and timestamp audit; no predictions generated or modified.'}),{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+  return new Response(JSON.stringify({date,venue,status:'ok',scope:allSlots?'all_slots':'verified_morning_rows_only',scheduled,records,note:'Read-only archive presence and timestamp audit; no predictions generated or modified.'}),{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
  }catch(error){console.warn('G_STORAGE_AUDIT_FAILED',error?.name||'Error');return reply(request,{error:'Storage read failed'},503);}
 }
 if (u.pathname === '/api/research/yellow-daily-summary') {
