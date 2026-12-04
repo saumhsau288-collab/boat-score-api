@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {summarizeFirstBoat} from './axis6-first-boat-stats.mjs';
 import {aggregateSaved} from './axis6-saved-aggregate.mjs';
 import {summarizeRacers} from './axis6-racer-stats.mjs';
 import {searchArchive} from './axis6-archive-search.mjs';
@@ -62,6 +63,9 @@ for(const date of ['20261202','20261203','20261204']){
  const scores=aggregateSaved(index);
  for(const g of scores)console.log('AXIS_SAVED_OUTCOME '+JSON.stringify(g));
  console.log('AXIS_SAVED_COVERAGE '+JSON.stringify({date,eligibleResultSlots:eligible.length,readFailures,storage:'kv_mirror_only'}));
+ const firstBoat=summarizeFirstBoat(index);
+ console.log('AXIS_FIRST_BOAT_COVERAGE '+JSON.stringify({date,missing:firstBoat.missing,excluded:firstBoat.excluded,scope:firstBoat.scope}));
+ for(const row of firstBoat.rows)console.log('AXIS_FIRST_BOAT_STATS '+JSON.stringify({date,...row}));
  const stats=summarizeRacers(index);
  for(const row of stats.rows.filter(x=>x.type==='venue_boat'))console.log('AXIS_VENUE_BOAT_STATS '+JSON.stringify({date,...row}));
  console.log('AXIS_RACER_STATS_COVERAGE '+JSON.stringify({date,uniqueRacers:stats.rows.filter(x=>x.type==='racer').length,missingPlayers:stats.missingPlayers,missingResult:stats.missingResult,excluded:stats.excluded}));
