@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {summarizeInsideLoss,selfTest as insideLossSelfTest} from './axis6-inside-loss.mjs';
+import {summarizeInsideLoss,compareConditionalBonus,selfTest as insideLossSelfTest} from './axis6-inside-loss.mjs';
 insideLossSelfTest();
 console.log('AXIS_INSIDE_LOSS_FIXTURE passed');
 import {compareOuterTrifecta,selfTest as outerTrifectaSelfTest} from './axis6-outer-trifecta.mjs';
@@ -126,6 +126,9 @@ for(const date of ['20261202','20261203','20261204']){
  const manual=summarizeManualFormation(index);
  console.log('AXIS_MANUAL_SD_COVERAGE '+JSON.stringify({date,...manual.coverage,scope:manual.scope}));
  for(const row of manual.rows)console.log('AXIS_MANUAL_KADO_STATS '+JSON.stringify({date,...row}));
+ const conditional=compareConditionalBonus(index);
+ console.log('AXIS_CONDITIONAL_BONUS_COVERAGE '+JSON.stringify({date,...conditional.coverage,scope:conditional.scope}));
+ for(const row of conditional.rows)console.log('AXIS_CONDITIONAL_BONUS '+JSON.stringify({date,...row}));
  const insideLoss=summarizeInsideLoss(index);
  console.log('AXIS_INSIDE_LOSS_COVERAGE '+JSON.stringify({date,...insideLoss.coverage,scope:insideLoss.scope}));
  for(const row of insideLoss.rows)console.log('AXIS_INSIDE_LOSS '+JSON.stringify({date,...row}));
