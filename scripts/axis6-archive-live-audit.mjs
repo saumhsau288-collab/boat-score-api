@@ -125,6 +125,7 @@ for(const date of ['20261202','20261203','20261204']){
  for(const row of outer.rows)console.log('AXIS_OUTER_SELECTION '+JSON.stringify({date,...row}));
  for(const row of outer.variantRows)console.log('AXIS_OUTER_VARIANT '+JSON.stringify({date,...row,scope:outer.variantScope}));
  for(const row of outer.innerRows)console.log('AXIS_OUTER_INNER_VARIANT '+JSON.stringify({date,...row,scope:outer.innerScope}));
+ for(const row of outer.selectedRows)console.log('AXIS_OUTER_SELECTED_COHORT '+JSON.stringify({date,...row,scope:outer.innerScope}));
  const stats=summarizeRacers(index);
  for(const row of stats.rows.filter(x=>x.type==='venue_boat'))console.log('AXIS_VENUE_BOAT_STATS '+JSON.stringify({date,...row}));
  console.log('AXIS_RACER_STATS_COVERAGE '+JSON.stringify({date,uniqueRacers:stats.rows.filter(x=>x.type==='racer').length,missingPlayers:stats.missingPlayers,missingResult:stats.missingResult,excluded:stats.excluded}));
