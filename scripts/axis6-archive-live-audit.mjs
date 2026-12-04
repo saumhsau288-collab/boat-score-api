@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import {compareOuterTrifecta,selfTest as outerTrifectaSelfTest} from './axis6-outer-trifecta.mjs';
+outerTrifectaSelfTest();
+console.log('AXIS_OUTER_TRIFECTA_FIXTURE passed');
 import {compareOuterSelection} from './axis6-outer-selection.mjs';
 import {summarizeManualFormation} from './axis6-manual-formation.mjs';
 import {summarizeExhibition} from './axis6-exhibition-stats.mjs';
@@ -120,6 +123,9 @@ for(const date of ['20261202','20261203','20261204']){
  const manual=summarizeManualFormation(index);
  console.log('AXIS_MANUAL_SD_COVERAGE '+JSON.stringify({date,...manual.coverage,scope:manual.scope}));
  for(const row of manual.rows)console.log('AXIS_MANUAL_KADO_STATS '+JSON.stringify({date,...row}));
+ const trifecta=compareOuterTrifecta(index);
+ console.log('AXIS_OUTER_TRIFECTA_COVERAGE '+JSON.stringify({date,...trifecta.coverage,scope:trifecta.scope}));
+ for(const row of trifecta.rows)console.log('AXIS_OUTER_TRIFECTA '+JSON.stringify({date,...row}));
  const outer=compareOuterSelection(index);
  console.log('AXIS_OUTER_SELECTION_COVERAGE '+JSON.stringify({date,...outer.coverage,scope:outer.scope}));
  for(const row of outer.rows)console.log('AXIS_OUTER_SELECTION '+JSON.stringify({date,...row}));
