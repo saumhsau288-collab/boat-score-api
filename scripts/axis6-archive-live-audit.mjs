@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {compareOuterSelection} from './axis6-outer-selection.mjs';
 import {summarizeManualFormation} from './axis6-manual-formation.mjs';
 import {summarizeExhibition} from './axis6-exhibition-stats.mjs';
 import {summarizeJointAbility} from './axis6-joint-ability.mjs';
@@ -119,6 +120,9 @@ for(const date of ['20261202','20261203','20261204']){
  const manual=summarizeManualFormation(index);
  console.log('AXIS_MANUAL_SD_COVERAGE '+JSON.stringify({date,...manual.coverage,scope:manual.scope}));
  for(const row of manual.rows)console.log('AXIS_MANUAL_KADO_STATS '+JSON.stringify({date,...row}));
+ const outer=compareOuterSelection(index);
+ console.log('AXIS_OUTER_SELECTION_COVERAGE '+JSON.stringify({date,...outer.coverage,scope:outer.scope}));
+ for(const row of outer.rows)console.log('AXIS_OUTER_SELECTION '+JSON.stringify({date,...row}));
  const stats=summarizeRacers(index);
  for(const row of stats.rows.filter(x=>x.type==='venue_boat'))console.log('AXIS_VENUE_BOAT_STATS '+JSON.stringify({date,...row}));
  console.log('AXIS_RACER_STATS_COVERAGE '+JSON.stringify({date,uniqueRacers:stats.rows.filter(x=>x.type==='racer').length,missingPlayers:stats.missingPlayers,missingResult:stats.missingResult,excluded:stats.excluded}));
