@@ -2,7 +2,7 @@ name: AXIS 6 historical archive format probe
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
-    paths: ['.github/workflows/axis6-historical-archive-probe.yml']
+    paths: ['.github/workflows/axis6-historical-archive-probe.yml', 'scripts/axis6-parse-k-archive.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,6 +44,10 @@ jobs:
                   if '決まり手' in line or ('進入' in line and '着' in line):
                       print('AXIS_ARCHIVE_SAMPLE',json.dumps(lines[max(0,i-2):i+9],ensure_ascii=False));break
           PY
+      - name: Validate and aggregate official course results
+        run: |
+          python3 scripts/axis6-parse-k-archive.py --self-test
+          python3 scripts/axis6-parse-k-archive.py --root research-archive/decoded --out research-archive/venue-profiles.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
