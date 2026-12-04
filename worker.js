@@ -1306,6 +1306,33 @@ function axisTermsPage(expired=false,trial=false){
  const content=expired?(trial?'24時間のお試し利用が終了しました。':'利用期間が終了しました。')+' ご利用いただきありがとうございました。継続利用をご希望の方は、ThreadsのDMにてAXIS運営事務局までお問い合わせください。':'利用前に以下の条件をご確認ください。';
  return new Response('<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6 利用案内</title><body style="font:1rem system-ui;line-height:1.65;max-width:680px;margin:auto;padding:20px;background:#0b1424;color:#e5f0ff"><h1 style="color:#70c8ff">AXIS 6</h1><p>'+content+'</p><h2>AXIS 6 利用契約・同意事項（案）</h2><p>運営：AXIS ／ 問い合わせ：AXIS運営事務局（ThreadsのDM）</p><p>20歳以上限定。統計分析は参考情報であり、的中・利益・損失回復を保証しません。舟券購入は自己判断で、生活費や借入金の使用、損失を追う購入は避けてください。</p><p>無料体験は初回利用から24時間。自動課金・自動更新なし。継続利用は管理者の承認制です。利用者都合の中止・未利用・不的中は原則返金なし。ただし法令上必要な返金は行います。緊急時等は予告なく停止・廃止することがあります。未提供期間は法令に従い対応します。</p><h2>個人情報の取扱い（案）</h2><p>メールアドレス、同意日時・規約版、利用期限、管理者承認履歴を認証、契約管理、不正防止および問い合わせ対応に使用します。重複試用防止用ブラウザ識別情報は90日間の照合に使用します。認証・保管にはCloudflareのサービスを利用します。法令に基づく場合等を除き、目的外の提供を行いません。開示・訂正・削除等の相談は紹介元の管理者へご連絡ください。詳細な運営者情報と保存期間は正式公開前に確定します。</p><h2>禁止事項・権利</h2><p>AXISが権利を有する独自分析情報・画面・プログラムの無断転載、複製、再配布、転売、商用利用は禁止します。登録メールアドレスの利用権限の譲渡・貸与・共有、認証回避、不正アクセスは禁止します。規約違反時は利用停止・契約解除・削除請求等を行うことがあります。悪質な場合は法令に基づき法的措置を検討します。所定期間の利用権の付与であり、所有権・知的財産権は移転しません。本サービスはBOAT RACE公式サービスではなく、外部サービスとの提携を保証しません。</p><p>ギャンブルに問題を感じた場合は利用を中止し、相談窓口へご相談ください。利用停止を希望する場合は管理者へお申し出ください。</p>'+(expired?'':'<form method="post" action="/api/access/consent"><label><input required type="checkbox" name="age" value="yes">20歳以上です</label><br><label><input required type="checkbox" name="terms" value="yes">利用条件・的中非保証を確認し、同意します</label><br><label><input required type="checkbox" name="privacy" value="yes">個人情報の取扱いを確認し、同意します</label><input type="hidden" name="version" value="'+AXIS_TERMS_VERSION+'"><p><button>同意して利用する</button></p></form>')+'<footer>© 2026 AXIS</footer></body></html>',{status:expired?403:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
 }
+
+// Member-only pilot: no client prediction logic and no upstream requests.
+function axisMemberPage(){
+ const html=String.raw`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6</title><link rel="manifest" href="/axis6.webmanifest"><style>body{background:#0b1424;color:#e5f0ff;font:16px system-ui;max-width:680px;margin:auto;padding:16px}section{background:#17253b;padding:16px;border-radius:12px;margin:12px 0}select,button{font:inherit;padding:12px;max-width:100%;margin:8px 0}button{background:#1768a6;color:white;border:0;border-radius:8px}h1{color:#70c8ff}pre{white-space:pre-wrap}</style><h1>AXIS 6</h1><p id="expiry"></p><section><h2>保存済み分析情報（試験版）</h2><label>開催場 <select id="venue"></select></label><br><label>レース <select id="race"></select></label><br><button id="load">表示</button><p id="status" role="status"></p><pre id="out"></pre></section><p>分析情報は参考情報であり、的中・利益を保証しません。無理な舟券購入はお控えください。</p><footer>運営：AXIS</footer><script>
+const venue=document.getElementById('venue'),race=document.getElementById('race'),out=document.getElementById('out'),status=document.getElementById('status'),expiry=document.getElementById('expiry'),load=document.getElementById('load');
+const names='桐生 戸田 江戸川 平和島 多摩川 浜名湖 蒲郡 常滑 津 三国 びわこ 住之江 尼崎 鳴門 丸亀 児島 宮島 徳山 下関 若松 芦屋 福岡 唐津 大村'.split(' ');
+names.forEach((n,i)=>venue.add(new Option(n,i+1)));for(let i=1;i<=12;i++)race.add(new Option(i+'R',i));
+async function session(){try{const r=await fetch('/api/access/session',{cache:'no-store'});if(!r.ok){out.textContent='';load.disabled=true;location.replace('/');return false;}const d=await r.json();expiry.textContent=d.expiresAt?'利用期限 '+new Date(d.expiresAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'利用中';return true;}catch{out.textContent='';load.disabled=true;status.textContent='認証を確認できません。再読み込みしてください。';return false;}}
+load.onclick=async()=>{out.textContent='';load.disabled=true;status.textContent='確認中';try{if(!await session())return;const r=await fetch('/api/member/saved?'+new URLSearchParams({venue:venue.value,race:race.value}),{cache:'no-store'});if(!r.ok)throw Error('unavailable');const d=await r.json();status.textContent=d.ready?'保存済み情報':'現在利用できる保存情報がありません';if(d.ready)out.textContent='開催日 '+d.date+' / 締切 '+new Date(d.deadlineAt).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'})+'\\n本命 '+d.main.map(x=>x.join('-')).join('、')+'\\n別候補 '+d.upset.map(x=>x.join('-')).join('、');}catch{status.textContent='情報を取得できません。';}finally{load.disabled=false;}};
+venue.onchange=race.onchange=()=>{out.textContent='';status.textContent='';};session();setInterval(session,30000);
+</script></html>`;
+ return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+}
+async function axisMemberSaved(request,env){
+ const u=new URL(request.url),date=jstDateFromUtc(new Date()),venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
+ if(!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12)return reply(request,{error:'Invalid selection'},400);
+ // Fail closed until a source review explicitly permits the stored input dataset.
+ if(env.AXIS_MEMBER_DATA_APPROVED!=='1')return reply(request,{ready:false,reason:'source_review_pending'});
+ try{
+  const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
+  const m=(state?.records||[]).find(x=>x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));
+  if(!m)return reply(request,{ready:false});
+  const f=JSON.parse(await env.MORNING_KV.get('research-g:v1:'+date+':'+venue+':'+race)||'null');
+  if(f?.date!==date||f.venue!==venue||f.race!==race||f.morningCapturedAt!==m.capturedAt||f.deadlineAt!==m.deadlineAt||!(Date.parse(f.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(f.savedAt)<Date.parse(m.deadlineAt)&&Date.parse(f.savedAt)<=Date.now())||!validFrozenResearchG(f.prediction))return reply(request,{ready:false});
+  return reply(request,{ready:true,date,venue,race,deadlineAt:f.deadlineAt,main:f.prediction.main,upset:f.prediction.upset});
+ }catch{return reply(request,{ready:false},503);}
+}
 const axisAccessKeys = new Map();
 function axisAccessDecode(part){
  if(typeof part!=='string'||!part||!/^[A-Za-z0-9_-]+$/.test(part))throw Error('Invalid token encoding');
@@ -1520,6 +1547,12 @@ add.onclick=()=>{if(emailInput.checkValidity()&&emailInput.value.trim())change(e
       // Ordinary users do not receive internal version, branch or build metadata.
       if(access.role==='member'&&u.pathname==='/api/version')return reply(request,{app:'AXIS 6'});
       if(access.role==='member'&&!['GET','HEAD','OPTIONS'].includes(request.method))return reply(request,{error:'Method not allowed'},405);
+      // Pilot member UI is separately enabled; administrators keep their existing application.
+      if(access.role==='member'&&env.AXIS_MEMBER_PILOT==='1'){
+        if(request.method==='GET'&&['/','/index.html'].includes(u.pathname))return axisMemberPage();
+        if(request.method==='GET'&&u.pathname==='/api/member/saved')return axisMemberSaved(request,env);
+        if(!['/axis6.webmanifest','/axis6-icon.svg','/robots.txt'].includes(u.pathname))return reply(request,{error:'Member scope denied'},403);
+      }
     }
     if (request.method === 'OPTIONS') return new Response(null, {status:204,headers:{...cors(request),'Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600'}});
     
