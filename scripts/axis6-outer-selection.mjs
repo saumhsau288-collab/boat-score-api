@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 // Descriptive comparison on identical archived races; never changes the actual exhibition formation.
 export function compareOuterSelection(index){
- const groups=new Map(),variants=new Map(),coverage={eligible:0,missing:0,excluded:0,unresolved:0,missingBefore:0,invalidBefore:0,commonMissing:0,commonEligible:0};
+ const groups=new Map(),variants=new Map(),innerVariants=new Map(),coverage={eligible:0,missing:0,excluded:0,unresolved:0,missingBefore:0,invalidBefore:0,commonMissing:0,commonEligible:0,innerEligible:0,innerMissing:0};
  const six=(a)=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
  const num=(x,max)=>typeof x==='number'&&Number.isFinite(x)&&x>0&&x<=max?x:null;
  const day=t=>new Date(t+32400000).toISOString().slice(0,10).replace(/-/g,'');
@@ -17,6 +17,29 @@ export function compareOuterSelection(index){
   const weak=i=>stats[i].w-stats[i-1].w<=-.5+1e-9&&stats[i].t-stats[i-1].t>=.02-1e-9;
   const selected=weak(3)?weak(4)?5:4:3;
   coverage.eligible++;
+  // Independent common cohort for national/ST comparisons; no local or score requirement.
+  if(stats.some(x=>x.w===null||x.t===null)){coverage.innerMissing++;}
+  else{
+   coverage.innerEligible++;
+   const mean=(i,key)=>stats.slice(0,i).reduce((sum,x)=>sum+x[key],0)/i;
+   const nationalWeak=(i,cut)=>stats[i].w-stats[i-1].w<=-cut+1e-9;
+   const pick=rule=>rule(3)?rule(4)?5:4:3;
+   const raw=pick(i=>nationalWeak(i,.5));
+   // Destination gate: require the replacement to meet the mean national win rate
+   // of all inside courses AND not have slower average ST than that mean.
+   const good=i=>stats[i].w>=mean(i,'w')-1e-9&&stats[i].t<=mean(i,'t')+1e-9;
+   const choices={fixed4:3,adjacent_win_03:pick(i=>nationalWeak(i,.3)),adjacent_win_05:raw,adjacent_win_07:pick(i=>nationalWeak(i,.7)),adjacent_win_10:pick(i=>nationalWeak(i,1)),inner_mean_win_05:pick(i=>stats[i].w<=mean(i,'w')-.5+1e-9),inner_mean_st_02:pick(i=>stats[i].t>=mean(i,'t')+.02-1e-9),inner_mean_both:pick(i=>stats[i].w<=mean(i,'w')-.5+1e-9&&stats[i].t>=mean(i,'t')+.02-1e-9),destination_gate:raw===3||good(raw)?raw:3};
+   for(const [method,i] of Object.entries(choices)){
+    const rank=o.indexOf(sorted[i].boat),base=o.indexOf(sorted[3].boat);
+    for(const venue of [0,v.venue]){
+     const key=JSON.stringify([venue,method]);
+     if(!innerVariants.has(key))innerVariants.set(key,{venue,method,n:0,first:0,top2:0,top3:0,course4:0,course5:0,course6:0,top2Gain:0,top2Loss:0,top3Gain:0,top3Loss:0,followerN:0,top2WithFollower:0});
+     const g=innerVariants.get(key);g.n++;g.first+=+(rank===0);g.top2+=+(rank<2);g.top3+=+(rank<3);g['course'+(i+1)]++;
+     g.top2Gain+=+(rank<2&&base>=2);g.top2Loss+=+(rank>=2&&base<2);g.top3Gain+=+(rank<3&&base>=3);g.top3Loss+=+(rank>=3&&base<3);
+     if(i<5){const fr=o.indexOf(sorted[i+1].boat);g.followerN++;g.top2WithFollower+=+(rank<2&&fr<3&&rank<fr);}
+    }
+   }
+  }
   // All seven variants use exactly the same complete cases, separate from the original cohort.
   if(stats.slice(2).some(x=>x.l===null||x.score===null)){coverage.commonMissing++;}
   else{
@@ -52,7 +75,7 @@ export function compareOuterSelection(index){
    }
   }
  }
- return {coverage,rows:[...groups.values()],variantRows:[...variants.values()],variantScope:'common_complete_cases; local_zero_excluded; retrospective_not_ticket_accuracy',scope:'retrospective_same_races_exhibition_courses_not_boat_numbers; weak=both_national_win_rate_0.5_lower_and_averageST_0.02_slower_than_immediate_inner'};
+ return {coverage,rows:[...groups.values()],variantRows:[...variants.values()],innerRows:[...innerVariants.values()],innerScope:'common_six_course_national_ST_complete_cases; destination_gate_returns_to_fixed4_if_replacement_fails; retrospective_descriptive_only',variantScope:'common_complete_cases; local_zero_excluded; retrospective_not_ticket_accuracy',scope:'retrospective_same_races_exhibition_courses_not_boat_numbers; weak=both_national_win_rate_0.5_lower_and_averageST_0.02_slower_than_immediate_inner'};
 }
 if(process.argv.includes('--self-test')){
  const date='20261204',id={date,venue:21,race:1};
@@ -61,7 +84,7 @@ if(process.argv.includes('--self-test')){
  let g=run().rows.find(x=>x.venue===0&&x.method==='shift456'&&x.scope==='all');assert.equal(g.course6,1);assert.equal(g.first,1);assert.equal(g.followerN,0);
  s.players[5].stats.nationwide.winRate=7;g=run().rows.find(x=>x.venue===0&&x.method==='shift456'&&x.scope==='all');assert.equal(g.course5,1);
  s.players[4].stats.averageST=.12;g=run().rows.find(x=>x.venue===0&&x.method==='shift456'&&x.scope==='all');assert.equal(g.course4,1);
- const a=run();assert.equal(a.coverage.commonEligible,1);assert.equal(a.variantRows.filter(x=>x.venue===0).length,7);assert.equal(a.variantRows.find(x=>x.venue===0&&x.method==='score').course6,1);
+ const a=run();assert.equal(a.coverage.innerEligible,1);assert.equal(a.innerRows.filter(x=>x.venue===0).length,9);assert.equal(a.innerRows.find(x=>x.venue===0&&x.method==='adjacent_win_05').course5,1);assert.equal(a.coverage.commonEligible,1);assert.equal(a.variantRows.filter(x=>x.venue===0).length,7);assert.equal(a.variantRows.find(x=>x.venue===0&&x.method==='score').course6,1);
  s.players[5].stats.local.winRate=0;assert.equal(run().coverage.commonMissing,1);assert.equal(run().variantRows.length,0);
  console.log('AXIS_OUTER_SELECTION_FIXTURE passed');
 }
