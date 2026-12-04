@@ -33,6 +33,16 @@ export function compareOuterSelection(index){
    const either=pick(i=>weakWin(i)||weakST(i));
    const both=pick(i=>weakWin(i)&&weakST(i));
    Object.assign(choices,{combined_and:both,combined_or:either,combined_or_gate:either===3||good(either)?either:3,win03_gate:choices.adjacent_win_03===3||good(choices.adjacent_win_03)?choices.adjacent_win_03:3});
+   // Asymmetric rules: if sixth-course gate fails, keep the fifth, not the fourth.
+   const staged=rule=>weakWin(3)?rule()?5:4:3;
+   Object.assign(choices,{
+    staged_45_only:staged(()=>false),
+    staged_56_win05:staged(()=>nationalWeak(4,.5)),
+    staged_56_win07:staged(()=>nationalWeak(4,.7)),
+    staged_56_win10:staged(()=>nationalWeak(4,1)),
+    staged_56_win_st:staged(()=>nationalWeak(4,.5)&&stats[4].t-stats[3].t>=.02-1e-9),
+    staged_56_destination:staged(()=>weakWin(4)&&good(5)&&stats[5].w>=stats[4].w+.3-1e-9&&stats[5].t<=stats[4].t+1e-9)
+   });
    for(const [method,i] of Object.entries(choices)){
     const rank=o.indexOf(sorted[i].boat),base=o.indexOf(sorted[3].boat);
     for(const venue of [0,v.venue]){
@@ -92,7 +102,21 @@ if(process.argv.includes('--self-test')){
  let g=run().rows.find(x=>x.venue===0&&x.method==='shift456'&&x.scope==='all');assert.equal(g.course6,1);assert.equal(g.first,1);assert.equal(g.followerN,0);
  s.players[5].stats.nationwide.winRate=7;g=run().rows.find(x=>x.venue===0&&x.method==='shift456'&&x.scope==='all');assert.equal(g.course5,1);
  s.players[4].stats.averageST=.12;g=run().rows.find(x=>x.venue===0&&x.method==='shift456'&&x.scope==='all');assert.equal(g.course4,1);
- const a=run();assert.equal(a.coverage.innerEligible,1);assert.equal(a.innerRows.filter(x=>x.venue===0).length,13);assert.equal(a.innerRows.find(x=>x.venue===0&&x.method==='adjacent_win_05').course5,1);assert.equal(a.innerRows.find(x=>x.venue===0&&x.method==='combined_or').course6,1);assert.equal(a.selectedRows.find(x=>x.venue===0&&x.method==='combined_or').selectedCourse,6);assert.equal(a.innerRows.find(x=>x.venue===0&&x.method==='combined_and').course4,1);assert.equal(a.coverage.commonEligible,1);assert.equal(a.variantRows.filter(x=>x.venue===0).length,7);assert.equal(a.variantRows.find(x=>x.venue===0&&x.method==='score').course6,1);
+ const a=run();assert.equal(a.coverage.innerEligible,1);assert.equal(a.innerRows.filter(x=>x.venue===0).length,19);assert.equal(a.innerRows.find(x=>x.venue===0&&x.method==='adjacent_win_05').course5,1);assert.equal(a.innerRows.find(x=>x.venue===0&&x.method==='combined_or').course6,1);assert.equal(a.selectedRows.find(x=>x.venue===0&&x.method==='combined_or').selectedCourse,6);assert.equal(a.innerRows.find(x=>x.venue===0&&x.method==='combined_and').course4,1);assert.equal(a.coverage.commonEligible,1);assert.equal(a.variantRows.filter(x=>x.venue===0).length,7);assert.equal(a.variantRows.find(x=>x.venue===0&&x.method==='score').course6,1);
+ // Independent fixtures for asymmetric selection: fifth remains when sixth fails.
+ const choice=(method)=>run().selectedRows.find(x=>x.venue===0&&x.method===method).selectedCourse;
+ assert.equal(choice('staged_45_only'),5);
+ assert.equal(choice('staged_56_win05'),5);
+ s.players[5].stats.nationwide.winRate=5.4;
+ assert.equal(choice('staged_56_win05'),6);
+ assert.equal(choice('staged_56_win07'),5);
+ assert.equal(choice('staged_56_win_st'),6);
+ assert.equal(choice('staged_56_destination'),6);
+ s.players[6].stats.nationwide.winRate=5.5;
+ assert.equal(choice('staged_56_destination'),5);
+ s.players[4].stats.nationwide.winRate=7;
+ assert.equal(choice('staged_45_only'),4);
+ assert.equal(choice('staged_56_destination'),4);
  s.players[5].stats.local.winRate=0;assert.equal(run().coverage.commonMissing,1);assert.equal(run().variantRows.length,0);
  console.log('AXIS_OUTER_SELECTION_FIXTURE passed');
 }
