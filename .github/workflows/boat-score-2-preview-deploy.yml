@@ -52,13 +52,13 @@ on:
         default: false
 
       research_only:
-        description: 'Read-only research: Nov 24 and 25; skip deployment'
+        description: 'Read-only research; BOTH last two ON = DEV token check'
         type: boolean
         required: false
         default: false
 
       course_data_only:
-        description: 'Official racer course-count import only; skip deployment and race research'
+        description: 'Course import; BOTH last two ON = DEV token check'
         type: boolean
         required: false
         default: false
@@ -72,7 +72,7 @@ concurrency:
 
 jobs:
   authenticated-preview-recovery:
-    if: ${{ inputs.authenticated_deploy_prepare_only && inputs.access_probe_only && !inputs.authenticated_deploy_enable && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (inputs.authenticated_deploy_prepare_only && inputs.access_probe_only && !inputs.authenticated_deploy_enable && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 5
@@ -122,7 +122,7 @@ jobs:
           NODE
 
   authenticated-deploy:
-    if: ${{ inputs.authenticated_deploy_enable && inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (inputs.authenticated_deploy_enable && inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 15
@@ -604,7 +604,7 @@ jobs:
         if: always()
         run: rm -f wrangler.toml "$RUNNER_TEMP/axis-auth-secrets.json" "$RUNNER_TEMP/axis-deploy.log" "$RUNNER_TEMP/axis-rollback-target.json"
   authenticated-deploy-preparation:
-    if: ${{ inputs.authenticated_deploy_prepare_only && !inputs.authenticated_deploy_enable && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (inputs.authenticated_deploy_prepare_only && !inputs.authenticated_deploy_enable && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 10
@@ -947,7 +947,7 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/axis-rollback-target.json"
   admin-search-test:
-    if: ${{ !inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (inputs.admin_search_test_only)) }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (!inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (inputs.admin_search_test_only))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1234,7 +1234,7 @@ jobs:
           NODE
 
   access-otp-enable:
-    if: ${{ !inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only))) }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (!inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)))) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 5
@@ -1309,7 +1309,7 @@ jobs:
           NODE
 
   access-idp-audit:
-    if: ${{ !inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (inputs.access_idp_audit_only)))) }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (!inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (inputs.access_idp_audit_only))))) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 5
@@ -1370,7 +1370,7 @@ jobs:
           NODE
 
   access-preflight:
-    if: ${{ !inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (inputs.access_preflight_only))))) }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (!inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (inputs.access_preflight_only)))))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -1430,7 +1430,7 @@ jobs:
           NODE
 
   access-probe:
-    if: ${{ !inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (inputs.access_probe_only)))))) }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (!inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (inputs.access_probe_only))))))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment: boat-score-2-preview
@@ -1534,7 +1534,7 @@ jobs:
           NODE
 
   yellow-three-day-audit:
-    if: ${{ !inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only))))))) }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (!inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)))))))) }}
     runs-on: ubuntu-latest
     env:
       CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
@@ -1863,7 +1863,7 @@ jobs:
           })));
           NODE
   deploy-preview:
-    if: ${{ false }} # freeze ordinary deployment during authentication recovery
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (false) }} # freeze ordinary deployment during authentication recovery
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     env:
@@ -3225,7 +3225,7 @@ jobs:
           exit 1
 
   research-two-days:
-    if: ${{ !inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only))))))) }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (!inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.research_only && !inputs.course_data_only)))))))) }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -3562,7 +3562,7 @@ jobs:
           git push origin HEAD:refs/heads/fix-boat-score-2-syntax-20261115
 
   import-course-data:
-    if: ${{ !inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.course_data_only))))))) }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (!inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (!inputs.access_idp_audit_only && (!inputs.access_preflight_only && (!inputs.access_probe_only && (!inputs.yellow_audit_only && inputs.course_data_only)))))))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -3607,7 +3607,7 @@ jobs:
           git commit -m 'Import official racer course counts [skip ci]'
           git push origin HEAD:refs/heads/fix-boat-score-2-syntax-20261115
   isolated-auth-diagnostic:
-    if: ${{ (inputs.authenticated_deploy_enable && !inputs.authenticated_deploy_prepare_only) && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && ((inputs.authenticated_deploy_enable && !inputs.authenticated_deploy_prepare_only) && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -3686,3 +3686,35 @@ jobs:
       - name: Remove temporary configuration
         if: ${{ always() }}
         run: rm -f wrangler.axis-diagnostic.json "$RUNNER_TEMP/axis-diagnostic-secrets.json" "$RUNNER_TEMP/axis-diagnostic-deploy.log"
+  axis6-dev-token-check:
+    if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && inputs.research_only && inputs.course_data_only && !inputs.authenticated_deploy_enable && !inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 3
+    steps:
+      - name: Read-only development API checks
+        env:
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {TOKEN,ACCOUNT,KV}=process.env;
+          assert.ok(TOKEN,'Development token missing');
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          const root='https://api.cloudflare.com/client/v4';
+          async function check(label,path) {
+            const r=await fetch(root+path,{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
+            const d=await r.json();
+            console.log(label+' HTTP '+r.status+' success='+String(d.success===true));
+            if(!r.ok||!d.success) process.exitCode=1;
+            return d;
+          }
+          const v=await check('TOKEN','/user/tokens/verify');
+          if(v.result?.status!=='active') process.exitCode=1;
+          if(process.exitCode) process.exit(process.exitCode);
+          await check('DEV_KV','/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV);
+          await check('DEV_WORKER','/accounts/'+ACCOUNT+'/workers/scripts/boat-score-2-preview/settings');
+          NODE
