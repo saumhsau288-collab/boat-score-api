@@ -2,7 +2,7 @@ name: AXIS 6 outer trifecta read-only research
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
-    paths: ['scripts/axis6-outer-trifecta.mjs', '.github/workflows/axis6-outer-trifecta.yml']
+    paths: ['scripts/axis6-outer-trifecta.mjs', 'scripts/axis6-inside-loss.mjs', 'scripts/axis6-archive-live-audit.mjs', '.github/workflows/axis6-outer-trifecta.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +18,8 @@ jobs:
           node-version: '24'
       - name: Test four variants
         run: node scripts/axis6-outer-trifecta.mjs --self-test
+      - name: Test inside loss cohort
+        run: node scripts/axis6-inside-loss.mjs --self-test
       - name: Read-only historical comparison
         env:
           TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
