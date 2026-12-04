@@ -2803,6 +2803,12 @@ function renderExperimental100PointPrediction(){
 var morningBlueGeneration=0;
 let morningBluePending=null;
 const yellowHistoricalCache=new Map();
+function loadSharedHistoricalSummary(d,force=false){
+ const old=yellowHistoricalCache.get(d);if(!force&&old&&Date.now()-old.time<300000)return old.promise;
+ const promise=fetch('/api/research/yellow-daily-summary?date='+d,{signal:AbortSignal.timeout(60000)}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);const v=await r.json();if(v.date!==d||v.status!=='ok'||!Array.isArray(v.modes))throw Error('summary');return v;}).catch(()=>{if(yellowHistoricalCache.get(d)?.promise===promise)yellowHistoricalCache.delete(d);return null;});
+ yellowHistoricalCache.set(d,{time:Date.now(),promise});return promise;
+ }
+
 async function yellowHistoricalPointDisplay(snapshot,mode,el,generation,key){
  try{
  const date=snapshot.date;
@@ -2810,12 +2816,7 @@ async function yellowHistoricalPointDisplay(snapshot,mode,el,generation,key){
  const day=new Date(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
  if(!Number.isFinite(day.getTime()))return;
  const dates=[1,2,3].map(n=>new Date(day.getTime()-n*86400000).toISOString().slice(0,10).replace(/-/g,''));
- const load=d=>{
- const old=yellowHistoricalCache.get(d);if(old&&Date.now()-old.time<300000)return old.promise;
- const promise=fetch('/api/research/yellow-daily-summary?date='+d,{signal:AbortSignal.timeout(60000)}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);const v=await r.json();if(v.date!==d||v.status!=='ok'||!Array.isArray(v.modes))throw Error('summary');return v;}).catch(()=>{if(yellowHistoricalCache.get(d)?.promise===promise)yellowHistoricalCache.delete(d);return null;});
- yellowHistoricalCache.set(d,{time:Date.now(),promise});return promise;
- };
- const summaries=await Promise.all(dates.map(load));
+ const summaries=await Promise.all(dates.map(d=>loadSharedHistoricalSummary(d)));
  if(generation!==morningBlueGeneration||key!==dateCode()+':'+venue.value+':'+race.value||!el.isConnected)return;
  const scores=snapshot.rows.map(x=>x.score).sort((a,b)=>b-a);
  if(scores.length!==6||!scores.every(Number.isFinite))return;
@@ -3749,7 +3750,6 @@ function updateGVenueRates(){
 venue.addEventListener('change',updateGVenueRates);
 updateGVenueRates();
 let gVenueLiveGeneration=0;
-const gVenueLiveCache=new Map();
 function renderGVenueLive(rows,selected){
  const keys=['matched','main6Hits','mainHits','upsetHits'],nation=Object.fromEntries(keys.map(k=>[k,0])),local={...nation};
  let days=0;
@@ -3773,16 +3773,14 @@ async function loadGVenueLive(force=false){
  if(!out)return;
  if(!Number.isInteger(selected)||selected<1||selected>24||!/^20[0-9]{6}$/.test(date)){out.textContent='開催場を選択してください';return;}
  out.textContent='実績確認中…';
- const dates=[1,2,3].map(n=>new Date(Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z')-n*86400000).toISOString().slice(0,10).replace(/-/g,''));
- const rows=await Promise.all(dates.map(d=>{
-  if(!force&&gVenueLiveCache.has(d))return gVenueLiveCache.get(d);
-  const p=fetch('/api/research/yellow-daily-summary?date='+d,{signal:AbortSignal.timeout(60000)}).then(async r=>{if(!r.ok)throw Error('summary');const v=await r.json();if(v.date!==d||v.status!=='ok')throw Error('identity');return v;}).catch(()=>null);
-  gVenueLiveCache.set(d,p);return p;
- }));
+ const base=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
+ if(!Number.isFinite(base)){out.textContent='開催日を確認してください';return;}
+ const dates=[1,2,3].map(n=>new Date(base-n*86400000).toISOString().slice(0,10).replace(/-/g,''));
+ const rows=await Promise.all(dates.map(d=>loadSharedHistoricalSummary(d,force)));
  if(generation===gVenueLiveGeneration&&date===dateCode()&&selected===Number(venue.value))renderGVenueLive(rows,selected);
 }
-venue.addEventListener('change',()=>{gVenueLiveGeneration++;const out=document.getElementById('gVenueLive');if(out)out.textContent='実績を取得してください';});
-day.addEventListener('change',()=>{gVenueLiveGeneration++;const out=document.getElementById('gVenueLive');if(out)out.textContent='実績を取得してください';});
+venue.addEventListener('change',()=>void loadGVenueLive());
+day.addEventListener('change',()=>void loadGVenueLive());
 document.getElementById('gVenueLiveRefresh')?.addEventListener('click',()=>void loadGVenueLive(true));
 
 
