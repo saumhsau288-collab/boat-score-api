@@ -75,7 +75,7 @@ for(const date of ['20261202','20261203','20261204']){
  }
  const scores=aggregateSaved(index);
  const cohort=savedMainCohort(index,morning);
- console.log('AXIS_MAIN_COHORT '+JSON.stringify({date,status:cohort.status,reason:cohort.reason??null,selected:cohort.selected??null,scope:cohort.scope??null,archiveStatus:cohort.archiveStatus??null}));
+ console.log('AXIS_MAIN_COHORT '+JSON.stringify({date,status:cohort.status,reason:cohort.reason??null,diagnostic:cohort.diagnostic??null,selected:cohort.selected??null,scope:cohort.scope??null,archiveStatus:cohort.archiveStatus??null}));
  if(cohort.status==='verified_saved_list'){
   const split=selected=>({...index,venues:Object.fromEntries(Object.entries(index.venues).map(([k,v])=>[k,{...v,races:Object.fromEntries(Object.entries(v.races).filter(([r,s])=>cohort.keys.has(s.venue+':'+s.race)===selected))}]))});
   const at=Date.now(),inRows=aggregateSaved(split(true),at),outRows=aggregateSaved(split(false),at);
