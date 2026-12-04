@@ -3690,7 +3690,7 @@ jobs:
     if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && inputs.research_only && inputs.course_data_only && !inputs.authenticated_deploy_enable && !inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
-    timeout-minutes: 6
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -3742,8 +3742,36 @@ jobs:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
         run: node scripts/axis6-archive-live-audit.mjs
+      - name: Detect deployed all-slot audit capability
+        id: all_slots
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const e=process.env;
+          const u='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/g-storage-audit?date=20261202&venue=1&scope=all_slots';
+          const r=await fetch(u,{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(30000)});
+          if(!r.ok)throw Error('Capability HTTP '+r.status);
+          const d=await r.json();
+          if(d.status!=='ok'||d.date!=='20261202'||d.venue!==1||!Array.isArray(d.records))throw Error('Unexpected audit response');
+          const ready=d.scope==='all_slots'&&d.records.length===12;
+          fs.appendFileSync(e.GITHUB_OUTPUT,'ready='+ready+'\n');
+          console.log('AXIS_ALL_SLOT_CAPABILITY '+ready);
+          NODE
       - name: Compare durable and KV saved G records (read only)
+        if: steps.all_slots.outputs.ready != 'true'
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: node scripts/axis6-durable-compare.mjs
+      - name: Audit all archived venues across three days (read only)
+        if: steps.all_slots.outputs.ready == 'true'
+        env:
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: node scripts/axis6-all-venue-audit.mjs
