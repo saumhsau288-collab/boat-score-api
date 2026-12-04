@@ -8,7 +8,19 @@ import {readArchiveIndex,linkSavedPredictions} from './axis6-archive-index.mjs';
 const {TOKEN,ACCOUNT,KV}=process.env;
 assert.ok(TOKEN);assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);
 const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
-const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});if(r.status===404){await r.body?.cancel();return null;}if(!r.ok){await r.body?.cancel();throw Error('Archive read HTTP '+r.status);}return r.text();}};
+const kv={async get(key){
+ for(let attempt=0;attempt<3;attempt++){
+  try{
+   const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
+   if(r.status===404){await r.body?.cancel();return null;}
+   if(!r.ok){await r.body?.cancel();const e=Error('Archive read HTTP '+r.status);e.retryable=r.status===429||r.status>=500;throw e;}
+   return await r.text();
+  }catch(e){
+   if(attempt===2||e.retryable===false)throw e;
+   await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+  }
+ }
+}};
 for(const date of ['20261202','20261203','20261204']){
  const cache=new Map();
  const cached={async get(key){if(!cache.has(key))cache.set(key,kv.get(key));return cache.get(key);}};
@@ -58,7 +70,7 @@ for(const date of ['20261202','20261203','20261204']){
   await Promise.all(eligible.slice(i,i+4).map(async s=>{
    if(s.savedPredictions)return;
    try{await linkSavedPredictions(cached,index,s.venue,s.race);}
-   catch{readFailures++;s.savedPredictions=null;}
+   catch(e){readFailures++;s.savedPredictions=null;console.log('AXIS_ARCHIVE_READ_FAILURE '+JSON.stringify({date,venue:s.venue,race:s.race,reason:/^Archive read HTTP [0-9]{3}$/.test(e.message)?e.message:e.name}));}
   }));
  }
  const scores=aggregateSaved(index);
