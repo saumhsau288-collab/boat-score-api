@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 // Descriptive comparison on identical archived races; never changes the actual exhibition formation.
 export function compareOuterSelection(index){
- const groups=new Map(),coverage={eligible:0,missing:0,excluded:0,unresolved:0,missingBefore:0,invalidBefore:0};
+ const groups=new Map(),variants=new Map(),coverage={eligible:0,missing:0,excluded:0,unresolved:0,missingBefore:0,invalidBefore:0,commonMissing:0,commonEligible:0};
  const six=(a)=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
  const num=(x,max)=>typeof x==='number'&&Number.isFinite(x)&&x>0&&x<=max?x:null;
  const day=t=>new Date(t+32400000).toISOString().slice(0,10).replace(/-/g,'');
@@ -12,11 +12,37 @@ export function compareOuterSelection(index){
   const rows=b.start?.rows,c=Date.parse(b.capturedAt),d=Date.parse(b.deadlineAt);
   if(b.date!==index.date||b.venue!==s.venue||b.race!==s.race||!(c<d)||d-c>900000||day(c)!==index.date||day(d)!==index.date||b.start?.verified!==true||!six(rows?.map(x=>x.boat))||!six(rows?.map(x=>x.course))){coverage.invalidBefore++;continue;}
   const sorted=rows.slice().sort((a,b)=>a.course-b.course);
-  const stats=sorted.map(x=>{const a=s.players?.[x.boat]?.stats;return {w:num(a?.nationwide?.winRate,10),t:num(a?.averageST,.5)};});
+  const stats=sorted.map(x=>{const a=s.players?.[x.boat]?.stats;return {w:num(a?.nationwide?.winRate,10),t:num(a?.averageST,.5),l:num(a?.local?.winRate,10),score:Number.isFinite(s.players?.[x.boat]?.score)?s.players[x.boat].score:null};});
   if(stats.slice(2).some(x=>x.w===null||x.t===null)){coverage.missing++;continue;}
   const weak=i=>stats[i].w-stats[i-1].w<=-.5+1e-9&&stats[i].t-stats[i-1].t>=.02-1e-9;
   const selected=weak(3)?weak(4)?5:4:3;
   coverage.eligible++;
+  // All seven variants use exactly the same complete cases, separate from the original cohort.
+  if(stats.slice(2).some(x=>x.l===null||x.score===null)){coverage.commonMissing++;}
+  else{
+   coverage.commonEligible++;
+   const delta=(i,key)=>stats[i][key]-stats[i-1][key];
+   const rules={
+    fixed4:()=>false,
+    national:i=>delta(i,'w')<=-.5+1e-9,
+    averageST:i=>delta(i,'t')>=.02-1e-9,
+    both:weak,
+    score:i=>delta(i,'score')<=-5,
+    local:i=>delta(i,'l')<=-.5+1e-9,
+    blended:i=>(delta(i,'w')+delta(i,'l'))/2<=-.5+1e-9
+   };
+   for(const [method,rule] of Object.entries(rules)){
+    const i=rule(3)?rule(4)?5:4:3,rank=o.indexOf(sorted[i].boat),baseRank=o.indexOf(sorted[3].boat);
+    for(const venue of [0,v.venue]){
+     const key=JSON.stringify([venue,method]);
+     if(!variants.has(key))variants.set(key,{venue,method,n:0,first:0,top2:0,top3:0,course4:0,course5:0,course6:0,top2Gain:0,top2Loss:0,top3Gain:0,top3Loss:0});
+     const g=variants.get(key);g.n++;g.first+=+(rank===0);g.top2+=+(rank<2);g.top3+=+(rank<3);g['course'+(i+1)]++;
+     g.top2Gain+=+(rank<2&&baseRank>=2);g.top2Loss+=+(rank>=2&&baseRank<2);
+     g.top3Gain+=+(rank<3&&baseRank>=3);g.top3Loss+=+(rank>=3&&baseRank<3);
+    }
+   }
+  }
+
   for(const venue of [0,v.venue])for(const [method,i] of [['fixed4',3],['shift456',selected]]){
    for(const scope of ['all','selected_'+(selected+1)]){
     const key=JSON.stringify([venue,method,scope]);
@@ -26,14 +52,16 @@ export function compareOuterSelection(index){
    }
   }
  }
- return {coverage,rows:[...groups.values()],scope:'retrospective_same_races_exhibition_courses_not_boat_numbers; weak=both_national_win_rate_0.5_lower_and_averageST_0.02_slower_than_immediate_inner'};
+ return {coverage,rows:[...groups.values()],variantRows:[...variants.values()],variantScope:'common_complete_cases; local_zero_excluded; retrospective_not_ticket_accuracy',scope:'retrospective_same_races_exhibition_courses_not_boat_numbers; weak=both_national_win_rate_0.5_lower_and_averageST_0.02_slower_than_immediate_inner'};
 }
 if(process.argv.includes('--self-test')){
  const date='20261204',id={date,venue:21,race:1};
- const s={...id,before:{...id,capturedAt:'2026-12-04T00:50:00Z',deadlineAt:'2026-12-04T01:00:00Z',start:{verified:true,rows:[1,2,3,4,5,6].map(boat=>({boat,course:boat}))}},result:{verified:true,finishOrder:[6,1,2,3,4,5]},players:Object.fromEntries([1,2,3,4,5,6].map(boat=>[boat,{stats:{nationwide:{winRate:boat===3?7:boat===4?6:boat===5?5:7},averageST:boat===3?.12:boat===4?.15:boat===5?.18:.13}}]))};
+ const s={...id,before:{...id,capturedAt:'2026-12-04T00:50:00Z',deadlineAt:'2026-12-04T01:00:00Z',start:{verified:true,rows:[1,2,3,4,5,6].map(boat=>({boat,course:boat}))}},result:{verified:true,finishOrder:[6,1,2,3,4,5]},players:Object.fromEntries([1,2,3,4,5,6].map(boat=>[boat,{score:boat===3?70:boat===4?60:boat===5?50:80,stats:{local:{winRate:boat===3?7:boat===4?6:boat===5?5:7},nationwide:{winRate:boat===3?7:boat===4?6:boat===5?5:7},averageST:boat===3?.12:boat===4?.15:boat===5?.18:.13}}]))};
  const run=()=>compareOuterSelection({date,venues:{21:{venue:21,races:{1:s}}}});
  let g=run().rows.find(x=>x.venue===0&&x.method==='shift456'&&x.scope==='all');assert.equal(g.course6,1);assert.equal(g.first,1);assert.equal(g.followerN,0);
  s.players[5].stats.nationwide.winRate=7;g=run().rows.find(x=>x.venue===0&&x.method==='shift456'&&x.scope==='all');assert.equal(g.course5,1);
  s.players[4].stats.averageST=.12;g=run().rows.find(x=>x.venue===0&&x.method==='shift456'&&x.scope==='all');assert.equal(g.course4,1);
+ const a=run();assert.equal(a.coverage.commonEligible,1);assert.equal(a.variantRows.filter(x=>x.venue===0).length,7);assert.equal(a.variantRows.find(x=>x.venue===0&&x.method==='score').course6,1);
+ s.players[5].stats.local.winRate=0;assert.equal(run().coverage.commonMissing,1);assert.equal(run().variantRows.length,0);
  console.log('AXIS_OUTER_SELECTION_FIXTURE passed');
 }
