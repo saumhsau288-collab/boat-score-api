@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import {venueProfiles,selfTest as venueProfileSelfTest} from './axis6-venue-profile.mjs';
+venueProfileSelfTest();
+console.log('AXIS_VENUE_PROFILE_FIXTURE passed');
 import {summarizeInsideLoss,compareConditionalBonus,selfTest as insideLossSelfTest} from './axis6-inside-loss.mjs';
 insideLossSelfTest();
 console.log('AXIS_INSIDE_LOSS_FIXTURE passed');
@@ -34,10 +37,12 @@ const kv={async get(key){
   }
  }
 }};
+const venueProfileIndices=[];
 for(const date of ['20261202','20261203','20261204']){
  const cache=new Map();
  const cached={async get(key){if(!cache.has(key))cache.set(key,kv.get(key));return cache.get(key);}};
  const index=await readArchiveIndex(cached,date);
+ venueProfileIndices.push(index);
  const morning=JSON.parse(await cached.get('morning:'+date)||'null');
  // Exercise all four search keys against the already loaded archive, without additional KV reads.
  const found=searchArchive([index],{date});
@@ -147,3 +152,6 @@ for(const date of ['20261202','20261203','20261204']){
  if(readFailures)process.exitCode=1;
  console.log('AXIS_ARCHIVE_LIVE '+JSON.stringify({date,venues,uniqueRacers:Object.keys(index.racers).length,warnings:index.warnings,empty:venues.length===0}));
 }
+
+const venueProfile=venueProfiles(venueProfileIndices);
+for(const row of venueProfile.rows)console.log('AXIS_VENUE_PROFILE '+JSON.stringify({...row,scope:venueProfile.scope}));
