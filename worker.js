@@ -5838,9 +5838,9 @@ export function axisOfficialSettlement(html){
    const cells=[...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x=>clean(x[1]));
    if(cells[0]==='3連単'||cells[0]==='三連単'){
     const combo=cells[1]?.match(/^([1-6])\s*[-−－–]\s*([1-6])\s*[-−－–]\s*([1-6])$/);
-    const amount=cells[2]?.match(/^([0-9,]+)\s*円$/);
+    const amount=cells[2]?.match(/^(?:¥\s*([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)|([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)\s*円)$/);
     if(combo&&new Set(combo.slice(1)).size===3&&amount){
-     const yen=Number(amount[1].replace(/,/g,''));if(Number.isSafeInteger(yen)&&yen>0)payouts.push({combination:combo.slice(1).join('-'),yen});
+     const yen=Number((amount[1]||amount[2]).replace(/,/g,''));if(Number.isSafeInteger(yen)&&yen>0)payouts.push({combination:combo.slice(1).join('-'),yen});
     }
    }
    if(['返還','返還艇','返還艇番'].includes(cells[0])&&cells.length===2){
