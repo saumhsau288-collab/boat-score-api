@@ -3738,5 +3738,8 @@ jobs:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
         run: node scripts/axis6-archive-live-audit.mjs
-      - name: Inspect missing venue official sources retrospectively
-        run: node scripts/axis6-missing-source-audit.mjs
+      - name: Compare durable and KV saved G records (read only)
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: node scripts/axis6-durable-compare.mjs
