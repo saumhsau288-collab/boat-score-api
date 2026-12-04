@@ -3708,6 +3708,10 @@ jobs:
         run: node scripts/test-axis6-all-slots.mjs
       - name: Test all-venue archive aggregation offline
         run: node scripts/axis6-all-venue-audit.mjs --self-test
+      - name: Test saved prediction scoring offline
+        run: node scripts/axis6-saved-score.mjs --self-test
+      - name: Test saved prediction aggregation offline
+        run: node scripts/axis6-saved-aggregate.mjs --self-test
       - name: Test hierarchical archive search offline
         run: node scripts/axis6-archive-search.mjs --self-test
       - name: Test unified archive index offline
