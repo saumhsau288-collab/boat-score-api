@@ -44,9 +44,18 @@ export function extractOfficialResultRacers(report){
    .map(m=>Number(m[1])):[];
   const startOrderValid=startBoats.length===6&&new Set(startBoats).size===6&&
    startBoats.every(b=>b>=1&&b<=6);
+  // Explicit official decision table only; do not infer a technique from finish order.
+  const techniques=new Set(['逃げ','差し','まくり','まくり差し','抜き','恵まれ']);
+  const techniqueCandidates=[];
+  for(const match of p.html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)){
+   const cells=[...match[1].matchAll(/<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map(x=>({kind:x[1].toLowerCase(),value:text(x[2])}));
+   for(let i=0;i<cells.length-1;i++)if(cells[i].kind==='th'&&cells[i].value==='決まり手'&&cells[i+1].kind==='td'&&techniques.has(cells[i+1].value))techniqueCandidates.push(cells[i+1].value);
+  }
+  const kimariteCandidate=valid&&techniqueCandidates.length===1?techniqueCandidates[0]:null;
   const entryCourses=valid&&startOrderValid?Object.fromEntries(startBoats.map((boat,index)=>[boat,index+1])):null;
   if(entryCourses)for(const racer of racers)racer.actualEntryCourse=entryCourses[racer.boat];
   return {...base,status:valid?'parsed_needs_independent_review':'racer_finish_mapping_incomplete',
+   kimariteCandidate,kimariteIndependentlyVerified:false,
    startOrderBoats:startOrderValid?startBoats:null,entryCoursesExtracted:!!entryCourses,
    racers:valid?racers:[],podium:valid?racers.filter(r=>Number.isInteger(r.finish)&&r.finish<=3).sort((a,b)=>a.finish-b.finish).map(r=>r.boat):null};
  });
