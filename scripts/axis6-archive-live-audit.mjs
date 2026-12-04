@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {searchArchive} from './axis6-archive-search.mjs';
 import {readArchiveIndex,linkSavedPredictions} from './axis6-archive-index.mjs';
 const {TOKEN,ACCOUNT,KV}=process.env;
 assert.ok(TOKEN);assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);
@@ -9,6 +10,31 @@ for(const date of ['20261202','20261203','20261204']){
  const cached={async get(key){if(!cache.has(key))cache.set(key,kv.get(key));return cache.get(key);}};
  const index=await readArchiveIndex(cached,date);
  const morning=JSON.parse(await cached.get('morning:'+date)||'null');
+ // Exercise all four search keys against the already loaded archive, without additional KV reads.
+ const found=searchArchive([index],{date});
+ const slots=Object.values(index.venues).flatMap(v=>Object.values(v.races));
+ assert.equal(found.rows.length,slots.length);
+ const racerIds=Object.keys(index.racers);
+ let racerMatches=0,finishMatches=0;
+ for(const racerId of racerIds){
+  const q=searchArchive([index],{date,racerId});
+  const expected=index.racers[racerId];
+  assert.equal(q.rows.length,expected.length);
+  for(const x of q.rows){
+   assert.equal(x.players.length,1);
+   const p=x.players[0];
+   assert.ok(expected.some(e=>e.venue===x.venue&&e.race===x.race&&e.boat===p.boat));
+   const exact=searchArchive([index],{date,venue:x.venue,race:x.race,racerId});
+   assert.equal(exact.rows.length,1);
+   const s=index.venues[x.venue].races[x.race];
+   if(s.result){assert.equal(p.finish,s.result.finishOrder.indexOf(p.boat)+1);assert.ok(p.finish>=1&&p.finish<=6);finishMatches++;}
+   else assert.equal(p.finish,null);
+   racerMatches++;
+  }
+ }
+ const missingPlayers=found.playerCoverageMissing;
+ console.log('AXIS_ARCHIVE_SEARCH_LIVE '+JSON.stringify({date,slots:found.rows.length,uniqueRacers:racerIds.length,racerMatches,finishMatches,playerCoverageMissing:missingPlayers,scope:found.scope}));
+
  const health=JSON.parse(await cached.get('scheduler-health:v1:morning:'+date)||'null');
  const safeReason=x=>typeof x==='string'&&/^(official_http_[1-5][0-9]{2}|official_timeout|official_fetch_failed|official_six_boat_stats_unverified|invalid_boat_identity|invalid_or_missing_morning_metrics|invalid_predeadline_record|deadline_order_conflict|invalid_morning_evidence|official_unexpected_content_type|official_response_too_large|deadline_unverified|deadline_passed)$/.test(x)?x:typeof x==='string'&&x.startsWith('race_fetch_or_build_failed:')?'race_fetch_or_build_failed':x?'other_recorded_failure':null;
  const missing=Object.values(index.venues).flatMap(v=>Object.values(v.races).filter(r=>!r.morning).map(r=>({venue:r.venue,race:r.race,scheduledInMorning:morning?.venues?.includes(r.venue)??false,attempts:morning?.attempts?.[r.venue]??0,reason:safeReason(morning?.collectionFailures?.[r.venue+':'+r.race]?.reason),venueFailure:safeReason(morning?.collectionFailures?.['venue:'+r.venue]?.reason)})));
