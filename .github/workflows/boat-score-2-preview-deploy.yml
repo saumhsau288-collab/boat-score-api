@@ -1487,6 +1487,19 @@ jobs:
                     }catch(e){console.log('AXIS_VERSION_DIAG '+JSON.stringify({id,errorType:e.name}));}
                   }
                 }catch(e){console.log('AXIS_DEPLOYMENT_HISTORY '+JSON.stringify({errorType:e.name}));}
+                try{
+                  const root='https://api.cloudflare.com/client/v4/accounts/'+account+'/logs/audit';
+                  const url=new URL(root);
+                  url.searchParams.set('since','2026-12-03T21:48:00Z');
+                  url.searchParams.set('before','2026-12-03T22:48:00Z');
+                  url.searchParams.set('limit','100');
+                  const response=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(20000)});
+                  const data=await response.json();
+                  const rows=Array.isArray(data.result)?data.result:[];
+                  const safe=x=>typeof x==='string'&&/^[a-zA-Z0-9_. :/-]{1,100}$/.test(x)?x:null;
+                  const matching=rows.filter(x=>JSON.stringify(x.resource||{}).includes('boat-score-2-preview')||JSON.stringify(x.metadata||{}).includes('boat-score-2-preview'));
+                  console.log('AXIS_CHANGE_AUDIT '+JSON.stringify({http:response.status,success:data.success===true,returned:rows.length,matching:matching.length,paginationPresent:!!data.result_info?.cursor,events:matching.map(x=>({when:safe(x.when??x.timestamp),action:safe(x.action?.type),actorType:safe(x.actor?.type),interface:safe(x.interface),resourceType:safe(x.resource?.type),success:x.action?.result===true}))}));
+                }catch(e){console.log('AXIS_CHANGE_AUDIT '+JSON.stringify({errorType:e.name}));}
               }else console.log('AXIS_BINDING_DIAG credentials unavailable');
             }
             const anonymous=await probe({});
