@@ -43,7 +43,7 @@ jobs:
           const page=await call('/',member);assert.equal(page.status,200);assert.match(await page.text(),/20歳以上/);
           assert.equal(saved.entries[0].expiresAt,null);
           const consent=(body,from=origin)=>call('/api/access/consent',member,{method:'POST',headers:{Origin:from,'Content-Type':'application/x-www-form-urlencoded'},body});
-          const form='age=yes&terms=yes&privacy=yes&version=2026-12-05-draft-2';
+          const form='age=yes&terms=yes&privacy=yes&version=2026-12-05-draft-3';
           assert.equal((await consent(form,'https://other.invalid')).status,403);
           assert.equal((await consent('terms=yes')).status,400);
           assert.equal((await consent(form)).status,303);
@@ -62,7 +62,9 @@ jobs:
           }
           saved.entries[0].expiresAt=Date.now()-1;
           assert.equal((await call('/api/version',member)).status,403);
-          const expiry=await call('/',member);assert.equal(expiry.status,403);assert.match(await expiry.text(),/10,000円/);
+          const expiry=await call('/',member);assert.equal(expiry.status,403);const expiryText=await expiry.text();assert.match(expiryText,/ThreadsのDM/);assert.doesNotMatch(expiryText,/1,000円|5,000円|10,000円/);
+          const adminPage=await call('/admin/access',owner);assert.equal(adminPage.status,200);const adminText=await adminPage.text();assert.match(adminText,/利用許可を確定/);assert.match(adminText,/1ヶ月間（30日間）/);assert.doesNotMatch(adminText,/1,000円|5,000円|10,000円/);
+          assert.ok(saved.audit.filter(x=>['day','week','month'].includes(x.action)).every(x=>!Object.hasOwn(x,'amount')));
           assert.equal((await change('block')).status,200);
           assert.equal((await call('/api/version',member)).status,403);
           console.log('AXIS_ACCESS_PLANS_OFFLINE passed');
