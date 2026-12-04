@@ -84,6 +84,26 @@ async function auditGOneMidpoint(){
    rows.push({date,venue:x.venue,race:x.race,s,actual:y.finishOrder.slice(0,3),delta:(scores.get(first)+scores.get(second))/2-scores.get(1)});seen.add(id);n++;
   }coverage.push({date,matched:n});
  }
+
+ // Independent replay of the deployed revised G: retain the original top ten
+ // main exclusions and upset ordering, expand only the upset cap from 4 to 10.
+ const expandedG=original.replace(').slice(0,4);',').slice(0,10);');
+ if(expandedG===original)throw Error('G upset cap anchor missing');
+ const rankExpanded=runInNewContext(validSource+expandedG+'\nrankFrozenResearchG');
+ const version='fixed_20261204_boat1_15_adj5_v2';
+ const bucket=()=>({n:0,main6:0,main10:0,upset6:0,upset10:0});
+ const total=bucket(),venues={},days={};
+ for(const x of rows){
+  const p=rankExpanded(x.s,version),q=rank(x.s,version),key=t=>t.join('-');
+  if(p?.main?.length!==10||p?.upset?.length!==10||new Set([...p.main,...p.upset].map(key)).size!==20||JSON.stringify(p.main)!==JSON.stringify(q.main)||JSON.stringify(p.upset.slice(0,4))!==JSON.stringify(q.upset))throw Error('G extended replay invariant');
+  const actual=key(x.actual),m=p.main.map(key).indexOf(actual),u=p.upset.map(key).indexOf(actual);
+  for(const b of [total,venues[x.venue]??=bucket(),days[x.date]??=bucket()]){
+   b.n++;b.main6+=+(m>=0&&m<6);b.main10+=+(m>=0);b.upset6+=+(u>=0&&u<6);b.upset10+=+(u>=0);
+  }
+ }
+ for(const b of [total,...Object.values(venues),...Object.values(days)])if(b.main6>b.main10||b.upset6>b.upset10||b.main10+b.upset10>b.n)throw Error('G extended replay counts');
+ if(Object.values(venues).reduce((n,b)=>n+b.n,0)!==total.n)throw Error('G extended venue reconciliation');
+ console.log('G_MAIN_UPSET_6_10_AUDIT '+JSON.stringify({version,coverage,total,venues,days,note:'Retrospective morning scores; same races for all four methods; upset excludes original main ten and top-ranked first boat; no verified course or recent data; no live writes. Previously examined dates, not independent validation.'}));
  const tr=rows.filter(x=>trainDates.includes(x.date)),te=rows.filter(x=>testDates.includes(x.date));
  const bonusRank=runInNewContext(extract('function rankServerYellowTrifectaCandidates(','\nfunction rankTrifectaCandidates(')+'\nrankServerYellowTrifectaCandidates');
  console.log('ONE_BONUS_8_VS_18 '+JSON.stringify({coverage,all:auditFirstPlaceBonus(rows,bonusRank),historical:auditFirstPlaceBonus(tr,bonusRank),recent:auditFirstPlaceBonus(te,bonusRank),note:'Morning archived score replay; exact same ten main tickets count, no upset tickets, no direct G formula change, no live writes. No verified predeadline course or recent data in this cohort.'}));
