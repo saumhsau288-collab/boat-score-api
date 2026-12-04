@@ -58,6 +58,16 @@ jobs:
           const newBrowser=await call('/',member);assert.equal(newBrowser.status,303);cookie=newBrowser.headers.get('Set-Cookie').split(';')[0];
           assert.equal((await (await call('/api/access/session',member)).json()).expiresAt,originalDeadline);
           console.log('AXIS_MEMBER_ROUTE_AND_BROWSER_TEST passed');
+          env.AXIS_MEMBER_PILOT='1';
+          const pilot=await call('/',member);assert.equal(pilot.status,200);const pilotHtml=await pilot.text();
+          assert.match(pilotHtml,/id="day"/);assert.match(pilotHtml,/保存予想の反映・振り返り/);assert.match(pilotHtml,/開催場別の成績を継続分析/);
+          assert.doesNotMatch(pilotHtml,/rankFrozenResearchG|rankResearchGPlus|makulabo|researchPanel/);
+          assert.equal((await call('/api/predict/selected-race',member)).status,403);
+          assert.equal((await call('/api/member/saved?date=20260230&venue=1&race=1',member)).status,400);
+          const gated=await call('/api/member/saved?venue=1&race=1',member);assert.equal(gated.status,200);assert.deepEqual(await gated.json(),{ready:false,reason:'source_review_pending'});
+          const ownerPage=await call('/',owner);assert.equal(ownerPage.status,200);assert.match(await ownerPage.text(),/researchPanel/);
+          delete env.AXIS_MEMBER_PILOT;
+          console.log('AXIS_MEMBER_PILOT_ISOLATION passed');
           saved.entries[0].expiresAt=Date.now()-1;
           assert.equal((await call('/api/version',member)).status,403);
           assert.equal((await change('trial_terms')).status,409);
