@@ -3690,7 +3690,7 @@ jobs:
     if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && inputs.research_only && inputs.course_data_only && !inputs.authenticated_deploy_enable && !inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
-    timeout-minutes: 3
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
         with:
@@ -3736,3 +3736,5 @@ jobs:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
         run: node scripts/axis6-archive-live-audit.mjs
+      - name: Inspect missing venue official sources retrospectively
+        run: node scripts/axis6-missing-source-audit.mjs
