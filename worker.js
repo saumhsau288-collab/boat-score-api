@@ -1924,7 +1924,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261203-read-v14');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261205-read-v15');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -1944,7 +1944,8 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   const gCoverage={morningAvailable:false,open:gCoverageBucket(),closed:gCoverageBucket(),venues:{},manualSD:{pairs:0,complete:0,partial:0,unentered:0},note:'Exact morning race ID and capturedAt join against KV pair index; KV mirror may lag durable storage. No write or backfill.'};
   try{
     const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
-    const resultRecords=resultArchive?.records||{};
+    const excludedResult=id=>resultArchive?.date===date&&(!!resultArchive.exclusions?.[id]||resultArchive.records?.[id]?.refundStatus==='yes');
+    const resultRecords=Object.fromEntries(Object.entries(resultArchive?.date===date?resultArchive.records||{}:{}).filter(([id])=>!excludedResult(id)));
     const gMorning=date>='20261202'?JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null'):null;
     const gRows=new Map((gMorning?.records||[]).filter(x=>validSavedMorningRecord(x,date)).map(x=>[x.venue+':'+x.race,x]));
     const officialResults={archivePresent:resultArchive!==null,records:Object.keys(resultRecords).length,verified:Object.values(resultRecords).filter(r=>r?.verified===true&&r.date===date&&Array.isArray(r.finishOrder)&&r.finishOrder.length>=3&&new Set(r.finishOrder.slice(0,3)).size===3&&r.finishOrder.slice(0,3).every(n=>Number.isInteger(n)&&n>=1&&n<=6)).length};
@@ -2085,7 +2086,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       const result=resultRecords[id],order=result?.finishOrder;
       const matched=valid&&phase==='closed'&&result?.verified===true&&result.date===date&&result.venue===row.venue&&result.race===row.race&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
       const exclusion=resultArchive?.date===date?resultArchive.exclusions?.[id]:null;
-      const excluded=valid&&phase==='closed'&&!matched&&!result&&exclusion?.date===date&&exclusion.venue===row.venue&&exclusion.race===row.race&&Array.isArray(exclusion.boats)&&exclusion.boats.length>0&&exclusion.boats.length<=5&&new Set(exclusion.boats.map(x=>x?.boat)).size===exclusion.boats.length&&exclusion.boats.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&/^(?:転|落|F|L|欠|失|妨|不|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/.test(x.status));
+      const excluded=valid&&phase==='closed'&&!matched&&(excludedResult(id)||(!result&&exclusion?.date===date&&exclusion.venue===row.venue&&exclusion.race===row.race&&Array.isArray(exclusion.boats)&&exclusion.boats.length>0&&exclusion.boats.length<=5&&new Set(exclusion.boats.map(x=>x?.boat)).size===exclusion.boats.length&&exclusion.boats.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&/^(?:転|落|F|L|欠|失|妨|不|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/.test(x.status))));
       if(matched)addFrozenGMissAudit(independent.missAudit,record.prediction,order,row.venue,row.race);
       for(const q of [independent[phase],iv[phase]]){
        q.eligible++;q[valid?'saved':raw===null?'absent':'invalid']++;
@@ -2100,7 +2101,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     researchG.plusAudit=gPlusAudit;
     researchG.recentOnlyAudit=recentOnlyAudit;
     researchG.coverage=gCoverage;
-    const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,overlapComparison,venuePerformance,provisional:true,exclusionPolicy:'verified six-boat finish only; archived recognized nonfinish exclusions reported separately; individual refund flags unavailable'};
+    const summary={status:'ok',date,modes,unknownKeys,officialResults,researchG,overlapComparison,venuePerformance,provisional:true,exclusionPolicy:'verified six-boat finish only; archived refund and nonfinish exclusions omitted; legacy refund status may be unknown'};
     if(summaryCache){try{await summaryCache.put(summaryCacheKey,new Response(JSON.stringify(summary),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=900'}}));}catch(error){console.warn('yellow_summary_cache_write_failed',String(error));}}
     return reply(request,summary);
   }catch(error){console.error('yellow_daily_summary_failed',date,error?.name||'Error',String(error?.message||error));return reply(request,{error:'Storage read failed'},503);}
