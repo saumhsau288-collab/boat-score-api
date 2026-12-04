@@ -1,0 +1,53 @@
+name: AXIS 6 historical archive format probe
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-historical-archive-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install archive reader
+        run: sudo apt-get update -qq && sudo apt-get install -y lhasa
+      - name: Download three completed days of public official archives
+        run: python3 scripts/fetch_official_archives.py --start 2026-12-02 --end 2026-12-04 --out research-archive
+      - name: Check result archive formats
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(research-archive/K/*.lzh)
+          test "${#files[@]}" -gt 0
+          mkdir -p research-archive/decoded
+          for f in "${files[@]}"; do
+            name=$(basename "$f" .lzh)
+            mkdir -p "research-archive/decoded/$name"
+            (cd "research-archive/decoded/$name" && lha x "../../K/$name.lzh")
+          done
+          python3 - <<'PY'
+          import pathlib,json,re
+          for p in sorted(pathlib.Path('research-archive/decoded').rglob('*')):
+              if not p.is_file(): continue
+              raw=p.read_bytes()
+              try: text=raw.decode('cp932')
+              except UnicodeDecodeError:
+                  print('AXIS_ARCHIVE_FORMAT',json.dumps({'file':p.name,'decode':'failed'}));continue
+              lines=text.splitlines()
+              # Report format evidence only; not verified race counts.
+              print('AXIS_ARCHIVE_FORMAT',json.dumps({'file':p.name,'bytes':len(raw),'lines':len(lines),'technique_labels':{x:text.count(x) for x in ['逃げ','差し','まくり','まくり差し','抜き','恵まれ']},'header_lines':[x for x in lines if '進入' in x or '決まり手' in x][:12]},ensure_ascii=False))
+              for i,line in enumerate(lines):
+                  if '決まり手' in line or ('進入' in line and '着' in line):
+                      print('AXIS_ARCHIVE_SAMPLE',json.dumps(lines[max(0,i-2):i+9],ensure_ascii=False));break
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis6-historical-format-probe
+          path: research-archive/
+          retention-days: 7
+          if-no-files-found: warn
