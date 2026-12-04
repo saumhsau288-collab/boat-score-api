@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {compareRecentAblation} from './axis6-recent-ablation.mjs';
 import {venueProfiles,selfTest as venueProfileSelfTest} from './axis6-venue-profile.mjs';
 venueProfileSelfTest();
 console.log('AXIS_VENUE_PROFILE_FIXTURE passed');
@@ -131,6 +132,8 @@ for(const date of ['20261202','20261203','20261204']){
  const manual=summarizeManualFormation(index);
  console.log('AXIS_MANUAL_SD_COVERAGE '+JSON.stringify({date,...manual.coverage,scope:manual.scope}));
  for(const row of manual.rows)console.log('AXIS_MANUAL_KADO_STATS '+JSON.stringify({date,...row}));
+ const ablation=await compareRecentAblation(index,cached);
+ console.log('AXIS_RECENT_ABLATION '+JSON.stringify({date,...ablation}));
  const conditional=compareConditionalBonus(index);
  console.log('AXIS_CONDITIONAL_BONUS_COVERAGE '+JSON.stringify({date,...conditional.coverage,scope:conditional.scope}));
  for(const row of conditional.rows)console.log('AXIS_CONDITIONAL_BONUS '+JSON.stringify({date,...row}));
