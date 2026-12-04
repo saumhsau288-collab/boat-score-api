@@ -115,6 +115,7 @@ for(const date of ['20261202','20261203','20261204']){
  for(const row of exhibition.rows)console.log('AXIS_EXHIBITION_STATS '+JSON.stringify({date,...row}));
  for(const row of exhibition.styleRows)console.log('AXIS_SD_COVERAGE '+JSON.stringify({date,...row}));
  for(const row of exhibition.kadoRows)console.log('AXIS_KADO_STATS '+JSON.stringify({date,...row}));
+ for(const row of exhibition.abilityRows)console.log('AXIS_KADO_ABILITY '+JSON.stringify({date,...row}));
  const manual=summarizeManualFormation(index);
  console.log('AXIS_MANUAL_SD_COVERAGE '+JSON.stringify({date,...manual.coverage,scope:manual.scope}));
  for(const row of manual.rows)console.log('AXIS_MANUAL_KADO_STATS '+JSON.stringify({date,...row}));
