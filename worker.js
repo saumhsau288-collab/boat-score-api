@@ -364,6 +364,8 @@ async function runScheduledMorning(env,scheduledTime) {
     }
     return bad;
   };
+  // Preserve a diagnostic for every quarantined morning record, even if the earlier scan appeared valid.
+  state.collectionFailures=state.collectionFailures||{};
   const initialConflicts=conflictingDeadlines(state.records);
   const verified=new Map();
   state.invalidMorningRecords=Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords:[];
@@ -371,7 +373,13 @@ async function runScheduledMorning(env,scheduledTime) {
   for(const row of state.records){
     const id=row?.date+':'+row?.venue+':'+row?.race;
     if(validSavedMorningRecord(row,date)&&!initialConflicts.has(row.venue+':'+row.race)){if(!verified.has(id))verified.set(id,row);}
-    else if(!invalidKeys.has(id)){state.invalidMorningRecords.push(row);invalidKeys.add(id);}
+    else {
+      if(!invalidKeys.has(id)){state.invalidMorningRecords.push(row);invalidKeys.add(id);}
+      if(row?.date===date&&Number.isInteger(row.venue)&&Number.isInteger(row.race)){
+        const k=row.venue+':'+row.race;
+        state.collectionFailures[k]??={reason:initialConflicts.has(k)?'deadline_order_conflict':'invalid_morning_evidence',attempt:state.attempts[row.venue]||0,at:new Date().toISOString()};
+      }
+    }
   }
   state.records=[...verified.values()];
   state.completedVenues=venues.filter(v=>state.records.filter(x=>x.venue===v).length===12);
@@ -380,6 +388,12 @@ async function runScheduledMorning(env,scheduledTime) {
     // A subsequent cron invocation must not leave a stale 'running' snapshot.
     const exhausted=venues.filter(v=>!state.completedVenues.includes(v)&&(state.attempts[v]||0)>=3);
     state.exhaustedVenues=exhausted;
+    for(const v of exhausted)for(let race=1;race<=12;race++){
+      if(!state.records.some(x=>x.venue===v&&x.race===race)){
+        const k=v+':'+race;
+        state.collectionFailures[k]??={reason:'retry_exhausted_without_detail',attempt:state.attempts[v]||0,at:new Date().toISOString()};
+      }
+    }
     state.status=state.completedVenues.length>=venues.length?'completed':'incomplete';
     state.updatedAt=new Date().toISOString();
     state.categories=buildVerifiedMorningCategories(state.records,date);
