@@ -3702,6 +3702,8 @@ jobs:
           node --check /tmp/axis6-worker-check.mjs
       - name: Test actual morning diagnostics offline
         run: node scripts/test-axis6-morning-diagnostics.mjs
+      - name: Test morning recovery offline
+        run: node scripts/test-axis6-morning-recovery.mjs
       - name: Test unified archive index offline
         run: node scripts/axis6-archive-index.mjs --self-test
       - name: Read-only development API checks
