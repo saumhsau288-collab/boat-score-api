@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {aggregateSaved} from './axis6-saved-aggregate.mjs';
+import {summarizeRacers} from './axis6-racer-stats.mjs';
 import {searchArchive} from './axis6-archive-search.mjs';
 import {readArchiveIndex,linkSavedPredictions} from './axis6-archive-index.mjs';
 const {TOKEN,ACCOUNT,KV}=process.env;
@@ -47,5 +49,22 @@ for(const date of ['20261202','20261203','20261204']){
   const link=await linkSavedPredictions(cached,index,r.venue,r.race);
   console.log('AXIS_LINK_AUDIT '+JSON.stringify({date,venue:r.venue,race:r.race,morning:!!r.morning,result:!!r.result,players:Object.keys(r.players).length,yellowStatus:link.yellowStatus,yellowSource:link.yellowSource,gStatus:link.gStatus,storage:link.storage,validation:link.validation}));
  }
+ // Read only completed eligible slots; reuse cached daily records and sampled links.
+ const eligible=all.filter(s=>s.result&&!s.exclusion);
+ let readFailures=0;
+ for(let i=0;i<eligible.length;i+=4){
+  await Promise.all(eligible.slice(i,i+4).map(async s=>{
+   if(s.savedPredictions)return;
+   try{await linkSavedPredictions(cached,index,s.venue,s.race);}
+   catch{readFailures++;s.savedPredictions=null;}
+  }));
+ }
+ const scores=aggregateSaved(index);
+ for(const g of scores)console.log('AXIS_SAVED_OUTCOME '+JSON.stringify(g));
+ console.log('AXIS_SAVED_COVERAGE '+JSON.stringify({date,eligibleResultSlots:eligible.length,readFailures,storage:'kv_mirror_only'}));
+ const stats=summarizeRacers(index);
+ for(const row of stats.rows.filter(x=>x.type==='venue_boat'))console.log('AXIS_VENUE_BOAT_STATS '+JSON.stringify({date,...row}));
+ console.log('AXIS_RACER_STATS_COVERAGE '+JSON.stringify({date,uniqueRacers:stats.rows.filter(x=>x.type==='racer').length,missingPlayers:stats.missingPlayers,missingResult:stats.missingResult,excluded:stats.excluded}));
+ if(readFailures)process.exitCode=1;
  console.log('AXIS_ARCHIVE_LIVE '+JSON.stringify({date,venues,uniqueRacers:Object.keys(index.racers).length,warnings:index.warnings,empty:venues.length===0}));
 }
