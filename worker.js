@@ -661,10 +661,10 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
   try{const response=await fetch(source,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(12000)});
    if(!response.ok)return {id,reason:'http_'+response.status};
    const html=await response.text();if(html.length>1000000)return {id,reason:'response_too_large'};
-   const result=parseOfficialFinishOrder(html);
-   if(result.reason==='official_nonfinish_excluded'&&result.excludedBoats?.length)return {id,reason:result.reason,exclusion:{date,venue,race,boats:result.excludedBoats,source,capturedAt:new Date().toISOString()}};
+   const result=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html);
+   if(result.reason==='official_nonfinish_excluded'&&result.excludedBoats?.length||settlement.refundStatus==='yes')return {id,reason:'official_excluded',exclusion:{date,venue,race,boats:result.excludedBoats||[],finishOrder:result.verified?result.finishOrder:null,...settlement,source,capturedAt:new Date().toISOString()}};
    if(result.verified!==true)return {id,reason:result.reason||'unverified'};
-   return {id,record:{date,venue,race,finishOrder:result.finishOrder,verified:true,source,capturedAt:new Date().toISOString()}};
+   return {id,record:{date,venue,race,finishOrder:result.finishOrder,verified:true,...settlement,source,capturedAt:new Date().toISOString()}};
   }catch{return {id,reason:'fetch_failed'};}
  });
  if(!state.failures)state.failures={};
@@ -1314,7 +1314,7 @@ const venue=document.getElementById('venue'),race=document.getElementById('race'
 const names='桐生 戸田 江戸川 平和島 多摩川 浜名湖 蒲郡 常滑 津 三国 びわこ 住之江 尼崎 鳴門 丸亀 児島 宮島 徳山 下関 若松 芦屋 福岡 唐津 大村'.split(' ');
 names.forEach((n,i)=>venue.add(new Option(n,i+1)));for(let i=1;i<=12;i++)race.add(new Option(i+'R',i));
 async function session(){try{const r=await fetch('/api/access/session',{cache:'no-store'});if(!r.ok){out.textContent='';load.disabled=true;location.replace('/');return false;}const d=await r.json();expiry.textContent=d.expiresAt?'利用期限 '+new Date(d.expiresAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'利用中';return true;}catch{out.textContent='';load.disabled=true;status.textContent='認証を確認できません。再読み込みしてください。';return false;}}
-load.onclick=async()=>{const g=++generation;out.textContent='';load.disabled=true;status.textContent='確認中';try{if(!await session())return;const r=await fetch('/api/member/saved?'+new URLSearchParams({date:day.value.replaceAll('-',''),venue:venue.value,race:race.value}),{cache:'no-store'});if(!r.ok)throw Error('unavailable');const d=await r.json();if(g!==generation)return;status.textContent=d.ready?'保存済み情報':'現在利用できる保存情報がありません';if(d.ready)out.textContent='開催日 '+d.date+' / 締切 '+new Date(d.deadlineAt).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'})+'\\n本命 '+d.main.map(x=>x.join('-')).join('、')+'\\n別候補 '+d.upset.map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'公式着順：'+(d.actual||'未確認')+String.fromCharCode(10)+'結果：'+({hit:'🎯 的中',miss:'不的中',excluded:'集計対象外',pending:'照合前'}[d.outcome]||'照合前')+String.fromCharCode(10)+'公式三連単払戻金：未取得';}catch{status.textContent='情報を取得できません。';}finally{load.disabled=false;}};
+load.onclick=async()=>{const g=++generation;out.textContent='';load.disabled=true;status.textContent='確認中';try{if(!await session())return;const r=await fetch('/api/member/saved?'+new URLSearchParams({date:day.value.replaceAll('-',''),venue:venue.value,race:race.value}),{cache:'no-store'});if(!r.ok)throw Error('unavailable');const d=await r.json();if(g!==generation)return;status.textContent=d.ready?'保存済み情報':'現在利用できる保存情報がありません';if(d.ready)out.textContent='開催日 '+d.date+' / 締切 '+new Date(d.deadlineAt).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'})+'\\n本命 '+d.main.map(x=>x.join('-')).join('、')+'\\n別候補 '+d.upset.map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'公式着順：'+(d.actual||'未確認')+String.fromCharCode(10)+'結果：'+({hit:'🎯 的中',miss:'不的中',excluded:'集計対象外',pending:'照合前'}[d.outcome]||'照合前')+String.fromCharCode(10)+'公式三連単払戻金：'+(d.payout===null?'未取得':d.payout.toLocaleString('ja-JP')+'円')+(d.exclusionReason?String.fromCharCode(10)+'除外理由：'+d.exclusionReason:'');}catch{status.textContent='情報を取得できません。';}finally{load.disabled=false;}};
 day.onchange=venue.onchange=race.onchange=()=>{generation++;out.textContent='';status.textContent='';};session();setInterval(session,30000);
 </script></html>`;
  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
@@ -1336,7 +1336,10 @@ async function axisMemberSaved(request,env){
   const valid=closed&&!excluded&&r?.verified===true&&r.date===date&&r.venue===venue&&r.race===race&&Array.isArray(r.finishOrder)&&r.finishOrder.length===6&&new Set(r.finishOrder).size===6&&r.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
   const actual=valid?r.finishOrder.slice(0,3).join('-'):null;
   const outcome=excluded?'excluded':actual?[...f.prediction.main,...f.prediction.upset].some(x=>x.join('-')===actual)?'hit':'miss':'pending';
-  return reply(request,{ready:true,date,venue,race,deadlineAt:f.deadlineAt,main:f.prediction.main,upset:f.prediction.upset,actual,outcome,payout:null});
+  const settlement=closed?(excluded?archive.exclusions[id]:r):null;
+  const officialPayout=settlement?.payouts?.length===1?settlement.payouts[0]:null;
+  const payout=officialPayout&&Number.isSafeInteger(officialPayout.yen)&&officialPayout.yen>0&&(!actual||officialPayout.combination===actual)?officialPayout.yen:null;
+  return reply(request,{ready:true,date,venue,race,deadlineAt:f.deadlineAt,main:f.prediction.main,upset:f.prediction.upset,actual,outcome,payout,exclusionReason:excluded?(settlement.refundStatus==='yes'?'返還':(settlement.boats||[]).map(x=>x.status).join('、')||'集計対象外'):null,refundStatus:settlement?.refundStatus||'unknown'});
  }catch{return reply(request,{ready:false},503);}
 }
 const axisAccessKeys = new Map();
@@ -6333,6 +6336,31 @@ function rankTrifectaCandidates(rankedScores, bonus=18) {
   const top=[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b)[0];
   const upset=ordered.filter(x=>(bonus===0?x.boats[0]>=4:x.boats[0]!==top)&&!used.has(x.boats.join('-'))).slice(0,6).map(x=>x.boats);
   return {ready:main.length===6&&upset.length===6,main,upset,reason:null,method:bonus===0?'two_factor_heuristic_unvalidated':'boat_one_first_bonus18_v1',firstPlaceBonus:bonus,predictionVersion:bonus===0?'legacy_v1':'boat_one_first_bonus18_v1',firstPlaceOrder:[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b)};
+}
+
+// Strict result-table extraction. Unknown layouts remain unverified.
+export function axisOfficialSettlement(html){
+ const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').replace(/\s+/g,' ').trim().normalize('NFKC');
+ const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(x=>x[0]);
+ const payouts=[];let refundStatus='unknown';
+ for(const table of tables){
+  for(const row of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+   const cells=[...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x=>clean(x[1]));
+   if(cells[0]==='3連単'||cells[0]==='三連単'){
+    const combo=cells[1]?.match(/^([1-6])\s*[-−－–]\s*([1-6])\s*[-−－–]\s*([1-6])$/);
+    const amount=cells[2]?.match(/^([0-9,]+)\s*円$/);
+    if(combo&&new Set(combo.slice(1)).size===3&&amount){
+     const yen=Number(amount[1].replace(/,/g,''));if(Number.isSafeInteger(yen)&&yen>0)payouts.push({combination:combo.slice(1).join('-'),yen});
+    }
+   }
+   if(['返還','返還艇','返還艇番'].includes(cells[0])&&cells.length===2){
+    const v=cells[1];
+    if(/^(?:なし|無し|返還なし|[-―—－])$/.test(v)&&refundStatus!=='yes')refundStatus='none';
+    else if(/^[1-6](?:[\s,、・]+[1-6])*$/.test(v))refundStatus='yes';
+   }
+  }
+ }
+ return {payouts:payouts.length===1?payouts:[],refundStatus};
 }
 
 function parseOfficialFinishOrder(html) {
