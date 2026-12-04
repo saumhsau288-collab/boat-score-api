@@ -5718,6 +5718,32 @@ export class YellowRaceLock {
   return workerHandler.fetch(request,internalEnv);
  }
 }
+// Strict result-table extraction. Unknown layouts remain unverified.
+export function axisOfficialSettlement(html){
+ const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').replace(/\s+/g,' ').trim().normalize('NFKC');
+ const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(x=>x[0]);
+ const payouts=[];let refundStatus='unknown';
+ for(const table of tables){
+  for(const row of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+   const cells=[...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x=>clean(x[1]));
+   if(cells[0]==='3連単'||cells[0]==='三連単'){
+    const combo=cells[1]?.match(/^([1-6])\s*[-−－–]\s*([1-6])\s*[-−－–]\s*([1-6])$/);
+    const amount=cells[2]?.match(/^([0-9,]+)\s*円$/);
+    if(combo&&new Set(combo.slice(1)).size===3&&amount){
+     const yen=Number(amount[1].replace(/,/g,''));if(Number.isSafeInteger(yen)&&yen>0)payouts.push({combination:combo.slice(1).join('-'),yen});
+    }
+   }
+   if(['返還','返還艇','返還艇番'].includes(cells[0])&&cells.length===2){
+    const v=cells[1];
+    if(/^(?:なし|無し|返還なし|[-―—－])$/.test(v)&&refundStatus!=='yes')refundStatus='none';
+    else if(/^[1-6](?:[\s,、・]+[1-6])*$/.test(v))refundStatus='yes';
+   }
+  }
+ }
+ return {payouts:payouts.length===1?payouts:[],refundStatus};
+}
+
+
 export default workerHandler;
 function workerFetchForArchive(request,env){return workerHandler.fetch(request,env,axisAccessInternal);}
 // AXIS 6 データ解析機能
@@ -6317,31 +6343,6 @@ function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null,boatPenalty=
   for(const x of comb){if(upset.length>=4)break;if(all.has(x.boats.join('-'))||!x.boats.slice(1).some(b=>scores.get(b)===highestScore))continue;upset.push(x.boats);all.add(x.boats.join('-'));tiedUpset=true;}
  }
  return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v9',firstPlaceOrder,kadoCandidate,kadoAdded,kadoStatus,kadoBoat,kadoFollower,kadoCandidates,tiedUpset};
-}
-
-// Strict result-table extraction. Unknown layouts remain unverified.
-export function axisOfficialSettlement(html){
- const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').replace(/\s+/g,' ').trim().normalize('NFKC');
- const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(x=>x[0]);
- const payouts=[];let refundStatus='unknown';
- for(const table of tables){
-  for(const row of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
-   const cells=[...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x=>clean(x[1]));
-   if(cells[0]==='3連単'||cells[0]==='三連単'){
-    const combo=cells[1]?.match(/^([1-6])\s*[-−－–]\s*([1-6])\s*[-−－–]\s*([1-6])$/);
-    const amount=cells[2]?.match(/^([0-9,]+)\s*円$/);
-    if(combo&&new Set(combo.slice(1)).size===3&&amount){
-     const yen=Number(amount[1].replace(/,/g,''));if(Number.isSafeInteger(yen)&&yen>0)payouts.push({combination:combo.slice(1).join('-'),yen});
-    }
-   }
-   if(['返還','返還艇','返還艇番'].includes(cells[0])&&cells.length===2){
-    const v=cells[1];
-    if(/^(?:なし|無し|返還なし|[-―—－])$/.test(v)&&refundStatus!=='yes')refundStatus='none';
-    else if(/^[1-6](?:[\s,、・]+[1-6])*$/.test(v))refundStatus='yes';
-   }
-  }
- }
- return {payouts:payouts.length===1?payouts:[],refundStatus};
 }
 
 
