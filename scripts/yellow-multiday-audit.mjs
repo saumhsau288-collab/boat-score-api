@@ -114,10 +114,10 @@ async function auditGOneMidpoint(){
    if(!response.ok)throw Error('HTTP '+response.status);
    const snap=await response.json(),main=snap.categories?.main,verified=snap.verifiedCategories?.main;
    console.log('G_MAIN20_SOURCE_DIAG '+JSON.stringify({date,returnedDate:snap.date,status:snap.status,viewSource:snap.evidence?.categoryViewSource??null,originalMainCount:Array.isArray(main)?main.length:null,verifiedMainCount:Array.isArray(verified)?verified.length:null,originalUnique:Array.isArray(main)?new Set(main.map(x=>x.venue+':'+x.race)).size:null,originalDateMatches:Array.isArray(main)?main.filter(x=>x.date===date).length:null,links:snap.candidateLinkSummary??null,issues:snap.evidence?.candidateEvidenceIssues??null}));
-   if(snap.date!==date||snap.evidence?.categoryViewSource!=='saved_categories'||!Array.isArray(main)||main.length!==20||!Array.isArray(verified)||verified.length!==20)throw Error('Original verified main20 unavailable');
+   if(snap.date!==date||!['saved_categories','read_only_verified_archived_records'].includes(snap.evidence?.categoryViewSource)||!Array.isArray(main)||main.length!==20||!Array.isArray(verified)||verified.length!==20)throw Error('Original verified main20 unavailable');
    const key=x=>x.date+':'+x.venue+':'+x.race;
    const keys=main.map(key),vkeys=new Set(verified.map(key));
-   if(new Set(keys).size!==20||!main.every(x=>x.date===date&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12&&vkeys.has(key(x))))throw Error('Invalid main20 identities');
+   if(new Set(keys).size!==20||!main.every(x=>x.date===date&&Number.isInteger(Number(x.venue))&&Number(x.venue)>=1&&Number(x.venue)<=24&&Number.isInteger(Number(x.race))&&Number(x.race)>=1&&Number(x.race)<=12&&vkeys.has(key(x))))throw Error('Invalid main20 identities');
    keys.forEach(k=>excludedKeys.add(k));eligibleDates.add(date);mainCoverage.push({date,status:'verified_saved_main20',excludedList:20});
   }catch(e){mainCoverage.push({date,status:'excluded_day',reason:e.message});}
  }
