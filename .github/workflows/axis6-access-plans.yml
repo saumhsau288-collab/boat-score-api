@@ -51,6 +51,13 @@ jobs:
           assert.equal(saved.entries[0].privacyAcceptedAt,saved.entries[0].termsAcceptedAt);
           const first=await call('/',member);assert.equal(first.status,303);cookie=first.headers.get('Set-Cookie').split(';')[0];
           const sess=await call('/api/access/session',member);assert.equal(sess.status,200);assert.ok((await sess.json()).expiresAt-Date.now()>86390000);
+          const version=await call('/api/version',member);assert.equal(version.status,200);assert.deepEqual(await version.json(),{app:'AXIS 6'});
+          for(const path of ['/admin/access','/api/access/users','/api/research/g-storage-audit','/tools/makulabo-screenshot','/api/makulabo/screenshot-review','/api/research/scheduler-health','/api/research/archive-inventory','/api/official/source-diagnostics','/api/research/replay-response','/api/research/replay-layout','/api/research/before-observations','/api/research/morning-records','/api/research/bonus-weather','/api/research/white-yellow-paired','/api/research/four-prediction-comparison','/api/research/before-prediction-comparison','/api/research/boat-one-outer','/api/research/before-audit','/api/research/archive-quality','/api/backtest/retrospective','/api/racers/test','/api/csv/race-card'])assert.equal((await call(path,member)).status,403,path);
+          assert.equal((await call('/api/morning/race-predictions',member,{method:'POST'})).status,403);
+          const originalDeadline=saved.entries[0].expiresAt;cookie='';
+          const newBrowser=await call('/',member);assert.equal(newBrowser.status,303);cookie=newBrowser.headers.get('Set-Cookie').split(';')[0];
+          assert.equal((await (await call('/api/access/session',member)).json()).expiresAt,originalDeadline);
+          console.log('AXIS_MEMBER_ROUTE_AND_BROWSER_TEST passed');
           saved.entries[0].expiresAt=Date.now()-1;
           assert.equal((await call('/api/version',member)).status,403);
           assert.equal((await change('trial_terms')).status,409);
