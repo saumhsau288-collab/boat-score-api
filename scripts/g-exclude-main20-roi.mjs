@@ -31,3 +31,25 @@ export function summarizeGReplay(rows, excludedKeys) {
 }
 // Data fetching, exact archived main-20 selection validation and official payout
 // verification must be connected separately before any real-world audit.
+
+ // Strict payout parser: accept only one matching trifecta payout row,
+ // never infer payout from odds, popularity or another bet type.
+export function parseTrifectaPayout(html,actual){
+ const clean=s=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').normalize('NFKC').replace(/\s+/g,' ').trim();
+ const key=actual.join('-'),matches=[];
+ for(const table of html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)){
+  let type='';
+  for(const row of table[0].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+   const cells=[...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>clean(m[1]));
+   const label=cells.find(c=>/^(3連単|3連複|2連単|2連複|拡連複|単勝|複勝)$/.test(c));
+   if(label)type=label;
+   if(type!=='3連単')continue;
+   const combo=cells.find(c=>/^[1-6]\s*[-－]\s*[1-6]\s*[-－]\s*[1-6]$/.test(c));
+   const cash=cells.filter(c=>/^[¥￥]\s*[\d,]+$|^[\d,]+\s*円$/.test(c));
+   if(combo&&combo.replace(/\s/g,'').replace(/－/g,'-')===key&&cash.length===1){
+    const n=Number(cash[0].replace(/[^\d]/g,''));if(Number.isSafeInteger(n)&&n>=100&&n%10===0)matches.push(n);
+   }
+  }
+ }
+ return matches.length===1?matches[0]:null;
+}
