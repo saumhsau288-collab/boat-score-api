@@ -1,0 +1,68 @@
+name: AXIS 6 access plans offline test
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['worker.js', '.github/workflows/axis6-access-plans.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check --input-type=module < worker.js
+      - name: Test consent and paid expiry offline
+        run: |
+          cp worker.js .axis-test.mjs
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {generateKeyPairSync,sign} from 'node:crypto';
+          import worker,{AxisAccessDirectory} from './.axis-test.mjs';
+          const issuer='https://fixture.cloudflareaccess.com',origin='https://axis.fixture.invalid',aud='test';
+          const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+          const jwk={...publicKey.export({format:'jwk'}),kid:'test',alg:'RS256',use:'sig'};
+          globalThis.fetch=async url=>{assert.equal(url,issuer+'/cdn-cgi/access/certs');return Response.json({keys:[jwk]});};
+          const env={AXIS_ACCESS_REQUIRED:'1',AXIS_DIRECTORY_REQUIRED:'1',AXIS_ACCESS_ISSUER:issuer,AXIS_ACCESS_AUD:aud,AXIS_ADMIN_EMAILS:'owner@example.invalid'};
+          let saved=null;
+          const storage={get:async()=>saved,transaction:async fn=>fn({get:async()=>structuredClone(saved),put:async(k,v)=>{saved=structuredClone(v);}})};
+          const directory=new AxisAccessDirectory({storage},env);
+          env.AXIS_ACCESS_DIRECTORY={idFromName:x=>x,get:()=>({fetch:(url,opts)=>directory.fetch(new Request(url,opts))})};
+          const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+          const owner='owner@example.invalid',member='member@example.invalid';
+          const token=email=>{const now=Math.floor(Date.now()/1000),p=enc({alg:'RS256',kid:'test'})+'.'+enc({iss:issuer,aud,sub:email,email,iat:now-1,exp:now+300});return p+'.'+sign('RSA-SHA256',Buffer.from(p),privateKey).toString('base64url');};
+          let cookie='';
+          const call=(path,email,opts={})=>worker.fetch(new Request(origin+path,{...opts,headers:{'Cf-Access-Jwt-Assertion':token(email),...(cookie?{Cookie:cookie}:{}),...opts.headers}}),env);
+          const change=action=>call('/api/access/users',owner,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({email:member,action,revision:saved?.revision??0})});
+          assert.equal((await change('trial_terms')).status,200);
+          assert.equal((await call('/api/version',member)).status,403);
+          const page=await call('/',member);assert.equal(page.status,200);assert.match(await page.text(),/20歳以上/);
+          assert.equal(saved.entries[0].expiresAt,null);
+          const consent=(body,from=origin)=>call('/api/access/consent',member,{method:'POST',headers:{Origin:from,'Content-Type':'application/x-www-form-urlencoded'},body});
+          const form='age=yes&terms=yes&version=2026-12-05-draft-1';
+          assert.equal((await consent(form,'https://other.invalid')).status,403);
+          assert.equal((await consent('terms=yes')).status,400);
+          assert.equal((await consent(form)).status,303);
+          assert.equal(saved.entries[0].ageConfirmed,true);
+          const first=await call('/',member);assert.equal(first.status,303);cookie=first.headers.get('Set-Cookie').split(';')[0];
+          const sess=await call('/api/access/session',member);assert.equal(sess.status,200);assert.ok((await sess.json()).expiresAt-Date.now()>86390000);
+          saved.entries[0].expiresAt=Date.now()-1;
+          assert.equal((await call('/api/version',member)).status,403);
+          assert.equal((await change('trial_terms')).status,409);
+          for(const [plan,days] of [['day',1],['week',7],['month',30]]){
+            const before=Math.max(Date.now(),saved.entries[0].expiresAt);
+            assert.equal((await change(plan)).status,200);
+            assert.ok(Math.abs(saved.entries[0].expiresAt-before-days*86400000)<2000);
+            const r=await call('/api/access/session',member);assert.equal(r.status,200);assert.equal((await r.json()).expiresAt,saved.entries[0].expiresAt);
+          }
+          saved.entries[0].expiresAt=Date.now()-1;
+          assert.equal((await call('/api/version',member)).status,403);
+          const expiry=await call('/',member);assert.equal(expiry.status,403);assert.match(await expiry.text(),/10,000円/);
+          assert.equal((await change('block')).status,200);
+          assert.equal((await call('/api/version',member)).status,403);
+          console.log('AXIS_ACCESS_PLANS_OFFLINE passed');
+          NODE
