@@ -1,0 +1,56 @@
+name: AXIS 6 D1 connection check
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - '.github/workflows/axis6-d1-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  d1-read-only:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check D1 access without database mutations
+        env:
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const account=process.env.CF_ACCOUNT, token=process.env.CF_TOKEN;
+          if(!/^[a-f0-9]{32}$/i.test(account||'')||!token)throw Error('Cloudflare credentials unavailable');
+          const headers={Authorization:'Bearer '+token};
+          const target='axis6-research-preview';
+          const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database';
+          let found=[],page=1;
+          for(;;){
+            const url=new URL(base);
+            url.searchParams.set('name',target);
+            url.searchParams.set('page',String(page));
+            url.searchParams.set('per_page','100');
+            const res=await fetch(url,{headers,redirect:'error',signal:AbortSignal.timeout(15000)});
+            if(!res.ok)throw Error('D1 list access failed: HTTP '+res.status);
+            const body=await res.json();
+            if(body.success!==true||!Array.isArray(body.result))throw Error('Unverified D1 list response');
+            found.push(...body.result.filter(x=>x.name===target));
+            const pages=body.result_info?.total_pages;
+            if(Number.isInteger(pages)?page>=pages:body.result.length<100)break;
+            if(++page>20)throw Error('D1 pagination limit reached');
+          }
+          if(found.length>1)throw Error('Ambiguous research database name');
+          console.log('AXIS_D1_CHECK '+JSON.stringify({listAccess:true,target,databaseExists:found.length===1,mutations:0}));
+          if(found.length===1){
+            const id=found[0].uuid;
+            if(!/^[a-f0-9-]{36}$/i.test(id||''))throw Error('Invalid database identity');
+            const res=await fetch(base+'/'+id,{headers,redirect:'error',signal:AbortSignal.timeout(15000)});
+            if(!res.ok)throw Error('D1 metadata access failed: HTTP '+res.status);
+            const body=await res.json();
+            if(body.success!==true||body.result?.uuid!==id||body.result?.name!==target)throw Error('Database identity mismatch');
+            console.log('AXIS_D1_METADATA '+JSON.stringify({verified:true,target,mutations:0}));
+          }
+          NODE
