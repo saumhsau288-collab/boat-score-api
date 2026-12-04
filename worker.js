@@ -6319,25 +6319,6 @@ function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null,boatPenalty=
  return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v9',firstPlaceOrder,kadoCandidate,kadoAdded,kadoStatus,kadoBoat,kadoFollower,kadoCandidates,tiedUpset};
 }
 
-function rankTrifectaCandidates(rankedScores, bonus=18) {
-  if(!Array.isArray(rankedScores)||rankedScores.length!==6||new Set(rankedScores.map(x=>x.boat)).size!==6||
-    !rankedScores.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score)))
-    return {ready:false,main:[],upset:[],reason:'six_verified_scores_required'};
-  const scores=new Map(rankedScores.map(x=>[x.boat,x.score]));
-  const combinations=[];
-  for(let first=1;first<=6;first++)for(let second=1;second<=6;second++)for(let third=1;third<=6;third++){
-    if(first===second||first===third||second===third)continue;
-    const strength=(scores.get(first)+(first===1?bonus:0))*0.56+scores.get(second)*0.29+scores.get(third)*0.15;
-    combinations.push({boats:[first,second,third],strength});
-  }
-  const ordered=combinations.sort((a,b)=>b.strength-a.strength||a.boats.join('').localeCompare(b.boats.join('')));
-  const main=ordered.slice(0,6).map(x=>x.boats);
-  const used=new Set(main.map(x=>x.join('-')));
-  const top=[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b)[0];
-  const upset=ordered.filter(x=>(bonus===0?x.boats[0]>=4:x.boats[0]!==top)&&!used.has(x.boats.join('-'))).slice(0,6).map(x=>x.boats);
-  return {ready:main.length===6&&upset.length===6,main,upset,reason:null,method:bonus===0?'two_factor_heuristic_unvalidated':'boat_one_first_bonus18_v1',firstPlaceBonus:bonus,predictionVersion:bonus===0?'legacy_v1':'boat_one_first_bonus18_v1',firstPlaceOrder:[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b)};
-}
-
 // Strict result-table extraction. Unknown layouts remain unverified.
 export function axisOfficialSettlement(html){
  const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').replace(/\s+/g,' ').trim().normalize('NFKC');
@@ -6362,6 +6343,27 @@ export function axisOfficialSettlement(html){
  }
  return {payouts:payouts.length===1?payouts:[],refundStatus};
 }
+
+
+function rankTrifectaCandidates(rankedScores, bonus=18) {
+  if(!Array.isArray(rankedScores)||rankedScores.length!==6||new Set(rankedScores.map(x=>x.boat)).size!==6||
+    !rankedScores.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score)))
+    return {ready:false,main:[],upset:[],reason:'six_verified_scores_required'};
+  const scores=new Map(rankedScores.map(x=>[x.boat,x.score]));
+  const combinations=[];
+  for(let first=1;first<=6;first++)for(let second=1;second<=6;second++)for(let third=1;third<=6;third++){
+    if(first===second||first===third||second===third)continue;
+    const strength=(scores.get(first)+(first===1?bonus:0))*0.56+scores.get(second)*0.29+scores.get(third)*0.15;
+    combinations.push({boats:[first,second,third],strength});
+  }
+  const ordered=combinations.sort((a,b)=>b.strength-a.strength||a.boats.join('').localeCompare(b.boats.join('')));
+  const main=ordered.slice(0,6).map(x=>x.boats);
+  const used=new Set(main.map(x=>x.join('-')));
+  const top=[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b)[0];
+  const upset=ordered.filter(x=>(bonus===0?x.boats[0]>=4:x.boats[0]!==top)&&!used.has(x.boats.join('-'))).slice(0,6).map(x=>x.boats);
+  return {ready:main.length===6&&upset.length===6,main,upset,reason:null,method:bonus===0?'two_factor_heuristic_unvalidated':'boat_one_first_bonus18_v1',firstPlaceBonus:bonus,predictionVersion:bonus===0?'legacy_v1':'boat_one_first_bonus18_v1',firstPlaceOrder:[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b)};
+}
+
 
 function parseOfficialFinishOrder(html) {
   const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(m=>m[0]);
