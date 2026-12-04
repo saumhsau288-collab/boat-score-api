@@ -389,7 +389,36 @@ async function runScheduledMorning(env,scheduledTime) {
   }
   state.records=[...verified.values()];
   state.completedVenues=venues.filter(v=>state.records.filter(x=>x.venue===v).length===12);
-  const remaining=venues.filter(v=>!state.completedVenues.includes(v)&&(state.attempts[v]||0)<3).sort((a,b)=>(state.attempts[a]||0)-(state.attempts[b]||0)||a-b).slice(0,2);
+  // Prioritize verified upcoming deadlines without increasing upstream concurrency.
+  const knownMorningDeadlines=new Map(),morningNow=Date.now();
+  try{
+    const before=JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');
+    if(before?.date===date){
+      const conflicts=new Set();
+      for(const row of [...Object.values(before.deadlines||{}),...Object.values(before.records||{}),...state.records]){
+        if(row?.date!==date||!Number.isInteger(row.venue)||row.venue<1||row.venue>24||!Number.isInteger(row.race)||row.race<1||row.race>12)continue;
+        const t=Date.parse(row.deadlineAt),id=row.venue+':'+row.race;
+        if(!Number.isFinite(t))continue;
+        if(knownMorningDeadlines.has(id)&&knownMorningDeadlines.get(id)!==t)conflicts.add(id);
+        knownMorningDeadlines.set(id,t);
+      }
+      for(const id of conflicts)knownMorningDeadlines.delete(id);
+    }
+  }catch(error){console.warn('morning_priority_read_failed',date,String(error?.name||'Error'));}
+  const savedMorningIds=new Set(state.records.map(x=>x.venue+':'+x.race));
+  const venuePriority=v=>{
+    let next=Infinity;
+    for(let race=1;race<=12;race++){
+      const id=v+':'+race,t=knownMorningDeadlines.get(id);
+      if(!savedMorningIds.has(id)&&Number.isFinite(t)&&t>morningNow)next=Math.min(next,t);
+    }
+    return next;
+  };
+  const remaining=venues.filter(v=>!state.completedVenues.includes(v)&&(state.attempts[v]||0)<3).sort((a,b)=>{
+    // First attempts remain ahead of retries to avoid starving unscanned venues.
+    const attempts=(state.attempts[a]||0)-(state.attempts[b]||0);
+    return attempts||(venuePriority(a)-venuePriority(b))||a-b;
+  }).slice(0,2);
   if(!remaining.length){
     // A subsequent cron invocation must not leave a stale 'running' snapshot.
     const exhausted=venues.filter(v=>!state.completedVenues.includes(v)&&(state.attempts[v]||0)>=3);
@@ -422,7 +451,10 @@ async function runScheduledMorning(env,scheduledTime) {
     try{
       // Retry only missing races; never mark a venue complete after a partial scan.
       const completedRaces=new Set(state.records.filter(x=>x.venue===venue&&validSavedMorningRecord(x,date)).map(x=>x.race));
-      const missingRaces=Array.from({length:12},(_,i)=>i+1).filter(r=>!completedRaces.has(r));
+      const missingRaces=Array.from({length:12},(_,i)=>i+1).filter(r=>!completedRaces.has(r)).sort((a,b)=>{
+        const priority=r=>{const t=knownMorningDeadlines.get(venue+':'+r);return Number.isFinite(t)&&t>Date.now()?t:Infinity;};
+        return (priority(a)-priority(b))||a-b;
+      });
       const rows=await mapOfficialLimited(missingRaces,3,async race=>{
         if(accessCooldown)return {date,venue,race,deferred:true};
         try {
