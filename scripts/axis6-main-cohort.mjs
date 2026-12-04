@@ -8,7 +8,9 @@ export function savedMainCohort(index,morning){
  const keys=new Set();
  for(const p of picks){
   const key=p.venue+':'+p.race,slot=index.venues[p.venue]?.races[p.race],row=slot?.morning;
-  if(keys.has(key)||!row||row.collectionPhase==='outside_morning_window'||row.ready!==true||row.officialVerified!==true||row.statsVerified!==true||p.date!==index.date||p.category!=='main'||p.capturedAt!==row.capturedAt||p.deadlineAt!==row.deadlineAt)return invalid('category_identity_mismatch');
+  const checks={duplicate:!keys.has(key),row_present:!!row,phase:row?.collectionPhase!=='outside_morning_window',ready:row?.ready===true,official:row?.officialVerified===true,stats:row?.statsVerified===true,date:p.date===index.date,category:p.category==='main',capture:p.capturedAt===row?.capturedAt,deadline:p.deadlineAt===row?.deadlineAt};
+  const failed=Object.keys(checks).filter(k=>!checks[k]);
+  if(failed.length)return invalid('category_identity_mismatch:'+failed.join(','));
   const c=Date.parse(p.capturedAt),d=Date.parse(p.deadlineAt);
   if(!Number.isFinite(c)||!Number.isFinite(d)||c>=d)return invalid('invalid_capture');
   const src=p.rankingMethod==='morning_new_local_10_4_v1'?row.morningNew:row;
