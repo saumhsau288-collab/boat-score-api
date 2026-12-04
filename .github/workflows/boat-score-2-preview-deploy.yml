@@ -3714,6 +3714,8 @@ jobs:
         run: node scripts/axis6-saved-aggregate.mjs --self-test
       - name: Test saved morning main category evidence offline
         run: node scripts/axis6-main-cohort.mjs --self-test
+      - name: Test inner neighbor descriptive statistics offline
+        run: node scripts/axis6-inner-neighbor.mjs --self-test
       - name: Test historical ability and average start statistics offline
         run: node scripts/axis6-ability-stats.mjs --self-test
       - name: Test first boat descriptive statistics offline
