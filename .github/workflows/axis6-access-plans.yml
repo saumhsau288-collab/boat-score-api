@@ -43,11 +43,12 @@ jobs:
           const page=await call('/',member);assert.equal(page.status,200);assert.match(await page.text(),/20歳以上/);
           assert.equal(saved.entries[0].expiresAt,null);
           const consent=(body,from=origin)=>call('/api/access/consent',member,{method:'POST',headers:{Origin:from,'Content-Type':'application/x-www-form-urlencoded'},body});
-          const form='age=yes&terms=yes&version=2026-12-05-draft-1';
+          const form='age=yes&terms=yes&privacy=yes&version=2026-12-05-draft-2';
           assert.equal((await consent(form,'https://other.invalid')).status,403);
           assert.equal((await consent('terms=yes')).status,400);
           assert.equal((await consent(form)).status,303);
           assert.equal(saved.entries[0].ageConfirmed,true);
+          assert.equal(saved.entries[0].privacyAcceptedAt,saved.entries[0].termsAcceptedAt);
           const first=await call('/',member);assert.equal(first.status,303);cookie=first.headers.get('Set-Cookie').split(';')[0];
           const sess=await call('/api/access/session',member);assert.equal(sess.status,200);assert.ok((await sess.json()).expiresAt-Date.now()>86390000);
           saved.entries[0].expiresAt=Date.now()-1;
