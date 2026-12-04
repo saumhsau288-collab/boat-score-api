@@ -43,7 +43,7 @@ export function selfTest(){
  assert.equal(r.coverage.eligible,1);
  s.morning.rankedScores=Array.from({length:6},(_,i)=>({boat:i+1,score:50-i}));
  const bonus=compareConditionalBonus({date:id.date,venues:{21:{venue:21,races:{1:s}}}});
- assert.equal(bonus.coverage.eligible,1);assert.equal(bonus.rows.length,72);assert.ok(bonus.rows.every(x=>x.n===1));assert.equal(r.rows.length,70);
+ assert.equal(bonus.coverage.eligible,1);assert.equal(bonus.rows.length,168);assert.ok(bonus.rows.every(x=>x.n===1));assert.equal(r.rows.length,70);
  const g=r.rows.find(x=>x.venue===0&&x.candidate===2&&x.feature==='joint_vs_boat1');
  assert.equal(g.level,'advantage/advantage');assert.equal(g.candidateFirstBoat1Second,1);
  assert.ok(r.rows.filter(x=>x.candidate!==2).every(x=>x.candidateFirst===0));
@@ -61,6 +61,9 @@ export function compareConditionalBonus(index){
  const original=source.slice(start,end).trim();
  assert.equal(original.split('x.boat===1?15:').length,2);
  const model=vm.runInNewContext('('+original.replace('recentBonus=null)', 'recentBonus=null,insideBonus=15)').replace('x.boat===1?15:','x.boat===1?insideBonus:')+')',{yellowScoresValid:valid},{timeout:1000});
+ const marker="return sum+Math.log((1-blend[j])*rank+blend[j]*(counts[j][boat]+2)/(965+12));";
+ assert.equal(original.split(marker).length,2);
+ const positional=vm.runInNewContext('('+original.replace('recentBonus=null)', 'recentBonus=null,positionFactors=null)').replace(marker,"return sum+Math.log((1-blend[j])*rank+blend[j]*(counts[j][boat]+2)/(965+12))+Math.log(positionFactors?.[j]?.[boat]??1);")+')',{yellowScoresValid:valid},{timeout:1000});
  const day=t=>new Date(t+32400000).toISOString().slice(0,10).replace(/-/g,'');
  for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
   if(s.exclusion){coverage.excluded++;continue;}
@@ -77,9 +80,22 @@ export function compareConditionalBonus(index){
   for(const low of [0,5,8,10,12])for(const high of [15,18,20]){
    scenarios.push(['risk_'+low+'_equal_'+high,risk?low:equal?high:15,+(risk||equal&&high!==15)]);
   }
+  const positionalScenarios=[];
+  for(const factor of [.5,.7,.85])for(const target of ['first','second','third','second_third']){
+   const factors=Array.from({length:3},()=>Array(7).fill(1));
+   if(risk)for(const j of target==='second_third'?[1,2]:[target==='first'?0:target==='second'?1:2])factors[j][1]=factor;
+   positionalScenarios.push(['position_risk_'+target+'_'+factor,15,+risk,factors]);
+  }
+  for(const factor of [1.2,1.5,2])for(const target of ['first','second','third','all']){
+   const factors=Array.from({length:3},()=>Array(7).fill(1));let active=false;
+   for(let i=1;i<6;i++)if(w[i]-w[i-1]>=.5-1e-9&&t[i-1]-t[i]>=.02-1e-9){active=true;for(const j of target==='all'?[0,1,2]:[target==='first'?0:target==='second'?1:2])factors[j][i+1]=factor;}
+   positionalScenarios.push(['position_adjacent_'+target+'_'+factor,15,+active,factors]);
+  }
+  // The all-one factors must reproduce the frozen algorithm exactly, not just its hit rate.
+  assert.equal(JSON.stringify(positional(m.rankedScores,'fixed_20261204_boat1_15_adj5_v2',null,Array.from({length:3},()=>Array(7).fill(1)))),JSON.stringify(model(m.rankedScores,'fixed_20261204_boat1_15_adj5_v2',null,15)));
   coverage.eligible++;
-  for(const [method,bonus,activated] of scenarios){
-   const p=model(m.rankedScores,'fixed_20261204_boat1_15_adj5_v2',null,bonus);
+  for(const [method,bonus,activated,factors] of [...scenarios,...positionalScenarios]){
+   const p=factors?positional(m.rankedScores,'fixed_20261204_boat1_15_adj5_v2',null,factors):model(m.rankedScores,'fixed_20261204_boat1_15_adj5_v2',null,bonus);
    assert.equal(new Set([...p.main,...p.upset].map(x=>x.join('-'))).size,14);
    const x=evalP(p);
    for(const venue of [0,v.venue])for(const scope of ['all',risk?'risk':equal?'equal':'other']){
