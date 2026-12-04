@@ -464,3 +464,27 @@ assert.ok(recoveryUiStart>=0&&recoveryUiEnd>recoveryUiStart);
 new vm.Script(src.slice(recoveryUiStart,recoveryUiEnd));
 for(const id of ['recoveryDate','loadMorningRecovery','recoveryStatus','recoveryRows'])assert.ok(src.includes('id="'+id+'"'));
 console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplicate rejection, rate and KV failure; UI script syntax passed.');
+
+ // Execute the actual venue statistics renderer with controlled daily summaries.
+{
+ const a=src.indexOf('function renderGVenueLive('),b=src.indexOf('async function loadGVenueLive(',a);
+ assert.ok(a>=0&&b>a);
+ const node=()=>({textContent:'',style:{},children:[],replaceChildren(){this.children=[];this.textContent='';},append(x){this.children.push(x);}});
+ const out=node(),document={getElementById:id=>{assert.equal(id,'gVenueLive');return out;},createElement:()=>node()};
+ const render=vm.runInNewContext(src.slice(a,b)+'\nrenderGVenueLive;', {document});
+ const bucket=(matched,main6Hits,mainHits,upsetHits)=>({matched,main6Hits,mainHits,upsetHits});
+ const daily={researchG:{independent:{closed:bucket(40,12,20,6),venues:{1:{closed:bucket(20,10,12,1)},2:{closed:bucket(20,2,8,5)}}}}};
+ render([daily],1);
+ assert.deepEqual(out.children.slice(0,3).map(x=>x.textContent),['本命6点 50.0%','本命10点 60.0%','穴4点 5.0%']);
+ assert.deepEqual(out.children.slice(0,3).map(x=>x.style.color),['#86efac','#86efac','#facc15']);
+ assert.match(out.children[3].textContent,/20R.*1\/3日.*参考値/);
+ render([daily,daily],1);assert.match(out.children[3].textContent,/40R.*2\/3日/);assert.doesNotMatch(out.children[3].textContent,/参考値/);
+ render([daily],24);assert.match(out.textContent,/照合済み実績なし/);
+ const inconsistent=structuredClone(daily);inconsistent.researchG.independent.closed.matched=41;
+ render([inconsistent,null],1);assert.match(out.textContent,/0\/3日/);
+ const invalid=structuredClone(daily);invalid.researchG.independent.venues[1].closed.main6Hits=13;
+ render([invalid],1);assert.match(out.textContent,/0\/3日/);
+ render([{researchG:{independent:{closed:bucket(20,5,10,2),venues:{1:{closed:bucket(20,5,10,2)}}}}}],1);
+ assert.ok(out.children.slice(0,3).every(x=>x.style.color==='#ffffff'));
+ console.log('Saved venue statistics: verified totals, six/ten/four-point rates, colors, missing and inconsistent data rejection passed.');
+}
