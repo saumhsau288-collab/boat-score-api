@@ -3716,6 +3716,8 @@ jobs:
         run: node scripts/axis6-main-cohort.mjs --self-test
       - name: Test predeadline manual formation offline
         run: node scripts/axis6-manual-formation.mjs --self-test
+      - name: Test outer selection retrospective comparison offline
+        run: node scripts/axis6-outer-selection.mjs --self-test
       - name: Test verified exhibition statistics offline
         run: node scripts/axis6-exhibition-stats.mjs --self-test
       - name: Test joint ability descriptive statistics offline
