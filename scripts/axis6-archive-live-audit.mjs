@@ -5,7 +5,14 @@ assert.ok(TOKEN);assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||''
 const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
 const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});if(r.status===404){await r.body?.cancel();return null;}if(!r.ok){await r.body?.cancel();throw Error('Archive read HTTP '+r.status);}return r.text();}};
 for(const date of ['20261202','20261203','20261204']){
- const index=await readArchiveIndex(kv,date);
+ const cache=new Map();
+ const cached={async get(key){if(!cache.has(key))cache.set(key,kv.get(key));return cache.get(key);}};
+ const index=await readArchiveIndex(cached,date);
+ const morning=JSON.parse(await cached.get('morning:'+date)||'null');
+ const health=JSON.parse(await cached.get('scheduler-health:v1:morning:'+date)||'null');
+ const safeReason=x=>typeof x==='string'&&/^(official_http_[1-5][0-9]{2}|official_timeout|official_fetch_failed|official_six_boat_stats_unverified|invalid_boat_identity|invalid_or_missing_morning_metrics|invalid_predeadline_record|deadline_order_conflict|invalid_morning_evidence|official_unexpected_content_type|official_response_too_large|deadline_unverified|deadline_passed)$/.test(x)?x:typeof x==='string'&&x.startsWith('race_fetch_or_build_failed:')?'race_fetch_or_build_failed':x?'other_recorded_failure':null;
+ const missing=Object.values(index.venues).flatMap(v=>Object.values(v.races).filter(r=>!r.morning).map(r=>({venue:r.venue,race:r.race,scheduledInMorning:morning?.venues?.includes(r.venue)??false,attempts:morning?.attempts?.[r.venue]??0,reason:safeReason(morning?.collectionFailures?.[r.venue+':'+r.race]?.reason),venueFailure:safeReason(morning?.collectionFailures?.['venue:'+r.venue]?.reason)})));
+ console.log('AXIS_MORNING_GAPS '+JSON.stringify({date,status:morning?.status??null,scheduleLastCheck:morning?.scheduleLastCheck??null,scheduledVenues:morning?.venues??[],completedVenues:morning?.completedVenues??[],exhaustedVenues:morning?.exhaustedVenues??[],cooldownUntil:morning?.morningCooldownUntil??null,health:health?{status:health.status,scheduledAt:health.scheduledAt,finishedAt:health.finishedAt,errorPresent:!!health.error}:null,missing}));
  const venues=Object.values(index.venues).map(v=>{const rows=Object.values(v.races);return {venue:v.venue,races:rows.length,morning:rows.filter(r=>r.morning).length,before:rows.filter(r=>r.before).length,partial:rows.filter(r=>r.partial).length,results:rows.filter(r=>r.result).length,excluded:rows.filter(r=>r.exclusion).length,identifiedPlayers:rows.reduce((n,r)=>n+Object.keys(r.players).length,0)};});
  console.log('AXIS_ARCHIVE_LIVE '+JSON.stringify({date,venues,uniqueRacers:Object.keys(index.racers).length,warnings:index.warnings,empty:venues.length===0}));
 }
