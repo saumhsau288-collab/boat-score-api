@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readArchiveIndex} from './axis6-archive-index.mjs';
+import {readArchiveIndex,linkSavedPredictions} from './axis6-archive-index.mjs';
 const {TOKEN,ACCOUNT,KV}=process.env;
 assert.ok(TOKEN);assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);
 const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
@@ -14,5 +14,12 @@ for(const date of ['20261202','20261203','20261204']){
  const missing=Object.values(index.venues).flatMap(v=>Object.values(v.races).filter(r=>!r.morning).map(r=>({venue:r.venue,race:r.race,scheduledInMorning:morning?.venues?.includes(r.venue)??false,attempts:morning?.attempts?.[r.venue]??0,reason:safeReason(morning?.collectionFailures?.[r.venue+':'+r.race]?.reason),venueFailure:safeReason(morning?.collectionFailures?.['venue:'+r.venue]?.reason)})));
  console.log('AXIS_MORNING_GAPS '+JSON.stringify({date,status:morning?.status??null,scheduleLastCheck:morning?.scheduleLastCheck??null,scheduledVenues:morning?.venues??[],completedVenues:morning?.completedVenues??[],exhaustedVenues:morning?.exhaustedVenues??[],cooldownUntil:morning?.morningCooldownUntil??null,health:health?{status:health.status,scheduledAt:health.scheduledAt,finishedAt:health.finishedAt,errorPresent:!!health.error}:null,missing}));
  const venues=Object.values(index.venues).map(v=>{const rows=Object.values(v.races);return {venue:v.venue,races:rows.length,morning:rows.filter(r=>r.morning).length,before:rows.filter(r=>r.before).length,partial:rows.filter(r=>r.partial).length,results:rows.filter(r=>r.result).length,excluded:rows.filter(r=>r.exclusion).length,identifiedPlayers:rows.reduce((n,r)=>n+Object.keys(r.players).length,0)};});
+ // One complete and one missing-morning race per day where available; no archive writes.
+ const all=Object.values(index.venues).flatMap(v=>Object.values(v.races));
+ const selected=[all.find(r=>r.morning&&r.result),all.find(r=>!r.morning&&r.result)].filter(Boolean);
+ for(const r of selected){
+  const link=await linkSavedPredictions(cached,index,r.venue,r.race);
+  console.log('AXIS_LINK_AUDIT '+JSON.stringify({date,venue:r.venue,race:r.race,morning:!!r.morning,result:!!r.result,players:Object.keys(r.players).length,yellowStatus:link.yellowStatus,yellowSource:link.yellowSource,gStatus:link.gStatus,storage:link.storage,validation:link.validation}));
+ }
  console.log('AXIS_ARCHIVE_LIVE '+JSON.stringify({date,venues,uniqueRacers:Object.keys(index.racers).length,warnings:index.warnings,empty:venues.length===0}));
 }
