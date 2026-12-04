@@ -488,3 +488,21 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(out.children.slice(0,3).every(x=>x.style.color==='#ffffff'));
  console.log('Saved venue statistics: verified totals, six/ten/four-point rates, colors, missing and inconsistent data rejection passed.');
 }
+
+ // Test production settlement parsing against realistic yen formats and ambiguous data.
+{
+ const a=src.indexOf('export function axisOfficialSettlement('),b=src.indexOf('export default workerHandler;',a);
+ assert.ok(a>=0&&b>a);
+ const parse=vm.runInNewContext(src.slice(a,b).replace('export function','function')+'\naxisOfficialSettlement;');
+ const row=(label,combo,amount)=>'<tr><td>'+label+'</td><td>'+combo+'</td><td>'+amount+'</td></tr>';
+ const html=(amount,combo='1-2-3',refund='なし')=>'<table>'+row('3連単',combo,amount)+'<tr><th>返還</th><td>'+refund+'</td></tr></table>';
+ for(const amount of ['¥8,860','￥8,860','8,860円','８，８６０円','8860円','¥ 8860']){
+  const v=parse(html(amount));assert.equal(v.payouts.length,1,amount);assert.equal(v.payouts[0].yen,8860,amount);assert.equal(v.payouts[0].combination,'1-2-3');assert.equal(v.refundStatus,'none');
+ }
+ for(const amount of ['¥8,86','8,,860円','0円','-8860円','¥8,860円','8,860',''])assert.equal(parse(html(amount)).payouts.length,0,amount);
+ assert.equal(parse(html('¥8,860','1-1-3')).payouts.length,0);
+ assert.equal(parse(html('¥8,860','1-2-3','4')).refundStatus,'yes');
+ assert.equal(parse(html('¥8,860','1-2-3','不明')).refundStatus,'unknown');
+ assert.equal(parse(html('¥8,860')+html('¥9,000')).payouts.length,0);
+ console.log('Production settlement parser: yen-prefix, yen-suffix, full-width, refund and ambiguity regression passed.');
+}
