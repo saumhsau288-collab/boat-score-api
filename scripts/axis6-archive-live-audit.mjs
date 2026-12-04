@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {summarizeInnerNeighbor} from './axis6-inner-neighbor.mjs';
 import {summarizeAbility} from './axis6-ability-stats.mjs';
 import {savedMainCohort} from './axis6-main-cohort.mjs';
 import {summarizeFirstBoat} from './axis6-first-boat-stats.mjs';
@@ -96,6 +97,9 @@ for(const date of ['20261202','20261203','20261204']){
  const ability=summarizeAbility(index);
  console.log('AXIS_ABILITY_COVERAGE '+JSON.stringify({date,missing:ability.missing,excluded:ability.excluded,unresolved:ability.unresolved,scope:ability.scope}));
  for(const row of ability.rows)console.log('AXIS_ABILITY_STATS '+JSON.stringify({date,...row}));
+ const neighbor=summarizeInnerNeighbor(index);
+ console.log('AXIS_INNER_NEIGHBOR_COVERAGE '+JSON.stringify({date,unresolved:neighbor.unresolved,excluded:neighbor.excluded,outerWins:neighbor.outerWins,missing:neighbor.missing,scope:neighbor.scope}));
+ for(const row of neighbor.rows)console.log('AXIS_INNER_NEIGHBOR_STATS '+JSON.stringify({date,...row}));
  const stats=summarizeRacers(index);
  for(const row of stats.rows.filter(x=>x.type==='venue_boat'))console.log('AXIS_VENUE_BOAT_STATS '+JSON.stringify({date,...row}));
  console.log('AXIS_RACER_STATS_COVERAGE '+JSON.stringify({date,uniqueRacers:stats.rows.filter(x=>x.type==='racer').length,missingPlayers:stats.missingPlayers,missingResult:stats.missingResult,excluded:stats.excluded}));
