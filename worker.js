@@ -1332,11 +1332,11 @@ async function axisMemberSaved(request,env){
   const f=JSON.parse(await env.MORNING_KV.get('research-g:v1:'+date+':'+venue+':'+race)||'null');
   if(f?.date!==date||f.venue!==venue||f.race!==race||f.morningCapturedAt!==m.capturedAt||f.deadlineAt!==m.deadlineAt||!(Date.parse(f.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(f.savedAt)<Date.parse(m.deadlineAt)&&Date.parse(f.savedAt)<=Date.now())||!validFrozenResearchG(f.prediction))return reply(request,{ready:false});
   const archive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null'),id=venue+':'+race,r=archive?.date===date?archive.records?.[id]:null;
-  const closed=Date.now()>=Date.parse(f.deadlineAt),excluded=closed&&archive?.date===date&&Boolean(archive.exclusions?.[id]);
+  const closed=Date.now()>=Date.parse(f.deadlineAt),excluded=closed&&archive?.date===date&&(Boolean(archive.exclusions?.[id])||r?.refundStatus==='yes');
   const valid=closed&&!excluded&&r?.verified===true&&r.date===date&&r.venue===venue&&r.race===race&&Array.isArray(r.finishOrder)&&r.finishOrder.length===6&&new Set(r.finishOrder).size===6&&r.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
   const actual=valid?r.finishOrder.slice(0,3).join('-'):null;
   const outcome=excluded?'excluded':actual?[...f.prediction.main,...f.prediction.upset].some(x=>x.join('-')===actual)?'hit':'miss':'pending';
-  const settlement=closed?(excluded?archive.exclusions[id]:r):null;
+  const settlement=closed?(excluded?(archive.exclusions?.[id]||r):r):null;
   const officialPayout=settlement?.payouts?.length===1?settlement.payouts[0]:null;
   const payout=officialPayout&&Number.isSafeInteger(officialPayout.yen)&&officialPayout.yen>0&&(!actual||officialPayout.combination===actual)?officialPayout.yen:null;
   return reply(request,{ready:true,date,venue,race,deadlineAt:f.deadlineAt,main:f.prediction.main,upset:f.prediction.upset,actual,outcome,payout,exclusionReason:excluded?(settlement.refundStatus==='yes'?'返還':(settlement.boats||[]).map(x=>x.status).join('、')||'集計対象外'):null,refundStatus:settlement?.refundStatus||'unknown'});
