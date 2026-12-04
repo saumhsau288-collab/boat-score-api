@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {savedMainCohort} from './axis6-main-cohort.mjs';
 import {summarizeFirstBoat} from './axis6-first-boat-stats.mjs';
 import {aggregateSaved} from './axis6-saved-aggregate.mjs';
 import {summarizeRacers} from './axis6-racer-stats.mjs';
@@ -61,6 +62,18 @@ for(const date of ['20261202','20261203','20261204']){
   }));
  }
  const scores=aggregateSaved(index);
+ const cohort=savedMainCohort(index,morning);
+ console.log('AXIS_MAIN_COHORT '+JSON.stringify({date,status:cohort.status,reason:cohort.reason??null,selected:cohort.selected??null,scope:cohort.scope??null,archiveStatus:cohort.archiveStatus??null}));
+ if(cohort.status==='verified_saved_list'){
+  const split=selected=>({...index,venues:Object.fromEntries(Object.entries(index.venues).map(([k,v])=>[k,{...v,races:Object.fromEntries(Object.entries(v.races).filter(([r,s])=>cohort.keys.has(s.venue+':'+s.race)===selected))}]))});
+  const at=Date.now(),inRows=aggregateSaved(split(true),at),outRows=aggregateSaved(split(false),at);
+  for(const method of ['independentG','embeddedG','yellowLeft','yellowRight']){
+   const count=rows=>rows.filter(g=>g.venue===0&&g.method===method).reduce((n,g)=>n+g.eligible,0);
+   assert.equal(count(inRows)+count(outRows),count(aggregateSaved(index,at)));
+  }
+  for(const [group,rows] of [['saved_main',inRows],['excluding_saved_main',outRows]])for(const g of rows)console.log('AXIS_COHORT_OUTCOME '+JSON.stringify({...g,group,scope:cohort.scope}));
+ }
+
  for(const g of scores)console.log('AXIS_SAVED_OUTCOME '+JSON.stringify(g));
  console.log('AXIS_SAVED_COVERAGE '+JSON.stringify({date,eligibleResultSlots:eligible.length,readFailures,storage:'kv_mirror_only'}));
  const firstBoat=summarizeFirstBoat(index);
