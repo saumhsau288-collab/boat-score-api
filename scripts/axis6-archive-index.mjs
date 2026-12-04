@@ -40,6 +40,29 @@ export async function readArchiveIndex(kv,date){
  const states=await Promise.all(['morning:','before-archive:v1:','result-archive:v1:'].map(async p=>{const raw=await kv.get(p+date);return raw===null?null:JSON.parse(raw);}));
  return buildArchiveIndex(date,...states);
 }
+// Inspect one race at a time to bound KV reads; do not treat absent mirrors as absent durable records.
+export async function linkSavedPredictions(kv,index,venue,race){
+ const s=index?.venues?.[venue]?.races?.[race];
+ if(!s||!slotOK(venue,race)||!validDate(index.date))throw Error('Unknown race');
+ const date=index.date,id=date+':'+venue+':'+race;
+ const read=async key=>{const raw=await kv.get(key);return raw===null?null:JSON.parse(raw);};
+ const [pair,g]=await Promise.all([read('yellow-final:v2:'+id+':pair'),read('research-g:v1:'+id)]);
+ const identity=p=>p?.date===date&&p.venue===venue&&p.race===race;
+ const timestamp=p=>{const b=Date.parse(p?.morningCapturedAt),t=Date.parse(p?.savedAt),d=Date.parse(p?.deadlineAt);return Number.isFinite(b)&&Number.isFinite(t)&&Number.isFinite(d)&&b<=t&&t<d&&day(b)===date&&day(t)===date&&day(d)===date;};
+ const yellowOK=(p,mode)=>identity(p)&&timestamp(p)&&p.mode===mode&&Array.isArray(p.picks?.main)&&p.picks.main.length===10&&Array.isArray(p.picks?.upset)&&p.picks.upset.length===4;
+ const base=pair?.base?.baseSource==='official_fallback'?pair.base:s.morning;
+ const matches=(p,b)=>identity(b)&&p.morningCapturedAt===b.capturedAt&&Date.parse(p.deadlineAt)===Date.parse(b.deadlineAt);
+ const pairOK=Array.isArray(pair?.snapshots)&&pair.snapshots.length===2&&pair.snapshots.every((p,i)=>yellowOK(p,i)&&matches(p,base)&&p.manualRevision===(pair.manual?.revision??null));
+ let yellow=pairOK?pair.snapshots:[null,null],yellowSource=pairOK?'pair':'none';
+ if(!pairOK&&!pair){
+  const legacy=await Promise.all([0,1].map(i=>read('yellow-final:v2:'+id+':'+i)));
+  if(legacy.every((p,i)=>yellowOK(p,i)&&matches(p,s.morning))&&(legacy[0].manualRevision??null)===(legacy[1].manualRevision??null)){yellow=legacy;yellowSource='legacy';}
+ }
+ const gOK=identity(g)&&timestamp(g)&&matches(g,s.morning)&&g.prediction&&typeof g.prediction==='object';
+ const linked={yellow,g:gOK?g:null,yellowSource,yellowStatus:yellowSource!=='none'?'linked':pair?'unverified':'not_linked',gStatus:gOK?'linked':g?'unverified':'mirror_not_found',storage:'kv_mirror_only',validation:'identity_timestamp_structure_only'};
+ s.savedPredictions=linked;
+ return linked;
+}
 export function selfTest(){
  const date='20261204',base={date,venue:21,race:1},stats=Array.from({length:6},(_,i)=>({boat:i+1,racerId:String(4001+i)}));
  const m={date,venues:[21],records:[{...base,ready:true,officialVerified:true,statsVerified:true,capturedAt:'2026-12-04T00:00:00Z',deadlineAt:'2026-12-04T01:00:00Z',raceCard:{statsByBoat:stats},rankedScores:stats.map(x=>({boat:x.boat,score:50}))}]};
