@@ -1515,8 +1515,11 @@ add.onclick=()=>{if(emailInput.checkValidity()&&emailInput.value.trim())change(e
         return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
       }
       // Manual updates affect shared records; restrict them and operational diagnostics to administrators.
-      const adminOnlyPaths=new Set(['/api/research/g-storage-audit','/tools/makulabo-screenshot','/api/makulabo/screenshot-review','/api/research/scheduler-health','/api/research/archive-inventory','/api/official/source-diagnostics','/api/research/replay-response','/api/research/replay-layout']);
+      const adminOnlyPaths=new Set(['/api/research/g-storage-audit','/tools/makulabo-screenshot','/api/makulabo/screenshot-review','/api/research/scheduler-health','/api/research/archive-inventory','/api/official/source-diagnostics','/api/research/replay-response','/api/research/replay-layout','/api/research/before-observations','/api/research/morning-records','/api/research/bonus-weather','/api/research/white-yellow-paired','/api/research/four-prediction-comparison','/api/research/before-prediction-comparison','/api/research/boat-one-outer','/api/research/before-audit','/api/research/archive-quality','/api/backtest/retrospective','/api/racers/test','/api/csv/race-card']);
       if(access.role!=='admin'&&(adminOnlyPaths.has(u.pathname)||(u.pathname==='/api/morning/race-predictions'&&request.method==='POST')))return reply(request,{error:'Administrator required'},403);
+      // Ordinary users do not receive internal version, branch or build metadata.
+      if(access.role==='member'&&u.pathname==='/api/version')return reply(request,{app:'AXIS 6'});
+      if(access.role==='member'&&!['GET','HEAD','OPTIONS'].includes(request.method))return reply(request,{error:'Method not allowed'},405);
     }
     if (request.method === 'OPTIONS') return new Response(null, {status:204,headers:{...cors(request),'Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600'}});
     
