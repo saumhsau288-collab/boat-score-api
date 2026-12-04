@@ -365,7 +365,18 @@ console.log('Official position trial: separate second/third adjustments, evidenc
  // Compact morning list: evidence remains in the API, not the race buttons.
 assert.ok(!src.includes("if(key!=='boatOne'){const matches=(d.candidateLinks||[])"));
 assert.ok(src.includes("miss:['#991b1b','#fff','ハズレ']"));
-assert.ok(src.split("+(info.status==='hit'||info.status==='miss'?style[2]:'')").length>=3);
+assert.ok(src.split('+morningSettlementLabel(info)').length>=3);
+const labelStart=src.indexOf('function morningSettlementLabel(info)');
+const labelEnd=src.indexOf('\nconst morningCacheKey=',labelStart);
+assert.ok(labelStart>=0&&labelEnd>labelStart);
+const settlementLabel=vm.runInNewContext(src.slice(labelStart,labelEnd)+'\nmorningSettlementLabel');
+assert.equal(settlementLabel({status:'pending'}),'');
+assert.equal(settlementLabel({status:'upcoming'}),'');
+assert.match(settlementLabel({status:'hit',actual:'1-2-3',payout:2480}),/的中.*着順 1-2-3.*払戻 2,480円/);
+assert.match(settlementLabel({status:'miss',actual:'2-1-3',payout:8620}),/ハズレ.*着順 2-1-3.*払戻 8,620円/);
+assert.match(settlementLabel({status:'excluded',exclusionReason:'返還',actual:'1-2-3',payout:1520}),/集計対象外（返還）.*払戻 1,520円/);
+assert.ok(!settlementLabel({status:'excluded',exclusionReason:'転覆',actual:'1-2-3'}).includes('着順'));
+assert.ok(!settlementLabel({status:'excluded',exclusionReason:'転覆',payout:null}).includes('払戻'));
 assert.ok(src.includes('linkedOriginal'));
 console.log('Compact morning list display regression passed.');
 
