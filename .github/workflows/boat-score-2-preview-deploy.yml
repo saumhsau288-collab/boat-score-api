@@ -317,7 +317,7 @@ jobs:
               const prediction={version:'fixed_20261202_gap5_10_4_v1',source:'morning_saved',trainingN:965,main:tickets.slice(0,10),upset:tickets.slice(10,14)};
               const record=(race,changes={})=>({date:auditDate,venue:21,race,morningCapturedAt:capturedAt,deadlineAt,savedAt,prediction,...changes});
               const pair=race=>({date:auditDate,venue:21,race,snapshots:[{...record(race),researchG:null}]});
-              const map=new Map([['morning:'+auditDate,JSON.stringify({records:rows})],['research-g:v1:'+auditDate+':21:1',JSON.stringify(record(1))],['yellow-final:v2:'+auditDate+':21:1:pair',JSON.stringify(pair(1))],['research-g:v1:'+auditDate+':21:3',JSON.stringify(record(3,{savedAt:deadlineAt}))]]);
+              const map=new Map([['morning:'+auditDate,JSON.stringify({date:auditDate,venues:[21],records:rows})],['research-g:v1:'+auditDate+':21:1',JSON.stringify(record(1))],['yellow-final:v2:'+auditDate+':21:1:pair',JSON.stringify(pair(1))],['research-g:v1:'+auditDate+':21:3',JSON.stringify(record(3,{savedAt:deadlineAt}))]]);
               let reads=0,writes=0;
               const denyWrite=async()=>{writes++;throw Error('Unexpected audit write');};
               env.MORNING_KV={get:async k=>{reads++;return map.get(k)??null;},put:denyWrite,delete:denyWrite};
@@ -797,7 +797,7 @@ jobs:
               const prediction={version:'fixed_20261202_gap5_10_4_v1',source:'morning_saved',trainingN:965,main:tickets.slice(0,10),upset:tickets.slice(10,14)};
               const record=(race,changes={})=>({date:auditDate,venue:21,race,morningCapturedAt:capturedAt,deadlineAt,savedAt,prediction,...changes});
               const pair=race=>({date:auditDate,venue:21,race,snapshots:[{...record(race),researchG:null}]});
-              const map=new Map([['morning:'+auditDate,JSON.stringify({records:rows})],['research-g:v1:'+auditDate+':21:1',JSON.stringify(record(1))],['yellow-final:v2:'+auditDate+':21:1:pair',JSON.stringify(pair(1))],['research-g:v1:'+auditDate+':21:3',JSON.stringify(record(3,{savedAt:deadlineAt}))]]);
+              const map=new Map([['morning:'+auditDate,JSON.stringify({date:auditDate,venues:[21],records:rows})],['research-g:v1:'+auditDate+':21:1',JSON.stringify(record(1))],['yellow-final:v2:'+auditDate+':21:1:pair',JSON.stringify(pair(1))],['research-g:v1:'+auditDate+':21:3',JSON.stringify(record(3,{savedAt:deadlineAt}))]]);
               let reads=0,writes=0;
               const denyWrite=async()=>{writes++;throw Error('Unexpected audit write');};
               env.MORNING_KV={get:async k=>{reads++;return map.get(k)??null;},put:denyWrite,delete:denyWrite};
@@ -1141,7 +1141,7 @@ jobs:
               const prediction={version:'fixed_20261202_gap5_10_4_v1',source:'morning_saved',trainingN:965,main:tickets.slice(0,10),upset:tickets.slice(10,14)};
               const record=(race,changes={})=>({date:auditDate,venue:21,race,morningCapturedAt:capturedAt,deadlineAt,savedAt,prediction,...changes});
               const pair=race=>({date:auditDate,venue:21,race,snapshots:[{...record(race),researchG:null}]});
-              const map=new Map([['morning:'+auditDate,JSON.stringify({records:rows})],['research-g:v1:'+auditDate+':21:1',JSON.stringify(record(1))],['yellow-final:v2:'+auditDate+':21:1:pair',JSON.stringify(pair(1))],['research-g:v1:'+auditDate+':21:3',JSON.stringify(record(3,{savedAt:deadlineAt}))]]);
+              const map=new Map([['morning:'+auditDate,JSON.stringify({date:auditDate,venues:[21],records:rows})],['research-g:v1:'+auditDate+':21:1',JSON.stringify(record(1))],['yellow-final:v2:'+auditDate+':21:1:pair',JSON.stringify(pair(1))],['research-g:v1:'+auditDate+':21:3',JSON.stringify(record(3,{savedAt:deadlineAt}))]]);
               let reads=0,writes=0;
               const denyWrite=async()=>{writes++;throw Error('Unexpected audit write');};
               env.MORNING_KV={get:async k=>{reads++;return map.get(k)??null;},put:denyWrite,delete:denyWrite};
