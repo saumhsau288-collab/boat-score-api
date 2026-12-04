@@ -1,26 +1,27 @@
 import assert from 'node:assert/strict';
 // Validate archived category membership; never regenerate rankings.
-export function savedMainCohort(index,morning){
+export function savedMainCohort(index,morning,{allowMissingTimes=false}={}){
  const invalid=reason=>({status:'unavailable',reason,keys:new Set()});
  if(morning?.date!==index.date||morning.categoryEvidenceVersion!==2||!['completed','incomplete'].includes(morning.status))return invalid('unverified_archive');
  const picks=morning.categories?.main;
  if(!Array.isArray(picks)||picks.length===0||picks.length>20)return invalid('invalid_category_size');
- const keys=new Set();
+ const keys=new Set();let missingTimes=0;
  const parseTime=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(x)?Date.parse(x):NaN;
  const sameTime=(a,b)=>Number.isFinite(parseTime(a))&&parseTime(a)===parseTime(b);
  const describeTime=(a,b)=>({pick:a==null?'missing':Number.isFinite(parseTime(a))?'valid':'invalid',row:b==null?'missing':Number.isFinite(parseTime(b))?'valid':'invalid',equalInstant:sameTime(a,b)});
  for(const p of picks){
   const key=p.venue+':'+p.race,slot=index.venues[p.venue]?.races[p.race],row=slot?.morning;
-  const checks={duplicate:!keys.has(key),row_present:!!row,phase:row?.collectionPhase!=='outside_morning_window',ready:row?.ready===true,official:row?.officialVerified===true,stats:row?.statsVerified===true,date:p.date===index.date,category:p.category==='main',capture:sameTime(p.capturedAt,row?.capturedAt),deadline:sameTime(p.deadlineAt,row?.deadlineAt)};
+  const checks={duplicate:!keys.has(key),row_present:!!row,phase:row?.collectionPhase!=='outside_morning_window',ready:row?.ready===true,official:row?.officialVerified===true,stats:row?.statsVerified===true,date:p.date===index.date,category:p.category==='main',capture:sameTime(p.capturedAt,row?.capturedAt)||(allowMissingTimes&&p.capturedAt==null),deadline:sameTime(p.deadlineAt,row?.deadlineAt)||(allowMissingTimes&&p.deadlineAt==null)};
   const failed=Object.keys(checks).filter(k=>!checks[k]);
   if(failed.length)return {...invalid('category_identity_mismatch:'+failed.join(',')),diagnostic:{venue:p.venue,race:p.race,capture:describeTime(p.capturedAt,row?.capturedAt),deadline:describeTime(p.deadlineAt,row?.deadlineAt)}};
-  const c=parseTime(p.capturedAt),d=parseTime(p.deadlineAt);
-  if(!Number.isFinite(c)||!Number.isFinite(d)||c>=d)return invalid('invalid_capture');
+  const c=parseTime(row.capturedAt),d=parseTime(row.deadlineAt);
+  if(p.capturedAt==null||p.deadlineAt==null)missingTimes++;
+  if(!Number.isFinite(c)||!Number.isFinite(d)||c>=d||[c,d].some(t=>new Date(t+32400000).toISOString().slice(0,10).replace(/-/g,'')!==index.date))return invalid('invalid_capture');
   const src=p.rankingMethod==='morning_new_local_10_4_v1'?row.morningNew:row;
   if(!Array.isArray(src?.rankedScores)||src.rankedScores.length!==6||!Array.isArray(src.predictedOrder)||JSON.stringify(src.predictedOrder)!==JSON.stringify(p.predictedOrder)||JSON.stringify(src.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score})))!==JSON.stringify(p.rankedScores))return invalid('category_evidence_mismatch');
   keys.add(key);
  }
- return {status:'verified_saved_list',keys,selected:keys.size,archiveStatus:morning.status,scope:'latest_archived_morning_category_not_exact_0800_snapshot'};
+ return {status:missingTimes?'reference_saved_list':'verified_saved_list',keys,selected:keys.size,missingTimes,archiveStatus:morning.status,scope:missingTimes?'saved_membership_score_link_only_selection_time_unverified':'latest_archived_morning_category_not_exact_0800_snapshot'};
 }
 if(process.argv.includes('--self-test')){
  const date='20261204',scores=Array.from({length:6},(_,i)=>({boat:i+1,score:60-i}));
@@ -36,5 +37,9 @@ if(process.argv.includes('--self-test')){
  assert.equal(savedMainCohort(index,{...m,categories:{main:[pick,pick]}}).status,'unavailable');
  assert.equal(savedMainCohort(index,{...m,status:'partial'}).status,'unavailable');
  assert.equal(savedMainCohort(index,{...m,categories:{main:[{...pick,capturedAt:'invalid'}]}}).status,'unavailable');
+ const missing={...pick,capturedAt:null,deadlineAt:null};
+ assert.equal(savedMainCohort(index,{...m,categories:{main:[missing]}},{allowMissingTimes:true}).status,'reference_saved_list');
+ assert.equal(savedMainCohort(index,{...m,categories:{main:[{...missing,rankedScores:[]}]}},{allowMissingTimes:true}).status,'unavailable');
+ assert.equal(savedMainCohort(index,{...m,categories:{main:[{...missing,deadlineAt:'2026-12-04T01:01:00Z'}]}},{allowMissingTimes:true}).status,'unavailable');
  console.log('AXIS_MAIN_COHORT_FIXTURE passed');
 }
