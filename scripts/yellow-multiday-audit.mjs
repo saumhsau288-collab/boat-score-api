@@ -113,6 +113,7 @@ async function auditGOneMidpoint(){
    const response=await fetch(base+'/api/morning/snapshot?date='+date,{redirect:'error',signal:AbortSignal.timeout(60000)});
    if(!response.ok)throw Error('HTTP '+response.status);
    const snap=await response.json(),main=snap.categories?.main,verified=snap.verifiedCategories?.main;
+   console.log('G_MAIN20_SOURCE_DIAG '+JSON.stringify({date,returnedDate:snap.date,status:snap.status,viewSource:snap.evidence?.categoryViewSource??null,originalMainCount:Array.isArray(main)?main.length:null,verifiedMainCount:Array.isArray(verified)?verified.length:null,originalUnique:Array.isArray(main)?new Set(main.map(x=>x.venue+':'+x.race)).size:null,originalDateMatches:Array.isArray(main)?main.filter(x=>x.date===date).length:null,links:snap.candidateLinkSummary??null,issues:snap.evidence?.candidateEvidenceIssues??null}));
    if(snap.date!==date||snap.evidence?.categoryViewSource!=='saved_categories'||!Array.isArray(main)||main.length!==20||!Array.isArray(verified)||verified.length!==20)throw Error('Original verified main20 unavailable');
    const key=x=>x.date+':'+x.venue+':'+x.race;
    const keys=main.map(key),vkeys=new Set(verified.map(key));
