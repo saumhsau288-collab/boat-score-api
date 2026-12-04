@@ -1,0 +1,38 @@
+name: AXIS 6 development token check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 3
+    steps:
+      - name: Read-only development API checks
+        env:
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {TOKEN,ACCOUNT,KV}=process.env;
+          assert.ok(TOKEN,'Development token missing');
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          const root='https://api.cloudflare.com/client/v4';
+          async function check(label,path) {
+            const r=await fetch(root+path,{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
+            const d=await r.json();
+            console.log(label+' HTTP '+r.status+' success='+String(d.success===true));
+            if(!r.ok||!d.success) process.exitCode=1;
+            return d;
+          }
+          const v=await check('TOKEN','/user/tokens/verify');
+          if(v.result?.status!=='active') process.exitCode=1;
+          if(process.exitCode) process.exit(process.exitCode);
+          await check('DEV_KV','/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV);
+          await check('DEV_WORKER','/accounts/'+ACCOUNT+'/workers/scripts/boat-score-2-preview/settings');
+          NODE
