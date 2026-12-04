@@ -6,12 +6,15 @@ export function savedMainCohort(index,morning){
  const picks=morning.categories?.main;
  if(!Array.isArray(picks)||picks.length===0||picks.length>20)return invalid('invalid_category_size');
  const keys=new Set();
+ const parseTime=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(x)?Date.parse(x):NaN;
+ const sameTime=(a,b)=>Number.isFinite(parseTime(a))&&parseTime(a)===parseTime(b);
+ const describeTime=(a,b)=>({pick:a==null?'missing':Number.isFinite(parseTime(a))?'valid':'invalid',row:b==null?'missing':Number.isFinite(parseTime(b))?'valid':'invalid',equalInstant:sameTime(a,b)});
  for(const p of picks){
   const key=p.venue+':'+p.race,slot=index.venues[p.venue]?.races[p.race],row=slot?.morning;
-  const checks={duplicate:!keys.has(key),row_present:!!row,phase:row?.collectionPhase!=='outside_morning_window',ready:row?.ready===true,official:row?.officialVerified===true,stats:row?.statsVerified===true,date:p.date===index.date,category:p.category==='main',capture:p.capturedAt===row?.capturedAt,deadline:p.deadlineAt===row?.deadlineAt};
+  const checks={duplicate:!keys.has(key),row_present:!!row,phase:row?.collectionPhase!=='outside_morning_window',ready:row?.ready===true,official:row?.officialVerified===true,stats:row?.statsVerified===true,date:p.date===index.date,category:p.category==='main',capture:sameTime(p.capturedAt,row?.capturedAt),deadline:sameTime(p.deadlineAt,row?.deadlineAt)};
   const failed=Object.keys(checks).filter(k=>!checks[k]);
-  if(failed.length)return invalid('category_identity_mismatch:'+failed.join(','));
-  const c=Date.parse(p.capturedAt),d=Date.parse(p.deadlineAt);
+  if(failed.length)return {...invalid('category_identity_mismatch:'+failed.join(',')),diagnostic:{venue:p.venue,race:p.race,capture:describeTime(p.capturedAt,row?.capturedAt),deadline:describeTime(p.deadlineAt,row?.deadlineAt)}};
+  const c=parseTime(p.capturedAt),d=parseTime(p.deadlineAt);
   if(!Number.isFinite(c)||!Number.isFinite(d)||c>=d)return invalid('invalid_capture');
   const src=p.rankingMethod==='morning_new_local_10_4_v1'?row.morningNew:row;
   if(!Array.isArray(src?.rankedScores)||src.rankedScores.length!==6||!Array.isArray(src.predictedOrder)||JSON.stringify(src.predictedOrder)!==JSON.stringify(p.predictedOrder)||JSON.stringify(src.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score})))!==JSON.stringify(p.rankedScores))return invalid('category_evidence_mismatch');
@@ -26,6 +29,10 @@ if(process.argv.includes('--self-test')){
  const index={date,venues:{21:{races:{1:{morning:row}}}}};
  const m={date,status:'incomplete',categoryEvidenceVersion:2,categories:{main:[pick]}};
  assert.equal(savedMainCohort(index,m).selected,1);
+ const offset={...pick,capturedAt:'2026-12-04T09:00:00+09:00',deadlineAt:'2026-12-04T10:00:00+09:00'};
+ assert.equal(savedMainCohort(index,{...m,categories:{main:[offset]}}).selected,1);
+ assert.equal(savedMainCohort(index,{...m,categories:{main:[{...pick,capturedAt:null}]}}).diagnostic.capture.pick,'missing');
+ assert.equal(savedMainCohort(index,{...m,categories:{main:[{...pick,deadlineAt:'2026-12-04T01:01:00Z'}]}}).status,'unavailable');
  assert.equal(savedMainCohort(index,{...m,categories:{main:[pick,pick]}}).status,'unavailable');
  assert.equal(savedMainCohort(index,{...m,status:'partial'}).status,'unavailable');
  assert.equal(savedMainCohort(index,{...m,categories:{main:[{...pick,capturedAt:'invalid'}]}}).status,'unavailable');
