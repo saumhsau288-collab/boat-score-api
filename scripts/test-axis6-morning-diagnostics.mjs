@@ -73,3 +73,26 @@ for(const [deadlineAt,reason] of [[null,'deadline_unverified'],['2026-12-03T23:3
 }
 assert.equal(calls,0);
 console.log('AXIS_MORNING_OPTIONAL_BUDGET_FIXTURE passed');
+
+const settlementStart=code.indexOf(' const settlementMissing=r=>');
+const settlementEnd=code.indexOf(' const rows=await mapOfficialLimited([...pending,...enrichment]',settlementStart);
+assert.ok(settlementStart>=0&&settlementEnd>settlementStart);
+const allocate=vm.runInNewContext('(state,targets,pendingCandidates,today)=>{'+code.slice(settlementStart,settlementEnd)+';return {pending,enrichment};}');
+const slots=Array.from({length:24},(_,i)=>({venue:1+Math.floor(i/12),race:1+i%12}));
+const settlementState=()=>({records:Object.fromEntries(slots.slice(0,6).map(x=>[x.venue+':'+x.race,{payouts:[],refundStatus:'unknown'}])),exclusions:{}});
+for(const [backlog,today,expected] of [[18,true,1],[12,true,1],[11,true,1],[10,true,2],[8,true,4],[0,true,4],[18,false,4]]){
+ const s=settlementState(),result=allocate(s,slots,slots.slice(6,6+backlog),today);
+ assert.equal(result.enrichment.length,expected);
+ assert.equal(result.pending.length,Math.min(backlog,12-expected));
+ assert.ok(result.pending.length+result.enrichment.length<=12);
+}
+const finished=settlementState();
+for(const row of Object.values(finished.records)){row.payouts=[{yen:1000}];row.refundStatus='none';}
+assert.equal(allocate(finished,slots,slots.slice(6),true).enrichment.length,0);
+assert.equal(allocate(finished,slots,slots.slice(6),true).pending.length,12);
+const exhausted=settlementState();
+exhausted.settlementAttemptsV3=Object.fromEntries(Object.keys(exhausted.records).map(k=>[k,3]));
+assert.equal(allocate(exhausted,slots,slots.slice(6),true).enrichment.length,0);
+const exclusion=settlementState();exclusion.records={};exclusion.exclusions={'1:1':{payouts:[],refundStatus:'yes'}};
+assert.equal(allocate(exclusion,slots,slots.slice(6),true).enrichment.length,1);
+console.log('AXIS_SETTLEMENT_BUDGET_FIXTURE passed');
