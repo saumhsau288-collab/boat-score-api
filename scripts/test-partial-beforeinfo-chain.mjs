@@ -1,6 +1,17 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const source=fs.readFileSync('worker.js','utf8');
+const settlementStart=source.indexOf('export function axisOfficialSettlement(');
+const settlementEnd=source.indexOf('\nexport default workerHandler;',settlementStart);
+assert.ok(settlementStart>=0&&settlementEnd>settlementStart);
+const parseSettlement=new Function(source.slice(settlementStart,settlementEnd).replace('export function','function')+';return axisOfficialSettlement;')();
+const fixture=(combo,amount,refund)=>'<table><tr><th>3連単</th><td>'+combo+'</td><td>'+amount+'</td></tr><tr><th>返還艇</th><td>'+refund+'</td></tr></table>';
+assert.deepEqual(parseSettlement(fixture('1-2-3','2,480円','なし')),{payouts:[{combination:'1-2-3',yen:2480}],refundStatus:'none'});
+assert.deepEqual(parseSettlement(fixture('<span>1</span><span>2</span><span>3</span>','¥ 2,480','6')),{payouts:[{combination:'1-2-3',yen:2480}],refundStatus:'yes'});
+assert.deepEqual(parseSettlement(fixture('1-1-3','2,480円','未確認')),{payouts:[],refundStatus:'unknown'});
+assert.deepEqual(parseSettlement('<table><tr><th>3連単</th><td>1-2-3</td><td>未確定</td></tr></table>'),{payouts:[],refundStatus:'unknown'});
+assert.deepEqual(parseSettlement(fixture('1-2-3','2,480円','なし')+fixture('1-3-2','3,000円','なし')).payouts,[]);
+console.log('AXIS_SETTLEMENT_FIXTURES passed');
 const extract=(name,end)=>{const i=source.indexOf('function '+name+'(');assert(i>=0);const j=source.indexOf(end,i);assert(j>i);return source.slice(i,j)};
 const code='async '+extract('sendYellowEvidence','\nfunction yellowScoresValid')+extract('mergeBeforeinfoExhibition','// Short-lived per-isolate')+extract('extractOfficialExhibition','\nfunction extractOfficialBoatStats')+extract('applyVerifiedExhibitionAdjustment','\nfunction rankTrifectaCandidates')+extract('rankTrifectaCandidates','\nfunction parseOfficialFinishOrder');
 const f=new Function('const verifiedBeforeinfoCache=new Map();const beforeinfoCacheKey=(...a)=>a.join(":");'+code+';return {extractOfficialExhibition,mergeBeforeinfoExhibition,writeSharedVerifiedBeforeinfo,readSharedVerifiedBeforeinfo,applyVerifiedExhibitionAdjustment,applyVerifiedStartAdjustment,rankServerYellowTrifectaCandidates,rankTrifectaCandidates}')();
