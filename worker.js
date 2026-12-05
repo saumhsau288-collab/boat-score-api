@@ -1954,10 +1954,11 @@ if(u.pathname==='/api/research/morning-normal-paired'||u.pathname==='/api/resear
   const [morning,result]=await Promise.all(['morning:','result-archive:v1:'].map(k=>env.MORNING_KV.get(k+date).then(x=>JSON.parse(x||'null'))));
   const bucket=()=>({matched:0,morningHits:0,normalHits:0,bothHit:0,morningOnly:0,normalOnly:0,bothMiss:0,payoutMatched:0,morningReturnYen:0,normalReturnYen:0,...(three?{gPlusHits:0,gPlusReturnYen:0,allThreeHit:0,gPlusOnly:0,noneHit:0,patterns:{}}:{})});
   const totals=bucket(),venues={},details=[],counts={legacy:0,missingNormal:0,invalid:0,excluded:0,pending:0,missingPayout:0,refundUnknown:0,noBefore:0,...(three?{missingGPlus:0,gPlusIncomplete:0}:{})};
+  const legacyReasons={missingPrediction:0,invalidPrediction:0,missingSharedBase:0,withFrozenEvidence:0};
   const rows=(morning?.date===date?morning.records||[]:[]).filter(row=>validSavedMorningRecord(row,date)&&(venue===null||row.venue===venue));
   for(const row of rows){
    const id=row.venue+':'+row.race,p=row.morningNew,end=Date.parse(row.deadlineAt);
-   if(!validMorningNewPrediction(row)||p.sharedBaseVersion!=='morning_frozen_v1'){counts.legacy++;continue;}
+   if(!validMorningNewPrediction(row)||p.sharedBaseVersion!=='morning_frozen_v1'){counts.legacy++; const reason=!p?'missingPrediction':!validMorningNewPrediction(row)?'invalidPrediction':'missingSharedBase'; legacyReasons[reason]++; if(row.morningRecent?.version===1)legacyReasons.withFrozenEvidence++; continue;}
    if(Date.now()<end){counts.pending++;continue;}
    const actualRow=result?.date===date?result.records?.[id]:null;
    if(result?.date===date&&(result.exclusions?.[id]||actualRow?.refundStatus==='yes')){counts.excluded++;continue;}
@@ -1979,7 +1980,7 @@ if(u.pathname==='/api/research/morning-normal-paired'||u.pathname==='/api/resear
    details.push({venue:row.venue,race:row.race,actual,morningHit:l,normalHit:r,payout:yen,morningCapturedAt:row.capturedAt,normalSavedAt:q.savedAt,recentCount:q.recentCount,beforeComplete:q.beforeComplete===true,...(three?{gPlusHit:h,gPlusVersion:g.version,gPlusExhibition:g.exhibition===true,gPlusCourse:g.course===true}: {})});
   }
   for(const b of [totals,...Object.values(venues)]){b.morningRate=b.matched?100*b.morningHits/b.matched:null;b.normalRate=b.matched?100*b.normalHits/b.matched:null;b.deltaPoints=b.matched?b.normalRate-b.morningRate:null;b.stakeYen=b.payoutMatched*1400;b.morningReturnRate=b.stakeYen?100*b.morningReturnYen/b.stakeYen:null;b.normalReturnRate=b.stakeYen?100*b.normalReturnYen/b.stakeYen:null;if(three){b.gPlusRate=b.matched?100*b.gPlusHits/b.matched:null;b.gPlusReturnRate=b.stakeYen?100*b.gPlusReturnYen/b.stakeYen:null;}}
-  return reply(request,{status:'ok',date,venue,version:three?'three_method_saved_v1':'morning_frozen_v1',morningRecords:rows.length,totals,venues,counts,details,note:'Saved 10+4 tickets only; exclusions and unknown refund status omitted; return calculation uses payout-confirmed matched races only.'});
+  return reply(request,{status:'ok',date,venue,version:three?'three_method_saved_v1':'morning_frozen_v1',morningRecords:rows.length,totals,venues,counts,legacyReasons,details,note:'Saved 10+4 tickets only; exclusions and unknown refund status omitted; return calculation uses payout-confirmed matched races only.'});
  }catch{return reply(request,{error:'Storage read failed'},503);}
 }
 if(u.pathname==='/api/research/white-yellow-paired'){
