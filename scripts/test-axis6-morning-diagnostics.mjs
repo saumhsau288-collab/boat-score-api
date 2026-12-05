@@ -43,3 +43,33 @@ assert.equal(parseDeadline(table(times)+table(changed),date,1),null);
 const sparse=times.map((v,i)=>i===0?v:'');
 assert.equal(parseDeadline(table(sparse),date,1),null);
 console.log('AXIS_MORNING_DEADLINE_PARTIAL_FIXTURE passed');
+
+const budgetStart=code.indexOf('        // Validate the official deadline before spending an optional external request.');
+const budgetEnd=code.indexOf('        const predictedOrder=',budgetStart);
+assert.ok(budgetStart>=0&&budgetEnd>budgetStart);
+const budgetSource=code.slice(budgetStart,budgetEnd);
+let current=0,calls=0;
+class FixedDate extends Date {
+  constructor(...args){super(...(args.length?args:[current]));}
+  static now(){return current;}
+}
+const runBudget=vm.runInNewContext('(async (row,date,venue,race,official)=>{'+budgetSource+';return {ready:true,morningRecent,capturedAt};})',{Date:FixedDate,Number,Math,collectFrozenMorningRecent:async()=>{calls++;return {version:1,status:'verified',rows:[]};}});
+const check=async (now,deadline,status,expectedCalls)=>{
+  current=Date.parse(now);calls=0;
+  const result=await runBudget({deadlineAt:deadline},date,2,1,{});
+  assert.equal(result.ready,true);
+  assert.equal(result.morningRecent.status,status);
+  assert.equal(calls,expectedCalls);
+  assert.equal(result.capturedAt,new Date(current).toISOString());
+};
+await check('2026-12-03T23:30:00Z','2026-12-04T01:00:00Z','verified',1);
+await check('2026-12-03T23:59:48Z','2026-12-04T01:00:00Z','skipped_time_budget',0);
+await check('2026-12-03T23:30:00Z','2026-12-03T23:30:12Z','skipped_time_budget',0);
+await check('2026-12-03T23:30:00Z','2026-12-03T23:30:13Z','verified',1);
+current=Date.parse('2026-12-03T23:30:00Z');calls=0;
+for(const [deadlineAt,reason] of [[null,'deadline_unverified'],['2026-12-03T23:30:00Z','deadline_passed'],['2026-12-03T23:29:59Z','deadline_passed']]){
+  const result=await runBudget({deadlineAt},date,2,1,{});
+  assert.equal(result.ready,false);assert.equal(result.reason,reason);
+}
+assert.equal(calls,0);
+console.log('AXIS_MORNING_OPTIONAL_BUDGET_FIXTURE passed');
