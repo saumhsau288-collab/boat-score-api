@@ -3700,6 +3700,34 @@ jobs:
         run: |
           cp worker.js /tmp/axis6-worker-check.mjs
           node --check /tmp/axis6-worker-check.mjs
+      - name: Test archive refund evidence merge offline
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const source=fs.readFileSync('worker.js','utf8');
+          const begin='   const oldExclusion=state.exclusions[row.id],old=oldExclusion||state.records[row.id],fresh=row.exclusion||row.record;';
+          const end='   }else old.settlementCapturedAt=fresh.capturedAt;';
+          const start=source.indexOf(begin),stop=source.indexOf(end,start);
+          assert.ok(start>=0&&stop>start&&source.indexOf(begin,start+1)===-1);
+          const merge=new Function('state','rows','for(const row of rows){'+source.slice(start,stop+end.length)+'}');
+          const id='1:1',base={date:'20261205',venue:1,race:1,finishOrder:[1,2,3,4,5,6],verified:true,refundStatus:'none',payouts:[]};
+          const fixture=()=>({records:{[id]:structuredClone(base)},exclusions:{}});
+          const evidence={...base,refundStatus:'yes',boats:[6],payouts:[{combination:'1-2-3',yen:1200}],capturedAt:'2026-12-05T04:00:00Z'};
+          let state=fixture();
+          merge(state,[{id,exclusion:evidence}]);
+          assert.equal(state.records[id],undefined);
+          assert.equal(state.exclusions[id].refundStatus,'yes');
+          assert.deepEqual(state.exclusions[id].finishOrder,base.finishOrder);
+          assert.equal(state.exclusions[id].payouts[0].yen,1200);
+          merge(state,[{id,record:{...base,payouts:[{combination:'1-2-3',yen:9999}]}}]);
+          assert.equal(state.exclusions[id].refundStatus,'yes');
+          assert.equal(state.exclusions[id].payouts[0].yen,1200);
+          state=fixture();
+          merge(state,[{id,record:{...base,finishOrder:[2,1,3,4,5,6],payouts:[{combination:'2-1-3',yen:9999}]}}]);
+          assert.deepEqual(state.records[id],base);
+          console.log('AXIS_REFUND_MERGE_TEST passed');
+          NODE
       - name: Test actual morning diagnostics offline
         run: node scripts/test-axis6-morning-diagnostics.mjs
       - name: Test morning recovery offline
