@@ -506,3 +506,28 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(parse(html('¥8,860')+html('¥9,000')).payouts.length,0);
  console.log('Production settlement parser: yen-prefix, yen-suffix, full-width, refund and ambiguity regression passed.');
 }
+
+ // Compare the real G+ scoring function with and without independent recent statistics.
+{
+ const a=src.indexOf('function rankResearchGPlus('),b=src.indexOf('function manualYellowFormation(',a);
+ const y=src.indexOf('function yellowRecentRows('),z=src.indexOf('function yellowCollectEvidence(',y);
+ assert.ok(a>=0&&b>a&&y>=0&&z>y);
+ const rank=vm.runInNewContext(src.slice(y,z)+src.slice(a,b)+'\nrankResearchGPlus;',{
+  yellowScoresValid:rows=>Array.isArray(rows)&&rows.length===6,
+  applyVerifiedExhibitionAdjustment:rows=>({rankedScores:rows,applied:false}),
+  applyVerifiedStartAdjustment:rows=>({rankedScores:rows,applied:false}),
+  yellowStartValid:()=>false,yellowManualStartForScoring:()=>null
+ });
+ const row={rankedScores:[1,2,3,4,5,6].map(boat=>({boat,score:60-boat*5}))};
+ const evidence={recent:{rows:[{boat:6,runs:50,counts:[50,0,0,0,0,0]}]}};
+ const full=rank(row,evidence),official=rank(row,{...evidence,recent:null});
+ assert.equal(full.recentCount,1);assert.equal(official.recentCount,0);
+ assert.equal(official.rankedScores.find(x=>x.boat===6).score,30);
+ assert.equal(full.rankedScores.find(x=>x.boat===6).score,40);
+ assert.equal(official.main.length,10);assert.equal(official.upset.length,4);
+ assert.equal(new Set([...official.main,...official.upset].map(x=>x.join('-'))).size,14);
+ assert.ok(src.includes('rankResearchGPlus(row,{...yellowEvidence,recent:null}'));
+ assert.ok(src.includes("comparisonVersion:'official_only_gplus_v1',externalRecentUsed:false"));
+ assert.ok(src.includes('JSON.stringify(next[1]?.researchGOfficial)!==JSON.stringify(snapshots[1]?.researchGOfficial)'));
+ console.log('Independent official-only G+ comparison: external recent bonus excluded, original scores and unique tickets retained.');
+}
