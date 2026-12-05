@@ -1244,12 +1244,13 @@ jobs:
           NODE
 
   access-otp-enable:
-    if: ${{ !(inputs.research_only && inputs.course_data_only) && (!inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)))) }}
+    if: ${{ !(inputs.research_only && inputs.course_data_only) && (!inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (inputs.access_otp_enable_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only)))) }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
       - name: Enable existing OTP on exact preview application
+        if: ${{ !inputs.access_idp_audit_only }}
         env:
           CF_API_TOKEN: ${{ secrets.CF_ACCESS_ADMIN_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
