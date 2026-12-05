@@ -66,6 +66,43 @@ async function auditGOneMidpoint(){
  const validSource=extract('function yellowScoresValid(','function yellowStartValid(');
  const original=extract('function rankFrozenResearchG(','// G+ v1:');
  const rank=runInNewContext(validSource+original+'\nrankFrozenResearchG');
+ const fullSource=original.replace(' return {version,main:',' return {all:comb.map(x=>x.boats),version,main:');
+ if(fullSource===original)throw Error('Full ranking anchor missing');
+ const rankFull=runInNewContext(validSource+fullSource+'\nrankFrozenResearchG');
+ async function auditRankBands(){
+  const targets=new Set([11,19,20,21,22,23,24]),dates=['20261202','20261203','20261204','20261205'],version='fixed_20261204_boat1_15_adj5_v2';
+  const bucket=()=>({n:0,top10:0,next10:0,third10:0,mixed10:0,middle10:0,top10Miss:0,next10OnMiss:0,payoutN:0,top10Paid:0,next10Paid:0,third10Paid:0,mixed10Paid:0,middle10Paid:0});
+  const total=bucket(),venues={},days={},coverage=[];
+  for(const date of dates){
+   let m,a;try{[m,a]=await Promise.all([get('morning-records',date),get('result-archive',date)]);}catch(e){coverage.push({date,status:'unavailable',reason:e.message});continue;}
+   const seen=new Set();let n=0;
+   for(const x of m.records||[]){
+    const id=x.venue+':'+x.race,y=a.records?.[id],s=x.rankedScores;
+    if(!targets.has(x.venue)||seen.has(id)||x.date!==date||!Number.isInteger(x.race)||x.race<1||x.race>12||a.exclusions?.[id]||y?.refundStatus==='yes'||y?.verified!==true||y.date!==date||y.venue!==x.venue||y.race!==x.race||!six(y.finishOrder)||!Array.isArray(s)||!six(s.map(z=>z.boat))||!s.every(z=>Number.isFinite(z.score))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)))continue;
+    const p=rankFull(s,version),q=rank(s,version),key=t=>t.join('-');
+    if(p?.all?.length!==120||new Set(p.all.map(key)).size!==120||JSON.stringify(p.all.slice(0,10))!==JSON.stringify(q.main))throw Error('Rank band invariant failed');
+    const actual=key(y.finishOrder.slice(0,3)),i=p.all.map(key).indexOf(actual)+1;
+    if(i<1)throw Error('Official combination absent');
+    const hit={top10:i<=10,next10:i>=11&&i<=20,third10:i>=21&&i<=30,mixed10:i<=5||i>=11&&i<=15,middle10:i>=6&&i<=15};
+    const pay=y.payouts?.length===1?y.payouts[0]:null,validPay=pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0&&y.refundStatus==='none';
+    const day=days[date]??={total:bucket(),venues:{}};
+    for(const b of [total,venues[x.venue]??=bucket(),day.total,day.venues[x.venue]??=bucket()]){
+     b.n++;b.top10Miss+=+(i>10);b.next10OnMiss+=+hit.next10;
+     for(const k of Object.keys(hit)){b[k]+=+hit[k];if(validPay&&hit[k])b[k+'Paid']+=pay.yen;}
+     b.payoutN+=+validPay;
+    }
+    seen.add(id);n++;
+   }
+   coverage.push({date,matched:n});
+  }
+  for(const b of [total,...Object.values(venues),...Object.values(days).flatMap(d=>[d.total,...Object.values(d.venues)])]){
+   if(b.top10+b.next10+b.third10>b.n||b.next10OnMiss>b.top10Miss)throw Error('Band totals invalid');
+   b.next10MissRate=b.top10Miss?100*b.next10OnMiss/b.top10Miss:null;
+   for(const k of ['top10','next10','third10','mixed10','middle10']){b[k+'Rate']=b.n?100*b[k]/b.n:null;b[k+'ROI']=b.payoutN?100*b[k+'Paid']/(1000*b.payoutN):null;}
+  }
+  console.log('AXIS_G_RANK_BANDS '+JSON.stringify({version,coverage,total,venues,days,note:'Retrospective frozen G ranking only, fixed current version, no outcome inputs or live writes. Raw ranks 11-20, NOT the filtered upset list. ROI on verified payout subset only.'}));
+ }
+
  // For the position-specific variant only the second-place rank is recalculated.
  const secondSource=original.replace(/^function rankFrozenResearchG\([^\n]*\)\{/,'function rankFrozenResearchG(rows,delta=0){\n const version=\'fixed_20261202_gap5_10_4_v1\',recentBonus=null;').replace(' const counts=',' const second=rows.map(x=>({...x,score:x.score+(x.boat===1?delta:0)})).sort((a,b)=>b.score-a.score||a.boat-b.boat);\n const counts=').replace('weights[ranked.findIndex(x=>x.boat===boat)]','weights[(j===1?second:ranked).findIndex(x=>x.boat===boat)]');
  if(secondSource===original||!secondSource.startsWith('function rankFrozenResearchG(rows,delta=0){')||!secondSource.includes('j===1?second:ranked'))throw Error('G second rank injection failed');
@@ -82,6 +119,7 @@ async function auditGOneMidpoint(){
   }
  };
  const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+ await auditRankBands();
  for(const date of [...trainDates,...testDates]){
   let m,a;
   try{[m,a]=await Promise.all([get('morning-records',date),get('result-archive',date)]);}catch(e){coverage.push({date,matched:0,status:'unavailable',reason:e.message});console.warn('AUDIT_DATE_UNAVAILABLE '+date+' '+e.message);continue;}
