@@ -1594,6 +1594,15 @@ const workerHandler = {
         }
         return reply(request,{error:access.status===503?'Access configuration unavailable':access.status===403?'Access denied':'Authentication required',reason:access.reason??null},access.status);
       }
+      // Public hostname never exposes the legacy administrator application or operational APIs.
+      if(env.AXIS_PUBLIC_HOST_ONLY==='1'){
+        if(accessHost!=='axis6.saumh-sau-288.workers.dev'||env.AXIS_MEMBER_PILOT!=='1')return reply(request,{error:'Access configuration unavailable'},503);
+        if(access.role==='admin')return new Response('AXIS 6 — 管理者用環境から操作してください。',{status:403,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive'}});
+        if(access.role==='service'){
+          if(request.method!=='GET'||u.pathname!=='/api/version')return reply(request,{error:'Service scope denied'},403);
+          return reply(request,{app:'AXIS 6',role:'service',scope:'public-pilot'});
+        }
+      }
       // The machine identity is limited to explicit, read-only diagnostic endpoints.
       if(access.role==='service'){
         const allowed=new Set(['/api/version','/api/morning/snapshot','/api/research/morning-records','/api/research/scheduler-health','/api/research/archive-quality','/api/research/result-archive','/api/research/before-audit','/api/research/before-observations','/api/research/yellow-daily-summary','/api/research/g-storage-audit','/api/research/white-yellow-paired','/api/research/morning-normal-paired','/api/research/three-method-paired']);
