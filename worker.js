@@ -680,9 +680,9 @@ function summarizeBeforeArchive(date,before,archive){
  return summary;
 }
 function summarizeResultScan(targets,due,pending,rows,today){const failures={};for(const row of rows){if(!row.record){const key=row.reason||'unknown';failures[key]=(failures[key]||0)+1;}}return {targets:targets.length,due:today?due.size:targets.length,attempted:pending.length,saved:rows.filter(row=>row.record).length,failures};}
-async function runScheduledResultArchive(env,scheduledTime,today=false,shared=null){
+async function runScheduledResultArchive(env,scheduledTime,today=false,shared=null,daysAgo=today?0:1){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
- const date=jstDateFromUtc(new Date(scheduledTime-(today?0:86400000)));
+ const date=jstDateFromUtc(new Date(scheduledTime-daysAgo*86400000));
  const key='result-archive:v1:'+date;
  const morning=shared?.date===date?shared.morning:JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
  let state=JSON.parse(await env.MORNING_KV.get(key)||'null');
@@ -1546,7 +1546,12 @@ const workerHandler = {
           const failed=tasks.filter(x=>x.status==='rejected');
           if(failed.length)throw Error(failed.map(x=>String(x.reason?.message||x.reason)).join('; '));
         }
-        else if(mode==='result')status.resultArchive=await runScheduledResultArchive(env,scheduledTime);
+        else if(mode==='result'){
+          // Rotate historical archive dates at night without increasing the existing per-run request budget.
+          const minute=new Date(scheduledTime).getUTCMinutes();
+          const daysAgo=minute===20?2:minute===40?3:1;
+          status.resultArchive=await runScheduledResultArchive(env,scheduledTime,false,null,daysAgo);
+        }
         else {
           const shared={};
           status.beforeArchive=await runScheduledBeforeArchive(env,scheduledTime,shared);
