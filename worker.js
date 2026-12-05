@@ -727,9 +727,10 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    if(!response.ok)return {id,reason:'http_'+response.status};
    const html=await response.text();if(html.length>1000000)return {id,reason:'response_too_large'};
    const result=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html);
-   if(result.reason==='official_nonfinish_excluded'&&result.excludedBoats?.length||settlement.refundStatus==='yes')return {id,reason:'official_excluded',exclusion:{date,venue,race,boats:result.excludedBoats||[],finishOrder:result.verified?result.finishOrder:null,...settlement,source,capturedAt:new Date().toISOString()}};
+   const settlementShape=axisSettlementShape(html);
+   if(result.reason==='official_nonfinish_excluded'&&result.excludedBoats?.length||settlement.refundStatus==='yes')return {id,reason:'official_excluded',exclusion:{date,venue,race,boats:result.excludedBoats||[],finishOrder:result.verified?result.finishOrder:null,...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
    if(result.verified!==true)return {id,reason:result.reason||'unverified'};
-   return {id,record:{date,venue,race,finishOrder:result.finishOrder,verified:true,...settlement,source,capturedAt:new Date().toISOString()}};
+   return {id,record:{date,venue,race,finishOrder:result.finishOrder,verified:true,...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
   }catch{return {id,reason:'fetch_failed'};}
  });
  if(!state.failures)state.failures={};
@@ -741,6 +742,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    if(!old||!fresh||old.date!==fresh.date||old.venue!==fresh.venue||old.race!==fresh.race)continue;
    if(old.finishOrder&&fresh.finishOrder&&old.finishOrder.join(',')!==fresh.finishOrder.join(','))continue;
    if(!oldExclusion&&!fresh.finishOrder&&!row.exclusion)continue;
+   if(fresh.settlementShape)old.settlementShape=fresh.settlementShape;
    const payout=fresh.payouts?.length===1?fresh.payouts:null;
    if(payout&&(!old.payouts?.length)&&(!old.finishOrder||old.finishOrder.slice(0,3).join('-')===payout[0].combination))old.payouts=payout;
    if(!['yes','none'].includes(old.refundStatus)&&['yes','none'].includes(fresh.refundStatus))old.refundStatus=fresh.refundStatus;
@@ -757,7 +759,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  }
  state.venues=venues;state.targetCount=targets.length;state.updatedAt=new Date().toISOString();
  state.verifiedCount=Object.keys(state.records).length;
- state.lastScan={...summarizeResultScan(targets,due,pending,rows,today),settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>r.payouts?.length===1).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
+ state.lastScan={...summarizeResultScan(targets,due,pending,rows,today),settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',settlementShapes:rows.filter(r=>r.record||r.exclusion).slice(0,4).map(r=>({id:r.id,...(r.record||r.exclusion).settlementShape})),enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>r.payouts?.length===1).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
  console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
  state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>state.records[venue+':'+race]||state.exclusions[venue+':'+race]||(state.attempts[venue+':'+race]||0)>=6)?'incomplete':'partial';
  const nextMetadata=JSON.stringify([state.venues,state.targetCount,state.verifiedCount,state.status]);
@@ -5951,6 +5953,21 @@ export class YellowRaceLock {
  }
 }
 // Strict result-table extraction. Unknown layouts remain unverified.
+function axisSettlementShape(html){
+ const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').replace(/\s+/g,' ').trim().normalize('NFKC');
+ const out={length:html.length,tables:0,trifectaRows:[],refundRows:[],refundLabel:/返還/.test(html)};
+ const shape=v=>clean(v).replace(/[0-9]+/g,'#').replace(/[^#¥円,\s\-−–―ー、・なし無し返還艇番三連単]/gu,'?').slice(0,60);
+ for(const table of html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)){
+  out.tables++;
+  for(const row of table[0].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+   const cells=[...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x=>x[1]);
+   const label=clean(cells[0]||'');
+   if(/^(?:3連単|三連単)$/.test(label)&&out.trifectaRows.length<3)out.trifectaRows.push(cells.slice(0,5).map(shape));
+   if(/返還/.test(label)&&out.refundRows.length<3)out.refundRows.push(cells.slice(0,5).map(shape));
+  }
+ }
+ return out;
+}
 export function axisOfficialSettlement(html){
  const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').replace(/\s+/g,' ').trim().normalize('NFKC');
  const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(x=>x[0]);
