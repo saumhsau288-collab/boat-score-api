@@ -1413,30 +1413,52 @@ function axisTermsPage(expired=false,trial=false){
 
 // Member-only pilot: no client prediction logic and no upstream requests.
 function axisMemberPage(){
- const html=String.raw`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6</title><link rel="manifest" href="/axis6.webmanifest"><style>body{background:#0b1424;color:#e5f0ff;font:16px system-ui;max-width:680px;margin:auto;padding:16px}section{background:#17253b;padding:16px;border-radius:12px;margin:12px 0}select,button{font:inherit;padding:12px;max-width:100%;margin:8px 0}button{background:#1768a6;color:white;border:0;border-radius:8px}h1{color:#70c8ff}pre{white-space:pre-wrap}</style><h1>AXIS 6</h1><p id="expiry" role="status"></p><p id="trialRemaining" aria-live="off"></p><section><h2>保存済み分析情報（試験版）</h2><label>開催日 <input id="day" type="date"></label><br><label>開催場 <select id="venue"></select></label><br><label>レース <select id="race"></select></label><br><button id="load">保存予想の反映・振り返り</button><p id="status" role="status"></p><pre id="out"></pre></section><p>分析情報は参考情報であり、的中・利益を保証しません。無理な舟券購入はお控えください。</p><footer style="font-size:12px;color:#a9b9ce">AXIS 6は、競艇データを独自に分析し、買い目選びの参考情報を提供するアプリです。開催場別の成績を継続分析し、予想精度の向上を目指しています。<br>運営：AXIS ／ © 2026 AXIS</footer><script>
+ const html=String.raw`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6</title><link rel="manifest" href="/axis6.webmanifest"><style>body{background:#0b1424;color:#e5f0ff;font:16px system-ui;max-width:680px;margin:auto;padding:16px}section{background:#17253b;padding:16px;border-radius:12px;margin:12px 0}select,button{font:inherit;padding:12px;max-width:100%;margin:8px 0}button{background:#1768a6;color:white;border:0;border-radius:8px}h1{color:#70c8ff}pre{white-space:pre-wrap}</style><h1>AXIS 6</h1><p id="expiry" role="status"></p><p id="trialRemaining" aria-live="off"></p><section><h2>保存済み分析情報（試験版）</h2><label>開催日 <input id="day" type="date"></label><br><label>開催場 <select id="venue"></select></label><br><label>レース <select id="race"></select></label><br><button id="load">このレースを予想・振り返り</button><p id="status" role="status"></p><pre id="out"></pre></section><p>分析情報は参考情報であり、的中・利益を保証しません。無理な舟券購入はお控えください。</p><footer style="font-size:12px;color:#a9b9ce">AXIS 6は、競艇データを独自に分析し、買い目選びの参考情報を提供するアプリです。開催場別の成績を継続分析し、予想精度の向上を目指しています。<br>運営：AXIS ／ © 2026 AXIS</footer><script>
 const venue=document.getElementById('venue'),race=document.getElementById('race'),out=document.getElementById('out'),status=document.getElementById('status'),expiry=document.getElementById('expiry'),load=document.getElementById('load'),day=document.getElementById('day');day.value=day.max=new Date(Date.now()+9*3600000).toISOString().slice(0,10);let generation=0,authorized=false,stopped=false,sessionDeadline=null,checking=null,loading=false;const remaining=document.getElementById("trialRemaining");load.disabled=true;
 const names='桐生 戸田 江戸川 平和島 多摩川 浜名湖 蒲郡 常滑 津 三国 びわこ 住之江 尼崎 鳴門 丸亀 児島 宮島 徳山 下関 若松 芦屋 福岡 唐津 大村'.split(' ');
 names.forEach((n,i)=>venue.add(new Option(n,i+1)));for(let i=1;i<=12;i++)race.add(new Option(i+'R',i));
 function stopMember(message){stopped=true;authorized=false;generation++;out.textContent='';load.disabled=true;status.textContent=message;remaining.textContent='';}
 function memberTick(){if(stopped||sessionDeadline===null)return;if(performance.now()>=sessionDeadline){stopMember('24時間のお試し利用が終了しました。管理者へご相談ください。');return;}const n=Math.ceil((sessionDeadline-performance.now())/1000);remaining.textContent='お試し残り時間 '+[Math.floor(n/3600),Math.floor(n%3600/60),n%60].map(v=>String(v).padStart(2,'0')).join(':');}
 async function session(){if(stopped)return false;if(checking)return checking;checking=(async()=>{try{const r=await fetch('/api/access/session',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok){stopMember('利用権限を確認できません。再読み込みしてください。');return false;}const d=await r.json();if(d.authenticated!==true||d.role!=='member'||(d.expiresAt!==null&&(!Number.isSafeInteger(d.expiresAt)||!Number.isSafeInteger(d.serverNow)))){stopMember('利用権限を確認できません。');return false;}sessionDeadline=d.expiresAt===null?null:performance.now()+Math.max(0,d.expiresAt-d.serverNow);expiry.textContent=d.expiresAt?'利用期限 '+new Date(d.expiresAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'利用中';authorized=true;memberTick();load.disabled=stopped||loading;return !stopped;}catch{stopMember('認証を確認できません。再読み込みしてください。');return false;}})();try{return await checking;}finally{checking=null;}}
-load.onclick=async()=>{if(stopped||!authorized||loading)return;loading=true;const g=++generation;out.textContent='';load.disabled=true;status.textContent='確認中';try{if(!await session())return;const r=await fetch('/api/member/saved?'+new URLSearchParams({date:day.value.replaceAll('-',''),venue:venue.value,race:race.value}),{cache:'no-store'});if(!r.ok)throw Error('unavailable');const d=await r.json();if(g!==generation||stopped||!authorized)return;memberTick();if(stopped)return;status.textContent=d.ready?'保存済み情報':d.reason==='source_review_pending'?'現在、公開データを確認中です。':'現在利用できる保存情報がありません';if(d.ready)out.textContent='開催日 '+d.date+' / 締切 '+new Date(d.deadlineAt).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'})+'\\n本命 '+d.main.map(x=>x.join('-')).join('、')+'\\n別候補 '+d.upset.map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'公式着順：'+(d.actual||'未確認')+String.fromCharCode(10)+'結果：'+({hit:'🎯 的中',miss:'不的中',excluded:'集計対象外',pending:'照合前'}[d.outcome]||'照合前')+String.fromCharCode(10)+'公式三連単払戻金：'+(d.payout===null?'未取得':d.payout.toLocaleString('ja-JP')+'円')+(d.exclusionReason?String.fromCharCode(10)+'除外理由：'+d.exclusionReason:'');}catch{if(g===generation&&!stopped)status.textContent='情報を取得できません。';}finally{loading=false;load.disabled=stopped||!authorized;}};
+load.onclick=async()=>{if(stopped||!authorized||loading)return;loading=true;const g=++generation;out.textContent='';load.disabled=true;status.textContent='確認中';try{if(!await session())return;const r=await fetch('/api/member/saved?'+new URLSearchParams({date:day.value.replaceAll('-',''),venue:venue.value,race:race.value}),{cache:'no-store'});if(!r.ok)throw Error('unavailable');const d=await r.json();if(g!==generation||stopped||!authorized)return;memberTick();if(stopped)return;status.textContent=d.ready?(d.reviewOnly?'公式情報による参考再計算（正式集計対象外）':'保存済み情報'):'現在利用できる公式情報がありません';if(d.ready)out.textContent='開催日 '+d.date+' / 締切 '+(d.deadlineAt?new Date(d.deadlineAt).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'}):'未確認')+'\\n本命 '+d.main.map(x=>x.join('-')).join('、')+'\\n別候補 '+d.upset.map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'公式着順：'+(d.actual||'未確認')+String.fromCharCode(10)+'結果：'+({hit:'🎯 的中',miss:'不的中',excluded:'集計対象外',pending:'照合前'}[d.outcome]||'照合前')+String.fromCharCode(10)+'公式三連単払戻金：'+(d.payout===null?'未取得':d.payout.toLocaleString('ja-JP')+'円')+(d.exclusionReason?String.fromCharCode(10)+'除外理由：'+d.exclusionReason:'');}catch{if(g===generation&&!stopped)status.textContent='情報を取得できません。';}finally{loading=false;load.disabled=stopped||!authorized;}};
 day.onchange=venue.onchange=race.onchange=()=>{generation++;out.textContent='';status.textContent='';};session();setInterval(session,30000);setInterval(memberTick,1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){memberTick();session();}});
 </script></html>`;
  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+}
+// Read-only official-source fallback; never writes shared predictions or consumes unapproved archived inputs.
+async function axisOfficialReview(date,venue,race){
+ const official=await fetchOfficialRacers(date,venue,race,{interactive:true});
+ const base=buildMorningRaceInputs(date,venue,race,official);
+ if(!base.ready||!yellowScoresValid(base.rankedScores))return null;
+ let exhibition=null,start=null;
+ try{
+  const url=new URL('https://www.boatrace.jp/owpc/pc/race/beforeinfo');
+  url.searchParams.set('rno',String(race));url.searchParams.set('jcd',String(venue).padStart(2,'0'));url.searchParams.set('hd',date);
+  const response=await fetch(url.toString(),{headers:{Accept:'text/html'},signal:AbortSignal.timeout(12000)});
+  if(response.ok){const html=await response.text();if(html.length<=1000000){exhibition=extractOfficialExhibition(html);start=await enrichGamagoriStart(date,venue,race,extractOfficialStartExhibition(html));}}
+ }catch{}
+ if(Array.isArray(exhibition?.rows)&&Array.isArray(official.racers)&&official.racers.length===6){const rows=exhibition.rows.filter(x=>official.racers.some(y=>y.boat===x.boat&&typeof x.name==='string'&&last50RacerNamesMatch(y.name,x.name)));exhibition={...exhibition,rows,verified:exhibition.verified===true&&rows.length===6,partialVerified:rows.some(x=>Number.isFinite(x.exhibitionTime))};}
+ const row={...base,raceCard:{racers:official.racers,statsByBoat:official.statsByBoat}};
+ const evidence={before:{exhibition,start,weather:null},recent:null};
+ const model=yellowModels(row,evidence,yellowStartValid(start)?start:null)[1];
+ const picks=model&&rankServerYellowTrifectaCandidates(model.rankedScores,model.firstPlaceBonus,yellowStartValid(start)?start:null);
+ if(!picks?.ready||picks.main?.length!==10||picks.upset?.length!==4)return null;
+ const cutoff=Date.parse(base.deadlineAt||''),past=date<jstDateFromUtc(new Date()),closed=past||Number.isFinite(cutoff)&&Date.now()>=cutoff;
+ return {ready:true,date,venue,race,deadlineAt:Number.isFinite(cutoff)?base.deadlineAt:null,main:picks.main,upset:picks.upset,predictedOrder:model.rankedScores.map(x=>x.boat),reviewOnly:true,closed,source:'公式情報のみ・未保存の参考再計算',exhibition:model.exhibitionApplied===true,st:model.startApplied===true,recentCount:0,actual:null,outcome:'pending',payout:null};
 }
 async function axisMemberSaved(request,env){
  const u=new URL(request.url),today=jstDateFromUtc(new Date()),date=u.searchParams.get('date')||today,venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
  const dt=new Date(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
  if(!/^20[0-9]{6}$/.test(date)||!Number.isFinite(dt.getTime())||dt.toISOString().slice(0,10).replaceAll('-','')!==date||date>today||!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12)return reply(request,{error:'Invalid selection'},400);
  // Fail closed until a source review explicitly permits the stored input dataset.
- if(env.AXIS_MEMBER_DATA_APPROVED!=='1')return reply(request,{ready:false,reason:'source_review_pending'});
+ const fallback=async()=>{try{return reply(request,await axisOfficialReview(date,venue,race)||{ready:false,reason:'official_inputs_unavailable'});}catch{return reply(request,{ready:false,reason:'official_inputs_unavailable'},503);}};
+ if(env.AXIS_MEMBER_DATA_APPROVED!=='1')return fallback();
  try{
   const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
   const m=(state?.records||[]).find(x=>x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));
-  if(!m)return reply(request,{ready:false});
+  if(!m)return fallback();
   const f=JSON.parse(await env.MORNING_KV.get('research-g:v1:'+date+':'+venue+':'+race)||'null');
-  if(f?.date!==date||f.venue!==venue||f.race!==race||f.morningCapturedAt!==m.capturedAt||f.deadlineAt!==m.deadlineAt||!(Date.parse(f.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(f.savedAt)<Date.parse(m.deadlineAt)&&Date.parse(f.savedAt)<=Date.now())||!validFrozenResearchG(f.prediction))return reply(request,{ready:false});
+  if(f?.date!==date||f.venue!==venue||f.race!==race||f.morningCapturedAt!==m.capturedAt||f.deadlineAt!==m.deadlineAt||!(Date.parse(f.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(f.savedAt)<Date.parse(m.deadlineAt)&&Date.parse(f.savedAt)<=Date.now())||!validFrozenResearchG(f.prediction))return fallback();
   const archive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null'),id=venue+':'+race,r=archive?.date===date?archive.records?.[id]:null;
   const closed=Date.now()>=Date.parse(f.deadlineAt),excluded=closed&&archive?.date===date&&(Boolean(archive.exclusions?.[id])||r?.refundStatus==='yes');
   const valid=closed&&!excluded&&r?.verified===true&&r.date===date&&r.venue===venue&&r.race===race&&Array.isArray(r.finishOrder)&&r.finishOrder.length===6&&new Set(r.finishOrder).size===6&&r.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
@@ -1820,7 +1842,11 @@ if(u.pathname==='/api/research/race-review'){
   row={...base,capturedAt:new Date().toISOString(),raceCard:{racers:official.racers,statsByBoat:official.statsByBoat}};
  }
  const cutoff=Date.parse(row.deadlineAt);
- if(!Number.isFinite(cutoff)||Date.now()<cutoff)return reply(request,{ready:false,reason:'締切後のレースのみ復習できます（締切未確認を含む）'},409);
+ if(!Number.isFinite(cutoff)||Date.now()<cutoff){
+  const fallback=await axisOfficialReview(date,venue,race);
+  if(!fallback?.closed)return reply(request,{ready:false,reason:'締切後のレースのみ復習できます（締切未確認を含む）'},409);
+  return reply(request,{...fallback,normal:{main:fallback.main,upset:fallback.upset,predictedOrder:fallback.predictedOrder},plus:null});
+ }
  const savedBefore=archive?.records?.[id];
  const before=savedBefore?.date===date&&savedBefore.venue===venue&&savedBefore.race===race?savedBefore:null;
  const pairOK=pair?.date===date&&pair.venue===venue&&pair.race===race&&pair.snapshots?.length===2&&pair.snapshots.every((p,i)=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===i&&p.morningCapturedAt===row.capturedAt&&p.deadlineAt===row.deadlineAt&&Date.parse(p.savedAt)>=Date.parse(row.capturedAt)&&Date.parse(p.savedAt)<cutoff);
@@ -4083,7 +4109,7 @@ document.getElementById('predictSelected').onclick=async function(){
  const d=await res.json();if(controller.signal.aborted||date!==dateCode()||v!==venue.value||r!==race.value)return;
  if(date<=today&&(!d.ready||!res.ok)&&!knownDeadline()&&morningBluePending?.key===key)await morningBluePending.promise;
  if(!active())return;
- if(raceReviewDue(date,today,d.scenarioEvidence?.deadlineAt||knownDeadline(),Date.now())&&await review())return;
+ if((raceReviewDue(date,today,d.scenarioEvidence?.deadlineAt||knownDeadline(),Date.now())||date===today&&!Number.isFinite(Date.parse(d.scenarioEvidence?.deadlineAt||knownDeadline()||'')))&&await review())return;
  if(!active())return;
  if(!res.ok)throw Error(d.error||'HTTP '+res.status);
  if(!d.ready){st.textContent='データ不足のため予想を保留: '+(d.reason||'確認できません');out.textContent='未確認情報を推測で補いません。';return;}
