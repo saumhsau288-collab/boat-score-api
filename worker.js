@@ -5994,6 +5994,9 @@ export function axisOfficialSettlement(html){
    }
   }
  }
+ // Explicit official result remark, not the generic refund table heading.
+ const resultText=clean(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,''));
+ if(/〖\s*返還艇あり\s*〗/.test(resultText))refundStatus='yes';
  return {payouts:payouts.length===1?payouts:[],refundStatus};
 }
 
