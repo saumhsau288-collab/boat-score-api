@@ -168,13 +168,36 @@ function savedMorningHit(row,p,result,now=Date.now(),isNew=false){
  const actual=order.slice(0,3).join('-');
  return {main:p.main.some(x=>x.join('-')===actual),upset:p.upset.some(x=>x.join('-')===actual),actual,method:isNew?'morning_new_10_4':'legacy_6_6'};
 }
+// Frozen morning evidence is reused by the same scoring model; no late external inputs.
+function frozenMorningRecent(row){
+ const e=row?.morningRecent;
+ const t=Date.parse(e?.capturedAt),c=Date.parse(row?.capturedAt);
+ if(e?.version!==1||!Number.isFinite(t)||!Number.isFinite(c)||t>c||c-t>3600000||row?.raceCard?.racers?.length!==6)return null;
+ const rows=yellowRecentRows(e.rows,row);
+ return rows.length===6?{capturedAt:e.capturedAt,deadlineAt:row.deadlineAt,rows}:null;
+}
+async function collectFrozenMorningRecent(date,venue,race,official){
+ if(new Date(Date.now()+9*3600000).getUTCHours()!==8||official?.racers?.length!==6)return {version:1,status:'outside_window_or_unverified',rows:[]};
+ try{
+  const url='https://makulabo-jp.com/data/'+String(venue).padStart(2,'0')+'/'+race+'/heatmap?hd='+date;
+  const res=await fetch(url,{headers:{Accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(9000)});
+  if(!res.ok)return {version:1,status:'http_'+res.status,rows:[]};
+  const html=await res.text();
+  if(html.length>1000000)return {version:1,status:'oversize',rows:[]};
+  const parsed=parseLast50Heatmap(html);
+  const rows=parsed.verified?yellowRecentRows(parsed.rows,{raceCard:{racers:official.racers}}):[];
+  if(rows.length!==6)return {version:1,status:'unverified',rows:[]};
+  return {version:1,status:'verified',capturedAt:new Date().toISOString(),rows};
+ }catch{return {version:1,status:'unavailable',rows:[]};}
+}
 function buildMorningNewPrediction(row,capturedAt){
  if(!yellowScoresValid(row?.rankedScores)||!Number.isFinite(Date.parse(capturedAt))||!(Date.parse(capturedAt)<Date.parse(row.deadlineAt)))return null;
- const model=yellowModels(row,{before:null,recent:null})[1];
+ const recent=frozenMorningRecent(row);
+  const model=yellowModels(row,{before:null,recent})[1];
  if(!model)return null;
  const formation={verified:true,assumedCourse:true,rows:[1,2,3,4,5,6].map(boat=>({boat,course:boat,startStyle:null,startStyleVerified:false}))};
  const picks=rankServerYellowTrifectaCandidates(model.rankedScores,model.firstPlaceBonus,formation);
- return picks.ready?{...picks,capturedAt,rankedScores:model.rankedScores,predictedOrder:model.rankedScores.map(x=>x.boat),method:'morning_new_local_10_4_v1',localFallback:model.localFallback,nationalFallbackBoats:model.nationalFallbackBoats,formationProvisional:true,before:false,recent:false}:null;
+ return picks.ready?{...picks,capturedAt,rankedScores:model.rankedScores,predictedOrder:model.rankedScores.map(x=>x.boat),method:'morning_new_local_10_4_v1',localFallback:model.localFallback,nationalFallbackBoats:model.nationalFallbackBoats,formationProvisional:true,before:false,recent:!!recent,recentCount:recent?.rows.length||0}:null;
 }
 function validMorningNewPrediction(row){
  const p=row?.morningNew;
@@ -463,6 +486,7 @@ async function runScheduledMorning(env,scheduledTime) {
         if(cooldown&&(!accessCooldown||Date.parse(cooldown.until)>Date.parse(accessCooldown.until)))accessCooldown=cooldown;
         const row=buildMorningRaceInputs(date,venue,race,official);
         if(row.ready!==true)return {...row,date,venue,race,reason:official?.reason||row.reason};
+        const morningRecent=await collectFrozenMorningRecent(date,venue,race,official);
         const capturedAt=new Date().toISOString();
         const deadline=Date.parse(row.deadlineAt||'');
         const predictedOrder=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat);
@@ -470,7 +494,7 @@ async function runScheduledMorning(env,scheduledTime) {
           return {...row,ready:false,reason:!Number.isFinite(deadline)?'deadline_unverified':Date.parse(capturedAt)>=deadline?'deadline_passed':'invalid_predeadline_record'};
         const averageMorning={...rankTrifectaCandidates(row.rankedScores),rankedScores:row.rankedScores,predictedOrder,method:row.method,capturedAt};
         const localMorning=row.localMorning?.ready?{...row.localMorning,capturedAt}:null;
-        const savedRow={...row,averageMorning,localMorning,capturedAt,collectionPhase:new Date(Date.parse(capturedAt)+9*3600000).getUTCHours()===8?'morning_08': 'outside_morning_window',predictedOrder,evidenceVersion:2,raceCard:{racers:official.racers,statsByBoat:official.statsByBoat},courseStats:matchOfficialCourseStats(officialCourseData,date,official,null)};
+        const savedRow={...row,morningRecent,averageMorning,localMorning,capturedAt,collectionPhase:new Date(Date.parse(capturedAt)+9*3600000).getUTCHours()===8?'morning_08': 'outside_morning_window',predictedOrder,evidenceVersion:2,raceCard:{racers:official.racers,statsByBoat:official.statsByBoat},courseStats:matchOfficialCourseStats(officialCourseData,date,official,null)};
         return {...savedRow,morningNew:buildMorningNewPrediction(savedRow,capturedAt)};
         } catch(e) { return {date,venue,race,ready:false,reason:'race_fetch_or_build_failed:'+String(e?.message||e).slice(0,160)}; }
       });
@@ -922,7 +946,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
    const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});
    const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev';
    const evidenceKey='recent50-evidence:v1:'+date+':'+id;
-   if(!await env.MORNING_KV.get(evidenceKey)){
+   if(!b.morningRecent&&!await env.MORNING_KV.get(evidenceKey)){
     const response=await workerFetchForArchive(new Request(origin+'/api/makulabo/heatmap?'+params),env);
     if(!response.ok)console.warn('automatic_makulabo_unavailable',id,response.status);
    }
@@ -1046,7 +1070,7 @@ function yellowCollectEvidence(base,deadline,previous,archive,partial,events,rec
  if(recentArchive?.morningCapturedAt===base.capturedAt)recentList.push(recentArchive);
  const map=new Map();let capturedAt=null;
  for(const e of recentList.filter(x=>valid(x,86400000)).sort((a,b)=>Date.parse(a.capturedAt)-Date.parse(b.capturedAt)))for(const row of yellowRecentRows(e.rows,base)){map.set(row.boat,row);capturedAt=e.capturedAt;}
- return {before,recent:map.size?{capturedAt,deadlineAt:deadline,rows:[...map.values()].sort((a,b)=>a.boat-b.boat)}:null};
+ return {before,recent:base?.morningRecent?.version===1?frozenMorningRecent(base):map.size?{capturedAt,deadlineAt:deadline,rows:[...map.values()].sort((a,b)=>a.boat-b.boat)}:null};
 }
 function yellowManualStartForScoring(formation,observed){
  if(!formation?.manual||!yellowStartValid(observed))return observed;
