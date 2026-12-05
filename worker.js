@@ -486,9 +486,15 @@ async function runScheduledMorning(env,scheduledTime) {
         if(cooldown&&(!accessCooldown||Date.parse(cooldown.until)>Date.parse(accessCooldown.until)))accessCooldown=cooldown;
         const row=buildMorningRaceInputs(date,venue,race,official);
         if(row.ready!==true)return {...row,date,venue,race,reason:official?.reason||row.reason};
-        const morningRecent=await collectFrozenMorningRecent(date,venue,race,official);
-        const capturedAt=new Date().toISOString();
+        // Validate the official deadline before spending an optional external request.
         const deadline=Date.parse(row.deadlineAt||'');
+        const now=Date.now();
+        if(!Number.isFinite(deadline)||now>=deadline)return {...row,ready:false,reason:!Number.isFinite(deadline)?'deadline_unverified':'deadline_passed'};
+        // Preserve time to finalize the verified base near the race or morning cutoff.
+        const morningEnd=Math.floor(now/3600000)*3600000+3600000;
+        const optionalBudget=Math.min(deadline,morningEnd)-now;
+        const morningRecent=optionalBudget<=12000?{version:1,status:'skipped_time_budget',rows:[]}:await collectFrozenMorningRecent(date,venue,race,official);
+        const capturedAt=new Date().toISOString();
         const predictedOrder=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat);
         if(!Number.isFinite(deadline)||Date.parse(capturedAt)>=deadline||predictedOrder.length!==6||new Set(predictedOrder).size!==6||!predictedOrder.every(x=>Number.isInteger(x)&&x>=1&&x<=6))
           return {...row,ready:false,reason:!Number.isFinite(deadline)?'deadline_unverified':Date.parse(capturedAt)>=deadline?'deadline_passed':'invalid_predeadline_record'};
