@@ -747,7 +747,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    if(fresh.settlementShape)old.settlementShape=fresh.settlementShape;
    const payout=fresh.payouts?.length===1?fresh.payouts:null;
    if(payout&&(!old.payouts?.length)&&(!old.finishOrder||old.finishOrder.slice(0,3).join('-')===payout[0].combination))old.payouts=payout;
-   if(!['yes','none'].includes(old.refundStatus)&&['yes','none'].includes(fresh.refundStatus))old.refundStatus=fresh.refundStatus;
+   if(fresh.refundStatus==='yes'||(!['yes','none'].includes(old.refundStatus)&&fresh.refundStatus==='none'))old.refundStatus=fresh.refundStatus;
    if(!oldExclusion&&row.exclusion){
     state.exclusions[row.id]={...old,boats:fresh.boats||[],settlementCapturedAt:fresh.capturedAt};
     delete state.records[row.id];
