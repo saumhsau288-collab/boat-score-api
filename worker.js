@@ -1988,7 +1988,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261205-read-v16');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261205-read-v17');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -2003,6 +2003,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   const researchG={version:date>='20261204'?'fixed_20261204_boat1_15_adj5_v2':'fixed_20261202_gap5_10_4_v1',...gBucket(),venues:{},missAudit:newFrozenGMissAudit()};
   const overlapComparison={version:'equal_overlap_10_4_v4',three:{matched:0,methods:{},venues:{}},seven:{matched:0,methods:{},venues:{}},family:{matched:0,methods:{},venues:{},rule:'Left and right variants each require 2/3 agreement; each family and G has one vote; no fill.'},note:'Retrospective equal-vote comparison using predeadline archived picks only; same races per cohort. No live prediction changes.'};
   const gPlusAudit={version:'research_g_plus_v1',...newGPlusBucket(),unavailable:0,venues:{},conditions:{},note:'Retrospective replay of predeadline evidence only; no saved prediction modified; experimental course proxy and kado bonus; weather not scored.'};
+  const officialOnlyAudit={version:'official_only_gplus_v1',matched:0,main6Hits:0,mainHits:0,upsetHits:0,eitherHits:0,externalMainHits:0,externalEitherHits:0,paired:0,pairedOfficialEitherHits:0,unavailable:0,venues:{},note:'Saved predeadline comparisons only; no retrospective fill. External recent statistics omitted from official-only candidate.'};
   const recentOnlyAudit={matched:0,skipped:0,methods:Object.fromEntries([0,3,5,10].map(n=>[n,{main:0,upset:0,hit:0,gain:0,loss:0}])),note:'Paired retrospective replay, complete six-boat recent evidence only, fixed cap times first-place fraction; no live prediction changes.'};
   const gPairStatus=new Map(),gCoverageBucket=()=>({eligible:0,saved:0,noPair:0,noG:0,invalid:0,baseMismatch:0});
   const gCoverage={morningAvailable:false,open:gCoverageBucket(),closed:gCoverageBucket(),venues:{},manualSD:{pairs:0,complete:0,partial:0,unentered:0},note:'Exact morning race ID and capturedAt join against KV pair index; KV mirror may lag durable storage. No write or backfill.'};
@@ -2042,6 +2043,16 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
             const [left,right]=parsed.snapshots;
             const actual=resultRecords[venue+':'+race].finishOrder.slice(0,3).join('-');
             auditGRecentOnly(gRows.get(venue+':'+race),parsed,actual,recentOnlyAudit);
+            const official=right.researchGOfficial,external=right.researchGPlus;
+            const baseRow=gRows.get(venue+':'+race),saved=Date.parse(right.savedAt),deadline=Date.parse(right.deadlineAt);
+            if(baseRow&&right.date===date&&right.venue===Number(venue)&&right.race===Number(race)&&right.morningCapturedAt===baseRow.capturedAt&&right.deadlineAt===baseRow.deadlineAt&&saved>=Date.parse(baseRow.capturedAt)&&saved<deadline&&saved<=Date.now()&&validResearchGPlus(official)&&official.comparisonVersion==='official_only_gplus_v1'&&official.externalRecentUsed===false&&official.recentCount===0){
+             const b=officialOnlyAudit.venues[venue]??={matched:0,main6Hits:0,mainHits:0,upsetHits:0,eitherHits:0,externalMainHits:0,externalEitherHits:0,paired:0,pairedOfficialEitherHits:0};
+             const hit=t=>t.some(x=>x.join('-')===actual),m=hit(official.main),u=hit(official.upset);
+             for(const q of [officialOnlyAudit,b]){
+              q.matched++;q.main6Hits+=+hit(official.main.slice(0,6));q.mainHits+=+m;q.upsetHits+=+u;q.eitherHits+=+(m||u);
+              if(validResearchGPlus(external)&&external.recentCount>0){q.paired++;q.pairedOfficialEitherHits+=+(m||u);q.externalMainHits+=+hit(external.main);q.externalEitherHits+=+(hit(external.main)||hit(external.upset));}
+             }
+            }else officialOnlyAudit.unavailable++;
             const plus=historicalGPlus(gRows.get(venue+':'+race),parsed);
             if(validResearchGPlus(plus))addGPlusAudit(gPlusAudit,left.researchG,plus,actual,Number(venue));else gPlusAudit.unavailable++;
             const base={left:left.picks,right:right.picks,G:left.researchG};
@@ -2162,6 +2173,8 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     }
     if(researchG.missAudit.matched!==researchG.matched||researchG.missAudit.hit!==researchG.gHits)throw Error('Paired G audit reconciliation failed');
     if(gPlusAudit.matched!==gPlusAudit.gMain+gPlusAudit.gUpset+(gPlusAudit.matched-gPlusAudit.gHits)||gPlusAudit.plusHits!==gPlusAudit.plusMain+gPlusAudit.plusUpset||gPlusAudit.plusHits-gPlusAudit.gHits!==gPlusAudit.plusOnly-gPlusAudit.gOnly)throw Error('G plus audit reconciliation failed');
+    for(const k of ['matched','main6Hits','mainHits','upsetHits','eitherHits','externalMainHits','externalEitherHits','paired','pairedOfficialEitherHits'])if(Object.values(officialOnlyAudit.venues).reduce((n,v)=>n+v[k],0)!==officialOnlyAudit[k])throw Error('Official-only venue reconciliation failed');
+    researchG.officialOnlyAudit=officialOnlyAudit;
     researchG.plusAudit=gPlusAudit;
     researchG.recentOnlyAudit=recentOnlyAudit;
     researchG.coverage=gCoverage;
