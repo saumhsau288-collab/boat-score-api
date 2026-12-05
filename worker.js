@@ -197,7 +197,7 @@ function buildMorningNewPrediction(row,capturedAt){
  if(!model)return null;
  const formation={verified:true,assumedCourse:true,rows:[1,2,3,4,5,6].map(boat=>({boat,course:boat,startStyle:null,startStyleVerified:false}))};
  const picks=rankServerYellowTrifectaCandidates(model.rankedScores,model.firstPlaceBonus,formation);
- return picks.ready?{...picks,capturedAt,rankedScores:model.rankedScores,predictedOrder:model.rankedScores.map(x=>x.boat),method:'morning_new_local_10_4_v1',localFallback:model.localFallback,nationalFallbackBoats:model.nationalFallbackBoats,formationProvisional:true,before:false,recent:!!recent,recentCount:recent?.rows.length||0}:null;
+ return picks.ready?{...picks,capturedAt,rankedScores:model.rankedScores,predictedOrder:model.rankedScores.map(x=>x.boat),method:'morning_new_local_10_4_v1',localFallback:model.localFallback,nationalFallbackBoats:model.nationalFallbackBoats,formationProvisional:true,before:false,recent:!!recent,recentCount:recent?.rows.length||0,sharedBaseVersion:row.morningRecent?.version===1?'morning_frozen_v1':null}:null;
 }
 function validMorningNewPrediction(row){
  const p=row?.morningNew;
@@ -946,7 +946,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
    const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});
    const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev';
    const evidenceKey='recent50-evidence:v1:'+date+':'+id;
-   if(!b.morningRecent&&!await env.MORNING_KV.get(evidenceKey)){
+   if(!morningByRace.get(id)?.morningRecent&&!await env.MORNING_KV.get(evidenceKey)){
     const response=await workerFetchForArchive(new Request(origin+'/api/makulabo/heatmap?'+params),env);
     if(!response.ok)console.warn('automatic_makulabo_unavailable',id,response.status);
    }
@@ -1882,7 +1882,7 @@ if(u.pathname==='/api/morning/race-predictions'){
    const picks=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation);
    const comparisonB=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation,8);
    const comparisonF=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation,8,2);
-   const flags={beforeComplete:source.beforeComplete===true,exhibitionApplied:source.exhibitionApplied===true,startApplied:source.startApplied===true,startBasis:source.startBasis??null,scoringVersion:source.scoringVersion??'legacy',weatherAvailable:source.weatherAvailable===true,recentCount:source.recentCount,localFallback:source.localFallback===true,nationalFallbackBoats:source.nationalFallbackBoats||[],legacyScoreRetained:source.legacyScoreRetained===true};
+   const flags={sharedBaseVersion:yellowRow.morningNew?.sharedBaseVersion??null,beforeComplete:source.beforeComplete===true,exhibitionApplied:source.exhibitionApplied===true,startApplied:source.startApplied===true,startBasis:source.startBasis??null,scoringVersion:source.scoringVersion??'legacy',weatherAvailable:source.weatherAvailable===true,recentCount:source.recentCount,localFallback:source.localFallback===true,nationalFallbackBoats:source.nationalFallbackBoats||[],legacyScoreRetained:source.legacyScoreRetained===true};
    const signature=JSON.stringify({rows:source.rankedScores,bonus:source.firstPlaceBonus,before:source.before,recent:source.recent,flags,startInfo,manualRevision:manual?.revision??null});
    return picks.ready?{date,venue,race,mode,deadlineAt:yellowDeadline,morningCapturedAt:yellowRow.capturedAt,savedAt,picks,comparisonB:comparisonB.ready?{main:comparisonB.main,upset:comparisonB.upset,version:'boat_penalty8_v1'}:null,comparisonF:comparisonF.ready?{main:comparisonF.main,upset:comparisonF.upset,version:'boat_penalty8_rank4_gap3_boost2_v1'}:null,researchG:mode===0?researchCandidate:null,researchGPlus:mode===1&&validResearchGPlus(gPlusCandidate)?gPlusCandidate:null,researchGOfficial:mode===1&&validResearchGPlus(gOfficialCandidate)&&gOfficialCandidate.recentCount===0?{...gOfficialCandidate,comparisonVersion:'official_only_gplus_v1',externalRecentUsed:false}:null,rows:source.rankedScores,before:source.before===true,recent:source.recent===true,...flags,startInfo,signature,baseSource:yellowRow.baseSource||'morning_saved',manualRevision:manual?.revision??null,manualInput:manual?{boats:manual.boats,styles:manual.styles,savedAt:manual.savedAt}:null}:null;
   });
@@ -3156,7 +3156,12 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
   el.textContent=p?(p.replay?'過去検証用・締切前情報から再計算（保存予想ではありません）':closed?'締切前保存済み／締切済':'締切前保存済み')+nl+'【本命10点】'+nl+p.main.map(x=>x.join('-')).join(nl)+nl+'【穴4点】'+nl+p.upset.map(x=>x.join('-')).join(nl)+(plus?nl+'展示 '+(p.exhibition?'反映':'未取得')+'／ST '+(p.st?'反映':'未取得')+'／進入 '+(p.course?'反映':'未確認')+'／近況 '+p.recentCount+'/6艇'+nl+'角艇 '+(p.kado?p.kado+'号艇（'+(p.kadoBasis==='confirmed'?'確認':'暫定')+'）':'補正なし')+nl+'風波 '+(p.weatherAvailable?'取得済・点数未反映':'未取得'):'')+(p.hit?nl+(p.hit.main?'🎯 本命':p.hit.upset?'🎯 穴':'不的中'):closed?nl+'結果照合待ち':''):(closed?'締切前の保存予想なし':'保存予想の取得待ち');
   el.appendChild(old);
  };
- showG(targets[0],data.whiteG,false);showG(yellow[0],data.yellowGPlus,true);
+ // New frozen morning records use the same local yellow model and ticket generator in both main panels. Historical G comparisons remain in their original panels for older records.
+ if(data.morningNew?.sharedBaseVersion==='morning_frozen_v1'){
+  const morningPanel=targets[0],normalPanel=yellow[0],localPanel=yellow[1];
+  if(morningPanel){const previous=morningPanel.textContent;morningPanel.textContent='朝イチ保存予想（通常予想と共通の基礎方式）'+nl+previous;}
+  if(normalPanel&&localPanel&&normalPanel!==localPanel){const old=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');summary.textContent='従来の全国・当地平均方式';while(normalPanel.firstChild)content.appendChild(normalPanel.firstChild);old.append(summary,content);normalPanel.textContent='通常予想（朝イチ基礎＋直前情報）'+nl;normalPanel.style.color=localPanel.style.color;normalPanel.append(...Array.from(localPanel.childNodes).map(n=>n.cloneNode(true)),old);}
+ }else{showG(targets[0],data.whiteG,false);showG(yellow[0],data.yellowGPlus,true);}
  }catch(e){if(generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value)for(const el of [...targets,...yellow,gEl,familyEl])if(el)el.textContent='選択レースの予想取得失敗／再取得してください';}
 }
 // Independent constrained ranking. The existing four prediction panels are not modified.
