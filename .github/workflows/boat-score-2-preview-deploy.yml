@@ -71,6 +71,75 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  axis6-public-prepare:
+    if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && inputs.authenticated_deploy_enable && inputs.access_idp_audit_only && !inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare public host shared bindings without deploying
+        env:
+          KV_NAMESPACE_ID: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_ACCESS_ADMIN_API_TOKEN }}
+          AXIS_ACCESS_ISSUER: ${{ secrets.AXIS_ACCESS_ISSUER }}
+          AXIS_ADMIN_EMAILS: ${{ secrets.AXIS_ADMIN_EMAILS }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f wrangler.axis6-public.json "$RUNNER_TEMP/axis6-public-secrets.json" "$RUNNER_TEMP/axis6-public-plan.json"' EXIT
+          node --check axis6-public.js
+          node --check worker.js
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const e=process.env,host='axis6.saumh-sau-288.workers.dev',old='boat-score-2-preview.saumh-sau-288.workers.dev';
+          assert.equal(e.GITHUB_REF,'refs/heads/fix-boat-score-2-syntax-20261115');
+          assert.match(e.KV_NAMESPACE_ID||'',/^[a-f0-9]{32}$/i);assert.match(e.CLOUDFLARE_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
+          assert.match(e.AXIS_ACCESS_ISSUER||'',/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/);
+          assert.match(e.AXIS_ADMIN_EMAILS||'',/^[^\s,@]+@[^\s,@]+$/);
+          assert.match(e.CF_ACCESS_CLIENT_ID||'',/^[a-zA-Z0-9.-]+\.access$/);
+          const base='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID;
+          async function get(path,token){const r=await fetch(base+path,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});const j=await r.json();assert.ok(r.ok&&j.success===true,'API HTTP '+r.status);return j.result;}
+          const apps=await get('/access/apps?per_page=100&page=1',e.CF_API_TOKEN);
+          const exact=h=>apps.filter(a=>a.domain===h&&a.type==='self_hosted');
+          assert.equal(exact(host).length,1);assert.equal(exact(old).length,1);
+          const pub=exact(host)[0],prev=exact(old)[0];
+          assert.equal(pub.name,'axis6');assert.match(pub.aud,/^[a-f0-9]{64}$/);assert.notEqual(pub.aud,prev.aud);
+          assert.ok(pub.destinations?.length===1&&pub.destinations[0].type==='public'&&[host,host+'/'].includes(pub.destinations[0].uri));
+          const providers=await get('/access/identity_providers',e.CF_API_TOKEN);
+          assert.ok(pub.allowed_idps?.length===1&&providers.some(p=>p.type==='onetimepin'&&p.id===pub.allowed_idps[0]));
+          const policies=await get('/access/apps/'+pub.id+'/policies',e.CF_API_TOKEN);
+          assert.equal(policies.length,3);
+          const admin=policies.find(p=>p.name==='AXIS6-Admin'&&p.decision==='allow'),service=policies.find(p=>p.name==='AXIS6-GitHub'&&p.decision==='non_identity'),trial=policies.find(p=>p.name==='AXIS6-Trial'&&p.decision==='allow');
+          assert.ok(admin?.include?.length===1&&admin.include[0]?.email?.email?.toLowerCase()===e.AXIS_ADMIN_EMAILS.toLowerCase());
+          assert.ok(service?.include?.length===1&&service.include[0]?.service_token?.token_id);
+          assert.ok(trial?.include?.length>0&&trial.include.every(r=>Object.keys(r).length===1&&/^[^\s@*,]+@[^\s@*,]+\.[^\s@*,]+$/.test(r.email?.email||'')));
+          const previousPolicies=await get('/access/apps/'+prev.id+'/policies',e.CF_API_TOKEN);
+          assert.ok(policies.every(p=>previousPolicies.some(q=>q.id===p.id&&q.decision===p.decision&&JSON.stringify(q.include)===JSON.stringify(p.include))));
+          const oldRoot='/workers/scripts/boat-score-2-preview',newRoot='/workers/scripts/axis6';
+          const active=async root=>{const v=(await get(root+'/deployments',e.CLOUDFLARE_API_TOKEN)).deployments[0].versions;assert.equal(v.length,1);assert.equal(v[0].percentage,100);return v[0].version_id;};
+          const oldId=await active(oldRoot),newId=await active(newRoot);
+          const bindings=(await get(oldRoot+'/versions/'+oldId,e.CLOUDFLARE_API_TOKEN)).resources.bindings;
+          assert.ok(bindings.some(b=>b.name==='MORNING_KV'&&b.namespace_id===e.KV_NAMESPACE_ID),'Shared KV mismatch');
+          assert.ok(bindings.some(b=>b.name==='AXIS_ACCESS_DIRECTORY'&&b.class_name==='AxisAccessDirectory'),'Shared directory missing');
+          const headers={'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET};
+          for(const h of [host,old]){const r=await fetch('https://'+h+'/',{redirect:'manual',signal:AbortSignal.timeout(15000)});assert.ok([302,303,307,308,401,403].includes(r.status));await r.body?.cancel();}
+          const config={name:'axis6',main:'axis6-public.js',compatibility_date:'2026-11-01',workers_dev:true,preview_urls:false,vars:{AXIS_PUBLIC_HOST_ONLY:'1',AXIS_MEMBER_PILOT:'1',AXIS_ACCESS_REQUIRED:'1',AXIS_DIRECTORY_REQUIRED:'1',AXIS_MEMBER_DATA_APPROVED:'0',AXIS_ACCESS_ISSUER:e.AXIS_ACCESS_ISSUER,AXIS_ACCESS_AUD:pub.aud},kv_namespaces:[{binding:'MORNING_KV',id:e.KV_NAMESPACE_ID}],durable_objects:{bindings:[{name:'AXIS_ACCESS_DIRECTORY',class_name:'AxisAccessDirectory',script_name:'boat-score-2-preview'}]},triggers:{crons:[]}};
+          fs.writeFileSync('wrangler.axis6-public.json',JSON.stringify(config),{mode:0o600});
+          fs.writeFileSync(e.RUNNER_TEMP+'/axis6-public-secrets.json',JSON.stringify({AXIS_ADMIN_EMAILS:e.AXIS_ADMIN_EMAILS.toLowerCase(),AXIS_SERVICE_CLIENT_ID:e.CF_ACCESS_CLIENT_ID}),{mode:0o600});
+          fs.writeFileSync(e.RUNNER_TEMP+'/axis6-public-plan.json',JSON.stringify({oldId,newId}),{mode:0o600});
+          console.log('AXIS_PUBLIC_DEPLOY_PLAN passed; no deployment performed');
+          NODE
+          npx --yes wrangler@4.169.1 deploy --dry-run --config wrangler.axis6-public.json --outdir "$RUNNER_TEMP/axis6-public-build" > "$RUNNER_TEMP/axis6-public-build.log" 2>&1 || { echo 'Public dry-run failed'; exit 1; }
+          echo 'AXIS_PUBLIC_DRY_RUN passed'
+
   authenticated-preview-recovery:
     if: ${{ !(inputs.research_only && inputs.course_data_only) && (inputs.authenticated_deploy_prepare_only && inputs.access_probe_only && !inputs.authenticated_deploy_enable && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
     runs-on: ubuntu-latest
