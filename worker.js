@@ -244,11 +244,11 @@ function summarizeMorningCollectionGaps(state,date){
  const rows=Array.isArray(state?.records)?state.records:[];
  const valid=new Set(rows.filter(row=>validSavedMorningRecord(row,date)&&row.collectionPhase!=='outside_morning_window').map(row=>row.venue+':'+row.race));
  const venues=[...new Set((Array.isArray(state?.venues)?state.venues:[]).filter(v=>Number.isInteger(v)&&v>=1&&v<=24))].sort((a,b)=>a-b);
- const allowed=/^(?:official_http_[1-5][0-9]{2}|official_timeout|official_fetch_failed|official_six_boat_stats_unverified|invalid_boat_identity|invalid_or_missing_morning_metrics|invalid_predeadline_record|deadline_order_conflict|invalid_morning_evidence|official_unexpected_content_type|official_response_too_large|deadline_unverified|deadline_passed)$/;
+ const allowed=/^(?:official_http_[1-5][0-9]{2}|official_timeout|official_fetch_failed|official_six_boat_stats_unverified|invalid_boat_identity|invalid_or_missing_morning_metrics|invalid_predeadline_record|deadline_order_conflict|invalid_morning_evidence|official_unexpected_content_type|official_response_too_large|deadline_unverified|deadline_passed|retry_exhausted_without_detail)$/;
  const counts={},missing=[];
  for(const venue of venues)for(let race=1;race<=12;race++){
   const id=venue+':'+race;if(valid.has(id))continue;
-  const raw=state.collectionFailures?.[id]?.reason;
+  const raw=state.collectionFailures?.[id]?.reason??state.collectionFailures?.['venue:'+venue]?.reason;
   const reason=typeof raw==='string'?(allowed.test(raw)?raw:raw.startsWith('race_fetch_or_build_failed:')?'race_fetch_or_build_failed':'other_recorded_failure'):'no_failure_detail';
   counts[reason]=(counts[reason]||0)+1;
   missing.push({venue,race,reason,attempts:Number.isInteger(state.attempts?.[venue])?state.attempts[venue]:0});
@@ -529,6 +529,8 @@ async function runScheduledMorning(env,scheduledTime) {
       state.morningCooldownUntil=accessCooldown.until;
       state.morningCooldownReason=accessCooldown.reason;
     }
+    if(state.completedVenues.includes(venue))delete state.collectionFailures['venue:'+venue];
+    console.log('morning_venue_progress',JSON.stringify({date,venue,attempt:state.attempts[venue],saved:state.records.filter(x=>x.venue===venue).length,missing:12-state.records.filter(x=>x.venue===venue).length,gaps:summarizeMorningCollectionGaps(state,date).missing.filter(x=>x.venue===venue),cooldown:accessCooldown?.reason??null}));
     state.updatedAt=new Date().toISOString();
     state.categories=buildVerifiedMorningCategories(state.records,date);
     state.categoryEvidenceVersion=2;
