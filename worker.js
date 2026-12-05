@@ -728,7 +728,8 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  const enrichment=targets.filter(({venue,race})=>{
   const id=venue+':'+race;
   return settlementMissing(state.exclusions[id]||state.records[id])&&(state.settlementAttemptsV3[id]||0)<3;
- }).sort((a,b)=>(state.settlementAttemptsV3[a.venue+':'+a.race]||0)-(state.settlementAttemptsV3[b.venue+':'+b.race]||0)).slice(0,today?Math.min(4,Math.max(0,12-pendingCandidates.length)):4);
+ }).sort((a,b)=>(state.settlementAttemptsV3[a.venue+':'+a.race]||0)-(state.settlementAttemptsV3[b.venue+':'+b.race]||0)).slice(0,today?Math.min(4,Math.max(1,12-pendingCandidates.length)):4);
+ // Reserve one settlement slot even during a busy current-day backlog; keep the total request budget at 12.
  // Historical scans reserve up to four settlement slots; unused slots return to result collection.
  const pending=pendingCandidates.slice(0,12-enrichment.length);
  const enrichedIds=new Set(enrichment.map(x=>x.venue+':'+x.race));
