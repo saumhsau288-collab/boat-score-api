@@ -318,10 +318,10 @@ jobs:
             // Verify the actual browser drawing matches the independently decoded QR matrix.
             {
               const source=html.slice(html.indexOf("const inviteUrl=document.getElementById('inviteUrl')"),html.indexOf('add.onclick='));
-              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected=origin+'/';
+              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected='https://axis6.saumh-sau-288.workers.dev/';
               const make=host=>{
-                const cells=Array.from({length:41},()=>Array(41).fill('0'));
-                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,328,328]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<328&&y>=0&&y<328);cells[y/8][x/8]='1';}};
+                const cells=Array.from({length:37},()=>Array(37).fill('0'));
+                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,296,296]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<296&&y>=0&&y<296);cells[y/8][x/8]='1';}};
                 const elements={inviteUrl:{value:'',select(){}},showInviteQr:{disabled:true},inviteQr:{hidden:true,getContext:()=>context},inviteStatus:{textContent:''},copyInvite:{}};
                 const copied=[];
                 new Function('document','location','navigator',source)({getElementById:id=>elements[id]},{origin:host},{clipboard:{writeText:async value=>copied.push(value)}});
@@ -329,9 +329,9 @@ jobs:
               };
               const q=make(origin);assert.equal(q.elements.inviteUrl.value,expected);assert.equal(q.elements.showInviteQr.disabled,false);q.elements.showInviteQr.onclick();assert.equal(q.elements.inviteQr.hidden,false);
               const matrix=q.cells.map(row=>row.join('')).join(' ');
-              assert.equal(createHash('sha256').update(matrix).digest('hex'),'162aa1a150c27d30360ffd2735079f01a7525dd055a87043b76224b6ac01c8e9');
+              assert.equal(createHash('sha256').update(matrix).digest('hex'),'65a3659ef9b5ec8896a2712b889c3d9a541e6acfc85851a8534ce2ae3d2b79ed');
               await q.elements.copyInvite.onclick();assert.deepEqual(q.copied,[expected]);
-              const other=make('https://fixture.invalid');assert.equal(other.elements.showInviteQr.disabled,true);assert.equal(other.elements.inviteQr.hidden,true);
+              const other=make('https://fixture.invalid');assert.equal(other.elements.inviteUrl.value,expected);assert.equal(other.elements.showInviteQr.disabled,false);assert.equal(other.elements.inviteQr.hidden,true);
               console.log('AXIS_INVITE_QR_FIXTURE passed');
             }
             for(const id of ['userSearch','userFilter','userCounts','userSearchResult','clearUserSearch'])assert.ok(html.includes('id="'+id+'"'));
@@ -804,10 +804,10 @@ jobs:
             // Verify the actual browser drawing matches the independently decoded QR matrix.
             {
               const source=html.slice(html.indexOf("const inviteUrl=document.getElementById('inviteUrl')"),html.indexOf('add.onclick='));
-              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected=origin+'/';
+              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected='https://axis6.saumh-sau-288.workers.dev/';
               const make=host=>{
-                const cells=Array.from({length:41},()=>Array(41).fill('0'));
-                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,328,328]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<328&&y>=0&&y<328);cells[y/8][x/8]='1';}};
+                const cells=Array.from({length:37},()=>Array(37).fill('0'));
+                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,296,296]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<296&&y>=0&&y<296);cells[y/8][x/8]='1';}};
                 const elements={inviteUrl:{value:'',select(){}},showInviteQr:{disabled:true},inviteQr:{hidden:true,getContext:()=>context},inviteStatus:{textContent:''},copyInvite:{}};
                 const copied=[];
                 new Function('document','location','navigator',source)({getElementById:id=>elements[id]},{origin:host},{clipboard:{writeText:async value=>copied.push(value)}});
@@ -815,9 +815,9 @@ jobs:
               };
               const q=make(origin);assert.equal(q.elements.inviteUrl.value,expected);assert.equal(q.elements.showInviteQr.disabled,false);q.elements.showInviteQr.onclick();assert.equal(q.elements.inviteQr.hidden,false);
               const matrix=q.cells.map(row=>row.join('')).join(' ');
-              assert.equal(createHash('sha256').update(matrix).digest('hex'),'162aa1a150c27d30360ffd2735079f01a7525dd055a87043b76224b6ac01c8e9');
+              assert.equal(createHash('sha256').update(matrix).digest('hex'),'65a3659ef9b5ec8896a2712b889c3d9a541e6acfc85851a8534ce2ae3d2b79ed');
               await q.elements.copyInvite.onclick();assert.deepEqual(q.copied,[expected]);
-              const other=make('https://fixture.invalid');assert.equal(other.elements.showInviteQr.disabled,true);assert.equal(other.elements.inviteQr.hidden,true);
+              const other=make('https://fixture.invalid');assert.equal(other.elements.inviteUrl.value,expected);assert.equal(other.elements.showInviteQr.disabled,false);assert.equal(other.elements.inviteQr.hidden,true);
               console.log('AXIS_INVITE_QR_FIXTURE passed');
             }
             for(const id of ['userSearch','userFilter','userCounts','userSearchResult','clearUserSearch'])assert.ok(html.includes('id="'+id+'"'));
@@ -1152,10 +1152,10 @@ jobs:
             // Verify the actual browser drawing matches the independently decoded QR matrix.
             {
               const source=html.slice(html.indexOf("const inviteUrl=document.getElementById('inviteUrl')"),html.indexOf('add.onclick='));
-              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected=origin+'/';
+              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected='https://axis6.saumh-sau-288.workers.dev/';
               const make=host=>{
-                const cells=Array.from({length:41},()=>Array(41).fill('0'));
-                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,328,328]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<328&&y>=0&&y<328);cells[y/8][x/8]='1';}};
+                const cells=Array.from({length:37},()=>Array(37).fill('0'));
+                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,296,296]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<296&&y>=0&&y<296);cells[y/8][x/8]='1';}};
                 const elements={inviteUrl:{value:'',select(){}},showInviteQr:{disabled:true},inviteQr:{hidden:true,getContext:()=>context},inviteStatus:{textContent:''},copyInvite:{}};
                 const copied=[];
                 new Function('document','location','navigator',source)({getElementById:id=>elements[id]},{origin:host},{clipboard:{writeText:async value=>copied.push(value)}});
@@ -1163,9 +1163,9 @@ jobs:
               };
               const q=make(origin);assert.equal(q.elements.inviteUrl.value,expected);assert.equal(q.elements.showInviteQr.disabled,false);q.elements.showInviteQr.onclick();assert.equal(q.elements.inviteQr.hidden,false);
               const matrix=q.cells.map(row=>row.join('')).join(' ');
-              assert.equal(createHash('sha256').update(matrix).digest('hex'),'162aa1a150c27d30360ffd2735079f01a7525dd055a87043b76224b6ac01c8e9');
+              assert.equal(createHash('sha256').update(matrix).digest('hex'),'65a3659ef9b5ec8896a2712b889c3d9a541e6acfc85851a8534ce2ae3d2b79ed');
               await q.elements.copyInvite.onclick();assert.deepEqual(q.copied,[expected]);
-              const other=make('https://fixture.invalid');assert.equal(other.elements.showInviteQr.disabled,true);assert.equal(other.elements.inviteQr.hidden,true);
+              const other=make('https://fixture.invalid');assert.equal(other.elements.inviteUrl.value,expected);assert.equal(other.elements.showInviteQr.disabled,false);assert.equal(other.elements.inviteQr.hidden,true);
               console.log('AXIS_INVITE_QR_FIXTURE passed');
             }
             for(const id of ['userSearch','userFilter','userCounts','userSearchResult','clearUserSearch'])assert.ok(html.includes('id="'+id+'"'));
@@ -2356,10 +2356,10 @@ jobs:
             // Verify the actual browser drawing matches the independently decoded QR matrix.
             {
               const source=html.slice(html.indexOf("const inviteUrl=document.getElementById('inviteUrl')"),html.indexOf('add.onclick='));
-              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected=origin+'/';
+              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected='https://axis6.saumh-sau-288.workers.dev/';
               const make=host=>{
-                const cells=Array.from({length:41},()=>Array(41).fill('0'));
-                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,328,328]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<328&&y>=0&&y<328);cells[y/8][x/8]='1';}};
+                const cells=Array.from({length:37},()=>Array(37).fill('0'));
+                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,296,296]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<296&&y>=0&&y<296);cells[y/8][x/8]='1';}};
                 const elements={inviteUrl:{value:'',select(){}},showInviteQr:{disabled:true},inviteQr:{hidden:true,getContext:()=>context},inviteStatus:{textContent:''},copyInvite:{}};
                 const copied=[];
                 new Function('document','location','navigator',source)({getElementById:id=>elements[id]},{origin:host},{clipboard:{writeText:async value=>copied.push(value)}});
@@ -2367,9 +2367,9 @@ jobs:
               };
               const q=make(origin);assert.equal(q.elements.inviteUrl.value,expected);assert.equal(q.elements.showInviteQr.disabled,false);q.elements.showInviteQr.onclick();assert.equal(q.elements.inviteQr.hidden,false);
               const matrix=q.cells.map(row=>row.join('')).join(' ');
-              assert.equal(createHash('sha256').update(matrix).digest('hex'),'162aa1a150c27d30360ffd2735079f01a7525dd055a87043b76224b6ac01c8e9');
+              assert.equal(createHash('sha256').update(matrix).digest('hex'),'65a3659ef9b5ec8896a2712b889c3d9a541e6acfc85851a8534ce2ae3d2b79ed');
               await q.elements.copyInvite.onclick();assert.deepEqual(q.copied,[expected]);
-              const other=make('https://fixture.invalid');assert.equal(other.elements.showInviteQr.disabled,true);assert.equal(other.elements.inviteQr.hidden,true);
+              const other=make('https://fixture.invalid');assert.equal(other.elements.inviteUrl.value,expected);assert.equal(other.elements.showInviteQr.disabled,false);assert.equal(other.elements.inviteQr.hidden,true);
               console.log('AXIS_INVITE_QR_FIXTURE passed');
             }
             for(const id of ['userSearch','userFilter','userCounts','userSearchResult','clearUserSearch'])assert.ok(html.includes('id="'+id+'"'));
