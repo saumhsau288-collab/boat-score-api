@@ -427,7 +427,8 @@ jobs:
           assert.equal(apps.length,1);
           const app=apps[0];assert.match(app.aud,/^[a-f0-9]{64}$/i);
           const policies=await api('apps/'+encodeURIComponent(app.id)+'/policies');
-          assert.equal(policies.length,2);
+           const trialPolicyValid=ps=>Array.isArray(ps)&&(ps.length===2||(ps.length===3&&ps.filter(p=>p.name==='AXIS6-Trial'&&p.decision==='allow'&&Array.isArray(p.include)&&p.include.length>0&&p.include.every(r=>r&&Object.keys(r).length===1&&r.email&&Object.keys(r.email).length===1&&typeof r.email.email==='string'&&/^[^\s@*,]+@[^\s@*,]+\.[^\s@*,]+$/.test(r.email.email))).length===1));
+          assert.ok(trialPolicyValid(policies),'Unexpected preview policies');
           const admin=policies.find(p=>p.name==='AXIS6-Admin'&&p.decision==='allow');
           const service=policies.find(p=>p.name==='AXIS6-GitHub'&&p.decision==='non_identity');
           assert.equal(admin?.include?.length,1);
@@ -892,7 +893,8 @@ jobs:
           assert.equal(apps.length,1);
           const app=apps[0];assert.match(app.aud,/^[a-f0-9]{64}$/i);
           const policies=await api('apps/'+encodeURIComponent(app.id)+'/policies');
-          assert.equal(policies.length,2);
+           const trialPolicyValid=ps=>Array.isArray(ps)&&(ps.length===2||(ps.length===3&&ps.filter(p=>p.name==='AXIS6-Trial'&&p.decision==='allow'&&Array.isArray(p.include)&&p.include.length>0&&p.include.every(r=>r&&Object.keys(r).length===1&&r.email&&Object.keys(r.email).length===1&&typeof r.email.email==='string'&&/^[^\s@*,]+@[^\s@*,]+\.[^\s@*,]+$/.test(r.email.email))).length===1));
+          assert.ok(trialPolicyValid(policies),'Unexpected preview policies');
           const admin=policies.find(p=>p.name==='AXIS6-Admin'&&p.decision==='allow');
           const service=policies.find(p=>p.name==='AXIS6-GitHub'&&p.decision==='non_identity');
           assert.equal(admin?.include?.length,1);
@@ -1275,7 +1277,8 @@ jobs:
           assert.equal(otp.length,1);
           assert.ok(Array.isArray(app.allowed_idps)&&app.allowed_idps.length>0);
           const policies=await api(path+'/policies');
-          assert.ok(Array.isArray(policies)&&policies.length===2,'Unexpected policy count');
+           const trialPolicyValid=ps=>Array.isArray(ps)&&(ps.length===2||(ps.length===3&&ps.filter(p=>p.name==='AXIS6-Trial'&&p.decision==='allow'&&Array.isArray(p.include)&&p.include.length>0&&p.include.every(r=>r&&Object.keys(r).length===1&&r.email&&Object.keys(r.email).length===1&&typeof r.email.email==='string'&&/^[^\s@*,]+@[^\s@*,]+\.[^\s@*,]+$/.test(r.email.email))).length===1));
+          assert.ok(trialPolicyValid(policies),'Unexpected policy count');
           const admin=policies.find(p=>p.name==='AXIS6-Admin'&&p.decision==='allow');
           const service=policies.find(p=>p.name==='AXIS6-GitHub'&&p.decision==='non_identity');
           assert.ok(admin&&service,'Expected administrator and service policies required');
@@ -1365,7 +1368,8 @@ jobs:
           const adminExact=!!admin&&emails.length===1&&admin.include.length===1;
           const serviceExact=!!service&&service.include?.length===1&&typeof service.include[0]?.service_token?.token_id==='string';
           console.log('AXIS_ENABLE_READINESS '+JSON.stringify({audiencePresent:true,adminExact,adminEmailCount:emails.length,serviceExact,policyCount:policies.length,otpAllowed:p.some(x=>x.type==='onetimepin'&&(app.allowed_idps||[]).includes(x.id)),teamIssuerConfigured:String(process.env.AXIS_ACCESS_ISSUER||"").endsWith(".cloudflareaccess.com"),adminEmailConfigured:!!process.env.AXIS_ADMIN_EMAILS,adminEmailMatches:adminExact&&emails[0].toLowerCase()===String(process.env.AXIS_ADMIN_EMAILS||'').trim().toLowerCase(),serviceCredentialsPresent:!!process.env.CF_ACCESS_CLIENT_ID&&!!process.env.CF_ACCESS_CLIENT_SECRET}));
-          if(!adminExact||!serviceExact||policies.length!==2)throw Error('Unexpected access policy configuration');
+           const trialPolicyValid=ps=>Array.isArray(ps)&&(ps.length===2||(ps.length===3&&ps.filter(p=>p.name==='AXIS6-Trial'&&p.decision==='allow'&&Array.isArray(p.include)&&p.include.length>0&&p.include.every(r=>r&&Object.keys(r).length===1&&r.email&&Object.keys(r.email).length===1&&typeof r.email.email==='string'&&/^[^\s@*,]+@[^\s@*,]+\.[^\s@*,]+$/.test(r.email.email))).length===1));
+          if(!adminExact||!serviceExact||!trialPolicyValid(policies))throw Error('Unexpected access policy configuration');
           console.log('AXIS_ENABLE_POLICY_AUDIT passed');
           NODE
 
