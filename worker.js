@@ -711,7 +711,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    table.times.forEach((t,i)=>{if(Date.parse(t)+15*60000<=scheduledTime)due.add(venue+':'+(i+1));});
   }
  }
- const pending=targets.filter(({venue,race})=>{const id=venue+':'+race;return retryAllowed(id)&&(!today||due.has(id));}).sort((a,b)=>(state.attempts[a.venue+':'+a.race]||0)-(state.attempts[b.venue+':'+b.race]||0)).slice(0,12);
+ const pendingCandidates=targets.filter(({venue,race})=>{const id=venue+':'+race;return retryAllowed(id)&&(!today||due.has(id));}).sort((a,b)=>(state.attempts[a.venue+':'+a.race]||0)-(state.attempts[b.venue+':'+b.race]||0));
  // Bounded settlement enrichment for already archived results. Never replace verified finish evidence.
  const settlementMissing=r=>r&&(!Array.isArray(r.payouts)||!r.payouts.length||!['yes','none'].includes(r.refundStatus));
  state.settlementAttempts??={};
@@ -720,7 +720,9 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  const enrichment=targets.filter(({venue,race})=>{
   const id=venue+':'+race;
   return settlementMissing(state.exclusions[id]||state.records[id])&&(state.settlementAttemptsV3[id]||0)<3;
- }).sort((a,b)=>(state.settlementAttemptsV3[a.venue+':'+a.race]||0)-(state.settlementAttemptsV3[b.venue+':'+b.race]||0)).slice(0,Math.min(4,Math.max(0,12-pending.length)));
+ }).sort((a,b)=>(state.settlementAttemptsV3[a.venue+':'+a.race]||0)-(state.settlementAttemptsV3[b.venue+':'+b.race]||0)).slice(0,today?Math.min(4,Math.max(0,12-pendingCandidates.length)):4);
+ // Historical scans reserve up to four settlement slots; unused slots return to result collection.
+ const pending=pendingCandidates.slice(0,12-enrichment.length);
  const enrichedIds=new Set(enrichment.map(x=>x.venue+':'+x.race));
  const rows=await mapOfficialLimited([...pending,...enrichment],3,async ({venue,race})=>{
   const id=venue+':'+race,source='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
