@@ -1793,11 +1793,14 @@ if(u.pathname==='/api/research/race-review'){
  const id=venue+':'+race;
  try{
  const [state,archive,results,pair,recent]=await Promise.all(['morning:'+date,'before-archive:v1:'+date,'result-archive:v1:'+date,'yellow-final:v2:'+date+':'+id+':pair','recent50-evidence:v1:'+date+':'+id].map(async k=>JSON.parse(await env.MORNING_KV.get(k)||'null')));
- const recovery=await env.MORNING_KV.get('morning-recovery:v1:'+date).then(raw=>JSON.parse(raw||'null')).catch(()=>null);
- const recovered=recovery?.date===date&&recovery.version===1&&Array.isArray(recovery.records)?recovery.records.find(x=>x?.venue===venue&&x.race===race&&x.collectionPhase==='outside_morning_window'&&validSavedMorningRecord(x,date)):null;
  const stored=state?.records?.find(x=>x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));
  const pairBase=pair?.base;
- let row=stored||(pairBase?.venue===venue&&pairBase?.race===race&&validSavedMorningRecord(pairBase,date)?pairBase:null)||recovered,source=row?(row===recovered?'締切前補完保存基礎情報':'締切前保存基礎情報'):'現在取得可能な公式成績';
+ let row=stored||(pairBase?.venue===venue&&pairBase?.race===race&&validSavedMorningRecord(pairBase,date)?pairBase:null),source=row?'締切前保存基礎情報':'現在取得可能な公式成績';
+ if(!row){
+  const recovery=await env.MORNING_KV.get('morning-recovery:v1:'+date).then(raw=>JSON.parse(raw||'null')).catch(()=>null);
+  const recovered=recovery?.date===date&&recovery.version===1&&Array.isArray(recovery.records)?recovery.records.find(x=>x?.venue===venue&&x.race===race&&x.collectionPhase==='outside_morning_window'&&validSavedMorningRecord(x,date)):null;
+  if(recovered){row=recovered;source='締切前補完保存基礎情報';}
+ }
  if(!row){
   if(date>jstDateFromUtc(new Date()))return reply(request,{ready:false,reason:'未来のレースは復習できません'},409);
   const official=await fetchOfficialRacers(date,venue,race,{interactive:true});
