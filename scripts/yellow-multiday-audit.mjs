@@ -72,10 +72,19 @@ async function auditGOneMidpoint(){
  const secondRank=runInNewContext(validSource+secondSource+'\nrankFrozenResearchG');
  const trainDates=['20261129','20261130','20261201'],testDates=['20261202','20261203'];
  const rows=[],coverage=[];
- const get=async(path,date)=>{const r=await fetch(base+'/api/research/'+path+'?date='+date,{redirect:'error',signal:AbortSignal.timeout(60000)});if(!r.ok)throw Error(path+' '+date+' HTTP '+r.status);const d=await r.json();if(d.date!==date)throw Error('Date mismatch');return d;};
+ const get=async(path,date)=>{
+  for(let attempt=0;attempt<3;attempt++){
+   try{
+    const r=await fetch(base+'/api/research/'+path+'?date='+date,{redirect:'error',signal:AbortSignal.timeout(60000)});
+    if(!r.ok){const e=Error(path+' '+date+' HTTP '+r.status);e.retryable=[429,502,503,504].includes(r.status);throw e;}
+    const d=await r.json();if(d.date!==date)throw Error('Date mismatch');return d;
+   }catch(e){if(attempt===2||!(e.retryable||e.name==='TimeoutError'||e.name==='TypeError'))throw e;console.warn('AUDIT_RETRY '+path+' '+date+' '+(attempt+1));await new Promise(resolve=>setTimeout(resolve,2000*2**attempt));}
+  }
+ };
  const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
  for(const date of [...trainDates,...testDates]){
-  const [m,a]=await Promise.all([get('morning-records',date),get('result-archive',date)]);
+  let m,a;
+  try{[m,a]=await Promise.all([get('morning-records',date),get('result-archive',date)]);}catch(e){coverage.push({date,matched:0,status:'unavailable',reason:e.message});console.warn('AUDIT_DATE_UNAVAILABLE '+date+' '+e.message);continue;}
   const seen=new Set();let n=0;
   for(const x of m.records||[]){
    const id=x.venue+':'+x.race,y=a.records?.[id],s=x.rankedScores;
@@ -142,10 +151,11 @@ async function auditGOneMidpoint(){
  console.log('G_EXCLUDE_MAIN20_PAYOUT_COVERAGE '+JSON.stringify({requested:payoutTargets.length,verified:payoutTargets.filter(x=>x.payout!==null).length,failures:payoutFailures}));
  console.log('G_EXCLUDE_MAIN20_REPLAY '+JSON.stringify({mainCoverage,...summarizeGReplay(replay,excludedKeys),note:'Exact saved main20 identities; dates without verified lists excluded. ROI uses only races with verified official payouts; missing payouts excluded from ROI, not hit rate. Morning score retrospective replay only.'}));
  const tr=rows.filter(x=>trainDates.includes(x.date)),te=rows.filter(x=>testDates.includes(x.date));
+ if(coverage.some(x=>!x.matched)){console.warn('G_BONUS_AUDIT_SKIPPED '+JSON.stringify({reason:'Incomplete cohort',coverage}));return;}
  const bonusRank=runInNewContext(extract('function rankServerYellowTrifectaCandidates(','\nfunction rankTrifectaCandidates(')+'\nrankServerYellowTrifectaCandidates');
  console.log('ONE_BONUS_8_VS_18 '+JSON.stringify({coverage,all:auditFirstPlaceBonus(rows,bonusRank),historical:auditFirstPlaceBonus(tr,bonusRank),recent:auditFirstPlaceBonus(te,bonusRank),note:'Morning archived score replay; exact same ten main tickets count, no upset tickets, no direct G formula change, no live writes. No verified predeadline course or recent data in this cohort.'}));
  console.log('ONE_ADAPTIVE_BONUS_AUDIT '+JSON.stringify(auditAdaptiveOneBonus(tr,te,bonusRank)));
- if(!tr.length||!te.length||coverage.some(x=>!x.matched))throw Error('Incomplete midpoint cohort');
+ if(!tr.length||!te.length||coverage.some(x=>!x.matched)){console.warn('G_ONE_MIDPOINT_SKIPPED '+JSON.stringify({reason:'Incomplete midpoint cohort',coverage}));return;}
  const mean=xs=>xs.length?xs.reduce((a,x)=>a+x.delta,0)/xs.length:null;
  const secondTrain=tr.filter(x=>x.actual[1]===1),allDelta=mean(tr),secondDelta=mean(secondTrain);
  if(!Number.isFinite(allDelta)||!Number.isFinite(secondDelta))throw Error('Missing training correction');
