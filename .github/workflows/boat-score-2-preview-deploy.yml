@@ -1319,6 +1319,60 @@ jobs:
           console.log('AXIS_OTP_ENABLED: existing provider allowed; policy and service checks passed');
           NODE
 
+      - name: Create first exact-email trial policy only on explicit dual selection
+        if: ${{ inputs.access_otp_enable_only && inputs.access_idp_audit_only && github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' }}
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_ACCESS_ADMIN_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AXIS_ADMIN_EMAILS: ${{ secrets.AXIS_ADMIN_EMAILS }}
+          AXIS_TRIAL_EMAIL: ${{ secrets.AXIS_TRIAL_EMAIL }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const e=process.env,host='boat-score-2-preview.saumh-sau-288.workers.dev';
+          assert.equal(e.GITHUB_REF,'refs/heads/fix-boat-score-2-syntax-20261115');
+          const email=(e.AXIS_TRIAL_EMAIL||'').trim().toLowerCase();
+          assert.ok(email.length<=254&&/^[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(email),'Set AXIS_TRIAL_EMAIL to one exact email');
+          assert.ok(e.CF_API_TOKEN&&/^[a-f0-9]{32}$/i.test(e.CF_ACCOUNT_ID||'')&&e.AXIS_ADMIN_EMAILS&&e.CF_ACCESS_CLIENT_ID&&e.CF_ACCESS_CLIENT_SECRET);
+          assert.notEqual(email,e.AXIS_ADMIN_EMAILS.trim().toLowerCase());
+          const base='https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+'/access/';
+          async function api(path,method='GET',body){
+           const r=await fetch(base+path,{method,headers:{Authorization:'Bearer '+e.CF_API_TOKEN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(20000)});
+           const j=await r.json().catch(()=>({}));if(!r.ok||j.success!==true)throw Error('Access API HTTP '+r.status+' codes '+(j.errors||[]).map(x=>x.code).join(','));return j.result;
+          }
+          const apps=(await api('apps?per_page=100&page=1')).filter(a=>a.domain===host&&a.type==='self_hosted'&&a.name==='boat-score-2-preview');
+          assert.equal(apps.length,1);const app=apps[0];
+          assert.ok(/^[a-f0-9]{64}$/i.test(app.aud)&&app.destinations?.length===1&&app.destinations[0].type==='public'&&[host,host+'/'].includes(app.destinations[0].uri));
+          const otp=(await api('identity_providers')).find(p=>p.type==='onetimepin');assert.ok(otp&&app.allowed_idps?.includes(otp.id));
+          const path='apps/'+encodeURIComponent(app.id)+'/policies',policies=await api(path);
+          const admin=policies.find(p=>p.name==='AXIS6-Admin'&&p.decision==='allow'),service=policies.find(p=>p.name==='AXIS6-GitHub'&&p.decision==='non_identity');
+          assert.ok(admin?.include?.length===1&&admin.include[0]?.email?.email?.toLowerCase()===e.AXIS_ADMIN_EMAILS.trim().toLowerCase());
+          assert.ok(service?.include?.length===1&&service.include[0]?.service_token?.token_id);
+          const exact=p=>p?.name==='AXIS6-Trial'&&p.decision==='allow'&&p.include?.length===1&&Object.keys(p.include[0]).length===1&&p.include[0]?.email?.email?.toLowerCase()===email;
+          const snapshot=p=>JSON.stringify([p.id,p.name,p.decision,p.include,p.require,p.exclude,p.precedence]);
+          async function probe(){
+           for(const auth of [false,true]){
+            const r=await fetch('https://'+host+'/api/version',{headers:auth?{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET}:{},redirect:'manual',signal:AbortSignal.timeout(15000)});
+            const ok=auth?r.status===200&&(r.headers.get('content-type')||'').includes('application/json'):[302,303,307,308,401,403].includes(r.status);await r.body?.cancel();assert.ok(ok,'Access probe failed');
+           }
+          }
+          await probe();
+          if(policies.length===3&&policies.some(exact)){console.log('AXIS_TRIAL_POLICY already configured');}
+          else{
+           assert.equal(policies.length,2,'Existing policy differs; manual review required');
+           const precedence=Math.max(...policies.map(p=>Number(p.precedence)||0))+1;
+           const created=await api(path,'POST',{name:'AXIS6-Trial',decision:'allow',include:[{email:{email}}],precedence});
+           try{
+            const after=await api(path);assert.equal(after.length,3);assert.ok(after.some(exact));
+            assert.ok(after.some(p=>snapshot(p)===snapshot(admin))&&after.some(p=>snapshot(p)===snapshot(service)));
+            await probe();console.log('AXIS_TRIAL_POLICY created and verified');
+           }catch(err){if(created?.id&&exact(created))await api(path+'/'+encodeURIComponent(created.id),'DELETE');throw err;}
+          }
+          NODE
+
   access-idp-audit:
     if: ${{ !(inputs.research_only && inputs.course_data_only) && (!inputs.authenticated_deploy_enable && (!inputs.authenticated_deploy_prepare_only && (!inputs.admin_search_test_only && (!inputs.access_otp_enable_only && (inputs.access_idp_audit_only))))) }}
     runs-on: ubuntu-latest
