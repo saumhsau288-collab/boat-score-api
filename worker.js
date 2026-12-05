@@ -834,8 +834,10 @@ function classifyAutomaticYellowSave(ok,data,date,venue,race){
 function discoverVenueDeadlines(html,date,venue,known,now=Date.now()){
  if(!Number.isInteger(venue)||venue<1||venue>24||extractOfficialBoatRows(html).verified!==true)return [];
  const times=Array.from({length:12},(_,i)=>extractOfficialRaceDeadline(html,date,i+1));
- if(times.some(t=>!t)||times.some((t,i)=>i>0&&Date.parse(t)<=Date.parse(times[i-1])))return [];
- return times.map((deadlineAt,i)=>({date,venue,race:i+1,deadlineAt})).filter(row=>!known.has(venue+':'+row.race)&&Date.parse(row.deadlineAt)>now+1000);
+ const verifiedTimes=times.filter(t=>t!==null).map(t=>Date.parse(t));
+ if(verifiedTimes.length<2||verifiedTimes.some((t,i)=>!Number.isFinite(t)||(i>0&&t<=verifiedTimes[i-1])))return [];
+ // Seed only verified individual slots; missing times remain eligible for discovery.
+ return times.map((deadlineAt,i)=>({date,venue,race:i+1,deadlineAt})).filter(row=>row.deadlineAt!==null&&!known.has(venue+':'+row.race)&&Date.parse(row.deadlineAt)>now+1000);
 }
 // Research-only time-stamped pre-deadline observations; never replace morning records.
 async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
