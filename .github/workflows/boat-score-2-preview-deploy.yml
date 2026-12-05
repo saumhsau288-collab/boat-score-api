@@ -3857,7 +3857,7 @@ jobs:
               const h=await read('/api/research/scheduler-health',date);
               for(const mode of ['morning','before','result']){
                 const s=h?.modes?.[mode];
-                console.log('AXIS_SCHEDULER_DIAGNOSTIC '+JSON.stringify({date,mode,present:!!s,status:s?.status||null,scheduledAt:s?.scheduledAt||null,finishedAt:s?.finishedAt||null,error:s?.error||null}));
+                console.log('AXIS_SCHEDULER_DIAGNOSTIC '+JSON.stringify({date,mode,present:!!s,status:s?.status||null,scheduledAt:s?.scheduledAt||null,finishedAt:s?.finishedAt||null,error:s?.error||null,resultArchive:s?.resultArchive||null}));
               }
             }catch(e){failures.push({date,part:'scheduler',reason:String(e.message).slice(0,160)});}
           }
@@ -3874,6 +3874,23 @@ jobs:
               assert.equal(Object.values(d.venues).reduce((s,v)=>s+v.matched,0),b.matched);
               console.log('AXIS_MORNING_NORMAL_PAIRED '+JSON.stringify({date,morningRecords:d.morningRecords,totals:b,counts:d.counts,venues:d.venues}));
             }catch(e){failures.push({date,part:'morning-normal',reason:String(e.message).slice(0,160)});}
+          }
+          for(const date of [today,dates[0]]){
+            try{
+              const d=await read('/api/research/three-method-paired',date);
+              assert.equal(d?.status,'ok');
+              assert.equal(d.version,'three_method_saved_v1');
+              const b=d.totals, buckets=Object.values(d.venues);
+              assert.ok(Number.isSafeInteger(b.matched)&&b.matched>=0);
+              assert.equal(Object.values(b.patterns).reduce((s,n)=>s+n,0),b.matched);
+              for(const k of ['matched','morningHits','normalHits','gPlusHits','allThreeHit','gPlusOnly','noneHit','payoutMatched','morningReturnYen','normalReturnYen','gPlusReturnYen']){
+                assert.ok(Number.isSafeInteger(b[k])&&b[k]>=0);
+                assert.equal(buckets.reduce((s,v)=>s+v[k],0),b[k]);
+              }
+              assert.equal(b.stakeYen,b.payoutMatched*1400);
+              assert.equal(b.gPlusHits,Object.entries(b.patterns).filter(([k])=>k[2]==='1').reduce((s,[,n])=>s+n,0));
+              console.log('AXIS_THREE_METHOD_PAIRED '+JSON.stringify({date,morningRecords:d.morningRecords,totals:b,counts:d.counts,venues:d.venues}));
+            }catch(e){failures.push({date,part:'three-method',reason:String(e.message).slice(0,160)});}
           }
           console.log('AXIS_SAVED_COVERAGE_STATUS '+JSON.stringify({dates,failures}));
           if(failures.length)process.exitCode=1;
