@@ -2056,7 +2056,7 @@ if(u.pathname==='/api/research/morning-normal-paired'||u.pathname==='/api/resear
    if(three&&(!(g.exhibition||g.course)||g.recentCount!==(p.recentCount||0))){counts.gPlusIncomplete++;noteVenue(row.venue,'gPlusIncomplete');continue;}
    const actual=actualRow.finishOrder.slice(0,3).join('-'),hit=x=>[...x.main,...x.upset].some(t=>t.join('-')===actual),l=hit(p),r=hit(q.picks),h=three?hit(g):false;
    const pay=actualRow.payouts?.length===1?actualRow.payouts[0]:null,yen=pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0?pay.yen:null;
-   if(yen===null)counts.missingPayout++;noteVenue(row.venue,'missingPayout');
+   if(yen===null){counts.missingPayout++;noteVenue(row.venue,'missingPayout');}
    noteVenue(row.venue,'matched');
    const v=venues[row.venue]??=bucket();
    for(const b of [totals,v]){b.matched++;b.morningHits+=+l;b.normalHits+=+r;b[l?(r?'bothHit':'morningOnly'):(r?'normalOnly':'bothMiss')]++;if(three){b.gPlusHits+=+h;b.allThreeHit+=+(l&&r&&h);b.gPlusOnly+=+(!l&&!r&&h);b.noneHit+=+(!l&&!r&&!h);const pattern=[l,r,h].map(Number).join('');b.patterns[pattern]=(b.patterns[pattern]||0)+1;}if(yen!==null){b.payoutMatched++;b.morningReturnYen+=l?yen:0;b.normalReturnYen+=r?yen:0;if(three)b.gPlusReturnYen+=h?yen:0;}}
