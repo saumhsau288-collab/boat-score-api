@@ -1443,8 +1443,9 @@ async function axisOfficialReview(date,venue,race){
  const model=yellowModels(row,evidence,yellowStartValid(start)?start:null)[1];
  const picks=model&&rankServerYellowTrifectaCandidates(model.rankedScores,model.firstPlaceBonus,yellowStartValid(start)?start:null);
  if(!picks?.ready||picks.main?.length!==10||picks.upset?.length!==4)return null;
+ const plus=rankResearchGPlus(row,evidence);
  const cutoff=Date.parse(base.deadlineAt||''),past=date<jstDateFromUtc(new Date()),closed=past||Number.isFinite(cutoff)&&Date.now()>=cutoff;
- return {ready:true,date,venue,race,deadlineAt:Number.isFinite(cutoff)?base.deadlineAt:null,main:picks.main,upset:picks.upset,predictedOrder:model.rankedScores.map(x=>x.boat),reviewOnly:true,closed,source:'公式情報のみ・未保存の参考再計算',exhibition:model.exhibitionApplied===true,st:model.startApplied===true,recentCount:0,actual:null,outcome:'pending',payout:null};
+ return {ready:true,date,venue,race,deadlineAt:Number.isFinite(cutoff)?base.deadlineAt:null,main:picks.main,upset:picks.upset,predictedOrder:model.rankedScores.map(x=>x.boat),reviewOnly:true,closed,normal:{main:picks.main,upset:picks.upset,predictedOrder:model.rankedScores.map(x=>x.boat)},plus:validResearchGPlus(plus)?{main:plus.main,upset:plus.upset,predictedOrder:plus.rankedScores.map(x=>x.boat)}:null,source:'公式情報のみ・未保存の参考再計算',exhibition:model.exhibitionApplied===true,st:model.startApplied===true,recentCount:0,actual:null,outcome:'pending',payout:null};
 }
 async function axisMemberSaved(request,env){
  const u=new URL(request.url),today=jstDateFromUtc(new Date()),date=u.searchParams.get('date')||today,venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
@@ -1824,6 +1825,9 @@ if(u.pathname==='/api/research/race-review'){
  const date=u.searchParams.get('date')||'',venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
  if(!/^20[0-9]{6}$/.test(date)||!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12)return reply(request,{error:'Invalid request'},400);
  const id=venue+':'+race;
+ const officialFallback=async()=>{try{const d=await axisOfficialReview(date,venue,race);return d?reply(request,d):reply(request,{ready:false,reason:'公式6艇の情報不足'},422);}catch{return reply(request,{ready:false,reason:'復習データの取得に失敗しました'},503);}};
+ if(date>jstDateFromUtc(new Date()))return reply(request,{ready:false,reason:'未来のレースは復習できません'},409);
+ if(u.searchParams.get('officialOnly')==='1')return officialFallback();
  try{
  const [state,archive,results,pair,recent]=await Promise.all(['morning:'+date,'before-archive:v1:'+date,'result-archive:v1:'+date,'yellow-final:v2:'+date+':'+id+':pair','recent50-evidence:v1:'+date+':'+id].map(async k=>JSON.parse(await env.MORNING_KV.get(k)||'null')));
  const stored=state?.records?.find(x=>x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));
@@ -1845,7 +1849,7 @@ if(u.pathname==='/api/research/race-review'){
  if(!Number.isFinite(cutoff)||Date.now()<cutoff){
   const fallback=await axisOfficialReview(date,venue,race);
   if(!fallback?.closed)return reply(request,{ready:false,reason:'締切後のレースのみ復習できます（締切未確認を含む）'},409);
-  return reply(request,{...fallback,normal:{main:fallback.main,upset:fallback.upset,predictedOrder:fallback.predictedOrder},plus:null});
+  return reply(request,fallback);
  }
  const savedBefore=archive?.records?.[id];
  const before=savedBefore?.date===date&&savedBefore.venue===venue&&savedBefore.race===race?savedBefore:null;
@@ -1867,7 +1871,7 @@ if(u.pathname==='/api/research/race-review'){
  const payout=Number.isSafeInteger(pay?.yen)&&pay.yen>0&&(excluded||pay.combination===actual)?pay.yen:null;
  const pack=(p,rows)=>p?.main?.length===10&&p.upset?.length===4&&yellowScoresValid(rows)?{main:p.main,upset:p.upset,predictedOrder:rows.map(x=>x.boat),hit:actual?{main:p.main.some(x=>x.join('-')===actual),upset:p.upset.some(x=>x.join('-')===actual)}:null}:null;
  return reply(request,{ready:!!(picks?.ready||validResearchGPlus(plus)),date,venue,race,source,reviewOnly:true,normal:picks?.ready?pack(picks,normal.rankedScores):null,plus:validResearchGPlus(plus)?pack(plus,plus.rankedScores):null,exhibition:!!normal?.exhibitionApplied,st:!!normal?.startApplied,recentCount:normal?.recentCount??0,weather:!!normal?.weatherAvailable,manual:!!manual,actual,payout,excluded:!!excluded});
- }catch{return reply(request,{ready:false,reason:'復習データの取得に失敗しました'},503);}
+ }catch{return officialFallback();}
 }
 if(u.pathname==='/api/morning/race-predictions'){
  // Reject cross-origin writes before opening a Durable Object or reading KV.
@@ -4070,15 +4074,16 @@ document.getElementById('predictTwelveMethods').onclick=async function(){
  }catch(error){if(active())status.textContent='12方法を表示できませんでした：'+error.message;}finally{if(twelvePredictionController===controller){twelvePredictionController=null;this.disabled=false;}}
 };
 function raceReviewDue(date,today,deadline,now){return date<today||(date===today&&Number.isFinite(Date.parse(deadline||''))&&now>=Date.parse(deadline));}
-async function renderReviewInExistingPanels(date,v,r,signal){
+async function renderReviewInExistingPanels(date,v,r,signal,officialOnly=false){
  const active=()=>!signal.aborted&&date===dateCode()&&v===venue.value&&r===race.value;
  try{
- const res=await fetch('/api/research/race-review?'+new URLSearchParams({date,venue:v,race:r}),{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(65000)])});
+ const res=await fetch('/api/research/race-review?'+new URLSearchParams({date,venue:v,race:r,...(officialOnly?{officialOnly:'1'}:{})}),{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(65000)])});
  if(!res.ok)return false;
  const d=await res.json();
  if(!active()||!d.ready||d.reviewOnly!==true||d.date!==date||d.venue!==Number(v)||d.race!==Number(r))return false;
  const nl=String.fromCharCode(10);
  const valid=p=>p&&Array.isArray(p.main)&&p.main.length===10&&Array.isArray(p.upset)&&p.upset.length===4&&Array.isArray(p.predictedOrder)&&p.predictedOrder.length===6&&new Set(p.predictedOrder).size===6&&p.predictedOrder.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+ let displayed=0;
  for(const [id,p] of [['combinedCompact',d.normal],['blueResearchGPlus',d.plus]]){
   const el=document.getElementById(id);if(!el||!valid(p))continue;
   el.querySelector('[data-race-review]')?.remove();
@@ -4086,9 +4091,9 @@ async function renderReviewInExistingPanels(date,v,r,signal){
   block.textContent=['復習用再予想（正式集計対象外）',d.source,'【本命10点】',...p.main.map(x=>x.join('-')),'【穴4点】',...p.upset.map(x=>x.join('-')),'予想順位：'+p.predictedOrder.join('-'),'展示 '+(d.exhibition?'反映':'未取得')+'／ST '+(d.st?'反映':'未反映')+'／近況 '+d.recentCount+'/6艇','確定着順：'+(d.actual||'未確認'),d.excluded?'集計対象外（事故等）':p.hit?(p.hit.main?'参考照合：本命一致':p.hit.upset?'参考照合：穴一致':'参考照合：不一致'):'結果未確認','払戻金：'+(Number.isSafeInteger(d.payout)?d.payout.toLocaleString('ja-JP')+'円':'未取得')].join(nl);
   const saved=el.textContent.includes('締切前保存済み');
   if(!saved)el.textContent='';
-  el.appendChild(block);
+  el.appendChild(block);displayed++;
  }
- return true;
+ return displayed===2;
  }catch{return false;}
 }
 document.getElementById('predictSelected').onclick=async function(){
@@ -4101,7 +4106,7 @@ document.getElementById('predictSelected').onclick=async function(){
  const key=date+':'+v+':'+r,today=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
  const active=()=>!controller.signal.aborted&&date===dateCode()&&v===venue.value&&r===race.value;
  const knownDeadline=()=>selectedSavedRace?.key===key?selectedSavedRace.deadlineAt:null;
- const review=async()=>{await renderSavedMorningBlue();if(!active())return false;if(!await renderReviewInExistingPanels(date,v,r,controller.signal))return false;st.textContent='終了レースの復習用予想を表示しました（正式集計対象外）';return true;};
+ const review=async(officialOnly=false)=>{if(!officialOnly)try{await renderSavedMorningBlue();}catch{}if(!active())return false;if(!await renderReviewInExistingPanels(date,v,r,controller.signal,officialOnly))return false;st.textContent='参考再計算を表示しました（正式集計対象外）';return true;};
  // Today's open races retain the original fast path. Only confirmed closed races or past dates use review.
  if(raceReviewDue(date,today,knownDeadline(),Date.now())&&await review())return;
  if(!active())return;
@@ -4111,6 +4116,7 @@ document.getElementById('predictSelected').onclick=async function(){
  if(!active())return;
  if((raceReviewDue(date,today,d.scenarioEvidence?.deadlineAt||knownDeadline(),Date.now())||date===today&&!Number.isFinite(Date.parse(d.scenarioEvidence?.deadlineAt||knownDeadline()||'')))&&await review())return;
  if(!active())return;
+ if(date<=today&&(date<today||raceReviewDue(date,today,d.scenarioEvidence?.deadlineAt||knownDeadline(),Date.now())||!Number.isFinite(Date.parse(d.scenarioEvidence?.deadlineAt||knownDeadline()||'')))){if(await review(true))return;if(!active())return;st.textContent='復習用の通常予想・G＋予想を表示できませんでした。公式情報を再確認してください。';return;}
  if(!res.ok)throw Error(d.error||'HTTP '+res.status);
  if(!d.ready){st.textContent='データ不足のため予想を保留: '+(d.reason||'確認できません');out.textContent='未確認情報を推測で補いません。';return;}
  const validPicks=rows=>Array.isArray(rows)&&rows.length===6&&rows.every(x=>Array.isArray(x)&&x.length===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6)&&new Set(x).size===3)&&new Set(rows.map(x=>x.join('-'))).size===6;
