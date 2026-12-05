@@ -690,7 +690,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  const known=[...(morning?.date===date&&Array.isArray(morning.venues)?morning.venues:[]),...(before?.date===date&&Array.isArray(before.venues)?before.venues:[]),...(state?.date===date&&Array.isArray(state.venues)?state.venues:[])];
  const candidates=known.length?known:await officialScheduleVenueCandidates(date);
  const venues=[...new Set((candidates||[]).filter(v=>Number.isInteger(v)&&v>=1&&v<=24))];
- if(!venues.length)return;
+ if(!venues.length)return {date,status:'no_venues',attempted:0,enrichmentAttempted:0};
  const previousState=state?.date===date?state:null;
  const previousMetadata=previousState?JSON.stringify([previousState.venues,previousState.targetCount,previousState.verifiedCount,previousState.status]):null;
  if(!state||state.date!==date)state={date,version:1,records:{},attempts:{},updatedAt:null};
@@ -757,7 +757,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  }
  state.venues=venues;state.targetCount=targets.length;state.updatedAt=new Date().toISOString();
  state.verifiedCount=Object.keys(state.records).length;
- state.lastScan={...summarizeResultScan(targets,due,pending,rows,today),settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets'};
+ state.lastScan={...summarizeResultScan(targets,due,pending,rows,today),settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>r.payouts?.length===1).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
  console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
  state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>state.records[venue+':'+race]||state.exclusions[venue+':'+race]||(state.attempts[venue+':'+race]||0)>=6)?'incomplete':'partial';
  const nextMetadata=JSON.stringify([state.venues,state.targetCount,state.verifiedCount,state.status]);
@@ -768,6 +768,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
   const previous=await env.MORNING_KV.get(auditKey);
   if(previous!==payload)await env.MORNING_KV.put(auditKey,payload,{expirationTtl:31536000});
  }
+ return {date,status:state.status,...state.lastScan};
 }
 // Preserve verified individual exhibition readings across predeadline scans.
 function mergeArchivedPartialBeforeinfo(previous,observation){
@@ -1541,11 +1542,12 @@ const workerHandler = {
           const failed=tasks.filter(x=>x.status==='rejected');
           if(failed.length)throw Error(failed.map(x=>String(x.reason?.message||x.reason)).join('; '));
         }
-        else if(mode==='result')await runScheduledResultArchive(env,scheduledTime);
+        else if(mode==='result')status.resultArchive=await runScheduledResultArchive(env,scheduledTime);
         else {
           const shared={};
           status.beforeArchive=await runScheduledBeforeArchive(env,scheduledTime,shared);
-          if(!['cooldown','access_denied'].includes(status.beforeArchive?.status))await runScheduledResultArchive(env,scheduledTime,true,shared);
+          if(!['cooldown','access_denied'].includes(status.beforeArchive?.status))status.resultArchive=await runScheduledResultArchive(env,scheduledTime,true,shared);
+          else status.resultArchive={status:'deferred',reason:status.beforeArchive.status};
           if(new Date(scheduledTime).getUTCMinutes()%15===0&&!['cooldown','access_denied'].includes(status.beforeArchive?.status)){
             try{status.morningRecovery=await runScheduledMorningRecovery(env,scheduledTime,shared);}catch(error){status.morningRecovery={status:'failed',error:String(error?.message||error).slice(0,160)};}
           }
