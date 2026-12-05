@@ -3837,6 +3837,8 @@ jobs:
                   if(r.payouts?.length===1&&combo?.length===3&&new Set(combo).size===3&&combo.every(x=>/^[1-6]$/.test(x))&&Number.isSafeInteger(p.yen)&&p.yen>0&&(excluded||r.finishOrder?.slice(0,3).join('-')===p.combination))counts[excluded?'excludedPayout':'verifiedPayout']++;
                 }
                 console.log('AXIS_PAYOUT_COVERAGE '+JSON.stringify({date,...counts}));
+                const attempts=Object.values(a.settlementAttempts||{}).filter(n=>Number.isSafeInteger(n)&&n>0);
+                console.log('AXIS_SETTLEMENT_DIAGNOSTIC '+JSON.stringify({date,updatedAt:a.updatedAt||null,lastScan:a.lastScan||null,attemptedRaces:attempts.length,totalAttempts:attempts.reduce((s,n)=>s+n,0),exhausted:attempts.filter(n=>n>=2).length,settlementCaptured:[...rows.values()].filter(x=>x.r.settlementCapturedAt).length}));
               }else console.log('AXIS_PAYOUT_COVERAGE '+JSON.stringify({date,status:'archive_missing'}));
             }catch(e){failures.push({date,part:'payout',reason:String(e.message).slice(0,160)});}
             try{
@@ -3848,6 +3850,16 @@ jobs:
               console.log('AXIS_G_DAILY_COUNTS '+JSON.stringify({date,...Object.fromEntries(fields.map(k=>[k,g.closed[k]]))}));
               for(const [v,x] of entries){totals[v]??=Object.fromEntries(fields.map(k=>[k,0]));for(const k of fields)totals[v][k]+=x.closed[k];}
             }catch(e){failures.push({date,part:'G',reason:String(e.message).slice(0,160)});}
+          }
+          const today=day.toISOString().slice(0,10).replace(/-/g,'');
+          for(const date of [today,dates[0]]){
+            try{
+              const h=await read('/api/research/scheduler-health',date);
+              for(const mode of ['morning','before','result']){
+                const s=h?.modes?.[mode];
+                console.log('AXIS_SCHEDULER_DIAGNOSTIC '+JSON.stringify({date,mode,present:!!s,status:s?.status||null,scheduledAt:s?.scheduledAt||null,finishedAt:s?.finishedAt||null,error:s?.error||null}));
+              }
+            }catch(e){failures.push({date,part:'scheduler',reason:String(e.message).slice(0,160)});}
           }
           for(const [venue,b] of Object.entries(totals))console.log('AXIS_G_VENUE_COUNTS '+JSON.stringify({venue:Number(venue),...b}));
           console.log('AXIS_SAVED_COVERAGE_STATUS '+JSON.stringify({dates,failures}));
