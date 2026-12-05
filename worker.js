@@ -1585,7 +1585,7 @@ const workerHandler = {
       }
       // The machine identity is limited to explicit, read-only diagnostic endpoints.
       if(access.role==='service'){
-        const allowed=new Set(['/api/version','/api/morning/snapshot','/api/research/morning-records','/api/research/scheduler-health','/api/research/archive-quality','/api/research/result-archive','/api/research/before-audit','/api/research/before-observations','/api/research/yellow-daily-summary','/api/research/g-storage-audit','/api/research/white-yellow-paired','/api/research/morning-normal-paired']);
+        const allowed=new Set(['/api/version','/api/morning/snapshot','/api/research/morning-records','/api/research/scheduler-health','/api/research/archive-quality','/api/research/result-archive','/api/research/before-audit','/api/research/before-observations','/api/research/yellow-daily-summary','/api/research/g-storage-audit','/api/research/white-yellow-paired','/api/research/morning-normal-paired','/api/research/three-method-paired']);
         if(request.method!=='GET'||!allowed.has(u.pathname)||u.searchParams.has('refreshDeadlines'))return reply(request,{error:'Service scope denied'},403);
         return workerHandler.fetch(request,env,axisAccessInternal);
       }
@@ -1641,7 +1641,7 @@ add.onclick=()=>{if(emailInput.checkValidity()&&emailInput.value.trim())change(e
         return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
       }
       // Manual updates affect shared records; restrict them and operational diagnostics to administrators.
-      const adminOnlyPaths=new Set(['/api/research/g-storage-audit','/tools/makulabo-screenshot','/api/makulabo/screenshot-review','/api/research/scheduler-health','/api/research/archive-inventory','/api/official/source-diagnostics','/api/research/replay-response','/api/research/replay-layout','/api/research/before-observations','/api/research/morning-records','/api/research/bonus-weather','/api/research/white-yellow-paired','/api/research/morning-normal-paired','/api/research/four-prediction-comparison','/api/research/before-prediction-comparison','/api/research/boat-one-outer','/api/research/before-audit','/api/research/archive-quality','/api/backtest/retrospective','/api/racers/test','/api/csv/race-card']);
+      const adminOnlyPaths=new Set(['/api/research/g-storage-audit','/tools/makulabo-screenshot','/api/makulabo/screenshot-review','/api/research/scheduler-health','/api/research/archive-inventory','/api/official/source-diagnostics','/api/research/replay-response','/api/research/replay-layout','/api/research/before-observations','/api/research/morning-records','/api/research/bonus-weather','/api/research/white-yellow-paired','/api/research/morning-normal-paired','/api/research/three-method-paired','/api/research/four-prediction-comparison','/api/research/before-prediction-comparison','/api/research/boat-one-outer','/api/research/before-audit','/api/research/archive-quality','/api/backtest/retrospective','/api/racers/test','/api/csv/race-card']);
       if(access.role!=='admin'&&(adminOnlyPaths.has(u.pathname)||(u.pathname==='/api/morning/race-predictions'&&request.method==='POST')))return reply(request,{error:'Administrator required'},403);
       // Ordinary users do not receive internal version, branch or build metadata.
       if(access.role==='member'&&u.pathname==='/api/version')return reply(request,{app:'AXIS 6'});
@@ -1939,7 +1939,8 @@ if(u.pathname==='/api/research/bonus-weather'){
  }catch(e){return reply(request,{error:'Research read failed'},503);}
 }
 // Separate prospective comparison: identical morning base, identical ticket count, no retrospective generation.
-if(u.pathname==='/api/research/morning-normal-paired'){
+if(u.pathname==='/api/research/morning-normal-paired'||u.pathname==='/api/research/three-method-paired'){
+ const three=u.pathname==='/api/research/three-method-paired';
  if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
  if(!env?.MORNING_KV)return reply(request,{error:'Storage unavailable'},503);
  const date=u.searchParams.get('date')||'',venueParam=u.searchParams.get('venue');
@@ -1947,8 +1948,8 @@ if(u.pathname==='/api/research/morning-normal-paired'){
  if(!/^20[0-9]{6}$/.test(date)||(venue!==null&&(!Number.isInteger(venue)||venue<1||venue>24)))return reply(request,{error:'Invalid parameters'},400);
  try{
   const [morning,result]=await Promise.all(['morning:','result-archive:v1:'].map(k=>env.MORNING_KV.get(k+date).then(x=>JSON.parse(x||'null'))));
-  const bucket=()=>({matched:0,morningHits:0,normalHits:0,bothHit:0,morningOnly:0,normalOnly:0,bothMiss:0,payoutMatched:0,morningReturnYen:0,normalReturnYen:0});
-  const totals=bucket(),venues={},details=[],counts={legacy:0,missingNormal:0,invalid:0,excluded:0,pending:0,missingPayout:0,refundUnknown:0,noBefore:0};
+  const bucket=()=>({matched:0,morningHits:0,normalHits:0,bothHit:0,morningOnly:0,normalOnly:0,bothMiss:0,payoutMatched:0,morningReturnYen:0,normalReturnYen:0,...(three?{gPlusHits:0,gPlusReturnYen:0,allThreeHit:0,gPlusOnly:0,noneHit:0,patterns:{}}:{})});
+  const totals=bucket(),venues={},details=[],counts={legacy:0,missingNormal:0,invalid:0,excluded:0,pending:0,missingPayout:0,refundUnknown:0,noBefore:0,...(three?{missingGPlus:0,gPlusIncomplete:0}:{})};
   const rows=(morning?.date===date?morning.records||[]:[]).filter(row=>validSavedMorningRecord(row,date)&&(venue===null||row.venue===venue));
   for(const row of rows){
    const id=row.venue+':'+row.race,p=row.morningNew,end=Date.parse(row.deadlineAt);
@@ -1963,15 +1964,18 @@ if(u.pathname==='/api/research/morning-normal-paired'){
    const valid=(x,n)=>Array.isArray(x)&&x.length===n&&x.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
    if(q.date!==date||q.venue!==row.venue||q.race!==row.race||q.mode!==1||q.sharedBaseVersion!==p.sharedBaseVersion||q.morningCapturedAt!==row.capturedAt||q.deadlineAt!==row.deadlineAt||!(Date.parse(q.savedAt)>=Date.parse(row.capturedAt)&&Date.parse(q.savedAt)<end)||q.legacyScoreRetained||q.recentCount!==(p.recentCount||0)||!valid(q.picks?.main,10)||!valid(q.picks?.upset,4)||new Set([...q.picks.main,...q.picks.upset].map(t=>t.join('-'))).size!==14){counts.invalid++;continue;}
    if(q.before!==true){counts.noBefore++;continue;}
-   const actual=actualRow.finishOrder.slice(0,3).join('-'),hit=x=>[...x.main,...x.upset].some(t=>t.join('-')===actual),l=hit(p),r=hit(q.picks);
+   const g=q.researchGPlus;
+   if(three&&!validResearchGPlus(g)){counts.missingGPlus++;continue;}
+   if(three&&(!(g.exhibition||g.course)||g.recentCount!==(p.recentCount||0))){counts.gPlusIncomplete++;continue;}
+   const actual=actualRow.finishOrder.slice(0,3).join('-'),hit=x=>[...x.main,...x.upset].some(t=>t.join('-')===actual),l=hit(p),r=hit(q.picks),h=three?hit(g):false;
    const pay=actualRow.payouts?.length===1?actualRow.payouts[0]:null,yen=pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0?pay.yen:null;
    if(yen===null)counts.missingPayout++;
    const v=venues[row.venue]??=bucket();
-   for(const b of [totals,v]){b.matched++;b.morningHits+=+l;b.normalHits+=+r;b[l?(r?'bothHit':'morningOnly'):(r?'normalOnly':'bothMiss')]++;if(yen!==null){b.payoutMatched++;b.morningReturnYen+=l?yen:0;b.normalReturnYen+=r?yen:0;}}
-   details.push({venue:row.venue,race:row.race,actual,morningHit:l,normalHit:r,payout:yen,morningCapturedAt:row.capturedAt,normalSavedAt:q.savedAt,recentCount:q.recentCount,beforeComplete:q.beforeComplete===true});
+   for(const b of [totals,v]){b.matched++;b.morningHits+=+l;b.normalHits+=+r;b[l?(r?'bothHit':'morningOnly'):(r?'normalOnly':'bothMiss')]++;if(three){b.gPlusHits+=+h;b.allThreeHit+=+(l&&r&&h);b.gPlusOnly+=+(!l&&!r&&h);b.noneHit+=+(!l&&!r&&!h);const pattern=[l,r,h].map(Number).join('');b.patterns[pattern]=(b.patterns[pattern]||0)+1;}if(yen!==null){b.payoutMatched++;b.morningReturnYen+=l?yen:0;b.normalReturnYen+=r?yen:0;if(three)b.gPlusReturnYen+=h?yen:0;}}
+   details.push({venue:row.venue,race:row.race,actual,morningHit:l,normalHit:r,payout:yen,morningCapturedAt:row.capturedAt,normalSavedAt:q.savedAt,recentCount:q.recentCount,beforeComplete:q.beforeComplete===true,...(three?{gPlusHit:h,gPlusVersion:g.version,gPlusExhibition:g.exhibition===true,gPlusCourse:g.course===true}: {})});
   }
-  for(const b of [totals,...Object.values(venues)]){b.morningRate=b.matched?100*b.morningHits/b.matched:null;b.normalRate=b.matched?100*b.normalHits/b.matched:null;b.deltaPoints=b.matched?b.normalRate-b.morningRate:null;b.stakeYen=b.payoutMatched*1400;b.morningReturnRate=b.stakeYen?100*b.morningReturnYen/b.stakeYen:null;b.normalReturnRate=b.stakeYen?100*b.normalReturnYen/b.stakeYen:null;}
-  return reply(request,{status:'ok',date,venue,version:'morning_frozen_v1',morningRecords:rows.length,totals,venues,counts,details,note:'Saved 10+4 tickets only; exclusions and unknown refund status omitted; return calculation uses payout-confirmed matched races only.'});
+  for(const b of [totals,...Object.values(venues)]){b.morningRate=b.matched?100*b.morningHits/b.matched:null;b.normalRate=b.matched?100*b.normalHits/b.matched:null;b.deltaPoints=b.matched?b.normalRate-b.morningRate:null;b.stakeYen=b.payoutMatched*1400;b.morningReturnRate=b.stakeYen?100*b.morningReturnYen/b.stakeYen:null;b.normalReturnRate=b.stakeYen?100*b.normalReturnYen/b.stakeYen:null;if(three){b.gPlusRate=b.matched?100*b.gPlusHits/b.matched:null;b.gPlusReturnRate=b.stakeYen?100*b.gPlusReturnYen/b.stakeYen:null;}}
+  return reply(request,{status:'ok',date,venue,version:three?'three_method_saved_v1':'morning_frozen_v1',morningRecords:rows.length,totals,venues,counts,details,note:'Saved 10+4 tickets only; exclusions and unknown refund status omitted; return calculation uses payout-confirmed matched races only.'});
  }catch{return reply(request,{error:'Storage read failed'},503);}
 }
 if(u.pathname==='/api/research/white-yellow-paired'){
