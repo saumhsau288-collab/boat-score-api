@@ -395,6 +395,8 @@ jobs:
           AXIS_DEPLOYMENT_MODE = "preview"
           AXIS_ACCESS_REQUIRED = "1"
           AXIS_DIRECTORY_REQUIRED = "1"
+          AXIS_MEMBER_PILOT = "1"
+          AXIS_MEMBER_DATA_APPROVED = "0"
           AXIS_ACCESS_ISSUER = "__ISSUER__"
           AXIS_ACCESS_AUD = "__AUDIENCE__"
           [[durable_objects.bindings]]
@@ -438,6 +440,7 @@ jobs:
           assert.ok(keys.ok&&Array.isArray((await keys.json()).keys),'Signing keys unavailable');
           let config=fs.readFileSync('wrangler.toml','utf8').replace('__ISSUER__',issuer.origin).replace('__AUDIENCE__',app.aud);
           assert.ok(config.includes('AXIS_ACCESS_REQUIRED = "1"')&&config.includes('AXIS_DIRECTORY_REQUIRED = "1"'));
+          assert.ok(config.includes('AXIS_MEMBER_PILOT = "1"')&&config.includes('AXIS_MEMBER_DATA_APPROVED = "0"'));
           const secrets={AXIS_ADMIN_EMAILS:e.AXIS_ADMIN_EMAILS.trim().toLowerCase(),AXIS_SERVICE_CLIENT_ID:e.CF_ACCESS_CLIENT_ID};
           assert.ok(/^[^\s,@]+@[^\s,@]+$/.test(secrets.AXIS_ADMIN_EMAILS),'Invalid administrator email');
           assert.ok(/^[a-zA-Z0-9.-]+\.access$/.test(secrets.AXIS_SERVICE_CLIENT_ID),'Unexpected service client identifier');
@@ -525,6 +528,8 @@ jobs:
           const missing=required.filter(n=>!b.some(x=>x.name===n));
           assert.deepEqual(missing,[]);
           for(const n of ['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED'])assert.ok(b.some(x=>x.name===n&&x.text==='1'));
+          assert.ok(b.some(x=>x.name==='AXIS_MEMBER_PILOT'&&x.text==='1'),'Missing restricted member mode');
+          assert.ok(b.some(x=>x.name==='AXIS_MEMBER_DATA_APPROVED'&&x.text==='0'),'Member data approval must remain disabled');
           const confirm=(await get('/deployments')).deployments[0].versions;
           assert.deepEqual(confirm,active,'Active deployment changed during inspection');
           console.log('AXIS_DEPLOY_BINDINGS verified '+id);
@@ -861,6 +866,8 @@ jobs:
           AXIS_DEPLOYMENT_MODE = "preview"
           AXIS_ACCESS_REQUIRED = "1"
           AXIS_DIRECTORY_REQUIRED = "1"
+          AXIS_MEMBER_PILOT = "1"
+          AXIS_MEMBER_DATA_APPROVED = "0"
           AXIS_ACCESS_ISSUER = "__ISSUER__"
           AXIS_ACCESS_AUD = "__AUDIENCE__"
           [[durable_objects.bindings]]
@@ -904,6 +911,7 @@ jobs:
           assert.ok(keys.ok&&Array.isArray((await keys.json()).keys),'Signing keys unavailable');
           let config=fs.readFileSync('wrangler.toml','utf8').replace('__ISSUER__',issuer.origin).replace('__AUDIENCE__',app.aud);
           assert.ok(config.includes('AXIS_ACCESS_REQUIRED = "1"')&&config.includes('AXIS_DIRECTORY_REQUIRED = "1"'));
+          assert.ok(config.includes('AXIS_MEMBER_PILOT = "1"')&&config.includes('AXIS_MEMBER_DATA_APPROVED = "0"'));
           fs.writeFileSync('wrangler.toml',config,{mode:0o600});
           console.log('AXIS_AUTH_CONFIG_PREPARATION passed; no deploy; administrator and service bindings still require deployment-time provisioning');
           NODE
