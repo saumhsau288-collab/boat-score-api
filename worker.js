@@ -2030,36 +2030,40 @@ if(u.pathname==='/api/research/morning-normal-paired'||u.pathname==='/api/resear
   const [morning,result]=await Promise.all(['morning:','result-archive:v1:'].map(k=>env.MORNING_KV.get(k+date).then(x=>JSON.parse(x||'null'))));
   const bucket=()=>({matched:0,morningHits:0,normalHits:0,bothHit:0,morningOnly:0,normalOnly:0,bothMiss:0,payoutMatched:0,morningReturnYen:0,normalReturnYen:0,...(three?{gPlusHits:0,gPlusReturnYen:0,allThreeHit:0,gPlusOnly:0,noneHit:0,patterns:{}}:{})});
   const totals=bucket(),venues={},details=[],counts={legacy:0,missingNormal:0,invalid:0,excluded:0,pending:0,missingPayout:0,refundUnknown:0,noBefore:0,...(three?{missingGPlus:0,gPlusIncomplete:0}:{})};
+  const venueDiagnostics={};
+  const noteVenue=(venue,reason)=>{const d=venueDiagnostics[venue]??={morningRecords:0,matched:0};d[reason]=(d[reason]||0)+1;};
   const legacyReasons={missingPrediction:0,invalidPrediction:0,missingSharedBase:0,withFrozenEvidence:0};
   const captureSchemas={current:0,unmarked:0,other:0,validSharedBase:0};
   const rows=(morning?.date===date?morning.records||[]:[]).filter(row=>validSavedMorningRecord(row,date)&&(venue===null||row.venue===venue));
   for(const row of rows){
    const id=row.venue+':'+row.race,p=row.morningNew,end=Date.parse(row.deadlineAt);
+   noteVenue(row.venue,'morningRecords');
    captureSchemas[row.morningCaptureSchema==='axis6-morning-frozen-20261205-v1'?'current':row.morningCaptureSchema==null?'unmarked':'other']++;
    if(validMorningNewPrediction(row)&&p.sharedBaseVersion==='morning_frozen_v1')captureSchemas.validSharedBase++;
-   if(!validMorningNewPrediction(row)||p.sharedBaseVersion!=='morning_frozen_v1'){counts.legacy++; const reason=!p?'missingPrediction':!validMorningNewPrediction(row)?'invalidPrediction':'missingSharedBase'; legacyReasons[reason]++; if(row.morningRecent?.version===1)legacyReasons.withFrozenEvidence++; continue;}
-   if(Date.now()<end){counts.pending++;continue;}
+   if(!validMorningNewPrediction(row)||p.sharedBaseVersion!=='morning_frozen_v1'){counts.legacy++;noteVenue(row.venue,'legacy'); const reason=!p?'missingPrediction':!validMorningNewPrediction(row)?'invalidPrediction':'missingSharedBase'; legacyReasons[reason]++; if(row.morningRecent?.version===1)legacyReasons.withFrozenEvidence++; continue;}
+   if(Date.now()<end){counts.pending++;noteVenue(row.venue,'pending');continue;}
    const actualRow=result?.date===date?result.records?.[id]:null;
-   if(result?.date===date&&(result.exclusions?.[id]||actualRow?.refundStatus==='yes')){counts.excluded++;continue;}
-   if(actualRow?.verified!==true||actualRow.date!==date||actualRow.venue!==row.venue||actualRow.race!==row.race||!Array.isArray(actualRow.finishOrder)||actualRow.finishOrder.length!==6||new Set(actualRow.finishOrder).size!==6||!actualRow.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6)){counts.pending++;continue;}
-   if(actualRow.refundStatus!=='none'){counts.refundUnknown++;continue;}
+   if(result?.date===date&&(result.exclusions?.[id]||actualRow?.refundStatus==='yes')){counts.excluded++;noteVenue(row.venue,'excluded');continue;}
+   if(actualRow?.verified!==true||actualRow.date!==date||actualRow.venue!==row.venue||actualRow.race!==row.race||!Array.isArray(actualRow.finishOrder)||actualRow.finishOrder.length!==6||new Set(actualRow.finishOrder).size!==6||!actualRow.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6)){counts.pending++;noteVenue(row.venue,'pending');continue;}
+   if(actualRow.refundStatus!=='none'){counts.refundUnknown++;noteVenue(row.venue,'refundUnknown');continue;}
    const pair=JSON.parse(await env.MORNING_KV.get('yellow-final:v2:'+date+':'+id+':pair')||'null'),q=pair?.snapshots?.[1];
-   if(!q){counts.missingNormal++;continue;}
+   if(!q){counts.missingNormal++;noteVenue(row.venue,'missingNormal');continue;}
    const valid=(x,n)=>Array.isArray(x)&&x.length===n&&x.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
-   if(q.date!==date||q.venue!==row.venue||q.race!==row.race||q.mode!==1||q.sharedBaseVersion!==p.sharedBaseVersion||q.morningCapturedAt!==row.capturedAt||q.deadlineAt!==row.deadlineAt||!(Date.parse(q.savedAt)>=Date.parse(row.capturedAt)&&Date.parse(q.savedAt)<end)||q.legacyScoreRetained||q.recentCount!==(p.recentCount||0)||!valid(q.picks?.main,10)||!valid(q.picks?.upset,4)||new Set([...q.picks.main,...q.picks.upset].map(t=>t.join('-'))).size!==14){counts.invalid++;continue;}
-   if(q.before!==true){counts.noBefore++;continue;}
+   if(q.date!==date||q.venue!==row.venue||q.race!==row.race||q.mode!==1||q.sharedBaseVersion!==p.sharedBaseVersion||q.morningCapturedAt!==row.capturedAt||q.deadlineAt!==row.deadlineAt||!(Date.parse(q.savedAt)>=Date.parse(row.capturedAt)&&Date.parse(q.savedAt)<end)||q.legacyScoreRetained||q.recentCount!==(p.recentCount||0)||!valid(q.picks?.main,10)||!valid(q.picks?.upset,4)||new Set([...q.picks.main,...q.picks.upset].map(t=>t.join('-'))).size!==14){counts.invalid++;noteVenue(row.venue,'invalid');continue;}
+   if(q.before!==true){counts.noBefore++;noteVenue(row.venue,'noBefore');continue;}
    const g=q.researchGPlus;
-   if(three&&!validResearchGPlus(g)){counts.missingGPlus++;continue;}
-   if(three&&(!(g.exhibition||g.course)||g.recentCount!==(p.recentCount||0))){counts.gPlusIncomplete++;continue;}
+   if(three&&!validResearchGPlus(g)){counts.missingGPlus++;noteVenue(row.venue,'missingGPlus');continue;}
+   if(three&&(!(g.exhibition||g.course)||g.recentCount!==(p.recentCount||0))){counts.gPlusIncomplete++;noteVenue(row.venue,'gPlusIncomplete');continue;}
    const actual=actualRow.finishOrder.slice(0,3).join('-'),hit=x=>[...x.main,...x.upset].some(t=>t.join('-')===actual),l=hit(p),r=hit(q.picks),h=three?hit(g):false;
    const pay=actualRow.payouts?.length===1?actualRow.payouts[0]:null,yen=pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0?pay.yen:null;
-   if(yen===null)counts.missingPayout++;
+   if(yen===null)counts.missingPayout++;noteVenue(row.venue,'missingPayout');
+   noteVenue(row.venue,'matched');
    const v=venues[row.venue]??=bucket();
    for(const b of [totals,v]){b.matched++;b.morningHits+=+l;b.normalHits+=+r;b[l?(r?'bothHit':'morningOnly'):(r?'normalOnly':'bothMiss')]++;if(three){b.gPlusHits+=+h;b.allThreeHit+=+(l&&r&&h);b.gPlusOnly+=+(!l&&!r&&h);b.noneHit+=+(!l&&!r&&!h);const pattern=[l,r,h].map(Number).join('');b.patterns[pattern]=(b.patterns[pattern]||0)+1;}if(yen!==null){b.payoutMatched++;b.morningReturnYen+=l?yen:0;b.normalReturnYen+=r?yen:0;if(three)b.gPlusReturnYen+=h?yen:0;}}
    details.push({venue:row.venue,race:row.race,actual,morningHit:l,normalHit:r,payout:yen,morningCapturedAt:row.capturedAt,normalSavedAt:q.savedAt,recentCount:q.recentCount,beforeComplete:q.beforeComplete===true,...(three?{gPlusHit:h,gPlusVersion:g.version,gPlusExhibition:g.exhibition===true,gPlusCourse:g.course===true}: {})});
   }
   for(const b of [totals,...Object.values(venues)]){b.morningRate=b.matched?100*b.morningHits/b.matched:null;b.normalRate=b.matched?100*b.normalHits/b.matched:null;b.deltaPoints=b.matched?b.normalRate-b.morningRate:null;b.stakeYen=b.payoutMatched*1400;b.morningReturnRate=b.stakeYen?100*b.morningReturnYen/b.stakeYen:null;b.normalReturnRate=b.stakeYen?100*b.normalReturnYen/b.stakeYen:null;if(three){b.gPlusRate=b.matched?100*b.gPlusHits/b.matched:null;b.gPlusReturnRate=b.stakeYen?100*b.gPlusReturnYen/b.stakeYen:null;}}
-  return reply(request,{status:'ok',date,venue,version:three?'three_method_saved_v1':'morning_frozen_v1',morningRecords:rows.length,totals,venues,counts,legacyReasons,captureSchemas,details,note:'Saved 10+4 tickets only; exclusions and unknown refund status omitted; return calculation uses payout-confirmed matched races only.'});
+  return reply(request,{status:'ok',date,venue,version:three?'three_method_saved_v1':'morning_frozen_v1',morningRecords:rows.length,totals,venues,counts,venueDiagnostics,legacyReasons,captureSchemas,details,note:'Saved 10+4 tickets only; exclusions and unknown refund status omitted; return calculation uses payout-confirmed matched races only.'});
  }catch{return reply(request,{error:'Storage read failed'},503);}
 }
 if(u.pathname==='/api/research/white-yellow-paired'){
