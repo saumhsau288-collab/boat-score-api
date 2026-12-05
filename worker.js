@@ -5978,6 +5978,7 @@ export function axisOfficialSettlement(html){
  const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&yen;|&#165;|&#xA5;/gi,'¥').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').replace(/\s+/g,' ').trim().normalize('NFKC');
  const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(x=>x[0]);
  const payouts=[];let refundStatus='unknown';
+ let explicitEmptyRefund=false,ambiguousRefund=false;
  for(const table of tables){
   let refundHeader=false;
   for(const row of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
@@ -5992,6 +5993,8 @@ export function axisOfficialSettlement(html){
    const label=['返還','返還艇','返還艇番'].includes(cells[0]);
    const v=label&&cells.length===2?cells[1]:refundHeader&&cells.length===1?cells[0]:null;
    refundHeader=label&&cells.length===1;
+   if(v==='')explicitEmptyRefund=true;
+   else if(v!==null&&!/^(?:なし|無し|返還なし|[-―—－]|[1-6](?:[\s,、・]+[1-6])*)$/.test(v))ambiguousRefund=true;
    if(v!==null){
     if(/^(?:なし|無し|返還なし|[-―—－])$/.test(v)&&refundStatus!=='yes')refundStatus='none';
     else if(/^[1-6](?:[\s,、・]+[1-6])*$/.test(v))refundStatus='yes';
@@ -6001,6 +6004,11 @@ export function axisOfficialSettlement(html){
  // Explicit official result remark, not the generic refund table heading.
  const resultText=clean(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,''));
  if(/〖\s*返還艇あり\s*〗/.test(resultText))refundStatus='yes';
+ // A blank refund cell is evidence only together with a complete verified result and matching payout.
+ if(refundStatus==='unknown'&&explicitEmptyRefund&&!ambiguousRefund&&payouts.length===1){
+  const finish=parseOfficialFinishOrder(html);
+  if(finish.verified===true&&finish.finishOrder.length===6&&finish.finishOrder.slice(0,3).join('-')===payouts[0].combination)refundStatus='none';
+ }
  return {payouts:payouts.length===1?payouts:[],refundStatus};
 }
 
