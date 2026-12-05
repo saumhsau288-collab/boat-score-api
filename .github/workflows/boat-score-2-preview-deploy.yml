@@ -72,16 +72,16 @@ concurrency:
 
 jobs:
   axis6-public-prepare:
-    if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && inputs.authenticated_deploy_enable && inputs.access_idp_audit_only && !inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
+    if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && inputs.authenticated_deploy_enable && inputs.access_idp_audit_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Prepare public host shared bindings without deploying
+      - name: Prepare public host and optionally deploy after explicit confirmation
         env:
           KV_NAMESPACE_ID: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -139,6 +139,44 @@ jobs:
           NODE
           npx --yes wrangler@4.169.1 deploy --dry-run --config wrangler.axis6-public.json --outdir "$RUNNER_TEMP/axis6-public-build" > "$RUNNER_TEMP/axis6-public-build.log" 2>&1 || { echo 'Public dry-run failed'; exit 1; }
           echo 'AXIS_PUBLIC_DRY_RUN passed'
+          if [ "${{ inputs.authenticated_deploy_prepare_only }}" != 'true' ]; then exit 0; fi
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {spawnSync} from 'node:child_process';
+          const e=process.env,host='https://axis6.saumh-sau-288.workers.dev';
+          const plan=JSON.parse(fs.readFileSync(e.RUNNER_TEMP+'/axis6-public-plan.json','utf8'));
+          const cfg=JSON.parse(fs.readFileSync('wrangler.axis6-public.json','utf8'));
+          assert.equal(cfg.name,'axis6');assert.equal(cfg.main,'axis6-public.js');assert.deepEqual(cfg.triggers.crons,[]);
+          assert.equal(cfg.vars.AXIS_MEMBER_DATA_APPROVED,'0');assert.equal(cfg.vars.AXIS_PUBLIC_HOST_ONLY,'1');
+          const base='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/';
+          async function api(script,path,body){assert.ok(['axis6','boat-score-2-preview'].includes(script));if(body)assert.equal(script,'axis6');const r=await fetch(base+script+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(20000)});const j=await r.json();assert.ok(r.ok&&j.success===true,'Worker API HTTP '+r.status);return j.result;}
+          async function active(script){const v=(await api(script,'/deployments')).deployments[0].versions;assert.equal(v.length,1);assert.equal(v[0].percentage,100);return v[0].version_id;}
+          assert.equal(await active('axis6'),plan.newId);assert.equal(await active('boat-score-2-preview'),plan.oldId);
+          const headers={'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET};
+          async function probe(path,auth,status){const r=await fetch(host+path,{headers:auth?headers:{},redirect:'manual',signal:AbortSignal.timeout(15000)});assert.ok(status.includes(r.status),'Unexpected public probe status '+r.status+' '+path);return r;}
+          await (await probe('/',false,[302,303,307,308,401,403])).body?.cancel();
+          let attempted=false;
+          try{
+           attempted=true;
+           const out=spawnSync('npx',['--yes','wrangler@4.169.1','deploy','--config','wrangler.axis6-public.json','--secrets-file',e.RUNNER_TEMP+'/axis6-public-secrets.json'],{encoding:'utf8',timeout:180000,maxBuffer:4000000});
+           assert.equal(out.status,0,'Public deployment command failed');
+           const id=await active('axis6');assert.notEqual(id,plan.newId);
+           const b=(await api('axis6','/versions/'+id)).resources.bindings;
+           for(const [name,value] of Object.entries(cfg.vars))assert.ok(b.some(x=>x.name===name&&x.text===value),'Missing binding '+name);
+           assert.ok(b.some(x=>x.name==='MORNING_KV'&&x.namespace_id===e.KV_NAMESPACE_ID));
+           assert.ok(b.some(x=>x.name==='AXIS_ACCESS_DIRECTORY'&&x.class_name==='AxisAccessDirectory'&&x.script_name==='boat-score-2-preview'));
+           for(const name of ['AXIS_ADMIN_EMAILS','AXIS_SERVICE_CLIENT_ID'])assert.ok(b.some(x=>x.name===name));
+           assert.equal(await active('boat-score-2-preview'),plan.oldId);
+           await (await probe('/',false,[302,303,307,308,401,403])).body?.cancel();
+           const v=await (await probe('/api/version',true,[200])).json();assert.deepEqual(v,{app:'AXIS 6',role:'service',scope:'public-pilot'});
+           for(const p of ['/','/admin/access','/api/access/users','/api/member/saved','/api/makulabo/heatmap'])await (await probe(p,true,[403])).body?.cancel();
+           console.log('AXIS_PUBLIC_DEPLOY verified '+id);
+          }catch(err){
+           if(attempted){const current=await active('axis6');if(current!==plan.newId){await api('axis6','/deployments',{strategy:'percentage',versions:[{version_id:plan.newId,percentage:100}]});assert.equal(await active('axis6'),plan.newId);console.log('AXIS_PUBLIC_ROLLBACK verified');}}
+           throw err;
+          }
+          NODE
 
   authenticated-preview-recovery:
     if: ${{ !(inputs.research_only && inputs.course_data_only) && (inputs.authenticated_deploy_prepare_only && inputs.access_probe_only && !inputs.authenticated_deploy_enable && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only) }}
