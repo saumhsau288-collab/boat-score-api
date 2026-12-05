@@ -1899,7 +1899,7 @@ if(u.pathname==='/api/morning/race-predictions'){
  }else if(request.method==='POST')return reply(request,{error:'締切済み'},409);
   const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
  const resultId=venue+':'+race;
- const excludedResult=resultArchive?.date===date&&(!!resultArchive.exclusions?.[resultId]||resultArchive.records?.[resultId]?.refundStatus==='yes');
+ const excludedResult=!!resultArchive?.exclusions?.[resultId]||resultArchive?.records?.[resultId]?.refundStatus==='yes';
  const resultRow=excludedResult?null:resultArchive?.records?.[resultId];
  const actual=resultRow?.verified===true&&resultRow.date===date&&resultRow.venue===venue&&resultRow.race===race&&Array.isArray(resultRow.finishOrder)&&resultRow.finishOrder.length===6&&new Set(resultRow.finishOrder).size===6&&resultRow.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6)?resultRow.finishOrder.slice(0,3).join('-'):null;
 
