@@ -1434,6 +1434,20 @@ jobs:
            const trialPolicyValid=ps=>Array.isArray(ps)&&(ps.length===2||(ps.length===3&&ps.filter(p=>p.name==='AXIS6-Trial'&&p.decision==='allow'&&Array.isArray(p.include)&&p.include.length>0&&p.include.every(r=>r&&Object.keys(r).length===1&&r.email&&Object.keys(r.email).length===1&&typeof r.email.email==='string'&&/^[^\s@*,]+@[^\s@*,]+\.[^\s@*,]+$/.test(r.email.email))).length===1));
           if(!adminExact||!serviceExact||!trialPolicyValid(policies))throw Error('Unexpected access policy configuration');
           console.log('AXIS_ENABLE_POLICY_AUDIT passed');
+          const publicHost='axis6.saumh-sau-288.workers.dev';
+          const publicApps=apps.filter(a=>normalize(a.domain)===publicHost||(a.destinations||[]).some(d=>normalize(d.uri)===publicHost));
+          if(publicApps.length!==1)throw Error('Exact AXIS 6 public application required');
+          const pub=publicApps[0];
+          if(pub.name!=='axis6'||pub.type!=='self_hosted'||normalize(pub.domain)!==publicHost||pub.destinations?.length!==1||pub.destinations[0].type!=='public'||normalize(pub.destinations[0].uri)!==publicHost||!/^[a-f0-9]{64}$/i.test(pub.aud||'')||apps.some(a=>a.id!==pub.id&&a.aud===pub.aud))throw Error('Public application scope mismatch');
+          const otp=p.filter(x=>x.type==='onetimepin');
+          if(otp.length!==1||pub.allowed_idps?.length!==1||pub.allowed_idps[0]!==otp[0].id)throw Error('Public OTP configuration mismatch');
+          const pp=(await get('access/apps/'+encodeURIComponent(pub.id)+'/policies'))?.result;
+          const sameRule=(x,y)=>x&&y&&x.id===y.id&&x.decision===y.decision&&JSON.stringify(x.include)===JSON.stringify(y.include)&&JSON.stringify(x.require||[])===JSON.stringify(y.require||[])&&JSON.stringify(x.exclude||[])===JSON.stringify(y.exclude||[]);
+          if(!trialPolicyValid(pp)||pp.length!==3||policies.length!==3||!pp.every(x=>sameRule(x,policies.find(y=>y.name===x.name))))throw Error('Public policy scope mismatch');
+          const response=await fetch('https://'+publicHost+'/',{redirect:'manual',signal:AbortSignal.timeout(15000)});
+          const status=response.status;await response.body?.cancel();
+          if(![302,303,307,308,401,403].includes(status))throw Error('Public host is not protected');
+          console.log('AXIS_PUBLIC_ACCESS_AUDIT '+JSON.stringify({host:publicHost,distinctAudience:true,policyCount:pp.length,otpOnly:true,anonymousStatus:status,passed:true}));
           NODE
 
   access-preflight:
