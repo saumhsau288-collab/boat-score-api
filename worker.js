@@ -715,10 +715,11 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  // Bounded settlement enrichment for already archived results. Never replace verified finish evidence.
  const settlementMissing=r=>r&&(!Array.isArray(r.payouts)||!r.payouts.length||!['yes','none'].includes(r.refundStatus));
  state.settlementAttempts??={};
- const enrichment=today?[]:targets.filter(({venue,race})=>{
+ state.settlementAttemptsV2??={};
+ const enrichment=targets.filter(({venue,race})=>{
   const id=venue+':'+race;
-  return settlementMissing(state.exclusions[id]||state.records[id])&&(state.settlementAttempts[id]||0)<2;
- }).slice(0,Math.min(4,Math.max(0,12-pending.length)));
+  return settlementMissing(state.exclusions[id]||state.records[id])&&(state.settlementAttemptsV2[id]||0)<3;
+ }).sort((a,b)=>(state.settlementAttemptsV2[a.venue+':'+a.race]||0)-(state.settlementAttemptsV2[b.venue+':'+b.race]||0)).slice(0,Math.min(4,Math.max(0,12-pending.length)));
  const enrichedIds=new Set(enrichment.map(x=>x.venue+':'+x.race));
  const rows=await mapOfficialLimited([...pending,...enrichment],3,async ({venue,race})=>{
   const id=venue+':'+race,source='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
@@ -735,14 +736,15 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  for(const row of rows){
   if(enrichedIds.has(row.id)){
    state.settlementAttempts[row.id]=(state.settlementAttempts[row.id]||0)+1;
+   state.settlementAttemptsV2[row.id]=(state.settlementAttemptsV2[row.id]||0)+1;
    const oldExclusion=state.exclusions[row.id],old=oldExclusion||state.records[row.id],fresh=row.exclusion||row.record;
    if(!old||!fresh||old.date!==fresh.date||old.venue!==fresh.venue||old.race!==fresh.race)continue;
    if(old.finishOrder&&fresh.finishOrder&&old.finishOrder.join(',')!==fresh.finishOrder.join(','))continue;
-   if(!oldExclusion&&!fresh.finishOrder&&fresh.refundStatus!=='yes')continue;
+   if(!oldExclusion&&!fresh.finishOrder&&!row.exclusion)continue;
    const payout=fresh.payouts?.length===1?fresh.payouts:null;
    if(payout&&(!old.payouts?.length)&&(!old.finishOrder||old.finishOrder.slice(0,3).join('-')===payout[0].combination))old.payouts=payout;
    if(!['yes','none'].includes(old.refundStatus)&&['yes','none'].includes(fresh.refundStatus))old.refundStatus=fresh.refundStatus;
-   if(!oldExclusion&&fresh.refundStatus==='yes'){
+   if(!oldExclusion&&row.exclusion){
     state.exclusions[row.id]={...old,boats:fresh.boats||[],settlementCapturedAt:fresh.capturedAt};
     delete state.records[row.id];
    }else old.settlementCapturedAt=fresh.capturedAt;
@@ -1897,7 +1899,8 @@ if(u.pathname==='/api/morning/race-predictions'){
  }else if(request.method==='POST')return reply(request,{error:'締切済み'},409);
   const resultArchive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
  const resultId=venue+':'+race;
- const resultRow=resultArchive?.exclusions?.[resultId]?null:resultArchive?.records?.[resultId];
+ const excludedResult=resultArchive?.date===date&&(!!resultArchive.exclusions?.[resultId]||resultArchive.records?.[resultId]?.refundStatus==='yes');
+ const resultRow=excludedResult?null:resultArchive?.records?.[resultId];
  const actual=resultRow?.verified===true&&resultRow.date===date&&resultRow.venue===venue&&resultRow.race===race&&Array.isArray(resultRow.finishOrder)&&resultRow.finishOrder.length===6&&new Set(resultRow.finishOrder).size===6&&resultRow.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6)?resultRow.finishOrder.slice(0,3).join('-'):null;
 
  const yellowSnapshots=snapshots.map((snapshot,i)=>{if(yellowSaveStatuses[i]!=='save_failed')yellowSaveStatuses[i]=snapshot?'saved':'not_saved';const hit=snapshot&&actual&&Date.now()>=yellowCutoff?{main:snapshot.picks.main.some(x=>x.join('-')===actual),upset:snapshot.picks.upset.some(x=>x.join('-')===actual)}:null;return snapshot?{...snapshot,hit}:null;});
@@ -1914,6 +1917,10 @@ if(u.pathname==='/api/morning/race-predictions'){
  const plusSnap=yellowSnapshots[1],storedPlus=plusSnap?.researchGPlus;
  const replayPlus=Date.now()>=yellowCutoff&&pairValid&&!validResearchGPlus(storedPlus)?historicalGPlus(row,storedPair):null;
  const yellowGPlus=validResearchGPlus(storedPlus)&&yellowResearchG?{...storedPlus,savedAt:plusSnap.savedAt,deadlineAt:yellowDeadline,hit:gHit(storedPlus),replay:false}:validResearchGPlus(replayPlus)?{...replayPlus,deadlineAt:yellowDeadline,hit:gHit(replayPlus),replay:true}:null;
+ const settlementRow=resultArchive?.date===date?(resultArchive.exclusions?.[resultId]||resultArchive.records?.[resultId]):null;
+ const settlementPayout=settlementRow?.payouts?.length===1?settlementRow.payouts[0]:null;
+ const validPayout=Number.isSafeInteger(settlementPayout?.yen)&&settlementPayout.yen>0&&(excludedResult||settlementPayout.combination===actual)?settlementPayout.yen:null;
+ if(yellowGPlus&&Date.now()>=yellowCutoff){yellowGPlus.excluded=!!excludedResult;yellowGPlus.actual=actual;yellowGPlus.payout=validPayout;yellowGPlus.exclusionReason=excludedResult?(settlementRow?.refundStatus==='yes'?'返還':'事故等') :null;}
  const yellowFamily=savedFamilyPrediction(yellowSnapshots,date,venue,race,yellowDeadline,actual);
  const useNewMorning=validMorningNewPrediction(row);
  const morningHits=[savedMorningHit(row,useNewMorning?row.morningNew:row?.averageMorning,resultRow,Date.now(),useNewMorning),savedMorningHit(row,row?.localMorning,resultRow)];
@@ -3196,7 +3203,7 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  if(blueResearchEl){
   showG(blueResearchEl,data.yellowGPlus,true);
   const p=data.yellowGPlus;
-  if(p){const detail=document.createElement('div');detail.style.whiteSpace='pre-wrap';detail.textContent='進入予測：'+(p.entryOrder?.length===6?p.entryOrder.join('-')+(p.entrySource==='manual'?'（手動）':'（展示）'):'未保存・未確認')+nl+'S/D：'+(p.entryStyles?.length===6?p.entryStyles.map(x=>x||'?').join(''):'未確認')+nl+'展開：'+(p.kado&&p.kadoFollower?p.kado+'号艇の攻めに'+p.kadoFollower+'号艇が連動（研究補正）':p.kado?'角艇候補 '+p.kado+'号艇':'連動補正なし');blueResearchEl.appendChild(detail);}
+  if(p){const detail=document.createElement('div');detail.style.whiteSpace='pre-wrap';detail.textContent='進入予測：'+(p.entryOrder?.length===6?p.entryOrder.join('-')+(p.entrySource==='manual'?'（手動）':'（展示）'):'未保存・未確認')+nl+'S/D：'+(p.entryStyles?.length===6?p.entryStyles.map(x=>x||'?').join(''):'未確認')+nl+'展開：'+(p.kado&&p.kadoFollower?p.kado+'号艇の攻めに'+p.kadoFollower+'号艇が連動（研究補正）':p.kado?'角艇候補 '+p.kado+'号艇':'連動補正なし');if(closed)detail.textContent+=nl+(p.excluded?'集計対象外：'+p.exclusionReason:p.actual?'確定着順：'+p.actual:'結果照合待ち')+nl+'払戻金：'+(Number.isSafeInteger(p.payout)?p.payout.toLocaleString('ja-JP')+'円':'未取得');blueResearchEl.appendChild(detail);}
  }
  // New frozen morning records use the same local yellow model and ticket generator in both main panels. Historical G comparisons remain in their original panels for older records.
  if(data.morningNew?.sharedBaseVersion==='morning_frozen_v1'){
@@ -5946,7 +5953,7 @@ export function axisOfficialSettlement(html){
   for(const row of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
    const cells=[...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x=>clean(x[1]));
    if(cells[0]==='3連単'||cells[0]==='三連単'){
-    const combo=cells[1]?.match(/^([1-6])\s*[-−－–]\s*([1-6])\s*[-−－–]\s*([1-6])$/);
+    const combo=cells[1]?.match(/^([1-6])\s*[-−－–―ー]\s*([1-6])\s*[-−－–―ー]\s*([1-6])$/)||cells[1]?.match(/^([1-6])\s+([1-6])\s+([1-6])$/);
     const amount=cells[2]?.match(/^(?:¥\s*([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)|([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)\s*円)$/);
     if(combo&&new Set(combo.slice(1)).size===3&&amount){
      const yen=Number((amount[1]||amount[2]).replace(/,/g,''));if(Number.isSafeInteger(yen)&&yen>0)payouts.push({combination:combo.slice(1).join('-'),yen});
