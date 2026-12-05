@@ -19,3 +19,27 @@ assert.equal(saved.collectionFailures['5:1'].reason,'official_timeout');
 assert.equal(Object.keys(saved.collectionFailures).length,24);
 assert.equal(saved.records.length,0);
 console.log('AXIS_MORNING_DIAGNOSTICS_FIXTURE passed');
+
+const deadlineStart=code.indexOf('function extractOfficialRaceDeadline(html,date,race)');
+const deadlineEnd=code.indexOf('\nfunction buildMorningRaceInputs',deadlineStart);
+assert.ok(deadlineStart>=0&&deadlineEnd>deadlineStart);
+const parseDeadline=vm.runInNewContext(code.slice(deadlineStart,deadlineEnd)+';extractOfficialRaceDeadline',{Date,Number,Set});
+const header=['レース',...Array.from({length:12},(_,i)=>(i+1)+'R')];
+const times=Array.from({length:12},(_,i)=>String(10+Math.floor(i/3))+':'+String((i%3)*20).padStart(2,'0'));
+const table=t=>'<table><tr>'+header.map(x=>'<th>'+x+'</th>').join('')+'</tr><tr>'+['締切予定時刻',...t].map(x=>'<td>'+x+'</td>').join('')+'</tr></table>';
+assert.equal(parseDeadline(table(times),date,1),'2026-12-04T01:00:00.000Z');
+for(const blank of ['', '未定','―']){
+  const partial=[...times];partial[5]=blank;
+  assert.equal(parseDeadline(table(partial),date,1),'2026-12-04T01:00:00.000Z');
+  assert.equal(parseDeadline(table(partial),date,6),null);
+  assert.equal(parseDeadline(table(partial),date,7),'2026-12-04T03:00:00.000Z');
+}
+const reversed=[...times];reversed[5]='09:00';
+assert.equal(parseDeadline(table(reversed),date,1),null);
+const unknown=[...times];unknown[5]='不明な表示';
+assert.equal(parseDeadline(table(unknown),date,1),null);
+const changed=[...times];changed[0]='10:05';
+assert.equal(parseDeadline(table(times)+table(changed),date,1),null);
+const sparse=times.map((v,i)=>i===0?v:'');
+assert.equal(parseDeadline(table(sparse),date,1),null);
+console.log('AXIS_MORNING_DEADLINE_PARTIAL_FIXTURE passed');
