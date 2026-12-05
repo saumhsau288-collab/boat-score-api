@@ -59,7 +59,7 @@ function auditAdaptiveOneBonus(train,test,rank){
  const fixed=Object.fromEntries(rules.filter(r=>r.fixed).map(r=>[r.name,evaluate(te,r,true)]));
  return {gapDefinition:'score1 - max(score2,score3)',thresholdGrid:thresholds,trainingN:tr.length,testN:te.length,trainingRanking:ranked,chosen,chosenTest:evaluate(te,chosen,true),bestAdaptive:adaptive,adaptiveTest:evaluate(te,adaptive,true),fixedTest:fixed,fixedAll:Object.fromEntries(rules.filter(r=>r.fixed).map(r=>[r.name,evaluate([...tr,...te],r,true)])),predeclaredTest:evaluate(te,{name:'adaptive',lo:0,hi:10},true),note:'Earlier dates select thresholds; later dates never choose them. Same 10 main tickets, morning scores only. Exploratory because dates inspected previously; no live writes.'};
 }
-async function auditGOneMidpoint(){
+async function auditGOneMidpoint(rankBandsOnly=false){
  const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
  const extract=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+a.length);if(i<0||j<=i)throw Error('G source missing');return src.slice(i,j);};
@@ -119,7 +119,7 @@ async function auditGOneMidpoint(){
   }
  };
  const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
- await auditRankBands();
+ if(rankBandsOnly){await auditRankBands();return;}
  for(const date of [...trainDates,...testDates]){
   let m,a;
   try{[m,a]=await Promise.all([get('morning-records',date),get('result-archive',date)]);}catch(e){coverage.push({date,matched:0,status:'unavailable',reason:e.message});console.warn('AUDIT_DATE_UNAVAILABLE '+date+' '+e.message);continue;}
@@ -212,6 +212,7 @@ async function auditGOneMidpoint(){
 async function main(){
  const dates=process.argv.slice(2);
  if(!dates.length||dates.some(d=>!/^20\d{6}$/.test(d)))throw Error('Supply dates YYYYMMDD');
+ await auditGOneMidpoint(true);
  const days=[];
  for(const date of dates){
   const res=await fetch(base+'/api/research/yellow-daily-summary?date='+date,{signal:AbortSignal.timeout(60000)});
