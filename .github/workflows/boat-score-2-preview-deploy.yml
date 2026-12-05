@@ -453,6 +453,41 @@ jobs:
               delete env.MORNING_KV;delete env.YELLOW_RACE_LOCK;
               console.log('AXIS_G_STORAGE_READONLY_FIXTURE passed');
             }
+            // Exercise the real administrator-only retrospective route with immutable synthetic records.
+            {
+              const reviewDate='20261203',capturedAt='2026-12-02T23:00:00.000Z',deadlineAt='2026-12-03T01:00:00.000Z';
+              const scores=Array.from({length:6},(_,i)=>({boat:i+1,score:60-i}));
+              const row={date:reviewDate,venue:21,race:1,ready:true,officialVerified:true,statsVerified:true,capturedAt,deadlineAt,rankedScores:scores,predictedOrder:[1,2,3,4,5,6]};
+              const result={date:reviewDate,venue:21,race:1,verified:true,finishOrder:[1,2,3,4,5,6],payouts:[{combination:'1-2-3',yen:1200}]};
+              const map=new Map([['morning:'+reviewDate,JSON.stringify({date:reviewDate,records:[row]})],['result-archive:v1:'+reviewDate,JSON.stringify({date:reviewDate,records:{'21:1':result}})]]);
+              let reads=0,writes=0;
+              const deny=async()=>{writes++;throw Error('Unexpected review write');};
+              env.MORNING_KV={get:async k=>{reads++;return map.get(k)??null;},put:deny,delete:deny};
+              const path='/api/research/race-review?date='+reviewDate+'&venue=21&race=1';
+              const response=await call(path,owner);assert.equal(response.status,200);const data=await response.json();
+              assert.equal(data.ready,true);assert.equal(data.reviewOnly,true);assert.equal(data.actual,'1-2-3');assert.equal(data.payout,1200);
+              for(const p of [data.normal,data.plus]){
+                assert.equal(p.main.length,10);assert.equal(p.upset.length,4);
+                assert.equal(new Set([...p.main,...p.upset].map(t=>t.join('-'))).size,14);
+                assert.deepEqual(p.predictedOrder.slice().sort((a,b)=>a-b),[1,2,3,4,5,6]);
+              }
+              assert.equal((await call(path,owner,{method:'POST'})).status,405);
+              assert.equal((await call(path,null)).status,401);
+              assert.equal((await call(path,trial)).status,403);
+              assert.equal((await machine(path)).status,403);
+              assert.equal(reads,5);assert.equal(writes,0);
+              assert.equal(map.get('morning:'+reviewDate),JSON.stringify({date:reviewDate,records:[row]}));
+              delete env.MORNING_KV;
+              const code=fs.readFileSync('worker.js','utf8'),dueSource=code.match(/function raceReviewDue\([^\n]+/)[0];
+              const due=new Function(dueSource+';return raceReviewDue;')();
+              const now=Date.parse('2026-12-05T08:00:00Z');
+              assert.equal(due('20261204','20261205',null,now),true);
+              assert.equal(due('20261205','20261205','2026-12-05T07:59:00Z',now),true);
+              assert.equal(due('20261205','20261205','2026-12-05T08:01:00Z',now),false);
+              assert.equal(due('20261205','20261205',null,now),false);
+              assert.equal(due('20261206','20261205',null,now),false);
+              console.log('AXIS_RACE_REVIEW_READONLY_FIXTURE passed');
+            }
             for(const p of ['/','/admin/access','/api/access/users','/api/access/session','/api/morning/snapshot?date=20261203&refreshDeadlines=1'])assert.equal((await machine(p)).status,403,p);
             assert.equal((await machine('/api/version',{},'POST')).status,403);
             assert.equal((await machine('/api/version',{common_name:'other.access'})).status,403);
