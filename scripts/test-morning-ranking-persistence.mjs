@@ -50,7 +50,7 @@ assert.ok(schedulerStart>=0&&schedulerEnd>schedulerStart);
 const schedulerSource=src.slice(schedulerStart,schedulerEnd).trim().replace(/,$/,'');
 const calls=[],saved=new Map(),callDetails=[];
 let failMode=null,beforeStatus=null;
-const run=mode=>async(...args)=>{calls.push(mode);callDetails.push({mode,today:mode==='result'?args[2]:null});if(failMode===mode)throw Error('fixture collection failure');if(mode==='before')return beforeStatus?{status:beforeStatus}:undefined;};
+const run=mode=>async(...args)=>{calls.push(mode);callDetails.push({mode,today:mode==='result'?args[2]:null,daysAgo:mode==='result'?args[4]:null});if(failMode===mode)throw Error('fixture collection failure');if(mode==='before')return beforeStatus?{status:beforeStatus}:undefined;};
 const scheduler=vm.runInNewContext('({'+schedulerSource+'}).scheduled',{
  jstDateFromUtc:d=>new Date(d.getTime()+9*3600000).toISOString().slice(0,10).replace(/-/g,''),
  runScheduledMorning:run('morning'),runScheduledBeforeArchive:run('before'),runScheduledResultArchive:run('result'),
@@ -66,7 +66,12 @@ async function trigger(iso,mode,date,expectFailure=false){
  if(expectFailure)await assert.rejects(pending,/fixture collection failure/);else await pending;
  assert.deepEqual(calls.slice(callsBefore),mode==='morning'?['morning','before']:mode==='before'?(expectFailure||['cooldown','access_denied'].includes(beforeStatus)?['before']:(new Date(iso).getUTCMinutes()%15===0?['before','result','recovery']:['before','result'])):[mode]);
  if(mode==='before'&&!expectFailure&&!['cooldown','access_denied'].includes(beforeStatus))assert.equal(callDetails.slice(callsBefore).find(x=>x.mode==='result')?.today,true,'Before scheduler must collect only due same-day results');
- if(mode==='result')assert.equal(callDetails.slice(callsBefore).find(x=>x.mode==='result')?.today,undefined,'Nightly recovery must retain yesterday result mode');
+ if(mode==='result'){
+  const resultCall=callDetails.slice(callsBefore).find(x=>x.mode==='result');
+  assert.equal(resultCall?.today,false,'Nightly recovery must not use same-day mode');
+  const minute=new Date(iso).getUTCMinutes();
+  assert.equal(resultCall.daysAgo,minute===20?2:minute===40?3:1,'Nightly recovery must select the correct historical date');
+ }
  const health=saved.get('scheduler-health:v1:'+mode+':'+date);
  assert.equal(health.status,expectFailure?'failed':'finished');
  assert.equal(health.date,date);
@@ -78,6 +83,8 @@ await trigger('2026-11-24T23:00:00.000Z','morning','20261125');
 await trigger('2026-11-25T00:05:00.000Z','before','20261125');
 await trigger('2026-11-25T14:55:00.000Z','before','20261125');
 await trigger('2026-11-25T15:00:00.000Z','result','20261125');
+await trigger('2026-11-25T15:20:00.000Z','result','20261125');
+await trigger('2026-11-25T15:40:00.000Z','result','20261125');
 await trigger('2026-11-25T22:55:00.000Z','result','20261125');
 beforeStatus='access_denied';
 await trigger('2026-11-25T04:05:00.000Z','before','20261125');
