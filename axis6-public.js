@@ -4,7 +4,7 @@ const HOST='axis6.saumh-sau-288.workers.dev';
 const routes=new Map([
  ['/', ['GET']], ['/index.html',['GET']],
  ['/api/version',['GET']], ['/api/access/session',['GET']],
- ['/api/access/consent',['POST']], ['/api/member/saved',['GET']],
+ ['/api/access/consent',['POST']], ['/api/access/apply',['POST']], ['/api/member/saved',['GET']],
  ['/axis6.webmanifest',['GET','HEAD']], ['/axis6-icon.svg',['GET','HEAD']],
  ['/robots.txt',['GET','HEAD']]
 ]);
