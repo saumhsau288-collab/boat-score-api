@@ -1579,8 +1579,21 @@ day.onchange=venue.onchange=race.onchange=()=>{generation++;resetMemberFormation
 
 }
 // Read-only official-source fallback; never writes shared predictions or consumes unapproved archived inputs.
-async function axisOfficialReview(date,venue,race,manual=null){
- const official=await fetchOfficialRacers(date,venue,race,{interactive:true});
+async function axisOfficialReview(date,venue,race,manual=null,env=null){
+ let official=await fetchOfficialRacers(date,venue,race,{interactive:true});
+ let archivedOfficial=false;
+ // Historical reference only: use verified official race-card fields, never archived prediction or external recent metrics.
+ if((official?.verified!==true||official?.statsVerified!==true)&&!manual&&date<jstDateFromUtc(new Date())&&env?.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'&&env.MORNING_KV){
+  try{
+   const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
+   const row=state?.records?.find(x=>x.date===date&&x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));
+   const card=row?.raceCard,racers=card?.racers,stats=card?.statsByBoat;
+   if(Array.isArray(racers)&&racers.length===6&&Array.isArray(stats)&&stats.length===6&&new Set(racers.map(x=>x.boat)).size===6&&new Set(stats.map(x=>x.boat)).size===6&&racers.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&/^\d{4}$/.test(String(x.racerId))&&typeof x.name==='string'&&x.name.trim())&&stats.every(x=>racers.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)))){
+    official={verified:true,statsVerified:true,racers:racers.map(x=>({boat:x.boat,racerId:x.racerId,name:x.name})),statsByBoat:stats.map(x=>({boat:x.boat,racerId:x.racerId,nationwide:{winRate:x.nationwide?.winRate,secondPlaceRate:x.nationwide?.secondPlaceRate,thirdPlaceRate:x.nationwide?.thirdPlaceRate},local:{winRate:x.local?.winRate},motor:{secondPlaceRate:x.motor?.secondPlaceRate},averageST:x.averageST})),deadlineAt:row.deadlineAt};
+    archivedOfficial=true;
+   }
+  }catch{}
+ }
  const base=buildMorningRaceInputs(date,venue,race,official);
  if(!base.ready||!yellowScoresValid(base.rankedScores))return {ready:false,reason:official?.reason||base.reason||'official_scores_unverified'};
  let exhibition=null,start=null,weather=null;
@@ -1614,7 +1627,7 @@ async function axisOfficialReview(date,venue,race,manual=null){
  const metric=(v,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=max?v:typeof v==='string'&&v.trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=max?Number(v):null;
  const racers=official.statsByBoat.map(x=>{const racer=official.racers.find(y=>y.boat===x.boat),ex=exhibition?.rows?.find(y=>y.boat===x.boat),st=yellowStartValid(start)?start.rows.find(y=>y.boat===x.boat):null;return {boat:x.boat,name:typeof racer?.name==='string'?racer.name.slice(0,30):null,national:metric(x.nationwide?.winRate,10),local:metric(x.local?.winRate,10),motor:metric(x.motor?.secondPlaceRate,100),averageST:metric(x.averageST,.5),exhibitionTime:metric(ex?.exhibitionTime,20),exhibitionST:typeof st?.startTiming==='string'&&/^[FL]\.?\d{1,2}$/.test(st.startTiming)?st.startTiming:metric(st?.startTiming,1),course:st?.course??null,score:model.rankedScores.find(y=>y.boat===x.boat)?.score??null};}).sort((a,b)=>a.boat-b.boat);
  const morning=rankFrozenResearchG(row.rankedScores,'fixed_20261204_boat1_15_adj5_v2');
- return {ready:true,date,venue,race,racers,scenarioScores:models[0]?.rankedScores?.map(x=>({boat:x.boat,score:x.score}))||null,deadlineAt:Number.isFinite(cutoff)?base.deadlineAt:null,main:picks.main,upset:picks.upset,predictedOrder:normal.predictedOrder,reviewOnly:true,closed,morning:validFrozenResearchG(morning)?{...pack(morning,row.rankedScores,{exhibition:false,st:false,course:false,recentCount:0}),unsavedMorning:true}:null,normal,local:normal,localBase:pack(localBasePicks,localBase,{exhibition:false,st:false,course:false,recentCount:0}),plus:validResearchGPlus(plus)?pack(plus,plus.rankedScores,{exhibition:plus.exhibition,st:plus.st,course:plus.course,recentCount:plus.recentCount}):null,source:'公式情報のみ・未保存の参考再計算',...flags,weather:weather?.verified===true,actual,excluded,refundStatus,outcome:excluded?'excluded':actual?(normal.hit?.main||normal.hit?.upset?'hit':'miss'):'pending',payout};
+ return {ready:true,date,venue,race,racers,scenarioScores:models[0]?.rankedScores?.map(x=>({boat:x.boat,score:x.score}))||null,deadlineAt:Number.isFinite(cutoff)?base.deadlineAt:null,main:picks.main,upset:picks.upset,predictedOrder:normal.predictedOrder,reviewOnly:true,closed,morning:validFrozenResearchG(morning)?{...pack(morning,row.rankedScores,{exhibition:false,st:false,course:false,recentCount:0}),unsavedMorning:true}:null,normal,local:normal,localBase:pack(localBasePicks,localBase,{exhibition:false,st:false,course:false,recentCount:0}),plus:validResearchGPlus(plus)?pack(plus,plus.rankedScores,{exhibition:plus.exhibition,st:plus.st,course:plus.course,recentCount:plus.recentCount}):null,source:archivedOfficial?'保存済み公式出走表・未保存の参考再計算':'公式情報のみ・未保存の参考再計算',...flags,weather:weather?.verified===true,actual,excluded,refundStatus,outcome:excluded?'excluded':actual?(normal.hit?.main||normal.hit?.upset?'hit':'miss'):'pending',payout};
 }
 async function axisMemberMorning(request,env){
  const date=new URL(request.url).searchParams.get('date')||'',base=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
@@ -1671,7 +1684,7 @@ async function axisMemberSaved(request,env){
  const boats=u.searchParams.get('boats'),styles=u.searchParams.get('styles');
  let manual=null;
  if(boats!==null||styles!==null){manual=manualYellowFormation((boats||'').split('-').map(Number),(styles||'').split('').map(x=>x==='?'?null:x));if(!manual)return reply(request,{ready:false,reason:'invalid_manual_formation'},400);}
- const fallback=async()=>{try{return reply(request,await axisOfficialReview(date,venue,race,manual)||{ready:false,reason:'official_inputs_unavailable'});}catch{return reply(request,{ready:false,reason:'official_inputs_unavailable'},503);}};
+ const fallback=async()=>{try{return reply(request,await axisOfficialReview(date,venue,race,manual,env)||{ready:false,reason:'official_inputs_unavailable'});}catch{return reply(request,{ready:false,reason:'official_inputs_unavailable'},503);}};
  if(manual||env.AXIS_MEMBER_DATA_APPROVED!=='1')return fallback();
  try{
   const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
