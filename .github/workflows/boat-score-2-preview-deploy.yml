@@ -3831,6 +3831,18 @@ jobs:
             }catch(e){failures.push({date,part:'payout',reason:String(e.message).slice(0,160)});}
             try{
               const d=await read('/api/research/yellow-daily-summary',date);
+              for(const m of d?.modes||[]){
+                const p=m.pairedABF;
+                if(!p){console.log('AXIS_ABF_PAIRED '+JSON.stringify({date,mode:m.mode,status:'not_deployed'}));continue;}
+                assert.ok(Number.isSafeInteger(p.matched)&&p.matched>=0);
+                for(const name of ['A','B','F']){
+                  const q=p.methods?.[name];
+                  assert.ok(q&&['main6Hits','mainHits','upsetHits','eitherHits'].every(k=>Number.isSafeInteger(q[k])&&q[k]>=0&&q[k]<=p.matched));
+                  assert.ok(q.main6Hits<=q.mainHits);
+                  assert.equal(q.eitherHits,q.mainHits+q.upsetHits);
+                }
+                console.log('AXIS_ABF_PAIRED '+JSON.stringify({date,mode:m.mode,matched:p.matched,methods:p.methods}));
+              }
               const g=d?.researchG?.independent,entries=Object.entries(g?.venues||{});
               assert.equal(d?.status,'ok');
               assert.ok(valid(g?.closed)&&entries.every(([v,x])=>/^([1-9]|1[0-9]|2[0-4])$/.test(v)&&valid(x.closed)));
