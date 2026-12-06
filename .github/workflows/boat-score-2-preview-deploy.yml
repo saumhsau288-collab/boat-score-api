@@ -3766,8 +3766,14 @@ jobs:
           import fs from 'node:fs';
           const e=process.env;
           const u='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/g-storage-audit?date=20261202&venue=1&scope=all_slots';
-          const r=await fetch(u,{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(30000)});
-          if(!r.ok)throw Error('Capability HTTP '+r.status);
+          let r;
+          for(let attempt=1;attempt<=3;attempt++){
+            r=await fetch(u,{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(30000)});
+            if(r.ok)break;
+            console.log('AXIS_CAPABILITY_HTTP '+JSON.stringify({attempt,status:r.status,ray:r.headers.get('cf-ray')}));
+            if(![502,503,504].includes(r.status)||attempt===3)throw Error('Capability HTTP '+r.status);
+            await new Promise(resolve=>setTimeout(resolve,attempt*2000));
+          }
           const d=await r.json();
           if(d.status!=='ok'||d.date!=='20261202'||d.venue!==1||!Array.isArray(d.records))throw Error('Unexpected audit response');
           const ready=d.scope==='all_slots'&&d.records.length===12;
@@ -3790,6 +3796,7 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: node scripts/axis6-all-venue-audit.mjs
       - name: Verify saved payout coverage and venue G rates (read only)
+        if: ${{ !cancelled() && steps.all_slots.outcome != 'skipped' }}
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
