@@ -1827,6 +1827,33 @@ if(u.pathname==='/api/research/morning-records'){
  if(!raw)return reply(request,{date,status:'not_available',records:[]},404);
  const state=JSON.parse(raw);
  const records=(Array.isArray(state.records)?state.records:[]).filter(x=>x?.date===date&&x.ready===true&&x.officialVerified===true&&x.statsVerified===true&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12).map(x=>({date,venue:x.venue,race:x.race,capturedAt:x.capturedAt||null,deadlineAt:x.deadlineAt||null,predictedOrder:x.predictedOrder||null,rankedScores:x.rankedScores||null,method:x.method||null,collectionPhase:x.collectionPhase||null,courseStats:x.courseStats||null,averageST:archivedAverageST(x,date),...(u.searchParams.get('ability')==='1'?{ability:archivedAbilityStats(x,date)}:{})}));
+ if(u.searchParams.get('scoreBands')==='1'){
+  const archive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
+  const labels=['under30','30to39','40to59','60plus'];
+  const empty=()=>Object.fromEntries(labels.map(k=>[k,{boats:0,first:0,second:0,third:0}]));
+  const models={},seen=new Set();let matched=0;
+  for(const row of state.records||[]){
+   if(!validSavedMorningRecord(row,date))continue;
+   const id=row.venue+':'+row.race,result=archive?.records?.[id],finish=result?.finishOrder;
+   if(seen.has(id)||archive?.date!==date||archive.exclusions?.[id]||result?.refundStatus==='yes'||result?.verified!==true||result.date!==date||result.venue!==row.venue||result.race!==row.race||Date.now()<Date.parse(row.deadlineAt)||!Array.isArray(finish)||finish.length!==6||new Set(finish).size!==6||!finish.every(b=>Number.isInteger(b)&&b>=1&&b<=6))continue;
+   seen.add(id);matched++;
+   const sources=[['legacy',row.rankedScores],['morningNew',validMorningNewPrediction(row)?row.morningNew.rankedScores:null]];
+   for(const [method,scores] of sources){
+    if(!yellowScoresValid(scores))continue;
+    const m=models[method]??={races:0,overall:empty(),venues:{},boatNumbers:{}};
+    m.races++;
+    const v=m.venues[row.venue]??=empty();
+    for(const x of scores){
+     const band=x.score<30?labels[0]:x.score<40?labels[1]:x.score<60?labels[2]:labels[3];
+     const b=m.boatNumbers[x.boat]??=empty(),place=finish.indexOf(x.boat);
+     for(const q of [m.overall[band],v[band],b[band]]){q.boats++;if(place===0)q.first++;if(place===1)q.second++;if(place===2)q.third++;}
+    }
+   }
+  }
+  const rate=b=>{for(const q of Object.values(b)){q.firstRate=q.boats?100*q.first/q.boats:null;q.secondRate=q.boats?100*q.second/q.boats:null;q.thirdRate=q.boats?100*q.third/q.boats:null;}};
+  for(const m of Object.values(models)){rate(m.overall);Object.values(m.venues).forEach(rate);Object.values(m.boatNumbers).forEach(rate);}
+  return reply(request,{date,status:archive?'recorded':'result_archive_missing',matched,models,note:'Archived pre-deadline scores only. Models separated; boat numbers are not verified courses. Exclusions and known refunds omitted.'});
+ }
  return reply(request,{date,status:'recorded',records,note:'Original archived fields only; missing values are not backfilled.'});
 }
 
