@@ -74,7 +74,7 @@ async function auditGOneMidpoint(rankBandsOnly=false){
   const bucket=()=>({n:0,top10:0,next10:0,third10:0,mixed10:0,middle10:0,top10Miss:0,next10OnMiss:0,payoutN:0,top10Paid:0,next10Paid:0,third10Paid:0,mixed10Paid:0,middle10Paid:0});
   const total=bucket(),venues={},days={},coverage=[];
   for(const date of dates){
-   let m,a;try{[m,a]=await Promise.all([get('morning-records',date),get('result-archive',date)]);}catch(e){coverage.push({date,status:'unavailable',reason:e.message});continue;}
+   let m,a;try{m=await get('morning-records',date);a=await get('result-archive',date);}catch(e){coverage.push({date,status:'unavailable',reason:e.message});continue;}
    const seen=new Set();let n=0;
    for(const x of m.records||[]){
     const id=x.venue+':'+x.race,y=a.records?.[id],s=x.rankedScores;
@@ -101,6 +101,7 @@ async function auditGOneMidpoint(rankBandsOnly=false){
    for(const k of ['top10','next10','third10','mixed10','middle10']){b[k+'Rate']=b.n?100*b[k]/b.n:null;b[k+'ROI']=b.payoutN?100*b[k+'Paid']/(1000*b.payoutN):null;}
   }
   console.log('AXIS_G_RANK_BANDS '+JSON.stringify({version,coverage,total,venues,days,note:'Retrospective frozen G ranking only, fixed current version, no outcome inputs or live writes. Raw ranks 11-20, NOT the filtered upset list. ROI on verified payout subset only.'}));
+  if(rankBandsOnly&&!total.n)process.exitCode=1;
  }
 
  // For the position-specific variant only the second-place rank is recalculated.
@@ -113,7 +114,7 @@ async function auditGOneMidpoint(rankBandsOnly=false){
   for(let attempt=0;attempt<3;attempt++){
    try{
     const r=await fetch(base+'/api/research/'+path+'?date='+date,{redirect:'error',signal:AbortSignal.timeout(60000)});
-    if(!r.ok){const e=Error(path+' '+date+' HTTP '+r.status);e.retryable=[429,502,503,504].includes(r.status);throw e;}
+    if(!r.ok){const e=Error(path+' '+date+' HTTP '+r.status);e.retryable=[429,500,502,503,504].includes(r.status);throw e;}
     const d=await r.json();if(d.date!==date)throw Error('Date mismatch');return d;
    }catch(e){if(attempt===2||!(e.retryable||e.name==='TimeoutError'||e.name==='TypeError'))throw e;console.warn('AUDIT_RETRY '+path+' '+date+' '+(attempt+1));await new Promise(resolve=>setTimeout(resolve,2000*2**attempt));}
   }
@@ -211,6 +212,7 @@ async function auditGOneMidpoint(rankBandsOnly=false){
 }
 async function main(){
  const dates=process.argv.slice(2);
+ if(dates.length===1&&dates[0]==='--rank-bands-only'){await auditGOneMidpoint(true);return;}
  if(!dates.length||dates.some(d=>!/^20\d{6}$/.test(d)))throw Error('Supply dates YYYYMMDD');
  await auditGOneMidpoint(true);
  const days=[];
