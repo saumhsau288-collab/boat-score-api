@@ -1115,7 +1115,7 @@ function rankFrozenResearchG(rows,version='fixed_20261202_gap5_10_4_v1',recentBo
  }
  comb.sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
  const main=comb.slice(0,10),used=new Set(main.map(x=>x.key)),upset=comb.filter(x=>!used.has(x.key)&&x.boats[0]!==ranked[0].boat).slice(0,4);
- return {version,main:main.map(x=>x.boats),upset:upset.map(x=>x.boats),rank4Gap:gap,rank4Boost:gap<=5,trainingN:965,source:'morning_saved'};
+ return {version,rank11to20:comb.slice(10,20).map(x=>x.boats),main:main.map(x=>x.boats),upset:upset.map(x=>x.boats),rank4Gap:gap,rank4Boost:gap<=5,trainingN:965,source:'morning_saved'};
 }
 // G+ v1: fixed experimental correction; never train on the outcomes under test.
 function rankResearchGPlus(row,evidence,manual=null){
@@ -1154,7 +1154,7 @@ function rankResearchGPlus(row,evidence,manual=null){
  }
  comb.sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
  const main=comb.slice(0,10),used=new Set(main.map(x=>x.key)),upset=comb.filter(x=>!used.has(x.key)&&x.boats[0]!==ranked[0].boat).slice(0,4);
- return {version:'research_g_plus_v1',main:main.map(x=>x.boats),upset:upset.map(x=>x.boats),rankedScores:ranked,exhibition:ex.applied===true,exhibitionComplete:ex.applied===true&&!(ex.excludedBoats||[]).length,st:st.applied===true,stComplete:st.applied===true&&!(st.excludedBoats||[]).length,course:!!course,manual:!!manual,recentCount:recent.length,weatherAvailable:evidence?.before?.weather?.verified===true,kado,kadoBasis,kadoFollower:follower,entryOrder:course?.map(x=>x.boat)??null,entryStyles:course?.map(x=>x.startStyleVerified===true?x.startStyle:null)??null,entrySource:manual?"manual":course?"official_exhibition":"unverified"};
+ return {version:'research_g_plus_v1',rank11to20:comb.slice(10,20).map(x=>x.boats),main:main.map(x=>x.boats),upset:upset.map(x=>x.boats),rankedScores:ranked,exhibition:ex.applied===true,exhibitionComplete:ex.applied===true&&!(ex.excludedBoats||[]).length,st:st.applied===true,stComplete:st.applied===true&&!(st.excludedBoats||[]).length,course:!!course,manual:!!manual,recentCount:recent.length,weatherAvailable:evidence?.before?.weather?.verified===true,kado,kadoBasis,kadoFollower:follower,entryOrder:course?.map(x=>x.boat)??null,entryStyles:course?.map(x=>x.startStyleVerified===true?x.startStyle:null)??null,entrySource:manual?"manual":course?"official_exhibition":"unverified"};
 }
 function validResearchGPlus(p){return p?.version==='research_g_plus_v1'&&p.main?.length===10&&p.upset?.length===4&&[...p.main,...p.upset].every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===14;}
 function manualYellowFormation(boats,styles){
@@ -6753,7 +6753,7 @@ function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null,boatPenalty=
   const all=new Set([...main,...upset].map(x=>x.join('-')));
   for(const x of comb){if(upset.length>=4)break;if(all.has(x.boats.join('-'))||!x.boats.slice(1).some(b=>scores.get(b)===highestScore))continue;upset.push(x.boats);all.add(x.boats.join('-'));tiedUpset=true;}
  }
- return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v9',firstPlaceOrder,kadoCandidate,kadoAdded,kadoStatus,kadoBoat,kadoFollower,kadoCandidates,tiedUpset};
+ return {main,upset,rank11to20:comb.slice(10,20).map(x=>x.boats),firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v9',firstPlaceOrder,kadoCandidate,kadoAdded,kadoStatus,kadoBoat,kadoFollower,kadoCandidates,tiedUpset};
 }
 
 
