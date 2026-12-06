@@ -43,7 +43,9 @@ export function selfTest(){
  assert.equal(r.coverage.eligible,1);
  s.morning.rankedScores=Array.from({length:6},(_,i)=>({boat:i+1,score:50-i}));
  const bonus=compareConditionalBonus({date:id.date,venues:{21:{venue:21,races:{1:s}}}});
- assert.equal(bonus.coverage.eligible,1);assert.equal(bonus.rows.length,204);assert.ok(bonus.rows.every(x=>x.n===1));assert.equal(r.rows.length,70);
+ assert.equal(bonus.coverage.eligible,1);assert.equal(bonus.rows.length,408);assert.ok(bonus.rows.every(x=>x.n===1));assert.equal(r.rows.length,70);
+ assert.ok(bonus.rows.some(x=>x.scope==='leader_score_40to59'));
+ assert.ok(bonus.rows.some(x=>x.scope==='leader_gap_under5'));
  const find=(report,method)=>report.rows.find(x=>x.venue===0&&x.scope==='all'&&x.method===method);
  for(const target of ['first','third','first_third']){
   const national=find(bonus,'adj_basis_national_'+target);
@@ -125,12 +127,18 @@ export function compareConditionalBonus(index){
    }
   // The all-one factors must reproduce the frozen algorithm exactly, not just its hit rate.
   assert.equal(JSON.stringify(positional(m.rankedScores,'fixed_20261204_boat1_15_adj5_v2',null,Array.from({length:3},()=>Array(7).fill(1)))),JSON.stringify(model(m.rankedScores,'fixed_20261204_boat1_15_adj5_v2',null,15)));
+  const ranked=[...m.rankedScores].sort((a,b)=>b.score-a.score||a.boat-b.boat);
+  const scoreBand=x=>x<30?'under30':x<40?'30to39':x<60?'40to59':'60plus';
+  const gap=ranked[0].score-ranked[1].score;
+  const gapBand=gap<5?'under5':gap<10?'5to9':gap<15?'10to14':'15plus';
+  const scoreScope='leader_score_'+scoreBand(ranked[0].score);
+  const gapScope='leader_gap_'+gapBand;
   coverage.eligible++;
   for(const [method,bonus,activated,factors] of [...scenarios,...positionalScenarios]){
    const p=factors?positional(m.rankedScores,'fixed_20261204_boat1_15_adj5_v2',null,factors):model(m.rankedScores,'fixed_20261204_boat1_15_adj5_v2',null,bonus);
    assert.equal(new Set([...p.main,...p.upset].map(x=>x.join('-'))).size,14);
    const x=evalP(p);
-   for(const venue of [0,v.venue])for(const scope of ['all',risk?'risk':equal?'equal':'other']){
+   for(const venue of [0,v.venue])for(const scope of ['all',risk?'risk':equal?'equal':'other',scoreScope,gapScope]){
     const key=JSON.stringify([venue,method,scope]);
     if(!groups.has(key))groups.set(key,{venue,method,scope,n:0,activated:0,main6:0,main10:0,upset4:0,combined14:0,main10Gain:0,main10Loss:0});
     const g=groups.get(key);g.n++;g.activated+=activated;
