@@ -3356,7 +3356,10 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
   const morningPanel=targets[0],normalPanel=yellow[0],localPanel=yellow[1];
   if(morningPanel){const previous=morningPanel.textContent;morningPanel.textContent='朝イチ保存予想（通常予想と共通の基礎方式）'+nl+previous;}
   if(normalPanel&&localPanel&&normalPanel!==localPanel){const old=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');summary.textContent='従来の全国・当地平均方式';while(normalPanel.firstChild)content.appendChild(normalPanel.firstChild);old.append(summary,content);normalPanel.textContent='通常予想（朝イチ基礎＋直前情報）'+nl;normalPanel.style.color=localPanel.style.color;normalPanel.append(...Array.from(localPanel.childNodes).map(n=>n.cloneNode(true)),old);}
- }else{showG(targets[0],data.whiteG,false);showG(yellow[0],data.yellowGPlus,true);}
+ }else{
+  if(targets[0]&&!data.morningNew)targets[0].textContent='朝イチ新方式の締切前保存なし';
+  if(yellow[0]&&!data.yellowSnapshots?.[0]&&!data.yellowDrafts?.[0])yellow[0].textContent='朝イチ＋直前情報の保存なし';
+ }
  const appendRankRange=(el,p)=>{
   if(!el)return;
   const ranks=p?.rank11to20;
@@ -3375,10 +3378,11 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
   appendRankRange(targets[0],data.morningNew);
   appendRankRange(yellow[0],(data.yellowDrafts?.[1]||data.yellowSnapshots?.[1])?.picks);
  }else{
-  appendRankRange(targets[0],data.whiteG);
-  appendRankRange(yellow[0],data.yellowGPlus);
+  appendRankRange(targets[0],data.morningNew);
+  appendRankRange(yellow[0],(data.yellowDrafts?.[0]||data.yellowSnapshots?.[0])?.picks);
  }
- appendRankRange(gEl,data.yellowResearchG);
+ if(gEl)showG(gEl,data.whiteG,false);
+ appendRankRange(gEl,data.whiteG);
  appendRankRange(blueResearchEl,data.yellowGPlus);
 
  }catch(e){if(generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value)for(const el of [...targets,...yellow,gEl,familyEl,blueResearchEl])if(el)el.textContent='選択レースの予想取得失敗／再取得してください';}
