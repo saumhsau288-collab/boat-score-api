@@ -88,5 +88,34 @@ jobs:
           assert.ok(saved.audit.filter(x=>['day','week','month'].includes(x.action)).every(x=>!Object.hasOwn(x,'amount')));
           assert.equal((await change('block')).status,200);
           assert.equal((await call('/api/version',member)).status,403);
+          // Isolated public-host fixture: no live directory or Cloudflare writes.
+          const publicOrigin='https://axis6.saumh-sau-288.workers.dev';
+          const publicEnv={...env,AXIS_PUBLIC_HOST_ONLY:'1',AXIS_MEMBER_PILOT:'1',AXIS_SELF_TRIAL_ENABLED:'1'};
+          const fresh='fresh@example.invalid',duplicate='duplicate@example.invalid';
+          const pub=(path,email,opts={})=>worker.fetch(new Request(publicOrigin+path,{...opts,headers:{'Cf-Access-Jwt-Assertion':token(email),...(cookie?{Cookie:cookie}:{}),...opts.headers}}),publicEnv);
+          const enroll=(email,body=form,from=publicOrigin)=>pub('/api/access/consent',email,{method:'POST',headers:{Origin:from,'Content-Type':'application/x-www-form-urlencoded'},body});
+          cookie='';
+          const initial=await pub('/',fresh);assert.equal(initial.status,200);assert.match(await initial.text(),/20歳以上/);
+          assert.equal((await pub('/api/access/session',fresh)).status,403);
+          assert.equal((await enroll(fresh,form,'https://other.invalid')).status,403);
+          assert.equal((await enroll(fresh,'terms=yes')).status,400);
+          assert.equal((await enroll(fresh)).status,303);
+          const entry=()=>saved.entries.find(x=>x.email===fresh);
+          assert.equal(entry().status,'trial');assert.equal(entry().expiresAt,null);assert.equal(entry().ageConfirmed,true);
+          const setup=await pub('/',fresh);assert.equal(setup.status,303);cookie=setup.headers.get('Set-Cookie').split(';')[0];
+          const started=await pub('/api/access/session',fresh);assert.equal(started.status,200);assert.ok((await started.json()).expiresAt-Date.now()>86390000);
+          const deadline=entry().expiresAt;
+          assert.equal((await enroll(fresh)).status,403);assert.equal(entry().expiresAt,deadline);
+          assert.equal((await pub('/admin/access',fresh)).status,403);
+          assert.equal((await enroll(duplicate)).status,303);
+          assert.equal((await pub('/api/access/session',duplicate)).status,403);
+          assert.equal(saved.entries.find(x=>x.email===duplicate).expiresAt,null);
+          entry().expiresAt=Date.now()-1;
+          assert.equal((await enroll(fresh)).status,403);
+          assert.equal((await enroll(member)).status,403);
+          assert.equal((await enroll(owner)).status,403);
+          publicEnv.AXIS_SELF_TRIAL_ENABLED='0';
+          assert.match(await (await pub('/','disabled@example.invalid')).text(),/無料体験を申請/);
+          console.log('AXIS_SELF_TRIAL_OFFLINE passed');
           console.log('AXIS_ACCESS_PLANS_OFFLINE passed');
           NODE
