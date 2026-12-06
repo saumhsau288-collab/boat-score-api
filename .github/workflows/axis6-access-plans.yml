@@ -64,7 +64,11 @@ jobs:
           assert.doesNotMatch(pilotHtml,/rankFrozenResearchG|rankResearchGPlus|makulabo|researchPanel/);
           assert.equal((await call('/api/predict/selected-race',member)).status,403);
           assert.equal((await call('/api/member/saved?date=20260230&venue=1&race=1',member)).status,400);
-          const gated=await call('/api/member/saved?venue=1&race=1',member);assert.equal(gated.status,200);assert.deepEqual(await gated.json(),{ready:false,reason:'source_review_pending'});
+          let unapprovedStorageReads=0;
+          env.MORNING_KV={get:async()=>{unapprovedStorageReads++;throw Error('Unapproved archive read');}};
+          const gated=await call('/api/member/saved?venue=1&race=1',member);assert.equal(gated.status,200);assert.deepEqual(await gated.json(),{ready:false,reason:'official_inputs_unavailable'});
+          assert.equal(unapprovedStorageReads,0,'Unapproved member must not read stored predictions');
+          delete env.MORNING_KV;
           const ownerPage=await call('/',owner);assert.equal(ownerPage.status,200);assert.match(await ownerPage.text(),/researchPanel/);
           delete env.AXIS_MEMBER_PILOT;
           console.log('AXIS_MEMBER_PILOT_ISOLATION passed');
