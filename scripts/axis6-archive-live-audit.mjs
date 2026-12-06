@@ -62,7 +62,8 @@ function addScoreAudit(index){
  }
 }
 const venueProfileIndices=[];
-for(const date of ['20261205']){
+const auditDates=[1,2,3].map(n=>new Date(Date.now()+9*3600000-n*86400000).toISOString().slice(0,10).replaceAll('-',''));
+for(const date of auditDates){
  const cache=new Map();
  const cached={async get(key){if(!cache.has(key))cache.set(key,kv.get(key));return cache.get(key);}};
  const index=await readArchiveIndex(cached,date);
@@ -183,4 +184,4 @@ for(const date of ['20261205']){
 const venueProfile=venueProfiles(venueProfileIndices);
 for(const row of venueProfile.rows)console.log('AXIS_VENUE_PROFILE '+JSON.stringify({...row,scope:venueProfile.scope}));
 
-for(const q of Object.values(scoreAudit))console.log('AXIS_SCORE_BAND_ACTUAL '+JSON.stringify({...q,firstRate:100*q.first/q.n,secondRate:100*q.second/q.n,thirdRate:100*q.third/q.n,scope:'20261205_verified_archives_holdout'}));
+for(const q of Object.values(scoreAudit))console.log('AXIS_SCORE_BAND_ACTUAL '+JSON.stringify({...q,firstRate:100*q.first/q.n,secondRate:100*q.second/q.n,thirdRate:100*q.third/q.n,dates:auditDates,scope:'previous_three_jst_days_verified_archives_retrospective'}));
