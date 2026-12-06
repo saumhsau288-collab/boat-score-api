@@ -1459,9 +1459,9 @@ async function loadMemberMorning(){
  const token=++memberMorningGeneration,date=day.value.replaceAll('-',''),host=document.getElementById('memberMorningRows'),note=document.getElementById('memberMorningStatus');
  host.replaceChildren();note.textContent='保存済み朝予想を確認中';
  try{
-  const r=await fetch('/api/member/morning?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.timeout(60000)});if(!r.ok)throw Error('unavailable');
-  const d=await r.json();if(token!==memberMorningGeneration||stopped||!authorized||d.date!==date)return;
-  if(d.status!=='ok'){note.textContent=d.status==='approval_pending'?'公開データ確認中':d.status==='not_saved'?'保存済み朝予想なし':'取得できません';return;}
+  const r=await fetch('/api/member/morning?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.timeout(60000)});
+  const d=await r.json();if(!r.ok&&!d.status)throw Error('HTTP '+r.status);if(token!==memberMorningGeneration||stopped||!authorized||d.date!==date)return;
+  if(d.status!=='ok'){note.textContent=d.status==='approval_pending'?'公開データ確認中':d.status==='not_saved'?'保存済み朝予想なし':'保存データ取得不可（'+(d.reason||'再試行してください')+'）';return;}
   note.textContent='保存済み予想のみ・各分類最大20レース';if(!['main','upset','chaos'].some(k=>d.categories?.[k]?.length))note.textContent='照合可能な朝予想がありません（未保存・検証不足）';
   for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ']]){
    const rows=Array.isArray(d.categories?.[key])?d.categories[key]:[],section=document.createElement('details'),head=document.createElement('summary');head.textContent=label+' '+rows.length+'/20R';section.append(head);section.open=key==='main';
@@ -1634,9 +1634,9 @@ async function axisMemberMorning(request,env){
  if(!/^20[0-9]{6}$/.test(date)||!Number.isFinite(base)||new Date(base).toISOString().slice(0,10).replaceAll('-','')!==date||date>jstDateFromUtc(new Date()))return reply(request,{error:'Invalid date'},400);
  if(env.AXIS_MEMBER_DATA_APPROVED!=='1'&&env.AXIS_MEMBER_MORNING_APPROVED!=='1')return reply(request,{date,status:'approval_pending',categories:{}});
  try{
-  const url=new URL('/api/morning/snapshot',request.url);url.searchParams.set('date',date);
+  const url=new URL('/api/morning/snapshot',request.url);url.searchParams.set('date',date);url.searchParams.set('memberCompact','1');
   const res=await workerHandler.fetch(new Request(url),env,axisAccessInternal);
-  if(!res.ok)return reply(request,{date,status:res.status===404?'not_saved':'unavailable',categories:{}});
+  if(!res.ok)return reply(request,{date,status:res.status===404?'not_saved':'unavailable',reason:'snapshot_http_'+res.status,categories:{}});
   const d=await res.json();if(d.date!==date||!d.verifiedCategories)return reply(request,{date,status:'unavailable',categories:{}});
   const validTickets=a=>Array.isArray(a)&&a.length<=10&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(n=>Number.isInteger(n)&&n>=1&&n<=6));
   const categories={};
@@ -1650,7 +1650,7 @@ async function axisMemberMorning(request,env){
    }
   }
   return reply(request,{date,status:'ok',categories});
- }catch{return reply(request,{date,status:'unavailable',categories:{}},503);}
+ }catch(e){console.warn('member_morning_failed',date,String(e?.name||'Error'));return reply(request,{date,status:'unavailable',reason:'snapshot_read_failed',categories:{}},503);}
 }
 async function axisMemberVenueRates(request,env){
  const date=new URL(request.url).searchParams.get('date')||'',today=jstDateFromUtc(new Date());
@@ -2900,7 +2900,7 @@ if (u.pathname === '/api/morning/snapshot') {
   const requestedVenue=Number(u.searchParams.get('deadlineVenue'));
   const refreshRequested=u.searchParams.get('refreshDeadlines')==='1';
   const scopedTimetableVenues=refreshRequested&&u.searchParams.get('scope')==='venue'&&timetableVenues.includes(requestedVenue)?[requestedVenue]:timetableVenues;
-  await Promise.all(scopedTimetableVenues.map(async venue=>{
+  await Promise.all((context===axisAccessInternal&&u.searchParams.get('memberCompact')==='1'&&!refreshRequested?[]:scopedTimetableVenues).map(async venue=>{
     const key='display-timetable:v1:'+date+':'+venue;
     try{
       const saved=JSON.parse(await env.MORNING_KV.get(key)||'null');
