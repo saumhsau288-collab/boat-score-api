@@ -73,6 +73,15 @@ async function auditGOneMidpoint(rankBandsOnly=false){
   const targets=new Set(Array.from({length:24},(_,i)=>i+1)),dates=['20261202','20261203','20261204','20261205'],version='fixed_20261204_boat1_15_adj5_v2';
   const bucket=()=>({n:0,top10:0,next10:0,third10:0,mixed10:0,middle10:0,top10Miss:0,next10OnMiss:0,payoutN:0,top10Paid:0,next10Paid:0,third10Paid:0,mixed10Paid:0,middle10Paid:0});
   const total=bucket(),venues={},days={},coverage=[],wak=[];
+  const scoreBands=['below30','30to40','40to60','60plus'];
+  const scoreBand=v=>v<30?'below30':v<40?'30to40':v<60?'40to60':'60plus';
+  const scoreBucket=()=>({n:0,first:0,second:0,third:0,outside:0});
+  const scoreGroups=()=>Object.fromEntries(scoreBands.map(k=>[k,scoreBucket()]));
+  const scoreScope=()=>({all:scoreGroups(),boats:Object.fromEntries([1,2,3,4,5,6].map(b=>[b,scoreGroups()]))});
+  const scoreNational=scoreScope(),scoreVenues={};
+  const addScore=(scope,boat,score,finish)=>{for(const b of [scope.all[scoreBand(score)],scope.boats[boat][scoreBand(score)]]){b.n++;b[finish===1?'first':finish===2?'second':finish===3?'third':'outside']++;}};
+  const sumScore=g=>Object.values(g).reduce((a,b)=>a+b.n,0);
+  const checkScore=(scope,n)=>{if(sumScore(scope.all)!==6*n)throw Error('Score band national/venue reconciliation');for(const g of Object.values(scope.boats))if(sumScore(g)!==n)throw Error('Score band boat reconciliation');for(const g of [scope.all,...Object.values(scope.boats)])for(const b of Object.values(g)){if(b.first+b.second+b.third+b.outside!==b.n)throw Error('Score band finish reconciliation');b.firstRate=b.n?100*b.first/b.n:null;b.top3Rate=b.n?100*(b.first+b.second+b.third)/b.n:null;}};
   for(const date of dates){
    let m,a;try{m=await get('morning-records',date);a=await get('result-archive',date);}catch(e){coverage.push({date,status:'unavailable',reason:e.message});continue;}
    const seen=new Set();let n=0;
@@ -84,6 +93,8 @@ async function auditGOneMidpoint(rankBandsOnly=false){
     const actual=key(y.finishOrder.slice(0,3)),i=p.all.map(key).indexOf(actual)+1;
     if(i<1)throw Error('Official combination absent');
     const hit={top10:i<=10,next10:i>=11&&i<=20,third10:i>=21&&i<=30,mixed10:i<=5||i>=11&&i<=15,middle10:i>=6&&i<=15};
+    const localScore=scoreVenues[x.venue]??=scoreScope();
+    for(const z of s){const finish=y.finishOrder.indexOf(z.boat)+1;addScore(scoreNational,z.boat,z.score,finish);addScore(localScore,z.boat,z.score,finish);}
     if(x.venue===20){
      const scores=Object.fromEntries(s.map(z=>[z.boat,z.score]));
      const st=Object.fromEntries((Array.isArray(x.averageST)?x.averageST:[]).filter(z=>Number.isInteger(z?.boat)&&z.boat>=1&&z.boat<=6&&typeof z.st==='number'&&Number.isFinite(z.st)&&z.st>=0&&z.st<=.5).map(z=>[z.boat,z.st]));
@@ -106,6 +117,10 @@ async function auditGOneMidpoint(rankBandsOnly=false){
    b.next10MissRate=b.top10Miss?100*b.next10OnMiss/b.top10Miss:null;
    for(const k of ['top10','next10','third10','mixed10','middle10']){b[k+'Rate']=b.n?100*b[k]/b.n:null;b[k+'ROI']=b.payoutN?100*b[k+'Paid']/(1000*b.payoutN):null;}
   }
+  checkScore(scoreNational,total.n);
+  for(const [v,scope] of Object.entries(scoreVenues))checkScore(scope,venues[v].n);
+  console.log('AXIS_SCORE_BANDS_NATIONAL '+JSON.stringify({coverage,scoreBands,scope:scoreNational,note:'Original frozen morning score; 30 inclusive, 40 inclusive, 60 inclusive; observed finish proportions, not calibrated forecasts.'}));
+  for(const [venue,scope] of Object.entries(scoreVenues))console.log('AXIS_SCORE_BANDS_VENUE '+JSON.stringify({venue,races:venues[venue].n,scope}));
   console.log('AXIS_G_RANK_BANDS '+JSON.stringify({version,coverage,total,venues,days,note:'Retrospective frozen G ranking only, fixed current version, no outcome inputs or live writes. Raw ranks 11-20, NOT the filtered upset list. ROI on verified payout subset only.'}));
   const stats=values=>{const a=values.filter(v=>typeof v==='number'&&Number.isFinite(v)).sort((a,b)=>a-b);return {n:a.length,mean:a.length?a.reduce((s,v)=>s+v,0)/a.length:null,median:a.length?(a[Math.floor((a.length-1)/2)]+a[Math.floor(a.length/2)])/2:null};};
   const groups={};
