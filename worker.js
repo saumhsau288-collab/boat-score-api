@@ -3225,7 +3225,7 @@ function renderSavedMorningBlue(){
 async function renderSavedMorningBlueOnce(generation,key,signal){
  const gEl=document.getElementById('fixedResearchGOutput');if(gEl){gEl.style.color='#facc15';gEl.textContent='新研究方式の保存予想を確認中…';}
  const blueResearchEl=document.getElementById('blueResearchGPlus');if(blueResearchEl){blueResearchEl.style.color='#facc15';blueResearchEl.textContent='新研究G＋の保存予想を確認中…';}
- const familyEl=document.getElementById('familyPredictionOutput');if(familyEl){familyEl.hidden=true;familyEl.style.display='none';familyEl.textContent='';}
+ const familyEl=document.getElementById('familyPredictionOutput');if(familyEl)familyEl.remove();
  const targets=['predictCompact','localBasePrediction'].map(id=>document.getElementById(id));
  for(const el of targets)if(el)el.textContent='朝の保存予想を確認中…';
  const yellow=['combinedCompact','localCombinedPrediction'].map(id=>document.getElementById(id));
@@ -3244,12 +3244,7 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
    gEl.textContent=(closed?'締切済／':'')+'締切前保存済み・朝の基礎評価点'+(g.version==='fixed_20261204_boat1_15_adj5_v2'?'／1号艇+15・隣接差5以上+4':'')+nl+'【本命10点】'+nl+g.main.map(x=>x.join('-')).join(nl)+nl+'【穴4点】'+nl+g.upset.map(x=>x.join('-')).join(nl)+nl+'予想順位：'+(Array.isArray(g.predictedOrder)&&g.predictedOrder.length===6?g.predictedOrder.join('-'):'未保存')+nl+'3着点差補正：'+(g.rank4Boost?'適用':'なし')+nl+'穴は最高評価順位1位が1着以外の研究条件'+(g.hit?nl+(g.hit.main?'🎯 本命':g.hit.upset?'🎯 穴':'ハズレ'):closed?nl+'結果照合待ち':'');
   }else gEl.textContent=closed?'締切前の新研究方式保存なし':'朝の保存評価点・締切前保存を確認できません';
  }
- if(familyEl){
-  const p=data.yellowFamily,nl=String.fromCharCode(10);
-  familyEl.style.color=p?.complete?'#ffffff':'#facc15';
-  const fmt=(label,x)=>label+nl+'本命 '+x.main.length+'点'+nl+(x.main.map(t=>t.join('-')).join(nl)||'なし')+nl+'穴 '+x.upset.length+'点'+nl+(x.upset.map(t=>t.join('-')).join(nl)||'なし')+(x.hit?nl+(x.hit.main?'🎯 本命':x.hit.upset?'🎯 穴':'不的中'):'');
-  familyEl.textContent=p?.version==='family_overlap_v1'?'元予想保存時刻：'+new Date(p.savedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+nl+(p.complete?'情報取得済み':'情報不足あり')+nl+fmt('【2系統以上一致】',p.two)+nl+nl+fmt('【全3系統一致】',p.three):'比較に必要な締切前保存予想が不足しています。';
- }
+
  const appendLocalRates=(el,order)=>{
  const rates=data.localRates||[];
  if(!el||!Array.isArray(order)||rates.length!==6)return;
@@ -3387,7 +3382,7 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  appendRankRange(gEl,data.whiteG);
  appendRankRange(blueResearchEl,data.yellowGPlus);
 
- }catch(e){if(generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value)for(const el of [...targets,...yellow,gEl,familyEl,blueResearchEl])if(el)el.textContent='選択レースの予想取得失敗／再取得してください';}
+ }catch(e){if(generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value)for(const el of [...targets,...yellow,gEl,blueResearchEl])if(el)el.textContent='選択レースの予想取得失敗／再取得してください';}
 }
 // Independent constrained ranking. The existing four prediction panels are not modified.
 function enumerateScenarioOrders(fixed){
