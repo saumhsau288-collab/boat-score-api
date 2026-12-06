@@ -2229,7 +2229,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
   const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
-  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261205-read-v17');
+  const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261206-read-v18');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
   const modes=[0,1].map(mode=>({mode,stored:0,read:0,valid:0,invalid:0,matched:0,unmatched:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0,invalidPicks:0}));
@@ -2237,7 +2237,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   const conditions=['both','beforeOnly','recentOnly','morning','unknown'];
   for(const m of modes)m.conditions=Object.fromEntries(conditions.map(k=>[k,{valid:0,matched:0,unmatched:0,invalidPicks:0,mainHits:0,upsetHits:0,eitherHits:0,misses:0}]));
   for(const m of modes)for(const c of [m,...Object.values(m.conditions)])c.mainPointComparison=Object.fromEntries([6,8,10].map(n=>[n,{hits:0,eitherHits:0}]));
-  for(const m of modes){m.comparisonF={matched:0,mainHits:0,upsetHits:0,eitherHits:0,missing:0,invalid:0};m.confidenceGroups={};}
+  for(const m of modes){m.comparisonF={matched:0,mainHits:0,upsetHits:0,eitherHits:0,missing:0,invalid:0};m.confidenceGroups={};m.pairedABF={matched:0,methods:Object.fromEntries(['A','B','F'].map(k=>[k,{main6Hits:0,mainHits:0,upsetHits:0,eitherHits:0}]))};}
   let cursor,unknownKeys=0;
   const venuePerformance={version:'saved_venue_history_v1',venues:{}};
   const gBucket=()=>({stored:0,missing:0,invalid:0,unmatched:0,matched:0,gMain:0,gUpset:0,gHits:0,leftHits:0,rightHits:0,gOnlyLeft:0,leftOnly:0,gOnlyRight:0,rightOnly:0});
@@ -2335,6 +2335,11 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
               const main=p.picks.main.some(x=>x.join('-')===actual),upset=p.picks.upset.some(x=>x.join('-')===actual);
               const q=m.comparisonB,v=p.comparisonB;
               if(!v)q.missing++;else if(v.version!=='boat_penalty8_v1'||!Array.isArray(v.main)||!Array.isArray(v.upset)||v.main.length!==10||v.upset.length!==4||![...v.main,...v.upset].every(validPick)||new Set([...v.main,...v.upset].map(x=>x.join('-'))).size!==14)q.invalid++;else{const bm=v.main.some(x=>x.join('-')===actual),bu=v.upset.some(x=>x.join('-')===actual),bh=bm||bu,ah=main||upset;q.matched++;q.mainHits+=Number(bm);q.upsetHits+=Number(bu);q.eitherHits+=Number(bh);q.baselineHits+=Number(ah);q.bOnly+=Number(bh&&!ah);q.baselineOnly+=Number(ah&&!bh);}
+              const paired=[['A',p.picks],['B',p.comparisonB],['F',p.comparisonF]];
+              if(p.comparisonB?.version==='boat_penalty8_v1'&&p.comparisonF?.version==='boat_penalty8_rank4_gap3_boost2_v1'&&paired.every(([,v])=>v?.main?.length===10&&v?.upset?.length===4&&[...v.main,...v.upset].every(validPick)&&new Set([...v.main,...v.upset].map(x=>x.join('-'))).size===14)){
+                m.pairedABF.matched++;
+                for(const [name,v] of paired){const q=m.pairedABF.methods[name],mh=v.main.some(x=>x.join('-')===actual),uh=v.upset.some(x=>x.join('-')===actual);q.main6Hits+=Number(v.main.slice(0,6).some(x=>x.join('-')===actual));q.mainHits+=Number(mh);q.upsetHits+=Number(uh);q.eitherHits+=Number(mh||uh);}
+              }
               const scores=Array.isArray(p.rows)&&p.rows.length===6&&p.rows.every(x=>Number.isFinite(x?.score))?p.rows.map(x=>x.score).sort((a,b)=>b-a):null;
               const gap=scores?scores[0]-scores[1]:null;
               const group=k+'|'+(gap===null?'unknown':gap<=3?'0-3':gap<=5?'3-5':'>5');
@@ -2379,6 +2384,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
     }
     for(const m of modes){const q=m.comparisonB;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;q.baselineRate=q.matched?100*q.baselineHits/q.matched:null;}
     for(const m of modes)for(const q of [m.comparisonF,...Object.values(m.confidenceGroups)]){q.mainRate=q.matched?100*q.mainHits/q.matched:null;q.upsetRate=q.matched?100*q.upsetHits/q.matched:null;q.eitherRate=q.matched?100*q.eitherHits/q.matched:null;if(q.pointHits)q.pointRates=Object.fromEntries(Object.entries(q.pointHits).map(([n,h])=>[n,q.matched?100*h/q.matched:null]));}
+    for(const m of modes){const n=m.pairedABF.matched;for(const q of Object.values(m.pairedABF.methods)){q.main6Rate=n?100*q.main6Hits/n:null;q.mainRate=n?100*q.mainHits/n:null;q.upsetRate=n?100*q.upsetHits/n:null;q.eitherRate=n?100*q.eitherHits/n:null;}}
     if(date>='20261202'){
      const morning=gMorning;
      gCoverage.morningAvailable=Array.isArray(morning?.records);
