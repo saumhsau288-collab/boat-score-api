@@ -211,7 +211,7 @@ console.log('Daily archive inventory distinguishes verified full, partial, missi
 
 // Multi-selection is constrained to permitted boats at each position,
 // never repeats a boat within an order, and never changes the original scores.
-const scenarioStart=src.indexOf('function enumerateScenarioOrders(');
+const scenarioStart=src.lastIndexOf('function enumerateScenarioOrders(');
 const scenarioEnd=src.indexOf('\n(function(){',scenarioStart);
 assert.ok(scenarioStart>=0&&scenarioEnd>scenarioStart);
 const {scenarioRank,enumerate}=vm.runInNewContext(src.slice(scenarioStart,scenarioEnd)+'\n({scenarioRank:rankScenarioCombinations,enumerate:enumerateScenarioOrders});');
