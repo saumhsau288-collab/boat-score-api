@@ -1478,14 +1478,19 @@ async function loadMemberMorning(){
 document.getElementById('memberMorningRefresh').onclick=loadMemberMorning;
 let memberVenueData=null,memberVenueGeneration=0;
 function renderMemberVenueRates(){
- const box=document.getElementById('memberVenueRates'),data=memberVenueData,nation=data?.nation,row=data?.venues?.[venue.value];
- for(const option of venue.options){const q=data?.venues?.[option.value],rate=q?.matched?100*q.mainHits/q.matched:null;option.textContent=names[Number(option.value)-1];}
+ const box=document.getElementById('memberVenueRates'),data=memberVenueData;
+ for(const option of venue.options)option.textContent=names[Number(option.value)-1];
  box.replaceChildren();
- if(!row?.matched){box.textContent=data?.status==='approval_pending'?'公開データ確認中':data?.status==='unavailable'?'集計データ取得不可':data?'選択場の照合済み実績なし（取得 '+(data.days||0)+'/3日・全国 '+(nation?.matched||0)+'R）':'集計確認中';return;}
- for(const [key,label] of [['main6Hits','本命6点'],['mainHits','本命10点'],['upsetHits','穴4点'],['eitherHits','合計14点']]){
-  const el=document.createElement('div'),rate=100*row[key]/row.matched,delta=nation?.matched?rate-100*nation[key]/nation.matched:0;el.textContent=label+' '+rate.toFixed(1)+'%';el.style.color=delta>3?'#86efac':delta< -3?'#facc15':'#fff';box.append(el);
+ if(!data||data.status!=='ok'){box.textContent=!data?'集計確認中':data.status==='approval_pending'?'公開データ確認中':'集計データ取得不可';return;}
+ const sections=[['選択日',data.selectedDay?.venues?.[venue.value],data.selectedDay?.nation,data.selectedDay?'取得済み':'取得不可'],['前3日',data.venues?.[venue.value],data.nation,'取得 '+data.days+'/3日']];
+ for(const [label,row,nation,coverage] of sections){
+  const head=document.createElement('strong');head.style.display='block';head.style.marginTop='6px';head.textContent=label;box.append(head);
+  if(!row?.matched){const n=document.createElement('small');n.textContent='照合済み実績なし／'+coverage+'／全国 '+(nation?.matched||0)+'R';box.append(n);continue;}
+  for(const [key,title] of [['main6Hits','本命6点'],['mainHits','本命10点'],['upsetHits','穴4点'],['eitherHits','合計14点']]){
+   const el=document.createElement('div'),rate=100*row[key]/row.matched,delta=nation?.matched?rate-100*nation[key]/nation.matched:0;el.textContent=title+' '+rate.toFixed(1)+'%';el.style.color=delta>3?'#86efac':delta< -3?'#facc15':'#fff';box.append(el);
+  }
+  const note=document.createElement('small');note.textContent='照合 '+row.matched+'R／'+coverage+(row.matched<30?'（参考値）':'');box.append(note);
  }
- const note=document.createElement('small');note.textContent='前3日・照合 '+row.matched+'R／取得 '+data.days+'/3日'+(row.matched<30?'（参考値）':'');box.append(note);
 }
 async function loadMemberVenueRates(){
  if(stopped||!authorized)return;
@@ -1693,18 +1698,19 @@ async function axisMemberVenueRates(request,env){
  if(env.AXIS_MEMBER_DATA_APPROVED!=='1'&&env.AXIS_MEMBER_MORNING_APPROVED!=='1')return reply(request,{date,status:'approval_pending',days:0,venues:{}});
  const keys=['matched','main6Hits','mainHits','upsetHits','eitherHits'],empty=()=>Object.fromEntries(keys.map(k=>[k,0])),nation=empty(),venues={};
  const valid=q=>q&&keys.every(k=>Number.isSafeInteger(q[k])&&q[k]>=0&&q[k]<=q.matched)&&q.main6Hits<=q.mainHits&&q.eitherHits===q.mainHits+q.upsetHits;
- let days=0;
- await Promise.all([1,2,3].map(async n=>{
+ let days=0,selectedDay=null;
+ await Promise.all([0,1,2,3].map(async n=>{
   const d=new Date(base-n*86400000).toISOString().slice(0,10).replaceAll('-','');
   try{
    const a=await axisMemberOfficialVenueDay(d,env),entries=Object.entries(a?.venues||{});
    if(a?.version!=='official_only_gplus_v1'||!valid(a)||!entries.every(([v,b])=>/^([1-9]|1[0-9]|2[0-4])$/.test(v)&&valid(b))||!keys.every(k=>entries.reduce((sum,[,b])=>sum+b[k],0)===a[k]))return;
+   if(n===0){selectedDay={nation:Object.fromEntries(keys.map(k=>[k,a[k]])),venues:a.venues};return;}
    days++;
    for(const k of keys)nation[k]+=a[k];
    for(const [v,b] of entries){const dst=venues[v]??=empty();for(const k of keys)dst[k]+=b[k];}
   }catch{}
  }));
- return reply(request,{date,status:days?'ok':'unavailable',days,nation,venues});
+ return reply(request,{date,status:days||selectedDay?'ok':'unavailable',days,nation,venues,selectedDay});
 }
 async function axisMemberSaved(request,env){
  const u=new URL(request.url),today=jstDateFromUtc(new Date()),date=u.searchParams.get('date')||today,venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
