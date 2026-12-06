@@ -1648,19 +1648,19 @@ async function axisMemberVenueRates(request,env){
  const keys=['matched','main6Hits','mainHits','upsetHits','eitherHits'],empty=()=>Object.fromEntries(keys.map(k=>[k,0])),nation=empty(),venues={};
  const valid=q=>q&&keys.every(k=>Number.isSafeInteger(q[k])&&q[k]>=0&&q[k]<=q.matched)&&q.main6Hits<=q.mainHits&&q.eitherHits===q.mainHits+q.upsetHits;
  let days=0;
- for(const n of [1,2,3]){
+ await Promise.all([1,2,3].map(async n=>{
   const d=new Date(base-n*86400000).toISOString().slice(0,10).replaceAll('-','');
   try{
    const url=new URL('/api/research/yellow-daily-summary',request.url);url.searchParams.set('date',d);
    const response=await workerHandler.fetch(new Request(url),env,axisAccessInternal);
-   if(!response.ok)continue;
+   if(!response.ok)return;
    const row=await response.json(),a=row?.researchG?.officialOnlyAudit,entries=Object.entries(a?.venues||{});
-   if(row.date!==d||a?.version!=='official_only_gplus_v1'||!valid(a)||!entries.every(([v,b])=>/^([1-9]|1[0-9]|2[0-4])$/.test(v)&&valid(b))||!keys.every(k=>entries.reduce((sum,[,b])=>sum+b[k],0)===a[k]))continue;
+   if(row.date!==d||a?.version!=='official_only_gplus_v1'||!valid(a)||!entries.every(([v,b])=>/^([1-9]|1[0-9]|2[0-4])$/.test(v)&&valid(b))||!keys.every(k=>entries.reduce((sum,[,b])=>sum+b[k],0)===a[k]))return;
    days++;
    for(const k of keys)nation[k]+=a[k];
    for(const [v,b] of entries){const dst=venues[v]??=empty();for(const k of keys)dst[k]+=b[k];}
   }catch{}
- }
+ }));
  return reply(request,{date,status:days?'ok':'unavailable',days,nation,venues});
 }
 async function axisMemberSaved(request,env){
