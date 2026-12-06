@@ -1117,6 +1117,7 @@ function rankFrozenResearchG(rows,version='fixed_20261202_gap5_10_4_v1',recentBo
  const main=comb.slice(0,10),used=new Set(main.map(x=>x.key)),upset=comb.filter(x=>!used.has(x.key)&&x.boats[0]!==ranked[0].boat).slice(0,4);
  return {version,rank11to20:comb.slice(10,20).map(x=>x.boats),main:main.map(x=>x.boats),upset:upset.map(x=>x.boats),rank4Gap:gap,rank4Boost:gap<=5,trainingN:965,source:'morning_saved'};
 }
+// Preserve frozen prediction versions for historical replay.
 // G+ v1: fixed experimental correction; never train on the outcomes under test.
 function rankResearchGPlus(row,evidence,manual=null){
  if(!yellowScoresValid(row?.rankedScores))return null;
