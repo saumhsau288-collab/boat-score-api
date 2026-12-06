@@ -9,7 +9,7 @@ const original=source.slice(start,end);
 assert.equal(original.split('x.boat===1?15:').length,2);
 const valid=rows=>Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score));
 const bonuses=[8,15,18];
-const models=bonuses.map(b=>vm.runInNewContext('('+original.replace('x.boat===1?15:','x.boat===1?'+b+':').trim()+')',{yellowScoresValid:valid},{timeout:1000}));
+const models=bonuses.map(b=>vm.runInNewContext('('+original.replace('x.boat===1?15:','x.boat===1?'+b+':').trim()+'\n)',{yellowScoresValid:valid},{timeout:1000}));
 export function compareBonus(index){
  const groups=new Map();let missing=0,excluded=0;
  for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
