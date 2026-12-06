@@ -22,7 +22,7 @@ export function gateAllows(gate,w,t,course){
 }
 // Research-only hypothesis: identical G scores, variable multiplier for ordered
 // selected attacker (first/second) plus immediate outside follower in top three.
-const rank=vm.runInNewContext('('+original.replace('recentBonus=null)', 'recentBonus=null,attacker=null,follower=null,multiplier=1.1,position=-1)').replace(marker,"comb.push({boats,key:boats.join('-'),score:score+(attacker!==null&&follower!==null&&boats.indexOf(attacker)>=0&&boats.indexOf(attacker)<2&&(position===-1||boats.indexOf(attacker)===position)&&boats.indexOf(follower)>boats.indexOf(attacker)?Math.log(multiplier):0)});")+')',{yellowScoresValid:valid},{timeout:1000});
+const rank=vm.runInNewContext('('+original.replace('recentBonus=null)', 'recentBonus=null,attacker=null,follower=null,multiplier=1.1,position=-1)').replace(marker,"comb.push({boats,key:boats.join('-'),score:score+(attacker!==null&&follower!==null&&boats.indexOf(attacker)>=0&&boats.indexOf(attacker)<2&&(position===-1||boats.indexOf(attacker)===position)&&boats.indexOf(follower)>boats.indexOf(attacker)?Math.log(multiplier):0)});")+'\n)',{yellowScoresValid:valid},{timeout:1000});
 const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
 const day=t=>new Date(t+32400000).toISOString().slice(0,10).replace(/-/g,'');
 export function compareOuterTrifecta(index){
