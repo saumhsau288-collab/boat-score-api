@@ -116,13 +116,15 @@ jobs:
           const providers=await get('/access/identity_providers',e.CF_API_TOKEN);
           assert.ok(pub.allowed_idps?.length===1&&providers.some(p=>p.type==='onetimepin'&&p.id===pub.allowed_idps[0]));
           const policies=await get('/access/apps/'+pub.id+'/policies',e.CF_API_TOKEN);
-          assert.equal(policies.length,3);
+          const applicantPolicy=p=>p.name==='AXIS6-Public-Applicants'&&p.decision==='allow'&&JSON.stringify(p.include)==='[{"everyone":{}}]'&&!(p.require||[]).length&&!(p.exclude||[]).length;
+          assert.ok(policies.length===3||(policies.length===4&&policies.filter(applicantPolicy).length===1));
           const admin=policies.find(p=>p.name==='AXIS6-Admin'&&p.decision==='allow'),service=policies.find(p=>p.name==='AXIS6-GitHub'&&p.decision==='non_identity'),trial=policies.find(p=>p.name==='AXIS6-Trial'&&p.decision==='allow');
           assert.ok(admin?.include?.length===1&&admin.include[0]?.email?.email?.toLowerCase()===e.AXIS_ADMIN_EMAILS.toLowerCase());
           assert.ok(service?.include?.length===1&&service.include[0]?.service_token?.token_id);
           assert.ok(trial?.include?.length>0&&trial.include.every(r=>Object.keys(r).length===1&&/^[^\s@*,]+@[^\s@*,]+\.[^\s@*,]+$/.test(r.email?.email||'')));
           const previousPolicies=await get('/access/apps/'+prev.id+'/policies',e.CF_API_TOKEN);
-          assert.ok(policies.every(p=>previousPolicies.some(q=>q.id===p.id&&q.decision===p.decision&&JSON.stringify(q.include)===JSON.stringify(p.include))));
+          assert.equal(previousPolicies.length,3);
+          assert.ok(policies.filter(p=>!applicantPolicy(p)).every(p=>previousPolicies.some(q=>q.id===p.id&&q.decision===p.decision&&JSON.stringify(q.include)===JSON.stringify(p.include))));
           const oldRoot='/workers/scripts/boat-score-2-preview',newRoot='/workers/scripts/axis6';
           const active=async root=>{const v=(await get(root+'/deployments',e.CLOUDFLARE_API_TOKEN)).deployments[0].versions;assert.equal(v.length,1);assert.equal(v[0].percentage,100);return v[0].version_id;};
           const oldId=await active(oldRoot),newId=await active(newRoot);
@@ -191,9 +193,11 @@ jobs:
            // Precedence is app-specific; compare shared rule definitions across apps,
            // but preserve each app's own precedence in its before/after checks.
            const definition=p=>JSON.stringify([p.id,p.name,p.decision,p.include,p.require||[],p.exclude||[]]);
-           assert.equal(original.length,3);assert.equal(devOriginal.length,3);
-           assert.ok(original.every(p=>devOriginal.some(q=>definition(p)===definition(q))),'Shared rule definitions differ');
-           assert.ok(original.every(p=>Number.isInteger(p.precedence))&&new Set(original.map(p=>p.precedence)).size===3,'Invalid public precedence');
+           const existing=original.filter(p=>p.name==='AXIS6-Public-Applicants'&&p.decision==='allow'&&JSON.stringify(p.include)==='[{"everyone":{}}]'&&!(p.require||[]).length&&!(p.exclude||[]).length);
+           assert.equal(devOriginal.length,3);assert.ok(existing.length<=1);assert.equal(original.length,3+existing.length);
+           assert.ok(original.filter(p=>!existing.includes(p)).every(p=>devOriginal.some(q=>definition(p)===definition(q))),'Shared rule definitions differ');
+           assert.ok(original.every(p=>Number.isInteger(p.precedence))&&new Set(original.map(p=>p.precedence)).size===original.length,'Invalid public precedence');
+           if(existing.length===1){console.log('AXIS_PUBLIC_APPLICANT_POLICY already verified; no policy change');}else{
            let created;
            try{
             created=await accessApi(policyPath,'POST',{name:'AXIS6-Public-Applicants',decision:'allow',include:[{everyone:{}}],precedence:Math.max(...original.map(p=>Number(p.precedence)||0))+1});
@@ -209,6 +213,7 @@ jobs:
            }catch(err){
             if(created?.id&&!original.some(p=>p.id===created.id)){await accessApi(policyPath+'/'+encodeURIComponent(created.id),'DELETE');assert.deepEqual(snapshot(await accessApi(policyPath)),snapshot(original));console.log('AXIS_PUBLIC_APPLICANT_POLICY rollback verified');}
             throw err;
+           }
            }
           }catch(err){
            if(attempted){const current=await active('axis6');if(current!==plan.newId){await api('axis6','/deployments',{strategy:'percentage',versions:[{version_id:plan.newId,percentage:100}]});assert.equal(await active('axis6'),plan.newId);console.log('AXIS_PUBLIC_ROLLBACK verified');}}
