@@ -551,6 +551,30 @@ async function runScheduledMorning(env,scheduledTime) {
 }
 // Separate, bounded official result archive. Never overwrite a verified result with a failed fetch.
 // Daily research audit: use only archived pre-deadline scores and verified official results.
+function summarizeRacerHistory(date,morning,archive,before){
+ const out={date,version:1,matched:0,missingIdentity:0,excluded:0,records:[]},seen=new Set();
+ const six=rows=>Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x?.boat)).size===6&&rows.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6);
+ if(morning?.date!==date||archive?.date!==date)return out;
+ for(const row of morning.records||[]){
+  if(!validSavedMorningRecord(row,date))continue;
+  const id=row.venue+':'+row.race,result=archive.records?.[id],order=result?.finishOrder;
+  if(seen.has(id))continue;
+  if(archive.exclusions?.[id]||result?.refundStatus!=='none'||result?.verified!==true||result.date!==date||result.venue!==row.venue||result.race!==row.race||!Array.isArray(order)||order.length!==6||new Set(order).size!==6||!order.every(b=>Number.isInteger(b)&&b>=1&&b<=6)){out.excluded++;continue;}
+  const racers=row.raceCard?.racers,stats=row.raceCard?.statsByBoat;
+  if(!six(racers)||!six(stats)||new Set(racers.map(x=>String(x.racerId))).size!==6||!racers.every(x=>/^\\d{4}$/.test(String(x.racerId))&&stats.some(s=>s.boat===x.boat&&String(s.racerId)===String(x.racerId)))){out.missingIdentity++;continue;}
+  const b=before?.date===date?before.records?.[id]:null,t=Date.parse(b?.capturedAt||''),deadline=Date.parse(row.deadlineAt);
+  const validBefore=b?.date===date&&b.venue===row.venue&&b.race===row.race&&Number.isFinite(t)&&t<deadline&&deadline-t<=900000;
+  const start=validBefore&&b.start?.verified===true&&six(b.start.rows)&&new Set(b.start.rows.map(x=>x.course)).size===6&&b.start.rows.every(x=>Number.isInteger(x.course)&&x.course>=1&&x.course<=6)?b.start.rows:[];
+  const exhibition=validBefore&&b.exhibition?.verified===true&&six(b.exhibition.rows)?b.exhibition.rows:[];
+  seen.add(id);out.matched++;
+  for(const x of racers){
+   const s=stats.find(z=>z.boat===x.boat),st=start.find(z=>z.boat===x.boat),ex=exhibition.find(z=>z.boat===x.boat);
+   out.records.push({key:date+':'+id+':'+String(x.racerId),date,venue:row.venue,race:row.race,racerId:String(x.racerId),boat:x.boat,score:row.rankedScores.find(z=>z.boat===x.boat).score,model:row.method||null,capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,averageST:typeof s.averageST==='number'&&Number.isFinite(s.averageST)&&s.averageST>=0&&s.averageST<=.5?s.averageST:null,exhibitionCourse:st?.course??null,actualCourse:null,exhibitionTime:Number.isFinite(ex?.exhibitionTime)&&ex.exhibitionTime>=5&&ex.exhibitionTime<=9?ex.exhibitionTime:null,finish:order.indexOf(x.boat)+1});
+  }
+ }
+ out.records.sort((a,b)=>a.venue-b.venue||a.race-b.race||a.boat-b.boat);
+ return out;
+}
 function summarizeArchivedRanks(date,morning,archive){
  const summary={date,version:1,matched:0,missingResult:0,excluded:0,firstRankWins:0,rankByFinish:Array.from({length:6},()=>Array(6).fill(0)),excludedReasons:{},records:[]};
  const seen=new Set();
@@ -778,7 +802,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  const nextMetadata=JSON.stringify([state.venues,state.targetCount,state.verifiedCount,state.status]);
  if(rows.length||previousMetadata!==nextMetadata)await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});
  // Write derived audits only if their serialized contents changed; a failed read must not be treated as empty.
- const auditPayloads=[['rank-audit:v1:'+date,JSON.stringify(summarizeArchivedRanks(date,morning,state))],['before-audit:v1:'+date,JSON.stringify(summarizeBeforeArchive(date,before,state))]];
+ const auditPayloads=[['rank-audit:v1:'+date,JSON.stringify({...summarizeArchivedRanks(date,morning,state),racerHistory:summarizeRacerHistory(date,morning,state,before)})],['before-audit:v1:'+date,JSON.stringify(summarizeBeforeArchive(date,before,state))]];
  for(const [auditKey,payload] of auditPayloads){
   const previous=await env.MORNING_KV.get(auditKey);
   if(previous!==payload)await env.MORNING_KV.put(auditKey,payload,{expirationTtl:31536000});
@@ -1828,6 +1852,10 @@ if(u.pathname==='/api/research/morning-records'){
  if(!raw)return reply(request,{date,status:'not_available',records:[]},404);
  const state=JSON.parse(raw);
  const records=(Array.isArray(state.records)?state.records:[]).filter(x=>x?.date===date&&x.ready===true&&x.officialVerified===true&&x.statsVerified===true&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12).map(x=>({date,venue:x.venue,race:x.race,capturedAt:x.capturedAt||null,deadlineAt:x.deadlineAt||null,predictedOrder:x.predictedOrder||null,rankedScores:x.rankedScores||null,method:x.method||null,collectionPhase:x.collectionPhase||null,courseStats:x.courseStats||null,averageST:archivedAverageST(x,date),...(u.searchParams.get('ability')==='1'?{ability:archivedAbilityStats(x,date)}:{})}));
+ if(u.searchParams.get('racerHistory')==='1'){
+  const [result,before]=await Promise.all(['result-archive:v1:','before-archive:v1:'].map(async k=>JSON.parse(await env.MORNING_KV.get(k+date)||'null')));
+  return reply(request,{status:result?'recorded':'result_archive_missing',...summarizeRacerHistory(date,state,result,before),note:'Verified identities and refund-free official results only. Exhibition course is not actual race course; missing fields are null.'});
+ }
  if(u.searchParams.get('scoreBands')==='1'){
   const archive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null');
   const labels=['under30','30to39','40to59','60plus'];
