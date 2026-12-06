@@ -70,7 +70,7 @@ async function auditGOneMidpoint(rankBandsOnly=false){
  if(fullSource===original)throw Error('Full ranking anchor missing');
  const rankFull=runInNewContext(validSource+fullSource+'\nrankFrozenResearchG');
  async function auditRankBands(){
-  const targets=new Set([11,19,20,21,22,23,24]),dates=['20261202','20261203','20261204','20261205'],version='fixed_20261204_boat1_15_adj5_v2';
+  const targets=new Set(Array.from({length:24},(_,i)=>i+1)),dates=['20261202','20261203','20261204','20261205'],version='fixed_20261204_boat1_15_adj5_v2';
   const bucket=()=>({n:0,top10:0,next10:0,third10:0,mixed10:0,middle10:0,top10Miss:0,next10OnMiss:0,payoutN:0,top10Paid:0,next10Paid:0,third10Paid:0,mixed10Paid:0,middle10Paid:0});
   const total=bucket(),venues={},days={},coverage=[],wak=[];
   for(const date of dates){
