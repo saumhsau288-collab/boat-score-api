@@ -66,7 +66,7 @@ async function auditGOneMidpoint(rankBandsOnly=false){
  const validSource=extract('function yellowScoresValid(','function yellowStartValid(');
  const original=extract('function rankFrozenResearchG(','// G+ v1:');
  const rank=runInNewContext(validSource+original+'\nrankFrozenResearchG');
- const fullSource=original.replace(' return {version,main:',' return {all:comb.map(x=>x.boats),version,main:');
+ const fullSource=original.replace(' return {version,',' return {all:comb.map(x=>x.boats),version,');
  if(fullSource===original)throw Error('Full ranking anchor missing');
  const rankFull=runInNewContext(validSource+fullSource+'\nrankFrozenResearchG');
  async function auditRankBands(){
