@@ -188,7 +188,12 @@ jobs:
            const original=await accessApi(policyPath),devOriginal=await accessApi(devPath);
            const shape=p=>JSON.stringify([p.id,p.name,p.decision,p.include,p.require||[],p.exclude||[],p.precedence]);
            const snapshot=ps=>ps.map(shape).sort();
-           assert.equal(original.length,3);assert.deepEqual(snapshot(original),snapshot(devOriginal));
+           // Precedence is app-specific; compare shared rule definitions across apps,
+           // but preserve each app's own precedence in its before/after checks.
+           const definition=p=>JSON.stringify([p.id,p.name,p.decision,p.include,p.require||[],p.exclude||[]]);
+           assert.equal(original.length,3);assert.equal(devOriginal.length,3);
+           assert.ok(original.every(p=>devOriginal.some(q=>definition(p)===definition(q))),'Shared rule definitions differ');
+           assert.ok(original.every(p=>Number.isInteger(p.precedence))&&new Set(original.map(p=>p.precedence)).size===3,'Invalid public precedence');
            let created;
            try{
             created=await accessApi(policyPath,'POST',{name:'AXIS6-Public-Applicants',decision:'allow',include:[{everyone:{}}],precedence:Math.max(...original.map(p=>Number(p.precedence)||0))+1});
