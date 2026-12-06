@@ -560,8 +560,12 @@ function summarizeRacerHistory(date,morning,archive,before){
   const id=row.venue+':'+row.race,result=archive.records?.[id],order=result?.finishOrder;
   if(seen.has(id))continue;
   if(archive.exclusions?.[id]||result?.refundStatus!=='none'||result?.verified!==true||result.date!==date||result.venue!==row.venue||result.race!==row.race||!Array.isArray(order)||order.length!==6||new Set(order).size!==6||!order.every(b=>Number.isInteger(b)&&b>=1&&b<=6)){out.excluded++;continue;}
-  const racers=row.raceCard?.racers,stats=row.raceCard?.statsByBoat;
-  if(!six(racers)||!six(stats)||new Set(racers.map(x=>String(x.racerId))).size!==6||!racers.every(x=>/^\\d{4}$/.test(String(x.racerId))&&stats.some(s=>s.boat===x.boat&&String(s.racerId)===String(x.racerId)))){out.missingIdentity++;continue;}
+  const validIds=a=>six(a)&&new Set(a.map(x=>String(x.racerId))).size===6&&a.every(x=>/^\d{4}$/.test(String(x.racerId)));
+  const saved=row.raceCard?.racers,official=result.racerIdentities,rawStats=row.raceCard?.statsByBoat;
+  if(validIds(saved)&&validIds(official)&&!saved.every(x=>official.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)))){out.missingIdentity++;continue;}
+  const racers=validIds(official)?official:validIds(saved)?saved:null;
+  if(!racers){out.missingIdentity++;continue;}
+  const stats=Array.isArray(rawStats)?rawStats.filter(s=>racers.some(x=>x.boat===s.boat&&String(x.racerId)===String(s.racerId))):[];
   const b=before?.date===date?before.records?.[id]:null,t=Date.parse(b?.capturedAt||''),deadline=Date.parse(row.deadlineAt);
   const validBefore=b?.date===date&&b.venue===row.venue&&b.race===row.race&&Number.isFinite(t)&&t<deadline&&deadline-t<=900000;
   const start=validBefore&&b.start?.verified===true&&six(b.start.rows)&&new Set(b.start.rows.map(x=>x.course)).size===6&&b.start.rows.every(x=>Number.isInteger(x.course)&&x.course>=1&&x.course<=6)?b.start.rows:[];
@@ -569,7 +573,7 @@ function summarizeRacerHistory(date,morning,archive,before){
   seen.add(id);out.matched++;
   for(const x of racers){
    const s=stats.find(z=>z.boat===x.boat),st=start.find(z=>z.boat===x.boat),ex=exhibition.find(z=>z.boat===x.boat);
-   out.records.push({key:date+':'+id+':'+String(x.racerId),date,venue:row.venue,race:row.race,racerId:String(x.racerId),boat:x.boat,score:row.rankedScores.find(z=>z.boat===x.boat).score,model:row.method||null,capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,averageST:typeof s.averageST==='number'&&Number.isFinite(s.averageST)&&s.averageST>=0&&s.averageST<=.5?s.averageST:null,exhibitionCourse:st?.course??null,actualCourse:result.raceTraits?.verified===true?result.raceTraits.rows?.find(z=>z.boat===x.boat)?.course??null:null,actualST:result.raceTraits?.verified===true?result.raceTraits.rows?.find(z=>z.boat===x.boat)?.st??null:null,kimarite:order[0]===x.boat?result.raceTraits?.kimarite??null:null,exhibitionTime:Number.isFinite(ex?.exhibitionTime)&&ex.exhibitionTime>=5&&ex.exhibitionTime<=9?ex.exhibitionTime:null,finish:order.indexOf(x.boat)+1});
+   out.records.push({key:date+':'+id+':'+String(x.racerId),date,venue:row.venue,race:row.race,racerId:String(x.racerId),boat:x.boat,score:row.rankedScores.find(z=>z.boat===x.boat).score,model:row.method||null,capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,averageST:typeof s?.averageST==='number'&&Number.isFinite(s.averageST)&&s.averageST>=0&&s.averageST<=.5?s.averageST:null,exhibitionCourse:st?.course??null,actualCourse:result.raceTraits?.verified===true?result.raceTraits.rows?.find(z=>z.boat===x.boat)?.course??null:null,actualST:result.raceTraits?.verified===true?result.raceTraits.rows?.find(z=>z.boat===x.boat)?.st??null:null,kimarite:order[0]===x.boat?result.raceTraits?.kimarite??null:null,exhibitionTime:Number.isFinite(ex?.exhibitionTime)&&ex.exhibitionTime>=5&&ex.exhibitionTime<=9?ex.exhibitionTime:null,finish:order.indexOf(x.boat)+1});
   }
  }
  out.records.sort((a,b)=>a.venue-b.venue||a.race-b.race||a.boat-b.boat);
@@ -749,9 +753,11 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  state.settlementAttempts??={};
  state.settlementAttemptsV2??={};
  state.settlementAttemptsV3??={};
+ state.racerEvidenceAttemptsV1??={};
+ const racerEvidenceMissing=r=>r?.verified===true&&(!Array.isArray(r.racerIdentities)||r.racerIdentities.length!==6||r.raceTraits?.verified!==true||!r.raceTraits?.kimarite);
  const enrichment=targets.filter(({venue,race})=>{
   const id=venue+':'+race;
-  return settlementMissing(state.exclusions[id]||state.records[id])&&(state.settlementAttemptsV3[id]||0)<3;
+  return (settlementMissing(state.exclusions[id]||state.records[id])&&(state.settlementAttemptsV3[id]||0)<3)||(racerEvidenceMissing(state.records[id])&&(state.racerEvidenceAttemptsV1[id]||0)<3);
  }).sort((a,b)=>(state.settlementAttemptsV3[a.venue+':'+a.race]||0)-(state.settlementAttemptsV3[b.venue+':'+b.race]||0)).slice(0,today?Math.min(4,Math.max(1,12-pendingCandidates.length)):4);
  // Reserve one settlement slot even during a busy current-day backlog; keep the total request budget at 12.
  // Historical scans reserve up to four settlement slots; unused slots return to result collection.
@@ -766,12 +772,13 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    const settlementShape=axisSettlementShape(html);
    if(result.reason==='official_nonfinish_excluded'&&result.excludedBoats?.length||settlement.refundStatus==='yes')return {id,reason:'official_excluded',exclusion:{date,venue,race,boats:result.excludedBoats||[],finishOrder:result.verified?result.finishOrder:null,...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
    if(result.verified!==true)return {id,reason:result.reason||'unverified'};
-   return {id,record:{date,venue,race,finishOrder:result.finishOrder,verified:true,raceTraits:parseOfficialRaceTraits(html,result.finishOrder[0]),...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
+   return {id,record:{date,venue,race,finishOrder:result.finishOrder,verified:true,racerIdentities:parseOfficialResultIdentities(html,result.finishOrder),raceTraits:parseOfficialRaceTraits(html,result.finishOrder[0]),...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
   }catch{return {id,reason:'fetch_failed'};}
  });
  if(!state.failures)state.failures={};
  for(const row of rows){
   if(enrichedIds.has(row.id)){
+   if(racerEvidenceMissing(state.records[row.id]))state.racerEvidenceAttemptsV1[row.id]=(state.racerEvidenceAttemptsV1[row.id]||0)+1;
    state.settlementAttempts[row.id]=(state.settlementAttempts[row.id]||0)+1;
    state.settlementAttemptsV2[row.id]=(state.settlementAttemptsV2[row.id]||0)+1;
    state.settlementAttemptsV3[row.id]=(state.settlementAttemptsV3[row.id]||0)+1;
@@ -780,6 +787,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    if(old.finishOrder&&fresh.finishOrder&&old.finishOrder.join(',')!==fresh.finishOrder.join(','))continue;
    if(!oldExclusion&&!fresh.finishOrder&&!row.exclusion)continue;
    if(fresh.settlementShape)old.settlementShape=fresh.settlementShape;
+   if(Array.isArray(fresh.racerIdentities)&&fresh.racerIdentities.length===6&&!old.racerIdentities)old.racerIdentities=fresh.racerIdentities;
    if(fresh.raceTraits?.verified===true&&old.raceTraits?.verified!==true)old.raceTraits=fresh.raceTraits;
    else if(fresh.raceTraits?.kimarite&&!old.raceTraits?.kimarite)old.raceTraits={...(old.raceTraits||{verified:false,rows:[]}),kimarite:fresh.raceTraits.kimarite};
    const payout=fresh.payouts?.length===1?fresh.payouts:null;
@@ -6880,6 +6888,19 @@ function rankTrifectaCandidates(rankedScores, bonus=18) {
 }
 
 
+function parseOfficialResultIdentities(html,order){
+ const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').normalize('NFKC').replace(/\s+/g,' ').trim();
+ const candidates=[];
+ for(const [table] of html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)){
+  const rows=[...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(m=>[...m[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x=>clean(x[1])));
+  const h=rows.findIndex(x=>x.some(v=>v==='着'||v==='着順')&&x.some(v=>v==='枠'||v==='艇番')&&x.some(v=>['ボートレーサー','選手','選手名','登録番号','登番'].includes(v)));
+  if(h<0)continue;
+  const headers=rows[h],rank=headers.findIndex(v=>v==='着'||v==='着順'),boat=headers.findIndex(v=>v==='枠'||v==='艇番'),id=headers.findIndex(v=>['ボートレーサー','選手','選手名','登録番号','登番'].includes(v));
+  const entries=rows.slice(h+1).filter(x=>/^[1-6]$/.test(x[boat])).map(x=>({boat:Number(x[boat]),rank:Number(x[rank]),racerId:(x[id]||'').match(/^(\d{4})(?:\s|$)/)?.[1]??null}));
+  if(entries.length===6&&new Set(entries.map(x=>x.boat)).size===6&&new Set(entries.map(x=>x.racerId)).size===6&&entries.every(x=>x.racerId&&Number.isInteger(x.rank)&&order[x.rank-1]===x.boat))candidates.push(entries.map(({boat,racerId})=>({boat,racerId})).sort((a,b)=>a.boat-b.boat));
+ }
+ return candidates.length===1?candidates[0]:null;
+}
 function parseOfficialRaceTraits(html,winner){
  const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').normalize('NFKC').replace(/\s+/g,' ').trim();
  const methods=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'];
