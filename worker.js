@@ -3361,6 +3361,7 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
   if(targets[0]&&!data.morningNew)targets[0].textContent='朝イチ新方式の締切前保存なし';
   if(yellow[0]&&!data.yellowSnapshots?.[0]&&!data.yellowDrafts?.[0])yellow[0].textContent='朝イチ＋直前情報の保存なし';
  }
+ const rankRangePicks=i=>(Number.isFinite(Date.parse(data.deadlineAt))&&Date.now()<Date.parse(data.deadlineAt)?data.yellowDrafts?.[i]||data.yellowSnapshots?.[i]:data.yellowSnapshots?.[i])?.picks;
  const appendRankRange=(el,p)=>{
   if(!el)return;
   const ranks=p?.rank11to20;
@@ -3377,10 +3378,10 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  };
  if(data.morningNew?.sharedBaseVersion==='morning_frozen_v1'){
   appendRankRange(targets[0],data.morningNew);
-  appendRankRange(yellow[0],(data.yellowDrafts?.[1]||data.yellowSnapshots?.[1])?.picks);
+  appendRankRange(yellow[0],rankRangePicks(1));
  }else{
   appendRankRange(targets[0],data.morningNew);
-  appendRankRange(yellow[0],(data.yellowDrafts?.[0]||data.yellowSnapshots?.[0])?.picks);
+  appendRankRange(yellow[0],rankRangePicks(0));
  }
  if(gEl)showG(gEl,data.whiteG,false);
  appendRankRange(gEl,data.whiteG);
