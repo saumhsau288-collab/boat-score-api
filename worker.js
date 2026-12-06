@@ -1874,6 +1874,23 @@ const workerHandler = {
       }
       if(access.role==='applicant'){
         if(!env.AXIS_ACCESS_DIRECTORY||env.AXIS_PUBLIC_HOST_ONLY!=='1')return reply(request,{error:'Access denied'},403);
+        if(env.AXIS_SELF_TRIAL_ENABLED==='1'){
+          if(request.method==='GET'&&['/','/index.html'].includes(u.pathname))return axisTermsPage();
+          if(request.method==='POST'&&u.pathname==='/api/access/consent'){
+            const origin=request.headers.get('Origin'),site=request.headers.get('Sec-Fetch-Site');
+            if(!(origin===u.origin||((origin===null||origin==='null')&&site==='same-origin'))||site==='cross-site'||site==='same-site')return reply(request,{error:'Same origin required'},403);
+            if(!(request.headers.get('Content-Type')||'').startsWith('application/x-www-form-urlencoded'))return reply(request,{error:'Form required'},415);
+            const raw=await request.text();if(raw.length>2048)return reply(request,{error:'Payload too large'},413);
+            const p=new URLSearchParams(raw);
+            if(p.get('age')!=='yes'||p.get('terms')!=='yes'||p.get('privacy')!=='yes'||p.get('version')!==AXIS_TERMS_VERSION)return reply(request,{error:'Consent required'},400);
+            try{
+              const response=await axisDirectoryStub(env).fetch('https://axis-directory.internal/self-trial-consent',{method:'POST',body:JSON.stringify({email:access.email,version:AXIS_TERMS_VERSION})});
+              if(!response.ok)return reply(request,{error:'Trial unavailable'},response.status===404?503:response.status);
+              return new Response(null,{status:303,headers:{Location:'/', 'Cache-Control':'no-store'}});
+            }catch{return reply(request,{error:'Trial unavailable'},503);}
+          }
+          return reply(request,{error:'Consent required'},403);
+        }
         if(request.method==='GET'&&['/','/index.html'].includes(u.pathname))return new Response('<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6 利用申請</title><body style="background:#0b1424;color:#e5f0ff;font:16px system-ui;max-width:640px;margin:auto;padding:20px"><h1>AXIS 6</h1><h2>24時間無料体験</h2><p>'+(access.requested?'利用申請を受け付けました。管理者の承認後、このページを再度開いてください。':'メール認証が完了しました。20歳以上の方は無料体験を申請できます。承認・規約同意後に利用時間が始まります。')+'</p>'+(access.requested?'<a style="color:#72c8ff" href="/">承認状況を確認</a>':'<form method="post" action="/api/access/apply"><p>認証済みメールアドレスを申請管理・連絡に使用します。</p><label><input type="checkbox" name="agree" value="yes" required>20歳以上であり、申請情報の利用に同意します</label><p><button style="padding:12px">無料体験を申請</button></p></form>')+'</body></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
         if(request.method==='POST'&&u.pathname==='/api/access/apply'&&request.headers.get('Origin')===u.origin&&(request.headers.get('Content-Type')||'').startsWith('application/x-www-form-urlencoded')){const body=await request.text();if(body.length>256||new URLSearchParams(body).get('agree')!=='yes')return reply(request,{error:'Consent required'},400);const response=await axisDirectoryStub(env).fetch('https://axis-directory.internal/apply',{method:'POST',body:JSON.stringify({email:access.email})});if(!response.ok)return reply(request,{error:'Application unavailable'},response.status);return new Response(null,{status:303,headers:{Location:'/', 'Cache-Control':'no-store'}});}
         return reply(request,{error:'Approval required'},403);
@@ -6288,6 +6305,20 @@ export class AxisAccessDirectory {
     if(data.entries.length>=1000||data.entries.filter(x=>x.status==='requested').length>=100)return 409;
     data.entries.push({email,status:'requested',requestedAt:new Date().toISOString(),requireTerms:true});data.revision++;
     await txn.put('directory:v1',data);return 200;
+   });return Response.json({ok:result===200},{status:result,headers:{'Cache-Control':'no-store'}});
+  }
+  if(path==='/self-trial-consent'&&request.method==='POST'){
+   let p;try{p=await request.json();}catch{return Response.json({error:'Invalid request'},{status:400});}
+   const email=p?.email;
+   if(p?.version!==AXIS_TERMS_VERSION||typeof email!=='string'||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email!==email.trim().toLowerCase()||axisAccessList(this.env.AXIS_ADMIN_EMAILS).has(email)||axisAccessList(this.env.AXIS_BLOCKED_EMAILS).has(email))return Response.json({error:'Invalid account or consent'},{status:403});
+   const result=await storage.transaction(async txn=>{
+    const data=await txn.get('directory:v1')||{revision:0,entries:[],audit:[]},previous=data.entries.find(x=>x.email===email);
+    // Only new or pending applicants may self-enroll. Never renew an existing trial or reactivate a blocked account.
+    if(previous&&previous.status!=='requested')return previous.status==='trial'&&previous.termsVersion===AXIS_TERMS_VERSION&&previous.expiresAt===null?200:409;
+    if(!previous&&data.entries.length>=1000)return 409;
+    const now=new Date().toISOString(),entry={email,status:'trial',expiresAt:null,startedAt:null,requireTerms:true,termsVersion:AXIS_TERMS_VERSION,termsAcceptedAt:now,ageConfirmed:true,privacyAcceptedAt:now,selfTrial:true};
+    if(previous){entry.requestedAt=previous.requestedAt;data.entries[data.entries.indexOf(previous)]=entry;}else data.entries.push(entry);
+    data.revision++;await txn.put('directory:v1',data);return 200;
    });return Response.json({ok:result===200},{status:result,headers:{'Cache-Control':'no-store'}});
   }
   if(path==='/consent'&&request.method==='POST'){
