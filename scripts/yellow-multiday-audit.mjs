@@ -167,6 +167,27 @@ async function auditGOneMidpoint(rankBandsOnly=false){
     coverage.push({date,matched:d.matched,missingIdentity:d.missingIdentity,excluded:d.excluded,boats:d.records.length,actualCourse:d.records.filter(x=>Number.isInteger(x.actualCourse)&&x.actualCourse>=1&&x.actualCourse<=6).length,exhibitionCourse:d.records.filter(x=>Number.isInteger(x.exhibitionCourse)).length,actualST:d.records.filter(x=>typeof x.actualST==='number'&&Number.isFinite(x.actualST)).length,kimarite:d.records.filter(x=>x.finish===1&&typeof x.kimarite==='string').length});
    }catch(e){coverage.push({date,status:'unavailable',reason:e.message});}
   }
+  // Read-only sample of official result HTML, independent of scheduled archive writes.
+  const parseTraits=runInNewContext(extract('function parseOfficialRaceTraits(','function parseOfficialFinishOrder(')+'\nparseOfficialRaceTraits');
+  const parseFinish=runInNewContext(extract('function parseOfficialFinishOrder(','// Normalize harmless typography')+'\nparseOfficialFinishOrder');
+  const samples=[...new Map(history.filter(x=>x.finish===1).map(x=>[x.venue,x])).values()].slice(0,6);
+  const diagnostic=await Promise.all(samples.map(async x=>{
+   const url='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+x.race+'&jcd='+String(x.venue).padStart(2,'0')+'&hd='+x.date;
+   try{
+    const res=await fetch(url,{redirect:'error',headers:{Accept:'text/html'},signal:AbortSignal.timeout(10000)});
+    if(!res.ok)return {date:x.date,venue:x.venue,race:x.race,http:res.status};
+    const html=await res.text();if(html.length>1000000)throw Error('response too large');
+    const f=parseFinish(html),expected=history.filter(z=>z.date===x.date&&z.venue===x.venue&&z.race===x.race).sort((a,b)=>a.finish-b.finish).map(z=>z.boat);
+    if(!f.verified||JSON.stringify(f.finishOrder)!==JSON.stringify(expected))return {date:x.date,venue:x.venue,race:x.race,reason:'finish mismatch'};
+    const t=parseTraits(html,x.boat);
+    const shape=[...html.matchAll(/<[^>]+class=["']([^"']+)["'][^>]*>/gi)].map(m=>m[1]).filter(v=>/start|kimari|result/i.test(v));
+    return {date:x.date,venue:x.venue,race:x.race,verified:t.verified,rows:t.rows,kimarite:t.kimarite,classes:[...new Set(shape)].slice(0,40)};
+   }catch(e){return {date:x.date,venue:x.venue,race:x.race,reason:String(e.message).slice(0,160)};}
+  }));
+  console.log('AXIS_OFFICIAL_TRAITS_DIAGNOSTIC '+JSON.stringify(diagnostic));
+  const byVenue={};
+  for(const x of history){const q=byVenue[x.venue]??={boats:0,exhibitionKnown:0,inward:0,unchanged:0,outward:0};q.boats++;if(Number.isInteger(x.exhibitionCourse)&&x.exhibitionCourse>=1&&x.exhibitionCourse<=6){q.exhibitionKnown++;q.inward+=+(x.exhibitionCourse<x.boat);q.unchanged+=+(x.exhibitionCourse===x.boat);q.outward+=+(x.exhibitionCourse>x.boat);}}
+  console.log('AXIS_EXHIBITION_COURSE_VENUES '+JSON.stringify(byVenue));
   const profiles=new Map();
   for(const x of history){const a=profiles.get(x.racerId)||[];a.push(x);profiles.set(x.racerId,a);}
   const summarize=a=>{const known=a.filter(x=>Number.isInteger(x.actualCourse)&&x.actualCourse>=1&&x.actualCourse<=6),st=a.filter(x=>typeof x.actualST==='number'&&Number.isFinite(x.actualST));return {n:a.length,finish:Array.from({length:6},(_,i)=>a.filter(x=>x.finish===i+1).length),courseN:known.length,inward:known.filter(x=>x.actualCourse<x.boat).length,unchanged:known.filter(x=>x.actualCourse===x.boat).length,outward:known.filter(x=>x.actualCourse>x.boat).length,outerEligible:known.filter(x=>x.boat>=4).length,outerInward:known.filter(x=>x.boat>=4&&x.actualCourse<x.boat).length,meanST:st.length?st.reduce((s,x)=>s+x.actualST,0)/st.length:null};};
