@@ -1840,18 +1840,25 @@ if(u.pathname==='/api/research/morning-records'){
    const sources=[['legacy',row.rankedScores],['morningNew',validMorningNewPrediction(row)?row.morningNew.rankedScores:null]];
    for(const [method,scores] of sources){
     if(!yellowScoresValid(scores))continue;
-    const m=models[method]??={races:0,overall:empty(),venues:{},boatNumbers:{}};
+    const m=models[method]??={races:0,overall:empty(),venues:{},boatNumbers:{},scoreRank:{},leaderGap:{},sixBoatBands:{}};
     m.races++;
     const v=m.venues[row.venue]??=empty();
+    const ordered=scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);
+    const gap=ordered[0].score-ordered[1].score,gapKey=gap<5?'under5':gap<10?'5to9':gap<15?'10to14':'15plus';
+    const g=m.leaderGap[gapKey]??={races:0,leaderWins:0};g.races++;g.leaderWins+=Number(ordered[0].boat===finish[0]);
+    const bandKey=x=>x.score<30?labels[0]:x.score<40?labels[1]:x.score<60?labels[2]:labels[3];
+    const signature=ordered.map(bandKey).join('/');
+    const pattern=m.sixBoatBands[signature]??={races:0,leaderWins:0};pattern.races++;pattern.leaderWins+=Number(ordered[0].boat===finish[0]);
     for(const x of scores){
      const band=x.score<30?labels[0]:x.score<40?labels[1]:x.score<60?labels[2]:labels[3];
      const b=m.boatNumbers[x.boat]??=empty(),place=finish.indexOf(x.boat);
-     for(const q of [m.overall[band],v[band],b[band]]){q.boats++;if(place===0)q.first++;if(place===1)q.second++;if(place===2)q.third++;}
+     const rank=String(ordered.findIndex(y=>y.boat===x.boat)+1),rankBucket=m.scoreRank[rank]??=empty();
+     for(const q of [m.overall[band],v[band],b[band],rankBucket[band]]){q.boats++;if(place===0)q.first++;if(place===1)q.second++;if(place===2)q.third++;}
     }
    }
   }
   const rate=b=>{for(const q of Object.values(b)){q.firstRate=q.boats?100*q.first/q.boats:null;q.secondRate=q.boats?100*q.second/q.boats:null;q.thirdRate=q.boats?100*q.third/q.boats:null;}};
-  for(const m of Object.values(models)){rate(m.overall);Object.values(m.venues).forEach(rate);Object.values(m.boatNumbers).forEach(rate);}
+  for(const m of Object.values(models)){rate(m.overall);Object.values(m.venues).forEach(rate);Object.values(m.boatNumbers).forEach(rate);Object.values(m.scoreRank).forEach(rate);for(const group of [m.leaderGap,m.sixBoatBands])for(const q of Object.values(group))q.leaderWinRate=100*q.leaderWins/q.races;}
   return reply(request,{date,status:archive?'recorded':'result_archive_missing',matched,models,note:'Archived pre-deadline scores only. Models separated; boat numbers are not verified courses. Exclusions and known refunds omitted.'});
  }
  return reply(request,{date,status:'recorded',records,note:'Original archived fields only; missing values are not backfilled.'});
