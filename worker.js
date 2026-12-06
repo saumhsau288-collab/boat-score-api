@@ -3190,7 +3190,7 @@ function renderSavedMorningBlue(){
 async function renderSavedMorningBlueOnce(generation,key,signal){
  const gEl=document.getElementById('fixedResearchGOutput');if(gEl){gEl.style.color='#facc15';gEl.textContent='新研究方式の保存予想を確認中…';}
  const blueResearchEl=document.getElementById('blueResearchGPlus');if(blueResearchEl){blueResearchEl.style.color='#facc15';blueResearchEl.textContent='新研究G＋の保存予想を確認中…';}
- const familyEl=document.getElementById('familyPredictionOutput');if(familyEl){familyEl.style.color='#facc15';familyEl.textContent='保存済み予想を確認中…';}
+ const familyEl=document.getElementById('familyPredictionOutput');if(familyEl){familyEl.hidden=true;familyEl.style.display='none';familyEl.textContent='';}
  const targets=['predictCompact','localBasePrediction'].map(id=>document.getElementById(id));
  for(const el of targets)if(el)el.textContent='朝の保存予想を確認中…';
  const yellow=['combinedCompact','localCombinedPrediction'].map(id=>document.getElementById(id));
