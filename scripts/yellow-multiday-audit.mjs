@@ -160,7 +160,7 @@ async function auditGOneMidpoint(rankBandsOnly=false){
     if(!Array.isArray(d.records)||!Number.isInteger(d.matched)||d.records.length!==6*d.matched)throw Error('Invalid racer history count');
     const daily=new Set();
     for(const x of d.records){
-     if(x.date!==date||!/^\\d{4}$/.test(x.racerId)||!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12||!Number.isInteger(x.boat)||x.boat<1||x.boat>6||!Number.isInteger(x.finish)||x.finish<1||x.finish>6||x.key!==date+':'+x.venue+':'+x.race+':'+x.racerId||daily.has(x.key)||seen.has(x.key))throw Error('Invalid or duplicate racer observation');
+     if(x.date!==date||!/^\d{4}$/.test(x.racerId)||!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12||!Number.isInteger(x.boat)||x.boat<1||x.boat>6||!Number.isInteger(x.finish)||x.finish<1||x.finish>6||x.key!==date+':'+x.venue+':'+x.race+':'+x.racerId||daily.has(x.key)||seen.has(x.key))throw Error('Invalid or duplicate racer observation');
      daily.add(x.key);
     }
     for(const x of d.records){seen.add(x.key);history.push(x);}
