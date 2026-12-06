@@ -80,10 +80,10 @@ export function compareConditionalBonus(index){
  assert.ok(start>=0&&end>start);
  const original=source.slice(start,end).trim();
  assert.equal(original.split('x.boat===1?15:').length,2);
- const model=vm.runInNewContext('('+original.replace('recentBonus=null)', 'recentBonus=null,insideBonus=15)').replace('x.boat===1?15:','x.boat===1?insideBonus:')+')',{yellowScoresValid:valid},{timeout:1000});
+ const model=vm.runInNewContext('('+original.replace('recentBonus=null)', 'recentBonus=null,insideBonus=15)').replace('x.boat===1?15:','x.boat===1?insideBonus:')+'\n)',{yellowScoresValid:valid},{timeout:1000});
  const marker="return sum+Math.log((1-blend[j])*rank+blend[j]*(counts[j][boat]+2)/(965+12));";
  assert.equal(original.split(marker).length,2);
- const positional=vm.runInNewContext('('+original.replace('recentBonus=null)', 'recentBonus=null,positionFactors=null)').replace(marker,"return sum+Math.log((1-blend[j])*rank+blend[j]*(counts[j][boat]+2)/(965+12))+Math.log(positionFactors?.[j]?.[boat]??1);")+')',{yellowScoresValid:valid},{timeout:1000});
+ const positional=vm.runInNewContext('('+original.replace('recentBonus=null)', 'recentBonus=null,positionFactors=null)').replace(marker,"return sum+Math.log((1-blend[j])*rank+blend[j]*(counts[j][boat]+2)/(965+12))+Math.log(positionFactors?.[j]?.[boat]??1);")+'\n)',{yellowScoresValid:valid},{timeout:1000});
  const day=t=>new Date(t+32400000).toISOString().slice(0,10).replace(/-/g,'');
  for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
   if(s.exclusion){coverage.excluded++;continue;}
