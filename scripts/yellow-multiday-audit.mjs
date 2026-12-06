@@ -72,7 +72,7 @@ async function auditGOneMidpoint(rankBandsOnly=false){
  async function auditRankBands(){
   const targets=new Set([11,19,20,21,22,23,24]),dates=['20261202','20261203','20261204','20261205'],version='fixed_20261204_boat1_15_adj5_v2';
   const bucket=()=>({n:0,top10:0,next10:0,third10:0,mixed10:0,middle10:0,top10Miss:0,next10OnMiss:0,payoutN:0,top10Paid:0,next10Paid:0,third10Paid:0,mixed10Paid:0,middle10Paid:0});
-  const total=bucket(),venues={},days={},coverage=[];
+  const total=bucket(),venues={},days={},coverage=[],wak=[];
   for(const date of dates){
    let m,a;try{m=await get('morning-records',date);a=await get('result-archive',date);}catch(e){coverage.push({date,status:'unavailable',reason:e.message});continue;}
    const seen=new Set();let n=0;
@@ -84,6 +84,12 @@ async function auditGOneMidpoint(rankBandsOnly=false){
     const actual=key(y.finishOrder.slice(0,3)),i=p.all.map(key).indexOf(actual)+1;
     if(i<1)throw Error('Official combination absent');
     const hit={top10:i<=10,next10:i>=11&&i<=20,third10:i>=21&&i<=30,mixed10:i<=5||i>=11&&i<=15,middle10:i>=6&&i<=15};
+    if(x.venue===20){
+     const scores=Object.fromEntries(s.map(z=>[z.boat,z.score]));
+     const st=Object.fromEntries((Array.isArray(x.averageST)?x.averageST:[]).filter(z=>Number.isInteger(z?.boat)&&z.boat>=1&&z.boat<=6&&typeof z.st==='number'&&Number.isFinite(z.st)&&z.st>=0&&z.st<=.5).map(z=>[z.boat,z.st]));
+     const order=y.finishOrder,ranked=s.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(z=>z.boat);
+     wak.push({date,race:x.race,actual:order.slice(0,3),actualRank:i,band:i<=10?'top10':i<=20?'next10':'other',oneFinish:order.indexOf(1)+1,oneScore:scores[1],oneGap2:scores[1]-scores[2],oneGapBestOuter:scores[1]-Math.max(...[2,3,4,5,6].map(b=>scores[b])),adjacentGaps:[1,2,3,4,5].map(b=>scores[b+1]-scores[b]),scores:[1,2,3,4,5,6].map(b=>scores[b]),winnerScoreRank:ranked.indexOf(order[0])+1,finishScoreRanks:order.slice(0,3).map(b=>ranked.indexOf(b)+1),outerTop3:order.slice(0,3).filter(b=>b>=4).length,averageST:[1,2,3,4,5,6].map(b=>st[b]??null),oneST:st[1]??null,oneSTGap2:st[1]!=null&&st[2]!=null?st[1]-st[2]:null});
+    }
     const pay=y.payouts?.length===1?y.payouts[0]:null,validPay=pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0&&y.refundStatus==='none';
     const day=days[date]??={total:bucket(),venues:{}};
     for(const b of [total,venues[x.venue]??=bucket(),day.total,day.venues[x.venue]??=bucket()]){
@@ -101,6 +107,15 @@ async function auditGOneMidpoint(rankBandsOnly=false){
    for(const k of ['top10','next10','third10','mixed10','middle10']){b[k+'Rate']=b.n?100*b[k]/b.n:null;b[k+'ROI']=b.payoutN?100*b[k+'Paid']/(1000*b.payoutN):null;}
   }
   console.log('AXIS_G_RANK_BANDS '+JSON.stringify({version,coverage,total,venues,days,note:'Retrospective frozen G ranking only, fixed current version, no outcome inputs or live writes. Raw ranks 11-20, NOT the filtered upset list. ROI on verified payout subset only.'}));
+  const stats=values=>{const a=values.filter(v=>typeof v==='number'&&Number.isFinite(v)).sort((a,b)=>a-b);return {n:a.length,mean:a.length?a.reduce((s,v)=>s+v,0)/a.length:null,median:a.length?(a[Math.floor((a.length-1)/2)]+a[Math.floor(a.length/2)])/2:null};};
+  const groups={};
+  for(const name of ['top10','next10','other']){
+   const a=wak.filter(x=>x.band===name);
+   const count=fn=>a.filter(fn).length;
+   groups[name]={n:a.length,oneFinish:[1,2,3,4,5,6].map(p=>count(x=>x.oneFinish===p)),winnerBoat:[1,2,3,4,5,6].map(b=>count(x=>x.actual[0]===b)),top3Boat:[1,2,3,4,5,6].map(b=>count(x=>x.actual.includes(b))),winnerScoreRank:[1,2,3,4,5,6].map(r=>count(x=>x.winnerScoreRank===r)),oneScore:stats(a.map(x=>x.oneScore)),oneGap2:stats(a.map(x=>x.oneGap2)),oneGapBestOuter:stats(a.map(x=>x.oneGapBestOuter)),adjacentGaps:[0,1,2,3,4].map(j=>stats(a.map(x=>x.adjacentGaps[j]))),outerTop3:stats(a.map(x=>x.outerTop3)),oneST:stats(a.map(x=>x.oneST)),oneSTGap2:stats(a.map(x=>x.oneSTGap2)),averageST:[0,1,2,3,4,5].map(j=>stats(a.map(x=>x.averageST[j])))};
+  }
+  if(wak.length!==(venues[20]?.n??0)||groups.top10.n!==(venues[20]?.top10??0)||groups.next10.n!==(venues[20]?.next10??0))throw Error('Wakamatsu group reconciliation');
+  console.log('AXIS_WAKAMATSU_RANK_FEATURES '+JSON.stringify({version,coverage,groups,rows:wak,note:'Exploratory descriptive comparison of original predeadline morning scores and archived average ST; no fitted rules, no writes, actual result labels used only for grouping.'}));
   if(rankBandsOnly&&!total.n)process.exitCode=1;
  }
 
