@@ -753,11 +753,11 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  state.settlementAttempts??={};
  state.settlementAttemptsV2??={};
  state.settlementAttemptsV3??={};
- state.racerEvidenceAttemptsV1??={};
+ state.racerEvidenceAttemptsV2??={};
  const racerEvidenceMissing=r=>r?.verified===true&&(!Array.isArray(r.racerIdentities)||r.racerIdentities.length!==6||r.raceTraits?.verified!==true||!r.raceTraits?.kimarite);
  const enrichment=targets.filter(({venue,race})=>{
   const id=venue+':'+race;
-  return (settlementMissing(state.exclusions[id]||state.records[id])&&(state.settlementAttemptsV3[id]||0)<3)||(racerEvidenceMissing(state.records[id])&&(state.racerEvidenceAttemptsV1[id]||0)<3);
+  return (settlementMissing(state.exclusions[id]||state.records[id])&&(state.settlementAttemptsV3[id]||0)<3)||(racerEvidenceMissing(state.records[id])&&(state.racerEvidenceAttemptsV2[id]||0)<3);
  }).sort((a,b)=>(state.settlementAttemptsV3[a.venue+':'+a.race]||0)-(state.settlementAttemptsV3[b.venue+':'+b.race]||0)).slice(0,today?Math.min(4,Math.max(1,12-pendingCandidates.length)):4);
  // Reserve one settlement slot even during a busy current-day backlog; keep the total request budget at 12.
  // Historical scans reserve up to four settlement slots; unused slots return to result collection.
@@ -778,7 +778,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  if(!state.failures)state.failures={};
  for(const row of rows){
   if(enrichedIds.has(row.id)){
-   if(racerEvidenceMissing(state.records[row.id]))state.racerEvidenceAttemptsV1[row.id]=(state.racerEvidenceAttemptsV1[row.id]||0)+1;
+   if(racerEvidenceMissing(state.records[row.id]))state.racerEvidenceAttemptsV2[row.id]=(state.racerEvidenceAttemptsV2[row.id]||0)+1;
    state.settlementAttempts[row.id]=(state.settlementAttempts[row.id]||0)+1;
    state.settlementAttemptsV2[row.id]=(state.settlementAttemptsV2[row.id]||0)+1;
    state.settlementAttemptsV3[row.id]=(state.settlementAttemptsV3[row.id]||0)+1;
@@ -6920,8 +6920,28 @@ function parseOfficialRaceTraits(html,winner){
   if(!invalid&&entries.length===6&&new Set(entries.map(x=>x.boat)).size===6)candidates.push({entries,method});
  }
  const methodCandidates=[];
+ // Accept explicitly labelled result tables with a separate heading or header cell.
+ for(const table of tables){
+  const header=table.match(/<th\b[^>]*>([\s\S]*?)<\/th>/i);
+  if(!header||clean(header[1])!=='スタート情報')continue;
+  const cells=[...table.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>clean(m[1]));
+  const entries=[];let method=null;
+  for(const cell of cells){
+   const m=cell.match(/^([1-6])\s+(\.\d{2}|0\.\d{2})(?:\s+(逃げ|差し|まくり|まくり差し|抜き|恵まれ))?$/);
+   if(!m)continue;
+   if(m[3]&&Number(m[1])!==winner){entries.length=0;break;}
+   if(m[3])method=m[3];
+   entries.push({boat:Number(m[1]),course:entries.length+1,st:Number(m[2])});
+  }
+  if(entries.length===6&&new Set(entries.map(x=>x.boat)).size===6)candidates.push({entries,method});
+ }
  for(const table of tables){const rows=[...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(m=>clean(m[1]));for(let i=0;i<rows.length-1;i++)if(rows[i]==='決まり手'&&methods.includes(rows[i+1]))methodCandidates.push(rows[i+1]);}
- const entry=candidates.length===1?candidates[0]:null;
+ const distinct=[...new Map(candidates.map(x=>[JSON.stringify(x.entries),x])).values()];
+ const entry=distinct.length===1?distinct[0]:null;
+ for(const table of tables){
+  const cells=[...table.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>clean(m[1]));
+  for(let i=0;i<cells.length-1;i++)if(cells[i]==='決まり手'&&methods.includes(cells[i+1]))methodCandidates.push(cells[i+1]);
+ }
  const known=[...new Set([...methodCandidates,...(entry?.method?[entry.method]:[])])];
  return {verified:!!entry,rows:entry?.entries??[],kimarite:known.length===1?known[0]:null};
 }
