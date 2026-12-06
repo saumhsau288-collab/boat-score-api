@@ -1462,9 +1462,9 @@ async function loadMemberMorning(){
   const r=await fetch('/api/member/morning?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.timeout(60000)});
   const d=await r.json();if(!r.ok&&!d.status)throw Error('HTTP '+r.status);if(token!==memberMorningGeneration||stopped||!authorized||d.date!==date)return;
   if(d.status!=='ok'){note.textContent=d.status==='approval_pending'?'公開データ確認中':d.status==='not_saved'?'保存済み朝予想なし':'保存データ取得不可（'+(d.reason||'再試行してください')+'）';return;}
-  note.textContent='保存済み予想のみ・各分類最大20レース';if(!['main','upset','chaos'].some(k=>d.categories?.[k]?.length))note.textContent='照合可能な朝予想がありません（未保存・検証不足）';
+  note.textContent='保存済み予想：本命 '+(d.categories?.main?.length||0)+'/20R ／ 穴 '+(d.categories?.upset?.length||0)+'/20R ／ 荒れ '+(d.categories?.chaos?.length||0)+'/20R';if(!['main','upset','chaos'].some(k=>d.categories?.[k]?.length))note.textContent='照合可能な朝予想がありません（未保存・検証不足）';
   for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ']]){
-   const rows=Array.isArray(d.categories?.[key])?d.categories[key]:[],section=document.createElement('details'),head=document.createElement('summary');head.textContent=label+' '+rows.length+'/20R';section.append(head);section.open=key==='main';
+   const rows=Array.isArray(d.categories?.[key])?d.categories[key]:[],section=document.createElement('details'),head=document.createElement('summary');head.textContent=label+' '+rows.length+'/20R';section.append(head);section.open=true;if(!rows.length){const empty=document.createElement('p');empty.className='member-note';empty.textContent='締切前の保存・検証済み候補なし';section.append(empty);}
    for(const [i,p] of rows.entries()){
     const article=document.createElement('article'),button=document.createElement('button'),info=document.createElement('p');button.type='button';button.textContent=(i+1)+'位 '+names[p.venue-1]+' '+p.race+'R';
     button.onclick=()=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);race.value=String(p.race);venue.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();};
@@ -1481,7 +1481,7 @@ function renderMemberVenueRates(){
  const box=document.getElementById('memberVenueRates'),data=memberVenueData,nation=data?.nation,row=data?.venues?.[venue.value];
  for(const option of venue.options){const q=data?.venues?.[option.value],rate=q?.matched?100*q.mainHits/q.matched:null;option.textContent=names[Number(option.value)-1];}
  box.replaceChildren();
- if(!row?.matched){box.textContent=data?.status==='approval_pending'?'公開データ確認中':data?.status==='unavailable'?'集計データ取得不可':data?'照合済み実績なし':'集計確認中';return;}
+ if(!row?.matched){box.textContent=data?.status==='approval_pending'?'公開データ確認中':data?.status==='unavailable'?'集計データ取得不可':data?'選択場の照合済み実績なし（取得 '+(data.days||0)+'/3日・全国 '+(nation?.matched||0)+'R）':'集計確認中';return;}
  for(const [key,label] of [['main6Hits','本命6点'],['mainHits','本命10点'],['upsetHits','穴4点'],['eitherHits','合計14点']]){
   const el=document.createElement('div'),rate=100*row[key]/row.matched,delta=nation?.matched?rate-100*nation[key]/nation.matched:0;el.textContent=label+' '+rate.toFixed(1)+'%';el.style.color=delta>3?'#86efac':delta< -3?'#facc15':'#fff';box.append(el);
  }
