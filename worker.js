@@ -755,17 +755,18 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  state.settlementAttemptsV3??={};
  state.racerEvidenceAttemptsV2??={};
  const racerEvidenceMissing=r=>r?.verified===true&&(!Array.isArray(r.racerIdentities)||r.racerIdentities.length!==6||r.raceTraits?.verified!==true||!r.raceTraits?.kimarite);
+ const enrichmentPriority=id=>Math.min(settlementMissing(state.exclusions[id]||state.records[id])?(state.settlementAttemptsV3[id]||0):Infinity,racerEvidenceMissing(state.records[id])?(state.racerEvidenceAttemptsV2[id]||0):Infinity);
  const enrichment=targets.filter(({venue,race})=>{
   const id=venue+':'+race;
   return (settlementMissing(state.exclusions[id]||state.records[id])&&(state.settlementAttemptsV3[id]||0)<3)||(racerEvidenceMissing(state.records[id])&&(state.racerEvidenceAttemptsV2[id]||0)<3);
- }).sort((a,b)=>(state.settlementAttemptsV3[a.venue+':'+a.race]||0)-(state.settlementAttemptsV3[b.venue+':'+b.race]||0)).slice(0,today?Math.min(4,Math.max(1,12-pendingCandidates.length)):4);
+ }).sort((a,b)=>enrichmentPriority(a.venue+':'+a.race)-enrichmentPriority(b.venue+':'+b.race)).slice(0,today?Math.min(4,Math.max(1,12-pendingCandidates.length)):Math.max(4,12-pendingCandidates.length));
  // Reserve one settlement slot even during a busy current-day backlog; keep the total request budget at 12.
  // Historical scans reserve up to four settlement slots; unused slots return to result collection.
  const pending=pendingCandidates.slice(0,12-enrichment.length);
  const enrichedIds=new Set(enrichment.map(x=>x.venue+':'+x.race));
- const rows=await mapOfficialLimited([...pending,...enrichment],3,async ({venue,race})=>{
+ const rows=await mapOfficialLimited([...pending,...enrichment],2,async ({venue,race})=>{
   const id=venue+':'+race,source='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
-  try{const response=await fetch(source,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(12000)});
+  try{const response=await fetch(source,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(18000)});
    if(!response.ok)return {id,reason:'http_'+response.status};
    const html=await response.text();if(html.length>1000000)return {id,reason:'response_too_large'};
    const result=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html);
@@ -773,7 +774,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    if(result.reason==='official_nonfinish_excluded'&&result.excludedBoats?.length||settlement.refundStatus==='yes')return {id,reason:'official_excluded',exclusion:{date,venue,race,boats:result.excludedBoats||[],finishOrder:result.verified?result.finishOrder:null,...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
    if(result.verified!==true)return {id,reason:result.reason||'unverified'};
    return {id,record:{date,venue,race,finishOrder:result.finishOrder,verified:true,racerIdentities:parseOfficialResultIdentities(html,result.finishOrder),raceTraits:parseOfficialRaceTraits(html,result.finishOrder[0]),...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
-  }catch{return {id,reason:'fetch_failed'};}
+  }catch(error){return {id,reason:['TimeoutError','AbortError'].includes(error?.name)?'official_timeout':'fetch_failed'};}
  });
  if(!state.failures)state.failures={};
  for(const row of rows){
@@ -806,7 +807,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  }
  state.venues=venues;state.targetCount=targets.length;state.updatedAt=new Date().toISOString();
  state.verifiedCount=Object.keys(state.records).length;
- state.lastScan={...summarizeResultScan(targets,due,pending,rows,today),settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',settlementShapes:rows.filter(r=>r.record||r.exclusion).slice(0,4).map(r=>({id:r.id,...(r.record||r.exclusion).settlementShape})),enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>r.payouts?.length===1).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
+ state.lastScan={...summarizeResultScan(targets,due,pending,rows,today),settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',settlementShapes:rows.filter(r=>r.record||r.exclusion).slice(0,4).map(r=>({id:r.id,...(r.record||r.exclusion).settlementShape})),racerTraitsKnown:Object.values(state.records).filter(r=>r.raceTraits?.verified===true).length,kimariteKnown:Object.values(state.records).filter(r=>r.raceTraits?.kimarite).length,enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>r.payouts?.length===1).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
  console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
  state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>state.records[venue+':'+race]||state.exclusions[venue+':'+race]||(state.attempts[venue+':'+race]||0)>=6)?'incomplete':'partial';
  const nextMetadata=JSON.stringify([state.venues,state.targetCount,state.verifiedCount,state.status]);
@@ -1631,7 +1632,8 @@ const workerHandler = {
         else if(mode==='result'){
           // Rotate historical archive dates at night without increasing the existing per-run request budget.
           const minute=new Date(scheduledTime).getUTCMinutes();
-          const daysAgo=minute===20?2:minute===40?3:1;
+          const hourJst=(new Date(scheduledTime).getUTCHours()+9)%24;
+          const daysAgo=minute===20?2:minute===40?3:(hourJst>=2&&hourJst<=5?hourJst+2:1);
           status.resultArchive=await runScheduledResultArchive(env,scheduledTime,false,null,daysAgo);
         }
         else {
