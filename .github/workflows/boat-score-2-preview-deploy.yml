@@ -118,9 +118,12 @@ jobs:
           for(const id of ['memberFormationRows','memberApplyFormation','memberScenarioRows','memberScenarioRun','memberMorningRows','memberMorningRefresh','memberVenueRates','memberMethods']){
             assert.ok(html.includes('id="'+id+'"'),'Missing member element '+id);
           }
+          const gateway=fs.readFileSync('axis6-public.js','utf8');
           for(const endpoint of ['/api/member/morning','/api/member/venue-rates','/api/member/saved']){
-            assert.ok(script.includes(endpoint)&&source.includes("u.pathname==='"+endpoint+"'"),'Missing endpoint '+endpoint);
+            assert.ok(script.includes(endpoint)&&source.includes("u.pathname==='"+endpoint+"'")&&gateway.includes("['"+endpoint+"',['GET']]"),'Missing member GET route '+endpoint);
           }
+          assert.ok(script.includes('onpointerdown')&&script.includes('onpointerup'),'Missing formation drag controls');
+          console.log('AXIS_MEMBER_GATEWAY_ROUTES passed');
           console.log('AXIS_MEMBER_INLINE_SYNTAX passed');
           AXIS_UI_CHECK
           node --input-type=module <<'NODE'
@@ -199,7 +202,7 @@ jobs:
            assert.equal(await active('boat-score-2-preview'),plan.oldId);
            await (await probe('/',false,[302,303,307,308,401,403])).body?.cancel();
            const v=await (await probe('/api/version',true,[200])).json();assert.deepEqual(v,{app:'AXIS 6',role:'service',scope:'public-pilot'});
-           for(const p of ['/','/admin/access','/api/access/users','/api/member/saved','/api/makulabo/heatmap'])await (await probe(p,true,[403])).body?.cancel();
+           for(const p of ['/','/admin/access','/api/access/users','/api/member/saved','/api/member/morning','/api/member/venue-rates','/api/makulabo/heatmap'])await (await probe(p,true,[403])).body?.cancel();
            console.log('AXIS_PUBLIC_DEPLOY verified '+id);
            // Public-only applicant policy: add a separate rule, never edit shared rules.
            const accessBase='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/access/';
