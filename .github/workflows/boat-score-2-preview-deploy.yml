@@ -3883,7 +3883,7 @@ jobs:
               assert.equal(b.bothHit+b.morningOnly+b.normalOnly+b.bothMiss,b.matched);
               assert.equal(b.stakeYen,b.payoutMatched*1400);
               assert.equal(Object.values(d.venues).reduce((s,v)=>s+v.matched,0),b.matched);
-              console.log('AXIS_MORNING_NORMAL_PAIRED '+JSON.stringify({date,morningRecords:d.morningRecords,totals:b,counts:d.counts,legacyReasons:d.legacyReasons??null,comparisonDiagnostics:d.comparisonDiagnostics??null,venues:d.venues}));
+              console.log('AXIS_MORNING_NORMAL_PAIRED '+JSON.stringify({date,morningRecords:d.morningRecords,totals:b,counts:d.counts,legacyReasons:d.legacyReasons??null,comparisonDiagnostics:d.comparisonDiagnostics??null,scoreShift:d.scoreShift??null,venues:d.venues}));
             }catch(e){failures.push({date,part:'morning-normal',reason:String(e.message).slice(0,160)});}
           }
           for(const date of [today,dates[0]]){
@@ -3900,7 +3900,7 @@ jobs:
               }
               assert.equal(b.stakeYen,b.payoutMatched*1400);
               assert.equal(b.gPlusHits,Object.entries(b.patterns).filter(([k])=>k[2]==='1').reduce((s,[,n])=>s+n,0));
-              console.log('AXIS_THREE_METHOD_PAIRED '+JSON.stringify({date,morningRecords:d.morningRecords,totals:b,counts:d.counts,legacyReasons:d.legacyReasons??null,comparisonDiagnostics:d.comparisonDiagnostics??null,venues:d.venues}));
+              console.log('AXIS_THREE_METHOD_PAIRED '+JSON.stringify({date,morningRecords:d.morningRecords,totals:b,counts:d.counts,legacyReasons:d.legacyReasons??null,comparisonDiagnostics:d.comparisonDiagnostics??null,scoreShift:d.scoreShift??null,venues:d.venues}));
             }catch(e){failures.push({date,part:'three-method',reason:String(e.message).slice(0,160)});}
           }
           console.log('AXIS_SAVED_COVERAGE_STATUS '+JSON.stringify({dates,failures}));
