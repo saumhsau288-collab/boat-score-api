@@ -154,6 +154,18 @@ async function auditGOneMidpoint(rankBandsOnly=false){
   await auditRankBands();
   const end=new Date(Date.now()+9*3600000),dates=Array.from({length:7},(_,i)=>new Date(end.getTime()-(7-i)*86400000).toISOString().slice(0,10).replaceAll('-',''));
   const coverage=[],history=[],seen=new Set();
+  // Include today's scheduler heartbeat separately from the seven completed days.
+  const healthDates=[...dates.slice(-3),end.toISOString().slice(0,10).replaceAll('-','')];
+  const health=await Promise.all(healthDates.map(async date=>{
+   try{const d=await get('scheduler-health',date);return {date,health:d};}
+   catch(e){return {date,reason:e.message};}
+  }));
+  console.log('AXIS_RACER_SCHEDULER_HEALTH '+JSON.stringify(health));
+  const archives=await Promise.all(dates.slice(-3).map(async date=>{
+   try{const d=await get('result-archive',date),rows=Object.values(d.records||{});return {date,records:rows.length,traits:rows.filter(x=>x.raceTraits?.verified===true).length,methods:rows.filter(x=>x.raceTraits?.kimarite).length,refundUnknown:rows.filter(x=>!['yes','none'].includes(x.refundStatus)).length,lastScan:d.lastScan??null,updatedAt:d.updatedAt??null};}
+   catch(e){return {date,reason:e.message};}
+  }));
+  console.log('AXIS_RACER_ARCHIVE_HEALTH '+JSON.stringify(archives));
   for(const date of dates){
    try{
     const d=await get('morning-records',date,'&racerHistory=1');
