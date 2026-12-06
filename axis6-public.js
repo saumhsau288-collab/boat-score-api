@@ -5,6 +5,7 @@ const routes=new Map([
  ['/', ['GET']], ['/index.html',['GET']],
  ['/api/version',['GET']], ['/api/access/session',['GET']],
  ['/api/access/consent',['POST']], ['/api/access/apply',['POST']], ['/api/member/saved',['GET']],
+ ['/api/member/morning',['GET']], ['/api/member/venue-rates',['GET']],
  ['/axis6.webmanifest',['GET','HEAD']], ['/axis6-icon.svg',['GET','HEAD']],
  ['/robots.txt',['GET','HEAD']]
 ]);
