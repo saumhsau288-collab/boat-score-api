@@ -96,6 +96,33 @@ jobs:
           trap 'rm -f wrangler.axis6-public.json "$RUNNER_TEMP/axis6-public-secrets.json" "$RUNNER_TEMP/axis6-public-plan.json"' EXIT
           node --check axis6-public.js
           node --check worker.js
+          echo "AXIS_SOURCE_HEAD $(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "AXIS_WORKER_BLOB $(git hash-object worker.js)"
+          node --input-type=module <<'AXIS_UI_CHECK'
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          import assert from 'node:assert/strict';
+          const source=fs.readFileSync('worker.js','utf8');
+          const start=source.indexOf('function axisMemberPage(preview=false){');
+          const end=source.indexOf('async function axisOfficialReview(',start);
+          assert.ok(start>=0&&end>start,'Member page source not found');
+          const page=source.slice(start,end);
+          const htmlStart=page.indexOf('<!doctype html>');
+          const scriptStart=page.indexOf('<script>',htmlStart);
+          const scriptEnd=page.indexOf('</script>',scriptStart);
+          assert.ok(htmlStart>=0&&scriptStart>htmlStart&&scriptEnd>scriptStart,'Member script not found');
+          const html=page.slice(htmlStart,scriptStart);
+          const script=page.slice(scriptStart+8,scriptEnd);
+          new vm.Script(script,{filename:'axis-member-inline.js'});
+          for(const id of ['memberFormationRows','memberApplyFormation','memberScenarioRows','memberScenarioRun','memberMorningRows','memberMorningRefresh','memberVenueRates','memberMethods']){
+            assert.ok(html.includes('id="'+id+'"'),'Missing member element '+id);
+          }
+          for(const endpoint of ['/api/member/morning','/api/member/venue-rates','/api/member/saved']){
+            assert.ok(script.includes(endpoint)&&source.includes("u.pathname==='"+endpoint+"'"),'Missing endpoint '+endpoint);
+          }
+          console.log('AXIS_MEMBER_INLINE_SYNTAX passed');
+          AXIS_UI_CHECK
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
