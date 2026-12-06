@@ -3330,7 +3330,12 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
   const block=document.createElement('div');
   block.style.cssText='white-space:pre-wrap;border-top:1px solid currentColor;margin-top:8px;padding-top:6px';
   block.textContent='【評価順位11～20位】'+nl+(valid?ranks.map((t,i)=>(i+11)+'位 '+t.join('-')).join(nl):'順位データ未保存');
-  el.appendChild(block);
+  const grid=document.createElement('div'),left=document.createElement('div');
+  grid.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:start';
+  left.style.cssText='min-width:0;white-space:pre-wrap;overflow-wrap:anywhere';
+  block.style.cssText='min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;border-left:1px solid currentColor;padding-left:8px';
+  while(el.firstChild)left.appendChild(el.firstChild);
+  grid.append(left,block);el.appendChild(grid);
  };
  if(data.morningNew?.sharedBaseVersion==='morning_frozen_v1'){
   appendRankRange(targets[0],data.morningNew);
