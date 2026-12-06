@@ -7532,10 +7532,17 @@ async function fetchOfficialRacersUncached(date,venue,race,options={}){
           headers: {Accept: 'text/html,application/xhtml+xml'},
           signal: AbortSignal.timeout(timeoutMs)
         });
+        // Interactive review retries temporary upstream gateway failures once.
+        // Never retry access denials or rate-limit responses.
+        if(options.interactive&&[502,503,504].includes(response.status)&&timeoutMs===6000){
+          try{await response.body?.cancel();}catch{}
+          response=undefined;
+          continue;
+        }
         break;
       } catch (error) {
         lastTransportError = error;
-        if (error?.name !== 'TimeoutError' && error?.name !== 'AbortError') throw error;
+        if (error?.name !== 'TimeoutError' && error?.name !== 'AbortError' && !(options.interactive&&error?.name==='TypeError')) throw error;
       }
     }
     if (!response) throw lastTransportError || new Error('official_transport_failed');
