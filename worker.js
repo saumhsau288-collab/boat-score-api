@@ -1652,6 +1652,39 @@ async function axisMemberMorning(request,env){
   return reply(request,{date,status:'ok',categories});
  }catch(e){console.warn('member_morning_failed',date,String(e?.name||'Error'));return reply(request,{date,status:'unavailable',reason:'snapshot_read_failed',categories:{}},503);}
 }
+// Member-only aggregate: read verified predeadline official-only pairs, not the full research audit.
+async function axisMemberOfficialVenueDay(date,env){
+ const keys=['matched','main6Hits','mainHits','upsetHits','eitherHits'],empty=()=>Object.fromEntries(keys.map(k=>[k,0])),total=empty(),venues={};
+ const kv=env.MORNING_KV;
+ const [rawMorning,rawResults]=await Promise.all([kv.get('morning:'+date),kv.get('result-archive:v1:'+date)]);
+ if(!rawMorning||!rawResults)return null;
+ const morning=JSON.parse(rawMorning),archive=JSON.parse(rawResults);
+ if(morning?.date!==date||archive?.date!==date||!Array.isArray(morning.records))return null;
+ const prefix='yellow-final:v2:'+date+':',rows=new Map(morning.records.filter(x=>validSavedMorningRecord(x,date)).map(x=>[x.venue+':'+x.race,x]));
+ const seen=new Set();let cursor;
+ do{
+  const page=await kv.list({prefix,limit:1000,...(cursor?{cursor}:{})});
+  const pairs=page.keys.filter(k=>/^\d{1,2}:\d{1,2}:pair$/.test(k.name.slice(prefix.length)));
+  for(let i=0;i<pairs.length;i+=6)await Promise.all(pairs.slice(i,i+6).map(async k=>{
+   const id=k.name.slice(prefix.length).slice(0,-5),base=rows.get(id),result=archive.records?.[id];
+   if(seen.has(id)||!base||archive.exclusions?.[id]||result?.refundStatus==='yes')return;
+   seen.add(id);
+   const raw=await kv.get(k.name);if(!raw)return;
+   let pair;try{pair=JSON.parse(raw);}catch{return;}
+   const g=summarizeFrozenGPair(pair,date,base.venue,base.race,result);
+   if(g.status!=='matched')return;
+   const right=pair.snapshots[1],official=right.researchGOfficial,saved=Date.parse(right.savedAt),deadline=Date.parse(right.deadlineAt);
+   if(right.date!==date||right.venue!==base.venue||right.race!==base.race||right.morningCapturedAt!==base.capturedAt||right.deadlineAt!==base.deadlineAt||!(saved>=Date.parse(base.capturedAt)&&saved<deadline&&saved<=Date.now())||!validResearchGPlus(official)||official.comparisonVersion!=='official_only_gplus_v1'||official.externalRecentUsed!==false||official.recentCount!==0)return;
+   const actual=result.finishOrder.slice(0,3).join('-'),hit=t=>t.some(x=>x.join('-')===actual),m=hit(official.main),u=hit(official.upset);
+   const v=venues[base.venue]??=empty();
+   for(const q of [total,v]){q.matched++;q.main6Hits+=+hit(official.main.slice(0,6));q.mainHits+=+m;q.upsetHits+=+u;q.eitherHits+=+(m||u);}
+  }));
+  if(page.list_complete)break;
+  if(!page.cursor||page.cursor===cursor)throw Error('Incomplete venue index');
+  cursor=page.cursor;
+ }while(true);
+ return {version:'official_only_gplus_v1',...total,venues};
+}
 async function axisMemberVenueRates(request,env){
  const date=new URL(request.url).searchParams.get('date')||'',today=jstDateFromUtc(new Date());
  const base=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
@@ -1664,11 +1697,8 @@ async function axisMemberVenueRates(request,env){
  await Promise.all([1,2,3].map(async n=>{
   const d=new Date(base-n*86400000).toISOString().slice(0,10).replaceAll('-','');
   try{
-   const url=new URL('/api/research/yellow-daily-summary',request.url);url.searchParams.set('date',d);
-   const response=await workerHandler.fetch(new Request(url),env,axisAccessInternal);
-   if(!response.ok)return;
-   const row=await response.json(),a=row?.researchG?.officialOnlyAudit,entries=Object.entries(a?.venues||{});
-   if(row.date!==d||a?.version!=='official_only_gplus_v1'||!valid(a)||!entries.every(([v,b])=>/^([1-9]|1[0-9]|2[0-4])$/.test(v)&&valid(b))||!keys.every(k=>entries.reduce((sum,[,b])=>sum+b[k],0)===a[k]))return;
+   const a=await axisMemberOfficialVenueDay(d,env),entries=Object.entries(a?.venues||{});
+   if(a?.version!=='official_only_gplus_v1'||!valid(a)||!entries.every(([v,b])=>/^([1-9]|1[0-9]|2[0-4])$/.test(v)&&valid(b))||!keys.every(k=>entries.reduce((sum,[,b])=>sum+b[k],0)===a[k]))return;
    days++;
    for(const k of keys)nation[k]+=a[k];
    for(const [v,b] of entries){const dst=venues[v]??=empty();for(const k of keys)dst[k]+=b[k];}
