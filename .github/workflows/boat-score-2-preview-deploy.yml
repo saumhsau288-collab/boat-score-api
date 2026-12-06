@@ -172,6 +172,39 @@ jobs:
            const v=await (await probe('/api/version',true,[200])).json();assert.deepEqual(v,{app:'AXIS 6',role:'service',scope:'public-pilot'});
            for(const p of ['/','/admin/access','/api/access/users','/api/member/saved','/api/makulabo/heatmap'])await (await probe(p,true,[403])).body?.cancel();
            console.log('AXIS_PUBLIC_DEPLOY verified '+id);
+           // Public-only applicant policy: add a separate rule, never edit shared rules.
+           const accessBase='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/access/';
+           async function accessApi(path,method='GET',body){
+            const response=await fetch(accessBase+path,{method,headers:{Authorization:'Bearer '+e.CF_API_TOKEN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(15000)});
+            const data=await response.json();assert.ok(response.ok&&data.success===true,'Access API HTTP '+response.status);return data.result;
+           }
+           const apps=await accessApi('apps?per_page=100&page=1');
+           const exact=h=>apps.filter(x=>x.domain===h&&x.type==='self_hosted');
+           const pubApps=exact('axis6.saumh-sau-288.workers.dev'),devApps=exact('boat-score-2-preview.saumh-sau-288.workers.dev');
+           assert.equal(pubApps.length,1);assert.equal(devApps.length,1);
+           const pub=pubApps[0],dev=devApps[0];assert.equal(pub.name,'axis6');assert.notEqual(pub.id,dev.id);assert.notEqual(pub.aud,dev.aud);
+           assert.ok(pub.destinations?.length===1&&pub.destinations[0].type==='public'&&['axis6.saumh-sau-288.workers.dev','axis6.saumh-sau-288.workers.dev/'].includes(pub.destinations[0].uri));
+           const policyPath='apps/'+encodeURIComponent(pub.id)+'/policies',devPath='apps/'+encodeURIComponent(dev.id)+'/policies';
+           const original=await accessApi(policyPath),devOriginal=await accessApi(devPath);
+           const shape=p=>JSON.stringify([p.id,p.name,p.decision,p.include,p.require||[],p.exclude||[],p.precedence]);
+           const snapshot=ps=>ps.map(shape).sort();
+           assert.equal(original.length,3);assert.deepEqual(snapshot(original),snapshot(devOriginal));
+           let created;
+           try{
+            created=await accessApi(policyPath,'POST',{name:'AXIS6-Public-Applicants',decision:'allow',include:[{everyone:{}}],precedence:Math.max(...original.map(p=>Number(p.precedence)||0))+1});
+            assert.ok(created?.id&&!original.some(p=>p.id===created.id));
+            const after=await accessApi(policyPath),devAfter=await accessApi(devPath);
+            const applicant=after.find(p=>p.id===created.id);
+            assert.equal(after.length,4);assert.equal(applicant?.name,'AXIS6-Public-Applicants');assert.equal(applicant?.decision,'allow');assert.deepEqual(applicant?.include,[{everyone:{}}]);
+            assert.deepEqual(snapshot(after.filter(p=>p.id!==created.id)),snapshot(original));
+            assert.deepEqual(snapshot(devAfter),snapshot(devOriginal));
+            await (await probe('/',false,[302,303,307,308,401,403])).body?.cancel();
+            for(const p of ['/','/admin/access','/api/access/users','/api/member/saved'])await (await probe(p,true,[403])).body?.cancel();
+            console.log('AXIS_PUBLIC_APPLICANT_POLICY verified; development policies unchanged');
+           }catch(err){
+            if(created?.id&&!original.some(p=>p.id===created.id)){await accessApi(policyPath+'/'+encodeURIComponent(created.id),'DELETE');assert.deepEqual(snapshot(await accessApi(policyPath)),snapshot(original));console.log('AXIS_PUBLIC_APPLICANT_POLICY rollback verified');}
+            throw err;
+           }
           }catch(err){
            if(attempted){const current=await active('axis6');if(current!==plan.newId){await api('axis6','/deployments',{strategy:'percentage',versions:[{version_id:plan.newId,percentage:100}]});assert.equal(await active('axis6'),plan.newId);console.log('AXIS_PUBLIC_ROLLBACK verified');}}
            throw err;
