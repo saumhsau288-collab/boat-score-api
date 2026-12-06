@@ -1705,7 +1705,11 @@ const workerHandler = {
       if(access.consentRequired){
         if(request.method==='GET'&&['/','/index.html'].includes(u.pathname))return axisTermsPage();
         if(u.pathname==='/api/access/consent'&&request.method==='POST'){
-          if(request.headers.get('Origin')!==u.origin)return reply(request,{error:'Same origin required'},403);
+          // Some browser form navigations omit Origin or serialize it as null.
+          // Only accept that fallback with browser-controlled same-origin Fetch Metadata.
+          const origin=request.headers.get('Origin'),site=request.headers.get('Sec-Fetch-Site');
+          const sameOrigin=origin===u.origin||((origin===null||origin==='null')&&site==='same-origin');
+          if(!sameOrigin||site==='cross-site'||site==='same-site')return reply(request,{error:'Same origin required'},403);
           if(!(request.headers.get('Content-Type')||'').startsWith('application/x-www-form-urlencoded'))return reply(request,{error:'Form required'},415);
           const raw=await request.text();if(raw.length>2048)return reply(request,{error:'Payload too large'},413);
           const p=new URLSearchParams(raw);
