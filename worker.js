@@ -1462,7 +1462,7 @@ async function loadMemberMorning(){
   const r=await fetch('/api/member/morning?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.timeout(60000)});if(!r.ok)throw Error('unavailable');
   const d=await r.json();if(token!==memberMorningGeneration||stopped||!authorized||d.date!==date)return;
   if(d.status!=='ok'){note.textContent=d.status==='approval_pending'?'公開データ確認中':d.status==='not_saved'?'保存済み朝予想なし':'取得できません';return;}
-  note.textContent='保存済み予想のみ・各分類最大20レース';
+  note.textContent='保存済み予想のみ・各分類最大20レース';if(!['main','upset','chaos'].some(k=>d.categories?.[k]?.length))note.textContent='照合可能な朝予想がありません（未保存・検証不足）';
   for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ']]){
    const rows=Array.isArray(d.categories?.[key])?d.categories[key]:[],section=document.createElement('details'),head=document.createElement('summary');head.textContent=label+' '+rows.length+'/20R';section.append(head);section.open=key==='main';
    for(const [i,p] of rows.entries()){
@@ -1631,8 +1631,9 @@ async function axisMemberMorning(request,env){
    categories[key]=[];
    for(const p of (Array.isArray(d.verifiedCategories[key])?d.verifiedCategories[key]:[]).slice(0,20)){
     if(!Number.isInteger(p.venue)||p.venue<1||p.venue>24||!Number.isInteger(p.race)||p.race<1||p.race>12)continue;
-    const q=d.raceStatuses?.[p.venue+':'+p.race],ticket=q?.predictionMethod==='morning_new_10_4'?p.morningNew:p.averageMorning;
-    categories[key].push({venue:p.venue,race:p.race,deadlineAt:q?.deadlineAt||null,status:['hit','miss','excluded','upcoming','pending'].includes(q?.status)?q.status:'pending',actual:typeof q?.actual==='string'&&/^[1-6]-[1-6]-[1-6]$/.test(q.actual)?q.actual:null,payout:Number.isSafeInteger(q?.payout)&&q.payout>0?q.payout:null,main:validTickets(ticket?.main)?ticket.main:[],upset:validTickets(ticket?.upset)?ticket.upset:[]});
+    const q=d.raceStatuses?.[p.venue+':'+p.race],links=(Array.isArray(d.candidateLinks)?d.candidateLinks:[]).filter(x=>x.venue===p.venue&&x.race===p.race&&x.categoryVerified===true&&x.originalRowVerified===true&&x.linkedOriginal?.capturedAt===p.capturedAt&&x.linkedOriginal?.deadlineAt===p.deadlineAt),original=links[0]?.linkedOriginal,ticket=q?.predictionMethod==='morning_new_10_4'?original?.morningNew:original?.averageMorning;
+    const verifiedTicket=ticket?.ready===true&&ticket.capturedAt===p.capturedAt&&validTickets(ticket.main)&&validTickets(ticket.upset)&&ticket.main.length===(q?.predictionMethod==='morning_new_10_4'?10:6)&&ticket.upset.length===(q?.predictionMethod==='morning_new_10_4'?4:6);
+    categories[key].push({venue:p.venue,race:p.race,deadlineAt:q?.deadlineAt||null,status:['excluded','upcoming','pending'].includes(q?.status)||verifiedTicket&&['hit','miss'].includes(q?.status)?q.status:'pending',actual:typeof q?.actual==='string'&&/^[1-6]-[1-6]-[1-6]$/.test(q.actual)?q.actual:null,payout:Number.isSafeInteger(q?.payout)&&q.payout>0?q.payout:null,main:verifiedTicket?ticket.main:[],upset:verifiedTicket?ticket.upset:[]});
    }
   }
   return reply(request,{date,status:'ok',categories});
