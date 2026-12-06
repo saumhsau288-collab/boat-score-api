@@ -43,7 +43,25 @@ export function selfTest(){
  assert.equal(r.coverage.eligible,1);
  s.morning.rankedScores=Array.from({length:6},(_,i)=>({boat:i+1,score:50-i}));
  const bonus=compareConditionalBonus({date:id.date,venues:{21:{venue:21,races:{1:s}}}});
- assert.equal(bonus.coverage.eligible,1);assert.equal(bonus.rows.length,168);assert.ok(bonus.rows.every(x=>x.n===1));assert.equal(r.rows.length,70);
+ assert.equal(bonus.coverage.eligible,1);assert.equal(bonus.rows.length,204);assert.ok(bonus.rows.every(x=>x.n===1));assert.equal(r.rows.length,70);
+ const find=(report,method)=>report.rows.find(x=>x.venue===0&&x.scope==='all'&&x.method===method);
+ for(const target of ['first','third','first_third']){
+  const national=find(bonus,'adj_basis_national_'+target);
+  assert.equal(national.activated,1);
+  for(const basis of ['local','average']){
+   const actual=find(bonus,'adj_basis_'+basis+'_'+target);
+   assert.deepEqual({...actual,method:national.method},national);
+  }
+ }
+ // Verified local rates reverse the national advantage; zero still falls back.
+ s.players[1].stats.local={winRate:8};
+ s.players[2].stats.local={winRate:0};
+ const localTest=compareConditionalBonus({date:id.date,venues:{21:{venue:21,races:{1:s}}}});
+ for(const target of ['first','third','first_third']){
+  assert.equal(find(localTest,'adj_basis_national_'+target).activated,1);
+  assert.equal(find(localTest,'adj_basis_local_'+target).activated,0);
+  assert.equal(find(localTest,'adj_basis_average_'+target).activated,0);
+ }
  const g=r.rows.find(x=>x.venue===0&&x.candidate===2&&x.feature==='joint_vs_boat1');
  assert.equal(g.level,'advantage/advantage');assert.equal(g.candidateFirstBoat1Second,1);
  assert.ok(r.rows.filter(x=>x.candidate!==2).every(x=>x.candidateFirst===0));
