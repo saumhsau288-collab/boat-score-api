@@ -3804,10 +3804,14 @@ jobs:
           const valid=b=>b&&fields.every(k=>Number.isSafeInteger(b[k])&&b[k]>=0&&b[k]<=b.matched)&&b.main6Hits<=b.mainHits&&b.mainHits+b.upsetHits<=b.matched;
           const totals={},failures=[];
           async function read(path,date){
-            const res=await fetch(root+path+'?date='+date,{headers,redirect:'manual',signal:AbortSignal.timeout(90000)});
-            if(res.status===404)return null;
-            if(!res.ok)throw Error(path+' HTTP '+res.status);
-            const d=await res.json();assert.equal(d.date,date);return d;
+            for(let attempt=1;attempt<=3;attempt++){
+              const res=await fetch(root+path+'?date='+date,{headers,redirect:'manual',signal:AbortSignal.timeout(90000)});
+              if(res.status===404)return null;
+              if(res.ok){const d=await res.json();assert.equal(d.date,date);return d;}
+              console.log('AXIS_READ_HTTP '+JSON.stringify({path,date,attempt,status:res.status,retryAfter:res.headers.get('retry-after'),ray:res.headers.get('cf-ray')}));
+              if(![502,503,504].includes(res.status)||attempt===3)throw Error(path+' HTTP '+res.status);
+              await new Promise(resolve=>setTimeout(resolve,attempt*2000));
+            }
           }
           for(const date of dates){
             try{
@@ -3872,7 +3876,7 @@ jobs:
               assert.equal(b.bothHit+b.morningOnly+b.normalOnly+b.bothMiss,b.matched);
               assert.equal(b.stakeYen,b.payoutMatched*1400);
               assert.equal(Object.values(d.venues).reduce((s,v)=>s+v.matched,0),b.matched);
-              console.log('AXIS_MORNING_NORMAL_PAIRED '+JSON.stringify({date,morningRecords:d.morningRecords,totals:b,counts:d.counts,legacyReasons:d.legacyReasons??null,venues:d.venues}));
+              console.log('AXIS_MORNING_NORMAL_PAIRED '+JSON.stringify({date,morningRecords:d.morningRecords,totals:b,counts:d.counts,legacyReasons:d.legacyReasons??null,comparisonDiagnostics:d.comparisonDiagnostics??null,venues:d.venues}));
             }catch(e){failures.push({date,part:'morning-normal',reason:String(e.message).slice(0,160)});}
           }
           for(const date of [today,dates[0]]){
@@ -3889,7 +3893,7 @@ jobs:
               }
               assert.equal(b.stakeYen,b.payoutMatched*1400);
               assert.equal(b.gPlusHits,Object.entries(b.patterns).filter(([k])=>k[2]==='1').reduce((s,[,n])=>s+n,0));
-              console.log('AXIS_THREE_METHOD_PAIRED '+JSON.stringify({date,morningRecords:d.morningRecords,totals:b,counts:d.counts,legacyReasons:d.legacyReasons??null,venues:d.venues}));
+              console.log('AXIS_THREE_METHOD_PAIRED '+JSON.stringify({date,morningRecords:d.morningRecords,totals:b,counts:d.counts,legacyReasons:d.legacyReasons??null,comparisonDiagnostics:d.comparisonDiagnostics??null,venues:d.venues}));
             }catch(e){failures.push({date,part:'three-method',reason:String(e.message).slice(0,160)});}
           }
           console.log('AXIS_SAVED_COVERAGE_STATUS '+JSON.stringify({dates,failures}));
