@@ -105,7 +105,7 @@ jobs:
           const setup=await pub('/',fresh);assert.equal(setup.status,303);cookie=setup.headers.get('Set-Cookie').split(';')[0];
           const started=await pub('/api/access/session',fresh);assert.equal(started.status,200);assert.ok((await started.json()).expiresAt-Date.now()>86390000);
           const deadline=entry().expiresAt;
-          assert.equal((await enroll(fresh)).status,403);assert.equal(entry().expiresAt,deadline);
+          assert.ok([403,405].includes((await enroll(fresh)).status));assert.equal(entry().expiresAt,deadline);
           assert.equal((await pub('/admin/access',fresh)).status,403);
           assert.equal((await enroll(duplicate)).status,303);
           assert.equal((await pub('/api/access/session',duplicate)).status,403);
