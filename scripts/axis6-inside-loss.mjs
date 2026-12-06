@@ -91,6 +91,20 @@ export function compareConditionalBonus(index){
    for(let i=1;i<6;i++)if(w[i]-w[i-1]>=.5-1e-9&&t[i-1]-t[i]>=.02-1e-9){active=true;for(const j of target==='all'?[0,1,2]:[target==='first'?0:target==='second'?1:2])factors[j][i+1]=factor;}
    positionalScenarios.push(['position_adjacent_'+target+'_'+factor,15,+active,factors]);
   }
+  // Compare identical archived races with national/local/average adjacency metrics.
+  const local=w.map((national,i)=>{
+   const value=s.players?.[i+1]?.stats?.local?.winRate;
+   return metric(value,10)?value:national;
+  });
+  for(const [basis,win] of [['national',w],['local',local],['average',w.map((x,i)=>(x+local[i])/2)]])
+   for(const target of ['first','third','first_third']){
+    const factors=Array.from({length:3},()=>Array(7).fill(1));let active=false;
+    for(let i=1;i<6;i++)if(win[i]-win[i-1]>=.5-1e-9&&t[i-1]-t[i]>=.02-1e-9){
+     active=true;
+     for(const j of target==='first_third'?[0,2]:[target==='first'?0:2])factors[j][i+1]=1.2;
+    }
+    positionalScenarios.push(['adj_basis_'+basis+'_'+target,15,+active,factors]);
+   }
   // The all-one factors must reproduce the frozen algorithm exactly, not just its hit rate.
   assert.equal(JSON.stringify(positional(m.rankedScores,'fixed_20261204_boat1_15_adj5_v2',null,Array.from({length:3},()=>Array(7).fill(1)))),JSON.stringify(model(m.rankedScores,'fixed_20261204_boat1_15_adj5_v2',null,15)));
   coverage.eligible++;
