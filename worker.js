@@ -1619,7 +1619,7 @@ async function axisOfficialReview(date,venue,race,manual=null){
 async function axisMemberMorning(request,env){
  const date=new URL(request.url).searchParams.get('date')||'',base=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
  if(!/^20[0-9]{6}$/.test(date)||!Number.isFinite(base)||new Date(base).toISOString().slice(0,10).replaceAll('-','')!==date||date>jstDateFromUtc(new Date()))return reply(request,{error:'Invalid date'},400);
- if(env.AXIS_MEMBER_DATA_APPROVED!=='1')return reply(request,{date,status:'approval_pending',categories:{}});
+ if(env.AXIS_MEMBER_DATA_APPROVED!=='1'&&env.AXIS_MEMBER_MORNING_APPROVED!=='1')return reply(request,{date,status:'approval_pending',categories:{}});
  try{
   const url=new URL('/api/morning/snapshot',request.url);url.searchParams.set('date',date);
   const res=await workerHandler.fetch(new Request(url),env,axisAccessInternal);
@@ -1644,7 +1644,7 @@ async function axisMemberVenueRates(request,env){
  const base=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
  if(!/^20[0-9]{6}$/.test(date)||!Number.isFinite(base)||new Date(base).toISOString().slice(0,10).replaceAll('-','')!==date||date>today)return reply(request,{error:'Invalid date'},400);
  // Keep the existing source approval boundary. Never expose underlying research responses.
- if(env.AXIS_MEMBER_DATA_APPROVED!=='1')return reply(request,{date,status:'approval_pending',days:0,venues:{}});
+ if(env.AXIS_MEMBER_DATA_APPROVED!=='1'&&env.AXIS_MEMBER_MORNING_APPROVED!=='1')return reply(request,{date,status:'approval_pending',days:0,venues:{}});
  const keys=['matched','main6Hits','mainHits','upsetHits','eitherHits'],empty=()=>Object.fromEntries(keys.map(k=>[k,0])),nation=empty(),venues={};
  const valid=q=>q&&keys.every(k=>Number.isSafeInteger(q[k])&&q[k]>=0&&q[k]<=q.matched)&&q.main6Hits<=q.mainHits&&q.eitherHits===q.mainHits+q.upsetHits;
  let days=0;
