@@ -152,16 +152,16 @@ async function auditGOneMidpoint(rankBandsOnly=false){
  const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
  if(rankBandsOnly){
   await auditRankBands();
-  const end=new Date(Date.now()+9*3600000),dates=Array.from({length:7},(_,i)=>new Date(end.getTime()-(7-i)*86400000).toISOString().slice(0,10).replaceAll('-',''));
+  const end=new Date(Date.now()+9*3600000),dates=Array.from({length:8},(_,i)=>new Date(end.getTime()-(7-i)*86400000).toISOString().slice(0,10).replaceAll('-',''));
   const coverage=[],history=[],seen=new Set();
   // Include today's scheduler heartbeat separately from the seven completed days.
-  const healthDates=[...dates.slice(-3),end.toISOString().slice(0,10).replaceAll('-','')];
+  const healthDates=dates.slice(-4);
   const health=await Promise.all(healthDates.map(async date=>{
    try{const d=await get('scheduler-health',date);return {date,health:d};}
    catch(e){return {date,reason:e.message};}
   }));
   console.log('AXIS_RACER_SCHEDULER_HEALTH '+JSON.stringify(health));
-  const archives=await Promise.all(dates.slice(-3).map(async date=>{
+  const archives=await Promise.all(dates.slice(-4).map(async date=>{
    try{const d=await get('result-archive',date),rows=Object.values(d.records||{});return {date,records:rows.length,traits:rows.filter(x=>x.raceTraits?.verified===true).length,methods:rows.filter(x=>x.raceTraits?.kimarite).length,refundUnknown:rows.filter(x=>!['yes','none'].includes(x.refundStatus)).length,lastScan:d.lastScan??null,updatedAt:d.updatedAt??null};}
    catch(e){return {date,reason:e.message};}
   }));
@@ -200,6 +200,12 @@ async function auditGOneMidpoint(rankBandsOnly=false){
   const byVenue={};
   for(const x of history){const q=byVenue[x.venue]??={boats:0,exhibitionKnown:0,inward:0,unchanged:0,outward:0};q.boats++;if(Number.isInteger(x.exhibitionCourse)&&x.exhibitionCourse>=1&&x.exhibitionCourse<=6){q.exhibitionKnown++;q.inward+=+(x.exhibitionCourse<x.boat);q.unchanged+=+(x.exhibitionCourse===x.boat);q.outward+=+(x.exhibitionCourse>x.boat);}}
   console.log('AXIS_EXHIBITION_COURSE_VENUES '+JSON.stringify(byVenue));
+  const todayDate=dates[dates.length-1];
+  const completed=history.filter(x=>x.date!==todayDate),todayRows=history.filter(x=>x.date===todayDate);
+  const courseMatrix=xs=>Array.from({length:6},(_,i)=>Array.from({length:6},(_,j)=>xs.filter(x=>x.boat===i+1&&x.actualCourse===j+1).length));
+  const dayStats=xs=>({boats:xs.length,races:xs.length/6,racers:new Set(xs.map(x=>x.racerId)).size,courseKnown:xs.filter(x=>Number.isInteger(x.actualCourse)).length,courseMatrix:courseMatrix(xs),stKnown:xs.filter(x=>typeof x.actualST==='number'&&Number.isFinite(x.actualST)).length,kimarite:xs.filter(x=>x.finish===1&&x.kimarite).length});
+  const venueStats=Object.fromEntries([...new Set(history.map(x=>x.venue))].sort((a,b)=>a-b).map(v=>[v,dayStats(history.filter(x=>x.venue===v))]));
+  console.log('AXIS_RACER_TODAY_COMPARISON '+JSON.stringify({todayDate,today:dayStats(todayRows),completed:dayStats(completed),venues:venueStats,note:'Today is provisional; only verified completed races, no inferred courses.'}));
   const profiles=new Map();
   for(const x of history){const a=profiles.get(x.racerId)||[];a.push(x);profiles.set(x.racerId,a);}
   const summarize=a=>{const known=a.filter(x=>Number.isInteger(x.actualCourse)&&x.actualCourse>=1&&x.actualCourse<=6),st=a.filter(x=>typeof x.actualST==='number'&&Number.isFinite(x.actualST));return {n:a.length,finish:Array.from({length:6},(_,i)=>a.filter(x=>x.finish===i+1).length),courseN:known.length,inward:known.filter(x=>x.actualCourse<x.boat).length,unchanged:known.filter(x=>x.actualCourse===x.boat).length,outward:known.filter(x=>x.actualCourse>x.boat).length,outerEligible:known.filter(x=>x.boat>=4).length,outerInward:known.filter(x=>x.boat>=4&&x.actualCourse<x.boat).length,meanST:st.length?st.reduce((s,x)=>s+x.actualST,0)/st.length:null};};
