@@ -140,17 +140,40 @@ async function auditGOneMidpoint(rankBandsOnly=false){
  const secondRank=runInNewContext(validSource+secondSource+'\nrankFrozenResearchG');
  const trainDates=['20261129','20261130','20261201'],testDates=['20261202','20261203'];
  const rows=[],coverage=[];
- const get=async(path,date)=>{
+ const get=async(path,date,extra='')=>{
   for(let attempt=0;attempt<3;attempt++){
    try{
-    const r=await fetch(base+'/api/research/'+path+'?date='+date,{redirect:'error',signal:AbortSignal.timeout(60000)});
+    const r=await fetch(base+'/api/research/'+path+'?date='+date+extra,{redirect:'error',signal:AbortSignal.timeout(60000)});
     if(!r.ok){const e=Error(path+' '+date+' HTTP '+r.status);e.retryable=[429,500,502,503,504].includes(r.status);throw e;}
     const d=await r.json();if(d.date!==date)throw Error('Date mismatch');return d;
    }catch(e){if(attempt===2||!(e.retryable||e.name==='TimeoutError'||e.name==='TypeError'))throw e;console.warn('AUDIT_RETRY '+path+' '+date+' '+(attempt+1));await new Promise(resolve=>setTimeout(resolve,2000*2**attempt));}
   }
  };
  const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
- if(rankBandsOnly){await auditRankBands();return;}
+ if(rankBandsOnly){
+  await auditRankBands();
+  const end=new Date(Date.now()+9*3600000),dates=Array.from({length:7},(_,i)=>new Date(end.getTime()-(7-i)*86400000).toISOString().slice(0,10).replaceAll('-',''));
+  const coverage=[],history=[],seen=new Set();
+  for(const date of dates){
+   try{
+    const d=await get('morning-records',date,'&racerHistory=1');
+    if(!Array.isArray(d.records)||!Number.isInteger(d.matched)||d.records.length!==6*d.matched)throw Error('Invalid racer history count');
+    const daily=new Set();
+    for(const x of d.records){
+     if(x.date!==date||!/^\\d{4}$/.test(x.racerId)||!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12||!Number.isInteger(x.boat)||x.boat<1||x.boat>6||!Number.isInteger(x.finish)||x.finish<1||x.finish>6||x.key!==date+':'+x.venue+':'+x.race+':'+x.racerId||daily.has(x.key)||seen.has(x.key))throw Error('Invalid or duplicate racer observation');
+     daily.add(x.key);
+    }
+    for(const x of d.records){seen.add(x.key);history.push(x);}
+    coverage.push({date,matched:d.matched,missingIdentity:d.missingIdentity,excluded:d.excluded,boats:d.records.length,actualCourse:d.records.filter(x=>Number.isInteger(x.actualCourse)&&x.actualCourse>=1&&x.actualCourse<=6).length,exhibitionCourse:d.records.filter(x=>Number.isInteger(x.exhibitionCourse)).length,actualST:d.records.filter(x=>typeof x.actualST==='number'&&Number.isFinite(x.actualST)).length,kimarite:d.records.filter(x=>x.finish===1&&typeof x.kimarite==='string').length});
+   }catch(e){coverage.push({date,status:'unavailable',reason:e.message});}
+  }
+  const profiles=new Map();
+  for(const x of history){const a=profiles.get(x.racerId)||[];a.push(x);profiles.set(x.racerId,a);}
+  const summarize=a=>{const known=a.filter(x=>Number.isInteger(x.actualCourse)&&x.actualCourse>=1&&x.actualCourse<=6),st=a.filter(x=>typeof x.actualST==='number'&&Number.isFinite(x.actualST));return {n:a.length,finish:Array.from({length:6},(_,i)=>a.filter(x=>x.finish===i+1).length),courseN:known.length,inward:known.filter(x=>x.actualCourse<x.boat).length,unchanged:known.filter(x=>x.actualCourse===x.boat).length,outward:known.filter(x=>x.actualCourse>x.boat).length,outerEligible:known.filter(x=>x.boat>=4).length,outerInward:known.filter(x=>x.boat>=4&&x.actualCourse<x.boat).length,meanST:st.length?st.reduce((s,x)=>s+x.actualST,0)/st.length:null};};
+  console.log('AXIS_RACER_HISTORY_COVERAGE '+JSON.stringify({coverage,uniqueRacers:profiles.size,total:summarize(history),windows:Object.fromEntries([10,30,50].map(n=>[n,[...profiles.values()].filter(a=>a.length>=n).length])),note:'Observed histories only; actual course never inferred from exhibition or boat number.'}));
+  for(const [racerId,a] of profiles){const ordered=a.sort((x,y)=>y.date.localeCompare(x.date)||Date.parse(y.deadlineAt)-Date.parse(x.deadlineAt)||y.race-x.race);console.log('AXIS_RACER_PROFILE '+JSON.stringify({racerId,windows:Object.fromEntries([10,30,50].map(n=>[n,summarize(ordered.slice(0,n))]))}));}
+  return;
+ }
  for(const date of [...trainDates,...testDates]){
   let m,a;
   try{[m,a]=await Promise.all([get('morning-records',date),get('result-archive',date)]);}catch(e){coverage.push({date,matched:0,status:'unavailable',reason:e.message});console.warn('AUDIT_DATE_UNAVAILABLE '+date+' '+e.message);continue;}
