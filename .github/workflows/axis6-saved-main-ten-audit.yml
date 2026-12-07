@@ -40,7 +40,7 @@ jobs:
             if(!r.ok)throw Error('Read HTTP '+r.status);
             return await r.json();
           }
-          const id=x=>x.venue+':'+x.race;
+          const id=x=>x?.venue+':'+x?.race;
           const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
           const rank=a=>Array.isArray(a)&&six(a.map(x=>x?.boat))&&a.every(x=>Number.isFinite(x.score))?a.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat):null;
           const validPicks=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set(a.map(t=>t.join('-'))).size===n;
@@ -136,20 +136,48 @@ jobs:
           assert.equal(ca([mr],[null]).groups.main.invalid,1);
           console.log('AXIS_CATEGORY_EVIDENCE_FIXTURE passed');
           console.log('AXIS_FIXED_CONDITION_FIXTURE passed');
+          // Determine the denominator before examining any result or normal-pick record.
+          function cohortAudit(rows,date){
+            const counts=new Map();
+            for(const row of rows)counts.set(id(row),(counts.get(id(row))||0)+1);
+            const labels=new Map(),groups={condition_present:{source:0},condition_absent:{source:0},missingFeature:{source:0}};
+            let invalidMorning=0;
+            for(const row of rows){
+              if(!validRow(row,date)||counts.get(id(row))!==1){invalidMorning++;continue;}
+              const label=classifyFixed(row)||'missingFeature';
+              labels.set(id(row),label);
+              groups[label].source++;
+            }
+            assert.equal(rows.length,invalidMorning+Object.values(groups).reduce((n,g)=>n+g.source,0));
+            return {invalidMorning,labels,groups};
+          }
+          const fPresent={...mr,raceCard:{statsByBoat:[{boat:1,averageST:0.18},{boat:2,averageST:0.15}]}};
+          const fAbsent={...mr,race:2,raceCard:{statsByBoat:[{boat:1,averageST:0.16},{boat:2,averageST:0.15}]}};
+          const fMissing={...mr,race:3};
+          const fc=cohortAudit([fPresent,fAbsent,fMissing,{...mr,race:4},{...mr,race:4},null],d);
+          assert.equal(fc.invalidMorning,3);
+          assert.equal(fc.groups.condition_present.source,1);
+          assert.equal(fc.groups.condition_absent.source,1);
+          assert.equal(fc.groups.missingFeature.source,1);
+          assert.equal(fc.labels.size,3);
+          console.log('AXIS_COHORT_COVERAGE_FIXTURE passed');
           async function audit(date){
             const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
             const rows=m?.date===date&&Array.isArray(m.records)?m.records:[];
-            const counts=new Map();for(const x of rows)counts.set(id(x),(counts.get(id(x))||0)+1);
-            const reference=new Set((Array.isArray(m?.categories?.upset)?m.categories.upset:[]).filter(p=>p.date===date&&p.category==='upset').map(id));
+            const cohort=cohortAudit(rows,date);
+            const reference=new Set((Array.isArray(m?.categories?.upset)?m.categories.upset:[]).filter(p=>p?.date===date&&p.category==='upset').map(id));
             const matchedRows=[];
             const prospective={condition_present:{n:0,mainMiss:0},condition_absent:{n:0,mainMiss:0},missingFeature:0,notCurrentOrNoBefore:0};
             const out={date,source:rows.length,invalidMorning:0,pending:0,excluded:0,refundUnknown:0,missingPair:0,missingNormal:0,invalidNormal:0,matched:0,mainHit:0,mainMiss:0,upsetHit:0,leaderLost:0,leaderLostMainHit:0,leaderWonMainMiss:0,normalLeaderKnown:0,normalLeaderLost:0,before:0,sharedBase:0,tiedScores:0};
             for(let i=0;i<rows.length;i+=6){
               await Promise.all(rows.slice(i,i+6).map(async x=>{
-                if(!validRow(x,date)||counts.get(id(x))!==1){out.invalidMorning++;return;}
+                const label=cohort.labels.get(id(x));
+                if(!label){out.invalidMorning++;return;}
+                const coverage=cohort.groups[label];
                 const initial=check(x,r,null,date);
                 const a=initial.state==='missingPair'?check(x,r,await read('yellow-final:v2:'+date+':'+id(x)+':pair'),date):initial;
                 out[a.state]++;
+                coverage[a.state]=(coverage[a.state]||0)+1;
                 if(a.state!=='matched')return;
                 out[a.mainHit?'mainHit':'mainMiss']++;
                 out.upsetHit+=+a.upsetHit;
@@ -160,9 +188,9 @@ jobs:
                 out.normalLeaderLost+=+(a.normalLeaderLost===true);
                 out.before+=+a.before;out.sharedBase+=+a.sharedBase;out.tiedScores+=+a.tiedScores;
                 matchedRows.push({date,venue:x.venue,race:x.race,selectedReference:reference.has(id(x)),...a});
-                if(!a.sharedBase||!a.before){prospective.notCurrentOrNoBefore++;return;}
-                const label=classifyFixed(x);
-                if(!label){prospective.missingFeature++;return;}
+                if(!a.sharedBase||!a.before){prospective.notCurrentOrNoBefore++;coverage.notCurrentOrNoBefore=(coverage.notCurrentOrNoBefore||0)+1;return;}
+                coverage.currentBefore=(coverage.currentBefore||0)+1;
+                if(label==='missingFeature'){prospective.missingFeature++;return;}
                 prospective[label].n++;prospective[label].mainMiss+=Number(!a.mainHit);
               }));
             }
@@ -170,6 +198,12 @@ jobs:
             assert.equal(out.matched,out.mainHit+out.mainMiss);
             assert.equal(matchedRows.length,out.matched);
             assert.equal(new Set(matchedRows.map(id)).size,out.matched);
+            assert.equal(out.invalidMorning,cohort.invalidMorning);
+            for(const g of Object.values(cohort.groups)){
+              assert.equal(g.source,['pending','excluded','refundUnknown','missingPair','missingNormal','invalidNormal','matched'].reduce((n,k)=>n+(g[k]||0),0));
+              assert.equal(g.matched||0,(g.notCurrentOrNoBefore||0)+(g.currentBefore||0));
+            }
+            console.log('AXIS_FIXED_COHORT_COVERAGE '+JSON.stringify({date,protocol:'fixed_20261207_v1',archivePresent:m?.date===date,source:rows.length,invalidMorning:cohort.invalidMorning,groups:cohort.groups}));
             console.log('AXIS_SAVED_MAIN_TEN '+JSON.stringify(out));
             assert.equal(out.matched,prospective.condition_present.n+prospective.condition_absent.n+prospective.missingFeature+prospective.notCurrentOrNoBefore);
             console.log('AXIS_NEW_CATEGORY_EVIDENCE '+JSON.stringify({date,present:!!m,...categoryAudit(m,date)}));
