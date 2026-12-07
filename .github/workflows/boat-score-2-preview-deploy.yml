@@ -1800,11 +1800,29 @@ jobs:
           function source(r,method){return method==='morning_new_local_10_4_v1'?r.morningNew:r;}
           function resultFor(p,results,date){if(results?.date!==date)return {state:'pending'};const k=id(p),r=results.records?.[k],e=results.exclusions?.[k];if(e||r?.refundStatus==='yes')return {state:'excluded'};if(r?.verified!==true||r.date!==date||r.venue!==p.venue||r.race!==p.race||!six(r.finishOrder))return {state:'pending'};return {state:'matched',order:r.finishOrder};}
           function summarize(morning,results,date){
-           const out={date,archiveStatus:morning?.status??null,selected:0,invalid:0,pending:0,excluded:0,matched:0,nonOneWinner:0,outerWinner:0,nonLeaderWinner:0,outerLeaderWinner:0,winnerRank:[0,0,0,0,0,0],winnerBoat:[0,0,0,0,0,0],venues:{},gapBands:{}};
+           const out={date,archiveStatus:morning?.status??null,selected:0,invalid:0,pending:0,excluded:0,matched:0,nonOneWinner:0,outerWinner:0,nonLeaderWinner:0,outerLeaderWinner:0,winnerRank:[0,0,0,0,0,0],winnerBoat:[0,0,0,0,0,0],venues:{},gapBands:{},invalidReasons:{},sourceRows:0,validSourceRows:0};
            const rows=new Map();for(const r of morning?.records||[])if(validRow(r,date)){const k=id(r);if(rows.has(k))rows.set(k,null);else rows.set(k,r);}
+           out.sourceRows=Array.isArray(morning?.records)?morning.records.length:0;out.validSourceRows=[...rows.values()].filter(Boolean).length;
            const picks=morning?.date===date&&Array.isArray(morning.categories?.upset)?morning.categories.upset:[];
            const seen=new Set();for(const p of picks){out.selected++;const k=id(p),r=rows.get(k),s=r&&source(r,p.rankingMethod),ordered=scores(s?.rankedScores),ps=scores(p.rankedScores);
-           if(seen.has(k)||p.category!=='upset'||p.date!==date||!r||p.capturedAt!==r.capturedAt||p.deadlineAt!==r.deadlineAt||!ordered||!same(ordered,ps)||!same(p.predictedOrder,ordered.map(x=>x.boat))||!same(s.predictedOrder,p.predictedOrder)||(s!==r&&(s.ready!==true||s.capturedAt!==r.capturedAt))){out.invalid++;continue;}seen.add(k);
+           const failures=[];
+           const sameTime=(a,b)=>Number.isFinite(Date.parse(a))&&Date.parse(a)===Date.parse(b);
+           if(seen.has(k))failures.push('duplicate');
+           if(p.category!=='upset')failures.push('category');
+           if(p.date!==date)failures.push('date');
+           if(!r)failures.push('source_row_missing_or_invalid');
+           if(r){
+             if(!sameTime(p.capturedAt,r.capturedAt))failures.push(p.capturedAt==null?'capture_missing':'capture_mismatch');
+             if(!sameTime(p.deadlineAt,r.deadlineAt))failures.push(p.deadlineAt==null?'deadline_missing':'deadline_mismatch');
+             if(!ordered)failures.push('source_scores_invalid');
+             if(!ps)failures.push('pick_scores_missing_or_invalid');
+             else if(ordered&&!same(ordered,ps))failures.push('scores_mismatch');
+             if(!six(p.predictedOrder))failures.push('pick_order_missing_or_invalid');
+             else if(ordered&&!same(p.predictedOrder,ordered.map(x=>x.boat)))failures.push('order_mismatch');
+             if(s&&!same(s.predictedOrder,p.predictedOrder))failures.push('source_order_mismatch');
+             if(s!==r&&(!s||s.ready!==true||!sameTime(s.capturedAt,r.capturedAt)))failures.push('new_source_invalid');
+           }
+           if(failures.length){out.invalid++;for(const reason of failures)out.invalidReasons[reason]=(out.invalidReasons[reason]||0)+1;continue;}seen.add(k);
            const f=resultFor(p,results,date);if(f.state!=='matched'){out[f.state]++;continue;}
            const winner=f.order[0],leader=ordered[0].boat,outer=ordered.find(x=>x.boat>=4),inner=ordered.find(x=>x.boat<=3),gap=outer.score-inner.score;
            const flags={matched:1,nonOneWinner:+(winner!==1),outerWinner:+(winner>=4),nonLeaderWinner:+(winner!==leader),outerLeaderWinner:+(winner===outer.boat)};
@@ -1818,6 +1836,7 @@ jobs:
           }
           const date='20261201',rankedScores=[{boat:4,score:60},{boat:1,score:57},{boat:2,score:54},{boat:3,score:50},{boat:5,score:49},{boat:6,score:48}],predictedOrder=rankedScores.map(x=>x.boat),row={date,venue:1,race:1,ready:true,officialVerified:true,statsVerified:true,capturedAt:'2026-11-30T23:00:00Z',deadlineAt:'2026-12-01T02:00:00Z',rankedScores,predictedOrder},pick={...row,category:'upset'},result={date,records:{'1:1':{date,venue:1,race:1,verified:true,finishOrder:[2,4,1,3,5,6]}}};
           const fixture=summarize({date,records:[row],categories:{upset:[pick]}},result,date);assert.equal(fixture.matched,1);assert.equal(fixture.nonLeaderWinner,1);assert.equal(fixture.nonOneWinner,1);assert.equal(fixture.outerWinner,0);assert.equal(fixture.winnerRank[2],1);assert.equal(summarize({date,records:[row],categories:{upset:[{...pick,capturedAt:null}]}},result,date).invalid,1);console.log('AXIS_UPSET_FIXTURE passed');
+          const bad=summarize({date,records:[row],categories:{upset:[{...pick,capturedAt:null,deadlineAt:null}]}},result,date);assert.equal(bad.invalidReasons.capture_missing,1);assert.equal(bad.invalidReasons.deadline_missing,1);console.log('AXIS_UPSET_REASON_FIXTURE passed');
           for(let n=7;n>=1;n--){const date=new Date(Date.now()+32400000-n*86400000).toISOString().slice(0,10).replaceAll('-','');try{const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);console.log('AXIS_UPSET_AUDIT '+JSON.stringify(summarize(m,r,date)));}catch(e){console.log('AXIS_UPSET_READ_FAILED '+JSON.stringify({date,error:e.message}));}}
           AXIS_UPSET_AUDIT
       - name: Verify service token against isolated preview
