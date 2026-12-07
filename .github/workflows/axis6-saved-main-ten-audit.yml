@@ -66,7 +66,7 @@ jobs:
             if(!q)return {state:'missingNormal'};
             if(pair.date!==date||id(pair)!==k||q.date!==date||id(q)!==k||q.mode!==1||q.morningCapturedAt!==m.capturedAt||q.deadlineAt!==m.deadlineAt||!pre(q.savedAt,q.deadlineAt)||Date.parse(q.savedAt)<Date.parse(m.capturedAt)||Date.parse(q.savedAt)>Date.now()||q.legacyScoreRetained||!validPicks(q.picks?.main,10)||!validPicks(q.picks?.upset,4)||new Set([...q.picks.main,...q.picks.upset].map(t=>t.join('-'))).size!==14)return {state:'invalidNormal'};
             const a=rank(m.rankedScores),normal=rank(q.rows),actual=f.finishOrder.slice(0,3).join('-');
-            return {state:'matched',morningRankPattern:f.finishOrder.slice(0,3).map(b=>a.findIndex(t=>t.boat===b)+1).join('-'),normalRankPattern:normal?f.finishOrder.slice(0,3).map(b=>normal.findIndex(t=>t.boat===b)+1).join('-'):null,mainHit:q.picks.main.some(t=>t.join('-')===actual),upsetHit:q.picks.upset.some(t=>t.join('-')===actual),leaderLost:a[0].boat!==f.finishOrder[0],normalLeaderLost:normal?normal[0].boat!==f.finishOrder[0]:null,before:q.before===true,sharedBase:q.sharedBaseVersion==='morning_frozen_v1',tiedScores:new Set(a.map(t=>t.score)).size!==6};
+            return {state:'matched',morningRankPattern:f.finishOrder.slice(0,3).map(b=>a.findIndex(t=>t.boat===b)+1).join('-'),normalRankPattern:normal?f.finishOrder.slice(0,3).map(b=>normal.findIndex(t=>t.boat===b)+1).join('-'):null,normalTiedScores:normal?new Set(normal.map(t=>t.score)).size!==6:null,mainHit:q.picks.main.some(t=>t.join('-')===actual),upsetHit:q.picks.upset.some(t=>t.join('-')===actual),leaderLost:a[0].boat!==f.finishOrder[0],normalLeaderLost:normal?normal[0].boat!==f.finishOrder[0]:null,before:q.before===true,sharedBase:q.sharedBaseVersion==='morning_frozen_v1',tiedScores:new Set(a.map(t=>t.score)).size!==6};
           }
           const d='20261201',m={date:d,venue:1,race:1,capturedAt:'2026-12-01T00:00:00Z',deadlineAt:'2026-12-01T01:00:00Z',rankedScores:[1,2,3,4,5,6].map(boat=>({boat,score:70-boat}))};
           const ts=[];for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)ts.push([i,j,k]);
@@ -169,12 +169,56 @@ jobs:
           assert.equal(fc.groups.missingFeature.source,1);
           assert.equal(fc.labels.size,3);
           console.log('AXIS_COHORT_COVERAGE_FIXTURE passed');
+          // Prior research tables fixed before the new-date window. No tuning from new results.
+          // Historical reference 6 and 10 are separate (not nested); early-normal 6 is nested in 10.
+          const fixedPatterns=Object.freeze({
+            morningReference6:Object.freeze(['4-5-1','3-4-1','2-3-1','3-2-1','5-3-2','4-1-3']),
+            morningReference10:Object.freeze(['4-5-1','2-3-1','3-4-1','3-2-1','5-3-2','1-4-2','4-1-2','1-2-5','1-4-3','3-1-4']),
+            normalEarly10:Object.freeze(['1-5-4','2-4-1','2-1-5','5-2-1','2-5-4','4-1-3','1-3-5','1-5-3','1-6-2','2-3-4'])
+          });
+          const patternSets=[
+            {name:'morning_reference_6',basis:'morning',patterns:fixedPatterns.morningReference6},
+            {name:'morning_reference_10',basis:'morning',patterns:fixedPatterns.morningReference10},
+            {name:'normal_early_6',basis:'normal',patterns:fixedPatterns.normalEarly10.slice(0,6)},
+            {name:'normal_early_10',basis:'normal',patterns:fixedPatterns.normalEarly10}
+          ];
+          for(const p of patternSets){
+            assert.equal(p.patterns.length,p.name.endsWith('_6')?6:10);
+            assert.equal(new Set(p.patterns).size,p.patterns.length);
+            assert.ok(p.patterns.every(x=>/^[1-6]-[1-6]-[1-6]$/.test(x)&&new Set(x.split('-')).size===3));
+          }
+          const candidateBucket=()=>({n:0,mainHit:0,patternMatch:0,overlapMainHit:0,patternMatchMainMiss:0,missingRank:0});
+          const candidateGroups=()=>Object.fromEntries(patternSets.map(p=>[p.name,candidateBucket()]));
+          function comparePatterns(group,row){
+            for(const p of patternSets){
+              const b=group[p.name];
+              const pattern=p.basis==='morning'?row.morningRankPattern:row.normalRankPattern;
+              if(!pattern||(p.basis==='morning'?row.tiedScores:row.normalTiedScores!==false)){b.missingRank++;continue;}
+              const match=p.patterns.includes(pattern);
+              b.n++;
+              b.mainHit+=Number(row.mainHit);
+              b.patternMatch+=Number(match);
+              b.overlapMainHit+=Number(match&&row.mainHit);
+              b.patternMatchMainMiss+=Number(match&&!row.mainHit);
+            }
+          }
+          const testGroup=candidateGroups();
+          comparePatterns(testGroup,{morningRankPattern:'4-5-1',normalRankPattern:'1-5-4',tiedScores:false,normalTiedScores:false,mainHit:false});
+          comparePatterns(testGroup,{morningRankPattern:'4-1-3',normalRankPattern:'1-5-3',tiedScores:false,normalTiedScores:false,mainHit:true});
+          comparePatterns(testGroup,{morningRankPattern:'4-5-1',normalRankPattern:'1-5-4',tiedScores:false,normalTiedScores:true,mainHit:false});
+          assert.deepEqual(testGroup.morning_reference_6,{n:3,mainHit:1,patternMatch:3,overlapMainHit:1,patternMatchMainMiss:2,missingRank:0});
+          assert.equal(testGroup.morning_reference_10.patternMatch,2);
+          assert.equal(testGroup.normal_early_6.patternMatch,1);
+          assert.equal(testGroup.normal_early_10.patternMatch,2);
+          assert.equal(testGroup.normal_early_6.missingRank,1);
+          console.log('AXIS_REFERENCE_PATTERN_FIXTURE passed');
           async function audit(date){
             const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
             const rows=m?.date===date&&Array.isArray(m.records)?m.records:[];
             const cohort=cohortAudit(rows,date);
             const reference=new Set((Array.isArray(m?.categories?.upset)?m.categories.upset:[]).filter(p=>p?.date===date&&p.category==='upset').map(id));
             const matchedRows=[];
+            const referenceComparison={condition_present:candidateGroups(),condition_absent:candidateGroups()};
             const prospective={condition_present:{n:0,mainMiss:0},condition_absent:{n:0,mainMiss:0},missingFeature:0,notCurrentOrNoBefore:0};
             const out={date,source:rows.length,invalidMorning:0,pending:0,excluded:0,refundUnknown:0,missingPair:0,missingNormal:0,invalidNormal:0,matched:0,mainHit:0,mainMiss:0,upsetHit:0,leaderLost:0,leaderLostMainHit:0,leaderWonMainMiss:0,normalLeaderKnown:0,normalLeaderLost:0,before:0,sharedBase:0,tiedScores:0};
             for(let i=0;i<rows.length;i+=6){
@@ -200,6 +244,7 @@ jobs:
                 coverage.currentBefore=(coverage.currentBefore||0)+1;
                 if(label==='missingFeature'){prospective.missingFeature++;return;}
                 prospective[label].n++;prospective[label].mainMiss+=Number(!a.mainHit);
+                comparePatterns(referenceComparison[label],a);
               }));
             }
             assert.equal(out.source,out.invalidMorning+out.pending+out.excluded+out.refundUnknown+out.missingPair+out.missingNormal+out.invalidNormal+out.matched);
@@ -216,6 +261,14 @@ jobs:
             assert.equal(out.matched,prospective.condition_present.n+prospective.condition_absent.n+prospective.missingFeature+prospective.notCurrentOrNoBefore);
             console.log('AXIS_NEW_CATEGORY_EVIDENCE '+JSON.stringify({date,present:!!m,...categoryAudit(m,date)}));
             console.log('AXIS_FIXED_CONDITION_AUDIT '+JSON.stringify({date,protocol:'fixed_20261207_v1',...prospective}));
+            for(const [label,methods] of Object.entries(referenceComparison)){
+              for(const b of Object.values(methods)){
+                assert.equal(b.n+b.missingRank,prospective[label].n);
+                assert.equal(b.patternMatch,b.overlapMainHit+b.patternMatchMainMiss);
+                assert.ok(b.mainHit<=b.n&&b.patternMatch<=b.n&&b.overlapMainHit<=b.mainHit&&b.patternMatchMainMiss<=b.n-b.mainHit);
+              }
+            }
+            console.log('AXIS_FIXED_REFERENCE_COMPARISON '+JSON.stringify({date,protocol:'reference_20261207_v1',note:'Research pattern matches on paired current before records, not separately saved pre-race tickets or a recommended betting strategy.',groups:referenceComparison}));
             for(const row of matchedRows.sort((a,b)=>a.venue-b.venue||a.race-b.race))console.log('AXIS_SAVED_MAIN_TEN_ROW '+JSON.stringify(row));
           }
           const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
