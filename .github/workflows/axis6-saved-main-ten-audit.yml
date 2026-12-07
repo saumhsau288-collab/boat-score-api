@@ -1,0 +1,96 @@
+name: AXIS 6 saved main ten evidence audit (read only)
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - .github/workflows/axis6-saved-main-ten-audit.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - name: Audit frozen normal main ten against official results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){
+            const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;
+            if(!r.ok)throw Error('Read HTTP '+r.status);
+            return await r.json();
+          }
+          const id=x=>x.venue+':'+x.race;
+          const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+          const rank=a=>Array.isArray(a)&&six(a.map(x=>x?.boat))&&a.every(x=>Number.isFinite(x.score))?a.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat):null;
+          const validPicks=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set(a.map(t=>t.join('-'))).size===n;
+          const pre=(a,b)=>Number.isFinite(Date.parse(a))&&Number.isFinite(Date.parse(b))&&Date.parse(a)<Date.parse(b);
+          const validRow=(r,d)=>r?.date===d&&Number.isInteger(r.venue)&&r.venue>=1&&r.venue<=24&&Number.isInteger(r.race)&&r.race>=1&&r.race<=12&&r.ready===true&&r.officialVerified===true&&r.statsVerified===true&&r.collectionPhase!=='outside_morning_window'&&pre(r.capturedAt,r.deadlineAt)&&rank(r.rankedScores);
+          function check(m,r,pair,date){
+            const k=id(m);
+            if(r?.date!==date)return {state:'pending'};
+            const f=r.records?.[k];
+            if(r.exclusions?.[k]||f?.refundStatus==='yes')return {state:'excluded'};
+            if(f?.verified!==true||f.date!==date||id(f)!==k||!six(f.finishOrder))return {state:'pending'};
+            if(f.refundStatus!=='none')return {state:'refundUnknown'};
+            if(!pair)return {state:'missingPair'};
+            const q=pair.snapshots?.[1];
+            if(!q)return {state:'missingNormal'};
+            if(pair.date!==date||id(pair)!==k||q.date!==date||id(q)!==k||q.mode!==1||q.morningCapturedAt!==m.capturedAt||q.deadlineAt!==m.deadlineAt||!pre(q.savedAt,q.deadlineAt)||Date.parse(q.savedAt)<Date.parse(m.capturedAt)||Date.parse(q.savedAt)>Date.now()||q.legacyScoreRetained||!validPicks(q.picks?.main,10)||!validPicks(q.picks?.upset,4)||new Set([...q.picks.main,...q.picks.upset].map(t=>t.join('-'))).size!==14)return {state:'invalidNormal'};
+            const a=rank(m.rankedScores),normal=rank(q.rows),actual=f.finishOrder.slice(0,3).join('-');
+            return {state:'matched',mainHit:q.picks.main.some(t=>t.join('-')===actual),upsetHit:q.picks.upset.some(t=>t.join('-')===actual),leaderLost:a[0].boat!==f.finishOrder[0],normalLeaderLost:normal?normal[0].boat!==f.finishOrder[0]:null,before:q.before===true,sharedBase:q.sharedBaseVersion==='morning_frozen_v1',tiedScores:new Set(a.map(t=>t.score)).size!==6};
+          }
+          const d='20261201',m={date:d,venue:1,race:1,capturedAt:'2026-12-01T00:00:00Z',deadlineAt:'2026-12-01T01:00:00Z',rankedScores:[1,2,3,4,5,6].map(boat=>({boat,score:70-boat}))};
+          const ts=[];for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)ts.push([i,j,k]);
+          const q={date:d,venue:1,race:1,mode:1,morningCapturedAt:m.capturedAt,deadlineAt:m.deadlineAt,savedAt:'2026-12-01T00:30:00Z',picks:{main:ts.slice(0,10),upset:ts.slice(10,14)},rows:m.rankedScores};
+          const p={date:d,venue:1,race:1,snapshots:[null,q]};
+          const f={date:d,venue:1,race:1,verified:true,refundStatus:'none',finishOrder:[1,2,3,4,5,6]};
+          const r={date:d,records:{'1:1':f}};
+          assert.equal(check(m,r,p,d).mainHit,true);
+          assert.equal(check(m,{date:d,records:{'1:1':{...f,finishOrder:[1,6,5,2,3,4]}}},p,d).mainHit,false);
+          assert.equal(check(m,r,null,d).state,'missingPair');
+          assert.equal(check(m,{...r,exclusions:{'1:1':true}},p,d).state,'excluded');
+          assert.equal(check(m,r,{...p,snapshots:[null,{...q,savedAt:q.deadlineAt}]},d).state,'invalidNormal');
+          console.log('AXIS_MAIN_TEN_FIXTURE passed');
+          async function audit(date){
+            const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+            const rows=m?.date===date&&Array.isArray(m.records)?m.records:[];
+            const counts=new Map();for(const x of rows)counts.set(id(x),(counts.get(id(x))||0)+1);
+            const out={date,source:rows.length,invalidMorning:0,pending:0,excluded:0,refundUnknown:0,missingPair:0,missingNormal:0,invalidNormal:0,matched:0,mainHit:0,mainMiss:0,upsetHit:0,leaderLost:0,leaderLostMainHit:0,leaderWonMainMiss:0,normalLeaderKnown:0,normalLeaderLost:0,before:0,sharedBase:0,tiedScores:0};
+            for(let i=0;i<rows.length;i+=6){
+              await Promise.all(rows.slice(i,i+6).map(async x=>{
+                if(!validRow(x,date)||counts.get(id(x))!==1){out.invalidMorning++;return;}
+                const initial=check(x,r,null,date);
+                const a=initial.state==='missingPair'?check(x,r,await read('yellow-final:v2:'+date+':'+id(x)+':pair'),date):initial;
+                out[a.state]++;
+                if(a.state!=='matched')return;
+                out[a.mainHit?'mainHit':'mainMiss']++;
+                out.upsetHit+=+a.upsetHit;
+                out.leaderLost+=+a.leaderLost;
+                out.leaderLostMainHit+=+(a.leaderLost&&a.mainHit);
+                out.leaderWonMainMiss+=+(!a.leaderLost&&!a.mainHit);
+                out.normalLeaderKnown+=+(a.normalLeaderLost!==null);
+                out.normalLeaderLost+=+(a.normalLeaderLost===true);
+                out.before+=+a.before;out.sharedBase+=+a.sharedBase;out.tiedScores+=+a.tiedScores;
+              }));
+            }
+            assert.equal(out.source,out.invalidMorning+out.pending+out.excluded+out.refundUnknown+out.missingPair+out.missingNormal+out.invalidNormal+out.matched);
+            assert.equal(out.matched,out.mainHit+out.mainMiss);
+            console.log('AXIS_SAVED_MAIN_TEN '+JSON.stringify(out));
+          }
+          for(const date of ['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207'])await audit(date);
+          NODE
