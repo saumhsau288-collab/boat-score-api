@@ -538,3 +538,35 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(src.includes('JSON.stringify(next[1]?.researchGOfficial)!==JSON.stringify(snapshots[1]?.researchGOfficial)'));
  console.log('Independent official-only G+ comparison: external recent bonus excluded, original scores and unique tickets retained.');
 }
+
+ 
+// Actual category construction and serialization: both ranking methods
+{
+ const slice=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert.ok(i>=0&&j>i);return src.slice(i,j);};
+ const actualSource=[
+  slice('function validSavedMorningRecord(','function savedMorningHit('),
+  slice('function validMorningNewPrediction(','// Distinguish source failure'),
+  slice('function yellowScoresValid(','function yellowStartValid('),
+  slice('function classifyDailyRaceCandidates(','function summarizeHistoricalOuterFollow('),
+  slice('async function persistMorningState(','// Separate recovery archive')
+ ].join('\n');
+ const {build,persist}=vm.runInNewContext(actualSource+'\n({build:buildVerifiedMorningCategories,persist:persistMorningState})',{archiveIndependentResearchG:async()=>{},console:{log(){},warn(){},error(){}}});
+ const date='20261208',capturedAt='2026-12-07T23:00:00.000Z',deadlineAt='2026-12-08T01:00:00.000Z';
+ const order=[1,2,3,4,5,6],newOrder=[4,3,2,1,5,6],scores=o=>o.map((boat,i)=>({boat,score:60-i*5}));
+ const row={date,venue:1,race:1,ready:true,officialVerified:true,statsVerified:true,capturedAt,deadlineAt,rankedScores:scores(order),predictedOrder:order};
+ const tickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
+ const next={...row,race:2,morningNew:{ready:true,method:'morning_new_local_10_4_v1',capturedAt,rankedScores:scores(newOrder),predictedOrder:newOrder,main:tickets.slice(0,10),upset:tickets.slice(10,14)}};
+ const records=[row,next,{...row,race:3,capturedAt:deadlineAt},{...row,race:4,collectionPhase:'outside_morning_window'},{...row,race:5,predictedOrder:newOrder}],original=JSON.stringify(records);
+ const categories=build(records,date),picks=Object.values(categories).flat();
+ assert.equal(picks.length,2);assert.equal(categories.main[0].rankingMethod,'legacy');assert.equal(categories.upset[0].rankingMethod,'morning_new_local_10_4_v1');
+ assert.equal(JSON.stringify(categories.main[0].predictedOrder),JSON.stringify(order));assert.equal(JSON.stringify(categories.upset[0].predictedOrder),JSON.stringify(newOrder));
+ assert.ok(picks.every(p=>p.capturedAt===capturedAt&&p.deadlineAt===deadlineAt&&p.rankedScores.length===6));assert.equal(JSON.stringify(records),original);
+ const store=new Map(),env={MORNING_KV:{async put(k,v){store.set(k,v)},async get(k){return store.get(k)}}},key='morning:'+date;
+ await persist(env,key,{date,categoryEvidenceVersion:2,records,categories});
+ const payload=store.get(key),saved=JSON.parse(payload);
+ assert.equal(saved.categories.main[0].rankingMethod,'legacy');assert.equal(saved.categories.upset[0].rankingMethod,'morning_new_local_10_4_v1');
+ assert.equal(saved.persistenceAudit.counts.main.saved,1);assert.equal(saved.persistenceAudit.counts.upset.saved,1);
+ delete saved.categories.main[0].rankingMethod;
+ await assert.rejects(persist(env,key,saved),/Morning persistence evidence mismatch/);assert.equal(store.get(key),payload);
+ console.log('Actual morning category provenance, evidence serialization and tamper rejection passed.');
+}
