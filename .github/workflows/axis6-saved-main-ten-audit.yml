@@ -11,6 +11,13 @@ on:
         description: 'New JST race date YYYYMMDD (20261208 or later); blank runs fixtures only'
         required: false
         type: string
+  workflow_call:
+    inputs:
+      auto_today:
+        description: 'Audit current JST date when 20261208 or later; otherwise fixtures only'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -26,6 +33,7 @@ jobs:
           TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
           AUDIT_DATE: ${{ inputs.audit_date }}
+          AUTO_TODAY: ${{ inputs.auto_today }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -210,10 +218,18 @@ jobs:
             console.log('AXIS_FIXED_CONDITION_AUDIT '+JSON.stringify({date,protocol:'fixed_20261207_v1',...prospective}));
             for(const row of matchedRows.sort((a,b)=>a.venue-b.venue||a.race-b.race))console.log('AXIS_SAVED_MAIN_TEN_ROW '+JSON.stringify(row));
           }
-          const date=(process.env.AUDIT_DATE||'').trim();
+          const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
+          function requestedDate(explicit,auto,now){
+            return (explicit||'').trim()||(auto==='true'&&now>='20261208'?now:'');
+          }
+          assert.equal(requestedDate('', 'true', '20261207'),'');
+          assert.equal(requestedDate('', 'true', '20261208'),'20261208');
+          assert.equal(requestedDate('20261208','false','20261209'),'20261208');
+          assert.equal(requestedDate('', 'false','20261209'),'');
+          console.log('AXIS_AUTO_DATE_FIXTURE passed');
+          const date=requestedDate(process.env.AUDIT_DATE,process.env.AUTO_TODAY,today);
           if(!date){console.log('AXIS_PROSPECTIVE fixtures only; no new date supplied');}
           else {
-            const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
             assert.match(date,/^20[0-9]{6}$/);
             const iso=date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8);
             const parsed=new Date(iso+'T00:00:00Z');
