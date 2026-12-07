@@ -71,6 +71,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  axis6-mobile-readonly-audit:
+    if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && inputs.yellow_audit_only && inputs.research_only && !inputs.authenticated_deploy_enable && !inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.course_data_only }}
+    uses: ./.github/workflows/axis6-saved-main-ten-audit.yml
+    with:
+      auto_today: true
+    secrets: inherit
+
   axis6-public-prepare:
     if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && inputs.authenticated_deploy_enable && inputs.access_idp_audit_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.yellow_audit_only && !inputs.research_only && !inputs.course_data_only }}
     runs-on: ubuntu-latest
