@@ -100,3 +100,9 @@ access-probe success、7日分＋当日の穴カテゴリ読取監査 success、
 - 修正後の worker.js (blob f09ad03d554ca7676cd25b882edadd50cf8ed64d) から本物の保存・分類関数を抽出し、メモリ内KVの架空データで10項目を実行、全合格。従来方式/新方式の識別、順位、締切前証跡、無効3件の除外、原入力不変、JSON保存、監査件数、改変検出時の書込み拒否。実データやネットワークへの書込みなし。
 - 同じ趣旨の自動回帰テストを既存 scripts/test-morning-ranking-persistence.mjs に追記。コミット [39c5dfee](https://github.com/saumhsau288-collab/boat-score-api/commit/39c5dfee68c264f83a53ebe3b9e3b9a2137461c3)。既存 workflow は同テストを呼ぶ。追加テストファイル全体のActions実行、worker.js 全体構文検査、実環境反映は未確認。
 - 次工程: 開発ブランチ限定のActionsで全体テストを確認し、稼働版と保存証跡を照合する。採用済み予想方式の復元と独立検証は引き続き未完了。予想ロジック変更なし。本番・main・旧保存データを変更しない。
+
+## 9. 2026-12-07 追記：独立したオフラインCI
+- 開発ブランチ限定の .github/workflows/axis6-morning-persistence-check.yml を作成。コミット [b52297a7](https://github.com/saumhsau288-collab/boat-score-api/commit/b52297a73053fbc81febe6652cbead4d90faeae4)。worker.js と保存テストの構文検査および既存回帰テストをNode 22で実行する。push の対象パス限定、手動実行にも対応、contents: read、認証情報保存なし、Cloudflare接続・デプロイ・KV実データ操作なし。
+- 作成コミットのpush起動照合: [{"id":47818772977,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":47818773150,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"failure"}]。結果未取得の場合は未実行または反映待ちとして扱い、合格と断定しない。
+- 過去会話の追加検索では11/30〜12/6の荒れ選定131Rの事後上位6件組合せ27/131、10件39/131との報告、および暫定分類条件（内側首位かつ2位差3点以上が本命、それ以外で外側最高点>=内側最高点が穴）を確認。ただし19〜21時の最終採用条件や確定組合せの原記録は取得できていない。暫定式を最終決定とはみなさない。
+- 次: オフラインCI結果を確認後、稼働版と実保存証跡を確認。以前の確定研究結果は追加の原記録が必要。main・本番・予想ロジックは今回変更なし。
