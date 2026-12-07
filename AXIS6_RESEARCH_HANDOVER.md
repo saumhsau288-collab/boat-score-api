@@ -145,3 +145,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 過去会話の12/7夜の追加検索でも最終採用条件は確認できなかった。以前の決定を推測で置換しない。
 - [fb7e91ab](https://github.com/saumhsau288-collab/boat-score-api/commit/fb7e91ab332cba8b08c030dade673b74ce986a8b) で .github/workflows/axis6-preview-storage-readiness.yml を追加。開発ブランチ限定、対象ファイルpushまたは手動起動。管理者・公開版の稼働version/KV一致、当日の3分類各5項目充足、スケジューラ状態を並列GETで取得。認証値を出力せず、デプロイ・KV書込み・本番URLアクセスなし。Cloudflareのバージョン日時だけではソース一致を証明できない。
 - 作成時のpush実行一覧: [{"id":47820248272,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":47820248405,"name":"AXIS 6 preview storage readiness (read only)","status":"completed","conclusion":"success"}]。実行結果が取れない場合は未確認。次の工程はこのActions結果の確認と、必要なら開発環境のみへの修正版反映。予想ロジック変更なし。
+
+## 15. 2026-12-07 21:27 JST 読み取り専用稼働検査結果
+- [Actions 47820248405](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47820248405) 成功。worker.js の最新変更 8ed1b63c は12/7 21:14:06 JST。稼働中管理者 247aeb86 は11:16:29 JST作成、公開6733fbefは11:38:40 JST作成。双方100%かつKV一致。少なくとも21:14の変更より前の稼働版であり、最新変更は未反映。
+- 12/7 11:50 JST更新の朝保存: status incomplete、原記録108、categoryEvidenceVersion=2、本命20/穴20/荒れ13。全53件の capturedAt/deadlineAt/rankedScores/predictedOrder/rankingMethod は各0件。バージョン番号だけでは証跡保存を証明できない。以前の20/20/14とは異なる読み取り結果で、検査日時を区別する。スケジューラ状態 finished (08:55:55 JST起動、08:55:56終了) も保存の完全性を意味しない。
+- 次: 開発環境の修正版反映を既存の安全なデプロイ経路で行い、次回の新規保存を監査。旧保存を書き換えない。最終採用条件の原記録未復元。今回は読み取り専用でデプロイ・予想ロジック・main変更なし。
