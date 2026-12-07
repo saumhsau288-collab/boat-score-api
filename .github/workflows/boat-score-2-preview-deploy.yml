@@ -1901,7 +1901,40 @@ jobs:
           }
           const adjacentFixture=adjacentAudit({records:[{...row,raceCard:{statsByBoat:compoundStats}}]},result,date);
           assert.equal(adjacentFixture.completePairs,4);assert.equal(adjacentFixture.groups['0|4|all'].second,1);assert.equal(adjacentFixture.groups['0|3|all'].outside,1);assert.equal(adjacentAudit({records:[row]},result,date).missingPairs,4);console.log('AXIS_ADJACENT_FIXTURE passed');
-          for(let n=7;n>=1;n--){const date=new Date(Date.now()+32400000-n*86400000).toISOString().slice(0,10).replaceAll('-','');try{const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);console.log('AXIS_UPSET_AUDIT '+JSON.stringify(summarize(m,r,date)));console.log('AXIS_ALL_RACE_AUDIT '+JSON.stringify(allRaceAudit(m,r,date)));console.log('AXIS_COMPOUND_AUDIT '+JSON.stringify(compoundAudit(m,r,date)));const adj=adjacentAudit(m,r,date);console.log('AXIS_ADJACENT_COVERAGE '+JSON.stringify({date,matched:adj.matched,completePairs:adj.completePairs,missingPairs:adj.missingPairs,missingFields:adj.missingFields}));for(const g of Object.values(adj.groups))console.log('AXIS_ADJACENT_GROUP '+JSON.stringify({date,...g}));}catch(e){console.log('AXIS_UPSET_READ_FAILED '+JSON.stringify({date,error:e.message}));}}
+          function innerAudit(m,r,date){
+           const out={date,matched:0,groups:{},coverage:{}};
+           const counts=new Map();for(const x of m?.records||[])counts.set(id(x),(counts.get(id(x))||0)+1);
+           const metric=(v,max)=>v!==null&&v!==undefined&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=max?Number(v):null;
+           const band=(d,c)=>d<=-c+1e-9?'behind':d>=c-1e-9?'ahead':'near';
+           for(const x of m?.records||[]){
+            const a=scores(x.rankedScores);if(!validRow(x,date)||!a||counts.get(id(x))!==1)continue;
+            const f=resultFor(x,r,date);if(f.state!=='matched')continue;out.matched++;
+            const stats=x.raceCard?.statsByBoat,valid=Array.isArray(stats)&&six(stats.map(t=>t.boat));
+            for(let boat=2;boat<=6;boat++){
+             const p=valid?stats.find(t=>t.boat===boat):null,inner=valid?stats.filter(t=>t.boat<boat):[];
+             const specs=[['score',b=>a.find(z=>z.boat===b).score,5,1],['national',b=>metric(stats.find(t=>t.boat===b)?.nationwide?.winRate,10),.5,1],['local',b=>metric(stats.find(t=>t.boat===b)?.local?.winRate,10),.5,1],['st',b=>metric(stats.find(t=>t.boat===b)?.averageST,.5),.02,-1]];
+             for(const [name,get,cut,sign] of specs){
+              const cov=out.coverage[boat+'|'+name]??={valid:0,missing:0};
+              if(name!=='score'&&!valid){cov.missing++;continue;}
+              const v=get(boat),others=Array.from({length:boat-1},(_,i)=>get(i+1));
+              if(v===null||others.some(z=>z===null)){cov.missing++;continue;}cov.valid++;
+              const values=others.map(z=>z*sign),target=v*sign;
+              for(const [mode,baseline] of [['adjacent',values[values.length-1]],['mean',values.reduce((u,z)=>u+z,0)/values.length],['best',Math.max(...values)]]){
+               const condition=band(target-baseline,cut);
+               for(const venue of [0,x.venue]){
+                const k=[venue,boat,name,mode,condition].join('|'),g=out.groups[k]??={venue,boat,metric:name,mode,condition,n:0,first:0,second:0,third:0,outside:0};
+                const pos=f.order.indexOf(boat);g.n++;g[['first','second','third','outside'][Math.min(pos,3)]]++;
+               }
+              }
+             }
+            }
+           }
+           for(const c of Object.values(out.coverage))assert.equal(c.valid+c.missing,out.matched);return out;
+          }
+          const innerFixture=innerAudit({records:[{...row,raceCard:{statsByBoat:compoundStats}}]},result,date);
+          assert.equal(innerFixture.coverage['4|national'].valid,1);assert.equal(innerFixture.groups['0|4|score|best|near'].second,1);
+          assert.equal(innerFixture.groups['0|4|national|best|near'].second,1);assert.equal(innerAudit({records:[row]},result,date).coverage['4|local'].missing,1);console.log('AXIS_INNER_FIXTURE passed');
+          for(let n=7;n>=1;n--){const date=new Date(Date.now()+32400000-n*86400000).toISOString().slice(0,10).replaceAll('-','');try{const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);console.log('AXIS_UPSET_AUDIT '+JSON.stringify(summarize(m,r,date)));console.log('AXIS_ALL_RACE_AUDIT '+JSON.stringify(allRaceAudit(m,r,date)));console.log('AXIS_COMPOUND_AUDIT '+JSON.stringify(compoundAudit(m,r,date)));const adj=adjacentAudit(m,r,date);console.log('AXIS_ADJACENT_COVERAGE '+JSON.stringify({date,matched:adj.matched,completePairs:adj.completePairs,missingPairs:adj.missingPairs,missingFields:adj.missingFields}));for(const g of Object.values(adj.groups))console.log('AXIS_ADJACENT_GROUP '+JSON.stringify({date,...g}));const inn=innerAudit(m,r,date);console.log('AXIS_INNER_COVERAGE '+JSON.stringify({date,matched:inn.matched,coverage:inn.coverage}));for(const g of Object.values(inn.groups))console.log('AXIS_INNER_GROUP '+JSON.stringify({date,...g}));}catch(e){console.log('AXIS_UPSET_READ_FAILED '+JSON.stringify({date,error:e.message}));}}
           AXIS_UPSET_AUDIT
       - name: Verify service token against isolated preview
         env:
