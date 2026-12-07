@@ -1852,7 +1852,30 @@ jobs:
            assert.equal(out.source,out.matched+out.excluded+out.pending+out.invalid);return out;
           }
           const fullFixture=allRaceAudit({records:[row],categories:{upset:[pick]}},result,date);assert.equal(fullFixture.matched,1);assert.equal(fullFixture.groups.all.leaderLost,1);assert.equal(fullFixture.groups['gap:3-5'].n,1);assert.equal(fullFixture.groups.all.winnerRank[2],1);console.log('AXIS_ALL_RACE_FIXTURE passed');
-          for(let n=7;n>=1;n--){const date=new Date(Date.now()+32400000-n*86400000).toISOString().slice(0,10).replaceAll('-','');try{const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);console.log('AXIS_UPSET_AUDIT '+JSON.stringify(summarize(m,r,date)));console.log('AXIS_ALL_RACE_AUDIT '+JSON.stringify(allRaceAudit(m,r,date)));}catch(e){console.log('AXIS_UPSET_READ_FAILED '+JSON.stringify({date,error:e.message}));}}
+          function compoundAudit(m,r,date){
+           const out={date,matched:0,complete:0,missing:0,groups:{},missingFields:{national:0,local:0,st:0}};
+           const count=new Map();for(const x of m?.records||[])count.set(id(x),(count.get(id(x))||0)+1);
+           const metric=(v,max)=>v!==null&&v!==undefined&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=max?Number(v):null;
+           const band=(d,c)=>d<=-c+1e-9?'behind':d>=c-1e-9?'ahead':'near';
+           for(const x of m?.records||[]){
+            const a=scores(x.rankedScores);if(!validRow(x,date)||!a||count.get(id(x))!==1)continue;
+            const f=resultFor(x,r,date);if(f.state!=='matched')continue;out.matched++;
+            const stats=x.raceCard?.statsByBoat;
+            const p=Array.isArray(stats)&&six(stats.map(t=>t.boat))?stats.find(t=>t.boat===1):null,q=p?stats.find(t=>t.boat===2):null;
+            const vals=[[metric(p?.nationwide?.winRate,10),metric(q?.nationwide?.winRate,10)],[metric(p?.local?.winRate,10),metric(q?.local?.winRate,10)],[metric(q?.averageST,.5),metric(p?.averageST,.5)]];
+            let bad=false;for(const [i,k] of ['national','local','st'].entries())if(vals[i].some(v=>v===null)){out.missingFields[k]++;bad=true;}
+            if(bad){out.missing++;continue;}out.complete++;
+            const [n,l,t]=vals.map((v,i)=>band(v[0]-v[1],i===2?.02:.5));
+            const rank=a.findIndex(z=>z.boat===1)+1,scoreGap=a.find(z=>z.boat===1).score-a.find(z=>z.boat===2).score;
+            const keys=['all','national:'+n,'local:'+l,'st:'+t,'score:'+band(scoreGap,5),'rank:'+rank,'joint:'+n+':'+l+':'+t,'venue:'+x.venue,'venueJoint:'+x.venue+':'+n+':'+l+':'+t];
+            for(const k of keys){const g=out.groups[k]??={n:0,oneFirst:0,oneSecond:0,oneThird:0,oneOutside:0,leaderLost:0,winnerBoat:[0,0,0,0,0,0]};const pos=f.order.indexOf(1);g.n++;g[['oneFirst','oneSecond','oneThird','oneOutside'][Math.min(pos,3)]]++;g.leaderLost+=+(f.order[0]!==a[0].boat);g.winnerBoat[f.order[0]-1]++;}
+           }
+           assert.equal(out.matched,out.complete+out.missing);return out;
+          }
+          const compoundStats=Array.from({length:6},(_,i)=>({boat:i+1,nationwide:{winRate:i===0?6:7},local:{winRate:6},averageST:i===0?.18:.15}));
+          const compoundFixture=compoundAudit({records:[{...row,raceCard:{statsByBoat:compoundStats}}]},result,date);
+          assert.equal(compoundFixture.complete,1);assert.equal(compoundFixture.groups['joint:behind:near:behind'].oneThird,1);assert.equal(compoundFixture.groups.all.leaderLost,1);assert.equal(compoundAudit({records:[row]},result,date).missing,1);console.log('AXIS_COMPOUND_FIXTURE passed');
+          for(let n=7;n>=1;n--){const date=new Date(Date.now()+32400000-n*86400000).toISOString().slice(0,10).replaceAll('-','');try{const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);console.log('AXIS_UPSET_AUDIT '+JSON.stringify(summarize(m,r,date)));console.log('AXIS_ALL_RACE_AUDIT '+JSON.stringify(allRaceAudit(m,r,date)));console.log('AXIS_COMPOUND_AUDIT '+JSON.stringify(compoundAudit(m,r,date)));}catch(e){console.log('AXIS_UPSET_READ_FAILED '+JSON.stringify({date,error:e.message}));}}
           AXIS_UPSET_AUDIT
       - name: Verify service token against isolated preview
         env:
