@@ -1,0 +1,32 @@
+name: AXIS 6 offline morning persistence check
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - worker.js
+      - scripts/test-morning-ranking-persistence.mjs
+      - .github/workflows/axis6-morning-persistence-check.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-persistence:
+    if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check worker syntax and offline persistence regression
+        run: |
+          set -euo pipefail
+          echo "AXIS_SOURCE_HEAD $(git rev-parse HEAD)"
+          echo "AXIS_WORKER_BLOB $(git hash-object worker.js)"
+          node --check worker.js
+          node --check scripts/test-morning-ranking-persistence.mjs
+          node scripts/test-morning-ranking-persistence.mjs
