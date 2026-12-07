@@ -91,7 +91,14 @@ jobs:
           const categoryAudit=(m,date)=>{
             const rows=Array.isArray(m?.records)?m.records:[],byId=new Map(),counts=new Map();
             for(const r of rows){counts.set(id(r),(counts.get(id(r))||0)+1);if(validRow(r,date))byId.set(id(r),r);}
-            const out={version:m?.categoryEvidenceVersion??null,groups:{}};
+            const out={version:m?.categoryEvidenceVersion??null,groups:{},crossCategoryDuplicateIds:0};
+            const categories=['main','upset','chaos'];
+            const membership=new Map();
+            for(const k of categories)for(const p of Array.isArray(m?.categories?.[k])?m.categories[k]:[]){
+              if(!p||typeof p!=='object')continue;
+              const ks=membership.get(id(p))||new Set();ks.add(k);membership.set(id(p),ks);
+            }
+            out.crossCategoryDuplicateIds=[...membership.values()].filter(ks=>ks.size>1).length;
             for(const k of ['main','upset','chaos']){
               const picks=Array.isArray(m?.categories?.[k])?m.categories[k]:[];
               const fields=['capturedAt','deadlineAt','rankedScores','predictedOrder','rankingMethod'];
@@ -99,9 +106,11 @@ jobs:
               const seen=new Set();
               let matched=0;
               for(const p of picks){
+                if(!p||typeof p!=='object')continue;
                 const r=byId.get(id(p)),method=p.rankingMethod;
                 const source=method==='legacy'?r:method==='morning_new_local_10_4_v1'?r?.morningNew:null;
                 const a=rank(source?.rankedScores);
+                if(method==='morning_new_local_10_4_v1'&&(source?.ready!==true||source.method!==method||source.capturedAt!==r?.capturedAt||!validPicks(source.main,10)||!validPicks(source.upset,4)||new Set([...source.main,...source.upset].map(t=>t.join('-'))).size!==14))continue;
                 if(!r||counts.get(id(p))!==1||seen.has(id(p))||p.date!==date||p.category!==k||p.capturedAt!==r.capturedAt||p.deadlineAt!==r.deadlineAt||!a||!six(source?.predictedOrder))continue;
                 if(JSON.stringify(p.predictedOrder)!==JSON.stringify(source.predictedOrder)||JSON.stringify(p.predictedOrder)!==JSON.stringify(a.map(x=>x.boat))||JSON.stringify(p.rankedScores)!==JSON.stringify(a.map(x=>({boat:x.boat,score:x.score}))))continue;
                 seen.add(id(p));matched++;
@@ -110,6 +119,22 @@ jobs:
             }
             return out;
           };
+          const mr={...m,ready:true,officialVerified:true,statsVerified:true,predictedOrder:[1,2,3,4,5,6]};
+          const cp={date:d,venue:1,race:1,category:'main',capturedAt:m.capturedAt,deadlineAt:m.deadlineAt,rankedScores:m.rankedScores,predictedOrder:mr.predictedOrder,rankingMethod:'legacy'};
+          const ca=(records,picks,other=[])=>categoryAudit({date:d,categoryEvidenceVersion:2,records,categories:{main:picks,upset:other,chaos:[]}},d);
+          assert.equal(ca([mr],[cp]).groups.main.matched,1);
+          assert.equal(ca([mr],[{...cp,predictedOrder:[2,1,3,4,5,6]}]).groups.main.invalid,1);
+          assert.equal(ca([mr],[{...cp,capturedAt:mr.deadlineAt}]).groups.main.invalid,1);
+          assert.equal(ca([mr],[{...cp,rankedScores:cp.rankedScores.map((x,i)=>i===0?{...x,score:x.score+1}:x)}]).groups.main.invalid,1);
+          assert.equal(ca([mr],[cp,cp]).groups.main.invalid,1);
+          assert.equal(ca([mr,mr],[cp]).groups.main.invalid,1);
+          assert.equal(ca([mr],[cp],[{...cp,category:'upset'}]).crossCategoryDuplicateIds,1);
+          const method='morning_new_local_10_4_v1';
+          const modern={...mr,morningNew:{ready:true,method,capturedAt:mr.capturedAt,rankedScores:mr.rankedScores,predictedOrder:mr.predictedOrder,main:q.picks.main,upset:q.picks.upset}};
+          assert.equal(ca([modern],[{...cp,rankingMethod:method}]).groups.main.matched,1);
+          assert.equal(ca([{...modern,morningNew:{...modern.morningNew,capturedAt:mr.deadlineAt}}],[{...cp,rankingMethod:method}]).groups.main.invalid,1);
+          assert.equal(ca([mr],[null]).groups.main.invalid,1);
+          console.log('AXIS_CATEGORY_EVIDENCE_FIXTURE passed');
           console.log('AXIS_FIXED_CONDITION_FIXTURE passed');
           async function audit(date){
             const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
