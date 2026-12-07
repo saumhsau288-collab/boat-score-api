@@ -242,3 +242,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - [Actions 47828067894](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47828067894) job 146659433850 success、独立総合CI 47828067933 success。原ログで AXIS_MAIN_TEN_FIXTURE passed、AXIS_CATEGORY_EVIDENCE_FIXTURE passed、AXIS_FIXED_CONDITION_FIXTURE passed、AXIS_PROSPECTIVE fixtures only; no new date supplied を確認。第29節の追加テストは合格。
 - 12/8以降の実データ未照合。今夜の既使用データの再集計や同じCIの再実行は不要。次は新規朝保存後に audit_date=20261208 を指定し、5項目の充足・照合・欠落を確認。公式結果確定後の比較は別工程。代替6点の確定・公開版反映なし。
 - 今回は検査結果の記録のみ。worker.js・本番・main・公開版・KV変更なし。
+
+## 31. 2026-12-07 追記：新規検証の分母と欠測監査を補強
+- [8a147b33](https://github.com/saumhsau288-collab/boat-score-api/commit/8a147b33ca1db6965010cadb4432388c298f8ea3) で同じ読取専用workflowに朝原記録から先に固定条件の該当・非該当・特徴量不足を数える cohortAudit を追加。結果の有無によって朝対象の分母が変わらない構造とし、群別の公式結果待ち・除外・返還不明・通常保存欠落/無効・照合済み・現行共通ベースかつ直前適用の件数を分離する。分母の合計一致をassert。null原記録・重複・特徴量欠測のfixtureも追加。出力 AXIS_FIXED_COHORT_COVERAGE。固定条件そのものの変更なし。
+- GitHub書き込み成功。push実行一覧は確認時点で空、追加fixture実行結果未確認。新規実データは12/8以降で未照合。代替6点採用未確定。本番・main・公開版・worker.js・KV変更なし。
