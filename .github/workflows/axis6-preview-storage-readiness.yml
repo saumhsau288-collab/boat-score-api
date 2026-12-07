@@ -1,0 +1,81 @@
+name: AXIS 6 preview storage readiness (read only)
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - .github/workflows/axis6-preview-storage-readiness.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  readiness:
+    if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compare active preview versions and current morning archive
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          KV_TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          set -euo pipefail
+          echo "AXIS_WORKER_COMMIT $(git log -1 --format='%H %cI' -- worker.js)"
+          echo "AXIS_WORKER_BLOB $(git hash-object worker.js)"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV_TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN&&KV_TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT;
+          async function get(path,token,raw=false){
+            const response=await fetch(root+path,{method:'GET',headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+            if(raw&&response.status===404)return null;
+            if(!response.ok)throw Error('Read HTTP '+response.status);
+            const body=await response.json();
+            if(raw)return body;
+            if(body.success!==true)throw Error('Read not successful');
+            return body.result;
+          }
+          const day=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
+          async function version(script){
+            const root='/workers/scripts/'+script;
+            const d=await get(root+'/deployments',TOKEN);
+            const list=d.deployments?.[0]?.versions;
+            assert.ok(Array.isArray(list)&&list.length);
+            const versions=await Promise.all(list.map(async v=>{
+              assert.match(v.version_id,/^[a-f0-9-]{36}$/i);
+              const x=await get(root+'/versions/'+v.version_id,TOKEN);
+              const kv=x.resources?.bindings?.find(b=>b.name==='MORNING_KV');
+              return {id:v.version_id,percentage:v.percentage,createdAt:x.metadata?.created_on??x.created_on??null,kvMatches:kv?.namespace_id===KV};
+            }));
+            return {script,versions};
+          }
+          const read=key=>get('/storage/kv/namespaces/'+KV+'/values/'+encodeURIComponent(key),KV_TOKEN,true);
+          const fields=['capturedAt','deadlineAt','rankedScores','predictedOrder','rankingMethod'];
+          const results=await Promise.allSettled([version('boat-score-2-preview'),version('axis6'),read('morning:'+day),read('scheduler-health:v1:morning:'+day)]);
+          for(let i=0;i<2;i++){
+            const r=results[i];
+            console.log('AXIS_ACTIVE_VERSION '+JSON.stringify(r.status==='fulfilled'?r.value:{script:i===0?'boat-score-2-preview':'axis6',error:String(r.reason?.message||'Read failed')}));
+          }
+          const m=results[2],s=results[3];
+          if(m.status==='fulfilled'){
+            const a=m.value;
+            const coverage={};
+            for(const k of ['main','upset','chaos']){
+              const rows=Array.isArray(a?.categories?.[k])?a.categories[k]:[];
+              coverage[k]={count:rows.length,fields:Object.fromEntries(fields.map(f=>[f,rows.filter(r=>r?.[f]!=null).length]))};
+            }
+            console.log('AXIS_STORAGE_READINESS '+JSON.stringify({date:day,present:!!a,status:a?.status??null,updatedAt:a?.updatedAt??null,categoryEvidenceVersion:a?.categoryEvidenceVersion??null,coverage,recordCount:Array.isArray(a?.records)?a.records.length:0}));
+          }else console.log('AXIS_STORAGE_READINESS '+JSON.stringify({date:day,error:String(m.reason?.message||'Read failed')}));
+          console.log('AXIS_MORNING_SCHEDULER '+JSON.stringify(s.status==='fulfilled'?{date:day,present:!!s.value,status:s.value?.status??null,scheduledAt:s.value?.scheduledAt??null,finishedAt:s.value?.finishedAt??null}:{date:day,error:String(s.reason?.message||'Read failed')}));
+          if(results.some(r=>r.status==='rejected'))throw Error('One or more readiness reads failed');
+          NODE
