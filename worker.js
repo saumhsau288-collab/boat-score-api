@@ -208,7 +208,7 @@ function morningRankingSource(row,method){
  return row;
 }
 function morningRankingRows(records){
- return records.map(row=>validMorningNewPrediction(row)?{...row,rankedScores:row.morningNew.rankedScores,predictedOrder:row.morningNew.predictedOrder,rankingMethod:'morning_new_local_10_4_v1'}:row);
+ return records.map(row=>validMorningNewPrediction(row)?{...row,rankedScores:row.morningNew.rankedScores,predictedOrder:row.morningNew.predictedOrder,rankingMethod:'morning_new_local_10_4_v1'}:{...row,rankingMethod:'legacy'});
 }
 function morningRankingEvidenceMatches(pick,row){
  const source=morningRankingSource(row,pick.rankingMethod);
