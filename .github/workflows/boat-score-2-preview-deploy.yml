@@ -1804,6 +1804,9 @@ jobs:
            const rows=new Map();for(const r of morning?.records||[])if(validRow(r,date)){const k=id(r);if(rows.has(k))rows.set(k,null);else rows.set(k,r);}
            out.sourceRows=Array.isArray(morning?.records)?morning.records.length:0;out.validSourceRows=[...rows.values()].filter(Boolean).length;
            const picks=morning?.date===date&&Array.isArray(morning.categories?.upset)?morning.categories.upset:[];
+           out.persistenceAudit=morning?.persistenceAudit??null;
+           out.pickFieldCoverage=Object.fromEntries(['capturedAt','deadlineAt','rankedScores','predictedOrder','rankingMethod'].map(k=>[k,picks.filter(p=>p?.[k]!=null).length]));
+           out.firstPickKeys=picks.length?Object.keys(picks[0]).sort():[];
            const seen=new Set();for(const p of picks){out.selected++;const k=id(p),r=rows.get(k),s=r&&source(r,p.rankingMethod),ordered=scores(s?.rankedScores),ps=scores(p.rankedScores);
            const failures=[];
            const sameTime=(a,b)=>Number.isFinite(Date.parse(a))&&Date.parse(a)===Date.parse(b);
