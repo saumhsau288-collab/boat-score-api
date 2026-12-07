@@ -262,3 +262,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - [Actions 47830565987](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47830565987) は workflow_dispatch、固定開発ブランチ、head b815e4e6、全体success。axis6-mobile-readonly-audit / audit (job 146668028574) のみsuccess、他15jobすべてskipped（管理者・公開版・通常デプロイを含む）。
 - 原ログで AXIS_MAIN_TEN_FIXTURE、AXIS_CATEGORY_EVIDENCE_FIXTURE、AXIS_FIXED_CONDITION_FIXTURE、AXIS_COHORT_COVERAGE_FIXTURE、AXIS_AUTO_DATE_FIXTURE が全てpassed、AXIS_PROSPECTIVE fixtures only; no new date supplied を確認。12/7のため実データ監査は未実施。
 - 次回は12/8朝8時の保存後、既存 Deploy Boat Score 2 isolated preview で8・9番目だけON、他OFF、固定開発ブランチを選択して起動。日付入力不要。結果確定後に同じ操作で照合。代替6点未確定。今回は研究記録のみ、main・本番・公開版・worker.js・KV変更なし。
+
+## 35. 2026-12-07 追記：新規データでの固定参考順位パターン比較
+- [3542e6ae](https://github.com/saumhsau288-collab/boat-score-api/commit/3542e6aee90d79ccfa7f841c26ddaac77eda9220) で既存読取専用監査に4方式の参考パターン照合を追加。朝参考6点は第19節、朝参考10点は第18節（両者は入れ子ではない）、通常6/10点は11/30〜12/4の不一致群から固定した順位頻度表（第23節、入れ子）。新規データで再選定しない。
+- 既存の固定条件該当・非該当ごとに、現行共通ベースかつ直前適用済みの通常保存ペアとの同一分母で比較。各方式の対象数・通常本命一致・参考パターン一致・本命一致との重複・本命不一致時の参考パターン一致・順位欠測/同点除外を集計。出力 AXIS_FIXED_REFERENCE_COMPARISON、protocol reference_20261207_v1。参考パターンは別途締切前保存された買い目ではなく、予測実績や正式採用を示さない。
+- Actions [47831443182](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47831443182) job 146671081277 success、AXIS_REFERENCE_PATTERN_FIXTURE passed、AXIS_AUTO_DATE_FIXTURE passed、AXIS_PROSPECTIVE fixtures only を確認。新規実データ未照合。スマホの8・9番目のみONの操作は変更なし。
+- 今回の変更は監査コード・研究記録のみ。本番・main・公開版・worker.js・KV変更なし。最終6点未確定。次は12/8朝保存後の品質検査と公式結果確定後の4方式比較。
