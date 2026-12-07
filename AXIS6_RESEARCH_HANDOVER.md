@@ -111,3 +111,9 @@ access-probe success、7日分＋当日の穴カテゴリ読取監査 success、
 - オフラインCI [47818773150](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47818773150) が実際に起動。worker.js とテストの構文検査は通過。保存テストの382行で旧表示形式を期待するassertionが失敗。原因: 現行UIは的中/払戻を morningSettlementLabel、実際/予想着順を adminMorningRowsLabel で別々に描画している。管理者画面の描画呼出し両方を確認。
 - [f5b7f5f1](https://github.com/saumhsau288-collab/boat-score-api/commit/f5b7f5f10a247d8b22af414ba7ba2094ab89e33f) でテストのみ修正。的中・ハズレ、実着順、予想着順、払戻、異常着順の未確認表示、実際の描画呼出しを検査する。worker.jsや予想方式に変更なし。
 - 修正コミットのpush実行一覧は取得時点で空。再検査合格はまだ未確認。次は同コミットのCI結果確認。main・本番・過去KV変更なし。
+
+## 11. 2026-12-07 追記：並行作業と再検査合格
+- ユーザー希望: 時間短縮のため、独立した研究・コード検査・保存監査を並行する。同一ファイルへの競合書込みは直列化。途中結果も記録し、既済解析を繰り返さない。
+- 修正コミット f5b7f5f1 の push Actions が両方成功: [独立総合検査 47818964032](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47818964032)、[オフライン保存検査 47818964044](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47818964044)。構文と回帰検査の段階を完了。実データの新形式保存・デプロイは未確認。
+- 過去ログの稼働版情報: 管理者 247aeb86-d770-407a-bdd8-db17dedfb81b (12/7 11:16 JST 作成)、公開 6733fbef-feab-4b7e-8378-e387e4707dc7。両方のKV一致。これは47809393794時点の情報で、現在の稼働版は再照合が必要。
+- 研究条件の過去会話検索では最終確定表を復元できず。今後は保存監査と並行して、原記録の所在を特定し、既済の検査を繰り返さない。今回予想ロジック変更、main変更、実データ書込み、デプロイなし。
