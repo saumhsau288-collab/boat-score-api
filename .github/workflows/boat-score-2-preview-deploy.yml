@@ -163,7 +163,15 @@ jobs:
           assert.ok(bindings.some(b=>b.name==='AXIS_ACCESS_DIRECTORY'&&b.class_name==='AxisAccessDirectory'),'Shared directory missing');
           const headers={'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET};
           for(const h of [host,old]){const r=await fetch('https://'+h+'/',{redirect:'manual',signal:AbortSignal.timeout(15000)});assert.ok([302,303,307,308,401,403].includes(r.status));await r.body?.cancel();}
-          assert.equal(oldId,'e01e585e-72de-43c8-9733-e86a154edb45','Self-trial directory version not verified; stop without deploying');
+          // Explicitly reviewed versions only: the later admin rollout changed admin UI, not the directory or access router.
+          const verifiedDirectoryVersions=new Set(['e01e585e-72de-43c8-9733-e86a154edb45','247aeb86-d770-407a-bdd8-db17dedfb81b']);
+          assert.ok(verifiedDirectoryVersions.has(oldId),'Self-trial directory version not verified; stop without deploying');
+          for(const name of ['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED','AXIS_MEMBER_PILOT'])assert.ok(bindings.some(b=>b.name===name&&b.text==='1'),'Admin auth binding mismatch: '+name);
+          assert.ok(bindings.some(b=>b.name==='AXIS_MEMBER_DATA_APPROVED'&&b.text==='0'),'Admin member data scope mismatch');
+          const adminProbe=await fetch('https://'+old+'/api/version',{headers,redirect:'manual',signal:AbortSignal.timeout(15000)});
+          assert.equal(adminProbe.status,200,'Administrator service authentication failed');
+          await adminProbe.body?.cancel();
+          console.log('AXIS_DIRECTORY_VERSION verified '+oldId);
           const config={name:'axis6',main:'axis6-public.js',compatibility_date:'2026-11-01',workers_dev:true,preview_urls:false,vars:{AXIS_PUBLIC_HOST_ONLY:'1',AXIS_MEMBER_PILOT:'1',AXIS_ACCESS_REQUIRED:'1',AXIS_DIRECTORY_REQUIRED:'1',AXIS_MEMBER_DATA_APPROVED:'0',AXIS_MEMBER_MORNING_APPROVED:'1',AXIS_MEMBER_OFFICIAL_CARD_APPROVED:'1',AXIS_SELF_TRIAL_ENABLED:'1',AXIS_ACCESS_ISSUER:e.AXIS_ACCESS_ISSUER,AXIS_ACCESS_AUD:pub.aud},kv_namespaces:[{binding:'MORNING_KV',id:e.KV_NAMESPACE_ID}],durable_objects:{bindings:[{name:'AXIS_ACCESS_DIRECTORY',class_name:'AxisAccessDirectory',script_name:'boat-score-2-preview'}]},triggers:{crons:[]}};
           fs.writeFileSync('wrangler.axis6-public.json',JSON.stringify(config),{mode:0o600});
           fs.writeFileSync(e.RUNNER_TEMP+'/axis6-public-secrets.json',JSON.stringify({AXIS_ADMIN_EMAILS:e.AXIS_ADMIN_EMAILS.toLowerCase(),AXIS_SERVICE_CLIENT_ID:e.CF_ACCESS_CLIENT_ID}),{mode:0o600});
