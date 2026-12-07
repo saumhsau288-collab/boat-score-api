@@ -6,6 +6,11 @@ on:
     paths:
       - .github/workflows/axis6-saved-main-ten-audit.yml
   workflow_dispatch:
+    inputs:
+      audit_date:
+        description: 'New JST race date YYYYMMDD (20261208 or later); blank runs fixtures only'
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -20,6 +25,7 @@ jobs:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          AUDIT_DATE: ${{ inputs.audit_date }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -68,12 +74,50 @@ jobs:
           assert.equal(check(m,{...r,exclusions:{'1:1':true}},p,d).state,'excluded');
           assert.equal(check(m,r,{...p,snapshots:[null,{...q,savedAt:q.deadlineAt}]},d).state,'invalidNormal');
           console.log('AXIS_MAIN_TEN_FIXTURE passed');
+          // Fixed on 2026-12-07. Never derive features from the result.
+          function classifyFixed(row){
+            const a=rank(row.rankedScores),s=row.raceCard?.statsByBoat;
+            if(!a||new Set(a.map(x=>x.score)).size!==6||!Array.isArray(s))return null;
+            const v=b=>s.find(x=>x.boat===b)?.averageST;
+            const n=b=>{const x=v(b);return typeof x==='number'||(typeof x==='string'&&x.trim()!=='')?Number(x):NaN;};
+            const st1=n(1),st2=n(2);
+            if(![st1,st2].every(x=>Number.isFinite(x)&&x>0&&x<1))return null;
+            const A=a[0].boat>=4,B=st1-st2>=0.03-1e-9;
+            return A||B?'condition_present':'condition_absent';
+          }
+          assert.equal(classifyFixed({...m,raceCard:{statsByBoat:[{boat:1,averageST:0.18},{boat:2,averageST:0.15}]}}),'condition_present');
+          assert.equal(classifyFixed({...m,raceCard:{statsByBoat:[{boat:1,averageST:0.16},{boat:2,averageST:0.15}]}}),'condition_absent');
+          assert.equal(classifyFixed(m),null);
+          const categoryAudit=(m,date)=>{
+            const rows=Array.isArray(m?.records)?m.records:[],byId=new Map(),counts=new Map();
+            for(const r of rows){counts.set(id(r),(counts.get(id(r))||0)+1);if(validRow(r,date))byId.set(id(r),r);}
+            const out={version:m?.categoryEvidenceVersion??null,groups:{}};
+            for(const k of ['main','upset','chaos']){
+              const picks=Array.isArray(m?.categories?.[k])?m.categories[k]:[];
+              const fields=['capturedAt','deadlineAt','rankedScores','predictedOrder','rankingMethod'];
+              const coverage=Object.fromEntries(fields.map(f=>[f,picks.filter(p=>p?.[f]!=null).length]));
+              const seen=new Set();
+              let matched=0;
+              for(const p of picks){
+                const r=byId.get(id(p)),method=p.rankingMethod;
+                const source=method==='legacy'?r:method==='morning_new_local_10_4_v1'?r?.morningNew:null;
+                const a=rank(source?.rankedScores);
+                if(!r||counts.get(id(p))!==1||seen.has(id(p))||p.date!==date||p.category!==k||p.capturedAt!==r.capturedAt||p.deadlineAt!==r.deadlineAt||!a||!six(source?.predictedOrder))continue;
+                if(JSON.stringify(p.predictedOrder)!==JSON.stringify(source.predictedOrder)||JSON.stringify(p.predictedOrder)!==JSON.stringify(a.map(x=>x.boat))||JSON.stringify(p.rankedScores)!==JSON.stringify(a.map(x=>({boat:x.boat,score:x.score}))))continue;
+                seen.add(id(p));matched++;
+              }
+              out.groups[k]={count:picks.length,coverage,matched,invalid:picks.length-matched};
+            }
+            return out;
+          };
+          console.log('AXIS_FIXED_CONDITION_FIXTURE passed');
           async function audit(date){
             const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
             const rows=m?.date===date&&Array.isArray(m.records)?m.records:[];
             const counts=new Map();for(const x of rows)counts.set(id(x),(counts.get(id(x))||0)+1);
             const reference=new Set((Array.isArray(m?.categories?.upset)?m.categories.upset:[]).filter(p=>p.date===date&&p.category==='upset').map(id));
             const matchedRows=[];
+            const prospective={condition_present:{n:0,mainMiss:0},condition_absent:{n:0,mainMiss:0},missingFeature:0,notCurrentOrNoBefore:0};
             const out={date,source:rows.length,invalidMorning:0,pending:0,excluded:0,refundUnknown:0,missingPair:0,missingNormal:0,invalidNormal:0,matched:0,mainHit:0,mainMiss:0,upsetHit:0,leaderLost:0,leaderLostMainHit:0,leaderWonMainMiss:0,normalLeaderKnown:0,normalLeaderLost:0,before:0,sharedBase:0,tiedScores:0};
             for(let i=0;i<rows.length;i+=6){
               await Promise.all(rows.slice(i,i+6).map(async x=>{
@@ -91,6 +135,10 @@ jobs:
                 out.normalLeaderLost+=+(a.normalLeaderLost===true);
                 out.before+=+a.before;out.sharedBase+=+a.sharedBase;out.tiedScores+=+a.tiedScores;
                 matchedRows.push({date,venue:x.venue,race:x.race,selectedReference:reference.has(id(x)),...a});
+                if(!a.sharedBase||!a.before){prospective.notCurrentOrNoBefore++;return;}
+                const label=classifyFixed(x);
+                if(!label){prospective.missingFeature++;return;}
+                prospective[label].n++;prospective[label].mainMiss+=Number(!a.mainHit);
               }));
             }
             assert.equal(out.source,out.invalidMorning+out.pending+out.excluded+out.refundUnknown+out.missingPair+out.missingNormal+out.invalidNormal+out.matched);
@@ -98,7 +146,19 @@ jobs:
             assert.equal(matchedRows.length,out.matched);
             assert.equal(new Set(matchedRows.map(id)).size,out.matched);
             console.log('AXIS_SAVED_MAIN_TEN '+JSON.stringify(out));
+            assert.equal(out.matched,prospective.condition_present.n+prospective.condition_absent.n+prospective.missingFeature+prospective.notCurrentOrNoBefore);
+            console.log('AXIS_NEW_CATEGORY_EVIDENCE '+JSON.stringify({date,present:!!m,...categoryAudit(m,date)}));
+            console.log('AXIS_FIXED_CONDITION_AUDIT '+JSON.stringify({date,protocol:'fixed_20261207_v1',...prospective}));
             for(const row of matchedRows.sort((a,b)=>a.venue-b.venue||a.race-b.race))console.log('AXIS_SAVED_MAIN_TEN_ROW '+JSON.stringify(row));
           }
-          for(const date of ['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207'])await audit(date);
+          const date=(process.env.AUDIT_DATE||'').trim();
+          if(!date){console.log('AXIS_PROSPECTIVE fixtures only; no new date supplied');}
+          else {
+            const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
+            assert.match(date,/^20[0-9]{6}$/);
+            const iso=date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8);
+            const parsed=new Date(iso+'T00:00:00Z');
+            assert.ok(Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===iso&&date>='20261208'&&date<=today,'Date must be a real new JST race date');
+            await audit(date);
+          }
           NODE
