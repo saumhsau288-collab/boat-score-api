@@ -150,3 +150,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - [Actions 47820248405](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47820248405) 成功。worker.js の最新変更 8ed1b63c は12/7 21:14:06 JST。稼働中管理者 247aeb86 は11:16:29 JST作成、公開6733fbefは11:38:40 JST作成。双方100%かつKV一致。少なくとも21:14の変更より前の稼働版であり、最新変更は未反映。
 - 12/7 11:50 JST更新の朝保存: status incomplete、原記録108、categoryEvidenceVersion=2、本命20/穴20/荒れ13。全53件の capturedAt/deadlineAt/rankedScores/predictedOrder/rankingMethod は各0件。バージョン番号だけでは証跡保存を証明できない。以前の20/20/14とは異なる読み取り結果で、検査日時を区別する。スケジューラ状態 finished (08:55:55 JST起動、08:55:56終了) も保存の完全性を意味しない。
 - 次: 開発環境の修正版反映を既存の安全なデプロイ経路で行い、次回の新規保存を監査。旧保存を書き換えない。最終採用条件の原記録未復元。今回は読み取り専用でデプロイ・予想ロジック・main変更なし。
+
+## 16. 2026-12-07 追記：安全な反映経路の確定
+- 既存 .github/workflows/boat-score-2-preview-deploy.yml の authenticated-deploy ジョブ（314行付近）は authenticated_deploy_enable と authenticated_deploy_prepare_only の2項目だけONで起動。他8項目はOFF。checkoutは固定開発ブランチ。720行付近で Worker 名 boat-score-2-preview、認証・ディレクトリ必須を検証し、デプロイ後に保存先・認証・アクセス範囲を再検証する。通常 deploy-preview は凍結中なので解除しない。
+- 接続機能に手動workflow起動がないため、ユーザーの手動Run workflowが必要。管理者開発プレビューのみ。公開版の変更はこの工程では行わない。旧保存は書き換えない。
+- 過去会話の検索で12/7 10時台に公開版を変更しないという研究条件、15時台に131Rの参考組合せ集計、20時台に855Rの集計を確認したが、19〜21時の最終採用条件原記録は未取得。推測で採用しない。
+- 今回は反映経路の確認と記録のみ。デプロイ・main・本番・公開版・予想ロジック変更なし。次は手動起動後のActions結果と新規保存の照合。
