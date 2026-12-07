@@ -373,17 +373,21 @@ console.log('Official position trial: separate second/third adjustments, evidenc
 assert.ok(!src.includes("if(key!=='boatOne'){const matches=(d.candidateLinks||[])"));
 assert.ok(src.includes("miss:['#991b1b','#fff','ハズレ']"));
 assert.ok(src.split('+morningSettlementLabel(info)').length>=3);
-const labelStart=src.indexOf('function morningSettlementLabel(info)');
+const labelStart=src.indexOf('function adminMorningOrderText(order,size)');
 const labelEnd=src.indexOf('\nconst morningCacheKey=',labelStart);
 assert.ok(labelStart>=0&&labelEnd>labelStart);
-const settlementLabel=vm.runInNewContext(src.slice(labelStart,labelEnd)+'\nmorningSettlementLabel');
+const {settlementLabel,rowsLabel}=vm.runInNewContext(src.slice(labelStart,labelEnd)+'\n({settlementLabel:morningSettlementLabel,rowsLabel:adminMorningRowsLabel})');
 assert.equal(settlementLabel({status:'pending'}),'');
 assert.equal(settlementLabel({status:'upcoming'}),'');
-assert.match(settlementLabel({status:'hit',actual:'1-2-3',payout:2480}),/的中.*着順 1-2-3.*払戻 2,480円/);
-assert.match(settlementLabel({status:'miss',actual:'2-1-3',payout:8620}),/ハズレ.*着順 2-1-3.*払戻 8,620円/);
+for(const [status,actual,payout,label,amount] of [['hit','1-2-3',2480,'的中','2,480円'],['miss','2-1-3',8620,'ハズレ','8,620円']]){
+ const info={status,actual,payout},text=settlementLabel(info)+rowsLabel('1-2-3-4-5-6',info);
+ assert.ok(text.includes(label));assert.ok(text.includes('払戻 '+amount));assert.ok(text.includes('予想着順：1-2-3-4-5-6'));assert.ok(text.includes('実際の着順（1〜3着）：'+actual));
+}
 assert.match(settlementLabel({status:'excluded',exclusionReason:'返還',actual:'1-2-3',payout:1520}),/集計対象外（返還）.*払戻 1,520円/);
 assert.ok(!settlementLabel({status:'excluded',exclusionReason:'転覆',actual:'1-2-3'}).includes('着順'));
 assert.ok(!settlementLabel({status:'excluded',exclusionReason:'転覆',payout:null}).includes('払戻'));
+assert.ok(rowsLabel('未確認',{actual:'1-1-3'}).includes('実際の着順（1〜3着）：未確認'));
+assert.ok(src.includes('+morningSettlementLabel(info)+adminMorningRowsLabel('),'Actual result row must be rendered alongside settlement');
 assert.ok(src.includes('linkedOriginal'));
 console.log('Compact morning list display regression passed.');
 
