@@ -3136,7 +3136,23 @@ resetButton.onclick=()=>{if(!locked&&!busy){dirty=true;reset();}};for(const id o
  });
 })();
 // Switch existing DOM panels without resetting selection, data, or issuing requests.
-(function(){const tabs=document.getElementById('previewTabs');const buttons=Array.from(tabs.querySelectorAll('button[data-panel]'));tabs.addEventListener('click',event=>{const target=event.target.closest('button[data-panel]');if(!target||!buttons.includes(target))return;for(const button of buttons){const active=button===target;button.setAttribute('aria-pressed',String(active));button.style.background=active?'#1768a6':'#354760';document.getElementById(button.dataset.panel).hidden=!active;}if(target.dataset.panel==='researchPanel')document.getElementById('researchPanel').open=true;});})();
+(function bindAdminTabs(document){
+ const tabs=document.getElementById('previewTabs');
+ if(!tabs)return;
+ const entries=Array.from(tabs.querySelectorAll('button[data-panel]')).map(button=>({button,panel:document.getElementById(button.dataset.panel)})).filter(entry=>entry.panel);
+ tabs.addEventListener('click',event=>{
+  const target=event.target.closest('button[data-panel]');
+  const selected=entries.find(entry=>entry.button===target);
+  if(!selected)return;
+  for(const {button,panel} of entries){
+   const active=button===target;
+   button.setAttribute('aria-pressed',String(active));
+   button.style.background=active?'#1768a6':'#354760';
+   panel.hidden=!active;
+  }
+  if(target.dataset.panel==='researchPanel')selected.panel.open=true;
+ });
+})(document);
 (function(){
  const button=document.getElementById('loadBoatOneAudit'),out=document.getElementById('boatOneAuditOutput'),day=document.getElementById('day');
  let seq=0,controller=null;
