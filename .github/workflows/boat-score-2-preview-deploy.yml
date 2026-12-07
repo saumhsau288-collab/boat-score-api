@@ -1800,7 +1800,7 @@ jobs:
           function source(r,method){return method==='morning_new_local_10_4_v1'?r.morningNew:r;}
           function resultFor(p,results,date){if(results?.date!==date)return {state:'pending'};const k=id(p),r=results.records?.[k],e=results.exclusions?.[k];if(e||r?.refundStatus==='yes')return {state:'excluded'};if(r?.verified!==true||r.date!==date||r.venue!==p.venue||r.race!==p.race||!six(r.finishOrder))return {state:'pending'};return {state:'matched',order:r.finishOrder};}
           function summarize(morning,results,date){
-           const out={date,archiveStatus:morning?.status??null,selected:0,invalid:0,pending:0,excluded:0,matched:0,nonOneWinner:0,outerWinner:0,nonLeaderWinner:0,outerLeaderWinner:0,winnerRank:[0,0,0,0,0,0],winnerBoat:[0,0,0,0,0,0],venues:{},gapBands:{},invalidReasons:{},sourceRows:0,validSourceRows:0};
+           const out={date,archiveStatus:morning?.status??null,categoryEvidenceVersion:morning?.categoryEvidenceVersion??null,snapshotUpdatedAt:morning?.updatedAt??null,selected:0,invalid:0,pending:0,excluded:0,matched:0,nonOneWinner:0,outerWinner:0,nonLeaderWinner:0,outerLeaderWinner:0,winnerRank:[0,0,0,0,0,0],winnerBoat:[0,0,0,0,0,0],venues:{},gapBands:{},invalidReasons:{},sourceRows:0,validSourceRows:0};
            const rows=new Map();for(const r of morning?.records||[])if(validRow(r,date)){const k=id(r);if(rows.has(k))rows.set(k,null);else rows.set(k,r);}
            out.sourceRows=Array.isArray(morning?.records)?morning.records.length:0;out.validSourceRows=[...rows.values()].filter(Boolean).length;
            const picks=morning?.date===date&&Array.isArray(morning.categories?.upset)?morning.categories.upset:[];
