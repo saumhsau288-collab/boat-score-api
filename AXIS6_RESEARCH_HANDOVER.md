@@ -140,3 +140,8 @@ access-probe success、7日分＋当日の穴カテゴリ読取監査 success、
 
 all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録の記述比較で、未来の成績ではない。第6節の誤った組合せ集計は使用禁止。訂正後の事後カバー6件 30/150、10件 43/150、期間分割の照合6件 7/58、10件 11/58（既使用期間であり独立検証ではない）。最終採用条件ではない。過去会話再検索でも12/7夜の確定条件の原記録は未取得。
 次: 新形式の保存が実環境で稼働することを確認する。既存CIの合格を繰り返さず、確定条件の原記録の復元を継続。今回デプロイ・予想ロジック・main・過去KV変更なし。
+
+## 14. 2026-12-07 追記：稼働版と保存の読み取り専用検査
+- 過去会話の12/7夜の追加検索でも最終採用条件は確認できなかった。以前の決定を推測で置換しない。
+- [fb7e91ab](https://github.com/saumhsau288-collab/boat-score-api/commit/fb7e91ab332cba8b08c030dade673b74ce986a8b) で .github/workflows/axis6-preview-storage-readiness.yml を追加。開発ブランチ限定、対象ファイルpushまたは手動起動。管理者・公開版の稼働version/KV一致、当日の3分類各5項目充足、スケジューラ状態を並列GETで取得。認証値を出力せず、デプロイ・KV書込み・本番URLアクセスなし。Cloudflareのバージョン日時だけではソース一致を証明できない。
+- 作成時のpush実行一覧: [{"id":47820248272,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":47820248405,"name":"AXIS 6 preview storage readiness (read only)","status":"completed","conclusion":"success"}]。実行結果が取れない場合は未確認。次の工程はこのActions結果の確認と、必要なら開発環境のみへの修正版反映。予想ロジック変更なし。
