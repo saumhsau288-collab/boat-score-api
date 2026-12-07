@@ -237,3 +237,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - [Actions 47827521382](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47827521382) job 146657578916 success。AXIS_MAIN_TEN_FIXTURE passed、AXIS_FIXED_CONDITION_FIXTURE passed、AXIS_PROSPECTIVE fixtures only; no new date supplied を原ログで確認。独立総合CI 47827521280 success。新規日付の実データ照合は未実施。
 - [058c2107](https://github.com/saumhsau288-collab/boat-score-api/commit/058c2107aedf97948bf80d16ec222d3584533dcd) で朝カテゴリ監査に正常証跡・順位改変・取得時刻改変・評価点改変・カテゴリ内重複・原記録重複・カテゴリ間重複・新方式原記録の正常/時刻不一致・nullレコードの10個のfixtureを追加。新方式の買い目と時刻を追加検査、カテゴリ間重複は別計数。固定比較条件は変更なし。Actions 47828067894 / 47828067933 は取得時点でqueued、追加テスト結果未確認。
 - 12/8以降の保存後に audit_date=20261208 で新規データの品質検査を実行する。レース確定後の照合は別工程。研究・検査コードのみ、本番・main・公開版・worker.js・KV変更なし。
+
+## 30. 2026-12-07 追記：追加証跡テストの合格確認
+- [Actions 47828067894](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47828067894) job 146659433850 success、独立総合CI 47828067933 success。原ログで AXIS_MAIN_TEN_FIXTURE passed、AXIS_CATEGORY_EVIDENCE_FIXTURE passed、AXIS_FIXED_CONDITION_FIXTURE passed、AXIS_PROSPECTIVE fixtures only; no new date supplied を確認。第29節の追加テストは合格。
+- 12/8以降の実データ未照合。今夜の既使用データの再集計や同じCIの再実行は不要。次は新規朝保存後に audit_date=20261208 を指定し、5項目の充足・照合・欠落を確認。公式結果確定後の比較は別工程。代替6点の確定・公開版反映なし。
+- 今回は検査結果の記録のみ。worker.js・本番・main・公開版・KV変更なし。
