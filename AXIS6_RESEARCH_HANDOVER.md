@@ -117,3 +117,8 @@ access-probe success、7日分＋当日の穴カテゴリ読取監査 success、
 - 修正コミット f5b7f5f1 の push Actions が両方成功: [独立総合検査 47818964032](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47818964032)、[オフライン保存検査 47818964044](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47818964044)。構文と回帰検査の段階を完了。実データの新形式保存・デプロイは未確認。
 - 過去ログの稼働版情報: 管理者 247aeb86-d770-407a-bdd8-db17dedfb81b (12/7 11:16 JST 作成)、公開 6733fbef-feab-4b7e-8378-e387e4707dc7。両方のKV一致。これは47809393794時点の情報で、現在の稼働版は再照合が必要。
 - 研究条件の過去会話検索では最終確定表を復元できず。今後は保存監査と並行して、原記録の所在を特定し、既済の検査を繰り返さない。今回予想ロジック変更、main変更、実データ書込み、デプロイなし。
+
+## 12. 2026-12-07 追記：重要な集計訂正（第6節の順位集計を無効とする）
+90a17f56 は当日を監査対象に追加するだけのコミットで、最終採用実装ではない。workflow の rankTripleAudit を直接確認した結果、AXIS_RANK_TRIPLE_ROW.rankOrder は艇番の予測順位リストではなく、実着順の各艇が評価点何位だったかを表す6要素の配列である。第6節はこの配列を艇番順と誤認し、着順を二重変換したため誤り。以後使用しない。正しくは rankOrder[0] が勝者の評価順位、先頭3要素が実着順に対応する評価順位。byBoat の降順と finishOrder から再構成して全951/951件一致、日別AXIS_RANK_TRIPLE_AUDIT の全体・参考穴集計とも8/8日一致。
+正しい評価点順位別1着件数: 285 / 208 / 169 / 127 / 98 / 64。穴参考150件の首位以外1着: 131/150。参考集計には保存証跡欠落があり正式成績ではない。過去の最終採用条件は未復元。修正後の回帰検査ログでも Actual morning category provenance, evidence serialization and tamper rejection passed を確認。
+今後 rankOrder の意味を明示し、二重変換を防ぐこと。既存の予想ロジックには変更なし。
