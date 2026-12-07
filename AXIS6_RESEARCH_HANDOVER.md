@@ -156,3 +156,16 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 接続機能に手動workflow起動がないため、ユーザーの手動Run workflowが必要。管理者開発プレビューのみ。公開版の変更はこの工程では行わない。旧保存は書き換えない。
 - 過去会話の検索で12/7 10時台に公開版を変更しないという研究条件、15時台に131Rの参考組合せ集計、20時台に855Rの集計を確認したが、19〜21時の最終採用条件原記録は未取得。推測で採用しない。
 - 今回は反映経路の確認と記録のみ。デプロイ・main・本番・公開版・予想ロジック変更なし。次は手動起動後のActions結果と新規保存の照合。
+
+## 17. 2026-12-07 追記：管理者開発プレビュー反映成功
+- ユーザー起動 [Actions 47820868786](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47820868786) の authenticated-deploy ジョブ 146634718040 は全体success。認証ライフサイクル、直前情報検査、設定確認、ロールバック先確認、デプロイ、稼働版の認証/保存バインディング、アクセス制限検証がすべて合格。ロールバックは不要でスキップ。公開版ジョブはスキップ。
+- ログ抜粋（確認済み）:
+  - 2026-12-07T12:31:10.8539767Z AXIS_ROLLBACK_SERVICE_HTTP attempt=1 status=200
+  - 2026-12-07T12:31:11.1741427Z AXIS_ROLLBACK_TARGET verified 247aeb86-d770-407a-bdd8-db17dedfb81b
+  - 2026-12-07T12:31:35.3264422Z AXIS_AUTH_DEPLOY uploaded
+  - 2026-12-07T12:31:35.8821701Z AXIS_DEPLOY_BINDINGS verified 7e3b576e-a3f5-4af3-81d1-578c0e082d3d
+  - 2026-12-07T12:31:36.4897659Z AXIS_AUTH_DEPLOY_PROBE {"anonymous":{"status":302,"json":false},"service":{"status":200,"json":true},"admin":{"status":403,"json":true},"users":{"status":403,"json":true}}
+  - 2026-12-07T12:31:36.5307124Z AXIS_BEFORE_OBSERVATIONS_LIVE_SCOPE passed; invalid date rejected before KV access
+  - 2026-12-07T12:31:36.5766029Z AXIS_G_STORAGE_LIVE_SCOPE passed; invalid date rejected before storage access
+  - 2026-12-07T12:31:36.5767085Z AXIS_AUTH_DEPLOY_PROBE passed
+- 新しい朝保存の5項目充足は未確認。次回の12/8朝8時の一斉保存後に読み取り専用検査で確認する。12/7以前のデータは書き換えない。公開版へのコード反映は別工程。最終研究条件の復元は未完了。本番・mainへの変更なし。
