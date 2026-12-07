@@ -52,7 +52,7 @@ jobs:
             if(!q)return {state:'missingNormal'};
             if(pair.date!==date||id(pair)!==k||q.date!==date||id(q)!==k||q.mode!==1||q.morningCapturedAt!==m.capturedAt||q.deadlineAt!==m.deadlineAt||!pre(q.savedAt,q.deadlineAt)||Date.parse(q.savedAt)<Date.parse(m.capturedAt)||Date.parse(q.savedAt)>Date.now()||q.legacyScoreRetained||!validPicks(q.picks?.main,10)||!validPicks(q.picks?.upset,4)||new Set([...q.picks.main,...q.picks.upset].map(t=>t.join('-'))).size!==14)return {state:'invalidNormal'};
             const a=rank(m.rankedScores),normal=rank(q.rows),actual=f.finishOrder.slice(0,3).join('-');
-            return {state:'matched',mainHit:q.picks.main.some(t=>t.join('-')===actual),upsetHit:q.picks.upset.some(t=>t.join('-')===actual),leaderLost:a[0].boat!==f.finishOrder[0],normalLeaderLost:normal?normal[0].boat!==f.finishOrder[0]:null,before:q.before===true,sharedBase:q.sharedBaseVersion==='morning_frozen_v1',tiedScores:new Set(a.map(t=>t.score)).size!==6};
+            return {state:'matched',morningRankPattern:f.finishOrder.slice(0,3).map(b=>a.findIndex(t=>t.boat===b)+1).join('-'),normalRankPattern:normal?f.finishOrder.slice(0,3).map(b=>normal.findIndex(t=>t.boat===b)+1).join('-'):null,mainHit:q.picks.main.some(t=>t.join('-')===actual),upsetHit:q.picks.upset.some(t=>t.join('-')===actual),leaderLost:a[0].boat!==f.finishOrder[0],normalLeaderLost:normal?normal[0].boat!==f.finishOrder[0]:null,before:q.before===true,sharedBase:q.sharedBaseVersion==='morning_frozen_v1',tiedScores:new Set(a.map(t=>t.score)).size!==6};
           }
           const d='20261201',m={date:d,venue:1,race:1,capturedAt:'2026-12-01T00:00:00Z',deadlineAt:'2026-12-01T01:00:00Z',rankedScores:[1,2,3,4,5,6].map(boat=>({boat,score:70-boat}))};
           const ts=[];for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)ts.push([i,j,k]);
@@ -61,6 +61,8 @@ jobs:
           const f={date:d,venue:1,race:1,verified:true,refundStatus:'none',finishOrder:[1,2,3,4,5,6]};
           const r={date:d,records:{'1:1':f}};
           assert.equal(check(m,r,p,d).mainHit,true);
+          assert.equal(check(m,r,p,d).morningRankPattern,'1-2-3');
+          assert.equal(check(m,r,p,d).normalRankPattern,'1-2-3');
           assert.equal(check(m,{date:d,records:{'1:1':{...f,finishOrder:[1,6,5,2,3,4]}}},p,d).mainHit,false);
           assert.equal(check(m,r,null,d).state,'missingPair');
           assert.equal(check(m,{...r,exclusions:{'1:1':true}},p,d).state,'excluded');
@@ -70,6 +72,8 @@ jobs:
             const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
             const rows=m?.date===date&&Array.isArray(m.records)?m.records:[];
             const counts=new Map();for(const x of rows)counts.set(id(x),(counts.get(id(x))||0)+1);
+            const reference=new Set((Array.isArray(m?.categories?.upset)?m.categories.upset:[]).filter(p=>p.date===date&&p.category==='upset').map(id));
+            const matchedRows=[];
             const out={date,source:rows.length,invalidMorning:0,pending:0,excluded:0,refundUnknown:0,missingPair:0,missingNormal:0,invalidNormal:0,matched:0,mainHit:0,mainMiss:0,upsetHit:0,leaderLost:0,leaderLostMainHit:0,leaderWonMainMiss:0,normalLeaderKnown:0,normalLeaderLost:0,before:0,sharedBase:0,tiedScores:0};
             for(let i=0;i<rows.length;i+=6){
               await Promise.all(rows.slice(i,i+6).map(async x=>{
@@ -86,11 +90,15 @@ jobs:
                 out.normalLeaderKnown+=+(a.normalLeaderLost!==null);
                 out.normalLeaderLost+=+(a.normalLeaderLost===true);
                 out.before+=+a.before;out.sharedBase+=+a.sharedBase;out.tiedScores+=+a.tiedScores;
+                matchedRows.push({date,venue:x.venue,race:x.race,selectedReference:reference.has(id(x)),...a});
               }));
             }
             assert.equal(out.source,out.invalidMorning+out.pending+out.excluded+out.refundUnknown+out.missingPair+out.missingNormal+out.invalidNormal+out.matched);
             assert.equal(out.matched,out.mainHit+out.mainMiss);
+            assert.equal(matchedRows.length,out.matched);
+            assert.equal(new Set(matchedRows.map(id)).size,out.matched);
             console.log('AXIS_SAVED_MAIN_TEN '+JSON.stringify(out));
+            for(const row of matchedRows.sort((a,b)=>a.venue-b.venue||a.race-b.race))console.log('AXIS_SAVED_MAIN_TEN_ROW '+JSON.stringify(row));
           }
           for(const date of ['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207'])await audit(date);
           NODE
