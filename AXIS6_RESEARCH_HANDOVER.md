@@ -106,3 +106,8 @@ access-probe success、7日分＋当日の穴カテゴリ読取監査 success、
 - 作成コミットのpush起動照合: [{"id":47818772977,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":47818773150,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"failure"}]。結果未取得の場合は未実行または反映待ちとして扱い、合格と断定しない。
 - 過去会話の追加検索では11/30〜12/6の荒れ選定131Rの事後上位6件組合せ27/131、10件39/131との報告、および暫定分類条件（内側首位かつ2位差3点以上が本命、それ以外で外側最高点>=内側最高点が穴）を確認。ただし19〜21時の最終採用条件や確定組合せの原記録は取得できていない。暫定式を最終決定とはみなさない。
 - 次: オフラインCI結果を確認後、稼働版と実保存証跡を確認。以前の確定研究結果は追加の原記録が必要。main・本番・予想ロジックは今回変更なし。
+
+## 10. 2026-12-07 追記：CI初回結果と表示テスト修正
+- オフラインCI [47818773150](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47818773150) が実際に起動。worker.js とテストの構文検査は通過。保存テストの382行で旧表示形式を期待するassertionが失敗。原因: 現行UIは的中/払戻を morningSettlementLabel、実際/予想着順を adminMorningRowsLabel で別々に描画している。管理者画面の描画呼出し両方を確認。
+- [f5b7f5f1](https://github.com/saumhsau288-collab/boat-score-api/commit/f5b7f5f10a247d8b22af414ba7ba2094ab89e33f) でテストのみ修正。的中・ハズレ、実着順、予想着順、払戻、異常着順の未確認表示、実際の描画呼出しを検査する。worker.jsや予想方式に変更なし。
+- 修正コミットのpush実行一覧は取得時点で空。再検査合格はまだ未確認。次は同コミットのCI結果確認。main・本番・過去KV変更なし。
