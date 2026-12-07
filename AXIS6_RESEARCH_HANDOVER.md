@@ -257,3 +257,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - [b8349bba](https://github.com/saumhsau288-collab/boat-score-api/commit/b8349bba82e2c644d6cad2256cc7dbf512257f37): axis6-saved-main-ten-audit.yml に workflow_call と auto_today を追加。JST当日を自動指定、12/8以前はfixtureのみ。push CI 47830299438 success、独立CI 47830299886 success。
 - [cadd8e35](https://github.com/saumhsau288-collab/boat-score-api/commit/cadd8e35555c3866b628971c603bf377a4bdbce2): 既存10入力の定義・順序は変更せず、8番目 yellow_audit_only と9番目 research_only のみON、他全OFF、固定開発ブランチで axis6-mobile-readonly-audit が起動するjobを追加。既存15jobの条件式を確認してこの構成で有効なのは新規jobのみ。全1024組について新規jobの起動条件を検査、他ブランチでは起動不可。旧job条件は変更なし。CI 47830382308 は取得時点で実行中。
 - スマホの既存ワークフローを手動起動する経路はまだ実行未確認。12/8朝保存後に8・9番目のみONで実行。日付入力不要。結果確定後の再実行は別工程。新規実データ照合なし。main・本番・公開版・worker.js・KV変更なし。
+
+## 34. 2026-12-07 追記：スマホ手動起動の実証完了
+- [Actions 47830565987](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47830565987) は workflow_dispatch、固定開発ブランチ、head b815e4e6、全体success。axis6-mobile-readonly-audit / audit (job 146668028574) のみsuccess、他15jobすべてskipped（管理者・公開版・通常デプロイを含む）。
+- 原ログで AXIS_MAIN_TEN_FIXTURE、AXIS_CATEGORY_EVIDENCE_FIXTURE、AXIS_FIXED_CONDITION_FIXTURE、AXIS_COHORT_COVERAGE_FIXTURE、AXIS_AUTO_DATE_FIXTURE が全てpassed、AXIS_PROSPECTIVE fixtures only; no new date supplied を確認。12/7のため実データ監査は未実施。
+- 次回は12/8朝8時の保存後、既存 Deploy Boat Score 2 isolated preview で8・9番目だけON、他OFF、固定開発ブランチを選択して起動。日付入力不要。結果確定後に同じ操作で照合。代替6点未確定。今回は研究記録のみ、main・本番・公開版・worker.js・KV変更なし。
