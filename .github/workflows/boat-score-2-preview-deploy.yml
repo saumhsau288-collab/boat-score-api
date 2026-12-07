@@ -1732,6 +1732,46 @@ jobs:
     timeout-minutes: 3
     environment: boat-score-2-preview
     steps:
+      - name: Read active public and administrator morning bindings (no writes)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          KV_NAMESPACE_ID: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'AXIS_MORNING_AUDIT'
+          const e=process.env;
+          if(!/^[a-f0-9]{32}$/i.test(e.CLOUDFLARE_ACCOUNT_ID||'')||!e.CLOUDFLARE_API_TOKEN)throw Error('Missing read credentials');
+          const base='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/';
+          async function get(path){
+            const r=await fetch(base+path,{method:'GET',headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
+            const d=await r.json();
+            if(!r.ok||d.success!==true)throw Error('Read failed HTTP '+r.status);
+            return d.result;
+          }
+          const names=['AXIS_PUBLIC_HOST_ONLY','AXIS_MEMBER_PILOT','AXIS_MEMBER_DATA_APPROVED','AXIS_MEMBER_MORNING_APPROVED','AXIS_MEMBER_OFFICIAL_CARD_APPROVED','AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED','AXIS_SELF_TRIAL_ENABLED'];
+          const reports=[];
+          for(const script of ['axis6','boat-score-2-preview']){
+            try{
+              const d=await get(script+'/deployments');
+              const versions=d.deployments?.[0]?.versions;
+              if(!Array.isArray(versions)||!versions.length)throw Error('No active deployment');
+              for(const v of versions){
+                if(!/^[a-f0-9-]{36}$/i.test(v.version_id))throw Error('Unexpected version id');
+                const detail=await get(script+'/versions/'+v.version_id);
+                const b=detail.resources?.bindings;
+                if(!Array.isArray(b))throw Error('Bindings unavailable');
+                const flags=Object.fromEntries(names.map(n=>{const x=b.find(z=>z.name===n);return [n,{present:!!x,enabled:x?.text==='1',disabled:x?.text==='0'}];}));
+                const kv=b.find(x=>x.name==='MORNING_KV');
+                const dir=b.find(x=>x.name==='AXIS_ACCESS_DIRECTORY');
+                const report={script,version:v.version_id,percentage:v.percentage,flags,kvPresent:!!kv,kvMatchesExpected:!!e.KV_NAMESPACE_ID&&kv?.namespace_id===e.KV_NAMESPACE_ID,directoryPresent:!!dir,directoryTargetsAdmin:dir?.script_name==='boat-score-2-preview',morningApproved:flags.AXIS_MEMBER_DATA_APPROVED.enabled||flags.AXIS_MEMBER_MORNING_APPROVED.enabled};
+                reports.push(report);
+                console.log('AXIS_MORNING_BINDINGS '+JSON.stringify(report));
+              }
+            }catch(error){console.log('AXIS_MORNING_BINDINGS '+JSON.stringify({script,errorType:error.name,message:String(error.message).slice(0,100)}));}
+          }
+          if(!['axis6','boat-score-2-preview'].every(s=>reports.some(r=>r.script===s)))throw Error('Both active bindings could not be read');
+          console.log('AXIS_MORNING_AUDIT read-only completed');
+          AXIS_MORNING_AUDIT
       - name: Verify service token against isolated preview
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
