@@ -1956,7 +1956,31 @@ jobs:
           }
           const motorFixture=motorAudit({records:[{...row,raceCard:{statsByBoat:compoundStats.map(t=>({...t,motor:{secondPlaceRate:t.boat===4?45:30}}))}}]},result,date);
           assert.equal(motorFixture.groups['0|4|40-50'].second,1);assert.equal(motorFixture.coverage[4].valid,1);assert.equal(motorAudit({records:[row]},result,date).coverage[4].missing,1);console.log('AXIS_MOTOR_FIXTURE passed');
-          for(let n=7;n>=1;n--){const date=new Date(Date.now()+32400000-n*86400000).toISOString().slice(0,10).replaceAll('-','');try{const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);console.log('AXIS_UPSET_AUDIT '+JSON.stringify(summarize(m,r,date)));console.log('AXIS_ALL_RACE_AUDIT '+JSON.stringify(allRaceAudit(m,r,date)));console.log('AXIS_COMPOUND_AUDIT '+JSON.stringify(compoundAudit(m,r,date)));const adj=adjacentAudit(m,r,date);console.log('AXIS_ADJACENT_COVERAGE '+JSON.stringify({date,matched:adj.matched,completePairs:adj.completePairs,missingPairs:adj.missingPairs,missingFields:adj.missingFields}));for(const g of Object.values(adj.groups))console.log('AXIS_ADJACENT_GROUP '+JSON.stringify({date,...g}));const inn=innerAudit(m,r,date);console.log('AXIS_INNER_COVERAGE '+JSON.stringify({date,matched:inn.matched,coverage:inn.coverage}));for(const g of Object.values(inn.groups))console.log('AXIS_INNER_GROUP '+JSON.stringify({date,...g}));console.log('AXIS_MOTOR_AUDIT '+JSON.stringify(motorAudit(m,r,date)));}catch(e){console.log('AXIS_UPSET_READ_FAILED '+JSON.stringify({date,error:e.message}));}}
+          function motorAbilityAudit(m,r,date){
+           const out={date,matched:0,groups:{},coverage:{}};
+           const counts=new Map();for(const x of m?.records||[])counts.set(id(x),(counts.get(id(x))||0)+1);
+           const metric=(v,max,min)=>v!==null&&v!==undefined&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max?Number(v):null;
+           for(const x of m?.records||[]){
+            const a=scores(x.rankedScores);if(!validRow(x,date)||!a||counts.get(id(x))!==1)continue;
+            const f=resultFor(x,r,date);if(f.state!=='matched')continue;out.matched++;
+            const stats=x.raceCard?.statsByBoat,valid=Array.isArray(stats)&&six(stats.map(t=>t.boat));
+            for(let boat=1;boat<=6;boat++){
+             const p=valid?stats.find(t=>t.boat===boat):null;
+             const v=metric(p?.motor?.secondPlaceRate,100,0),n=metric(p?.nationwide?.winRate,10,.00001),l=metric(p?.local?.winRate,10,.00001),t=metric(p?.averageST,.5,.00001);
+             const cov=out.coverage[boat]??={valid:0,missing:0};
+             if(v===null||n===null||l===null||t===null){cov.missing++;continue;}cov.valid++;
+             const motor=v<30?'under30':v<40?'30-40':'40plus',national=n<5?'under5':n<6?'5-6':'6plus',local=l<5?'under5':l<6?'5-6':'6plus',st=t<.15?'fast':t<.18?'middle':'slow';
+             for(const [field,level] of [['national',national],['local',local],['st',st]]){
+              const k=[boat,field,level,motor].join('|'),g=out.groups[k]??={boat,field,level,motor,n:0,first:0,second:0,third:0,outside:0};
+              g.n++;g[['first','second','third','outside'][Math.min(f.order.indexOf(boat),3)]]++;
+             }
+            }
+           }
+           for(const c of Object.values(out.coverage))assert.equal(c.valid+c.missing,out.matched);return out;
+          }
+          const maFixture=motorAbilityAudit({records:[{...row,raceCard:{statsByBoat:compoundStats.map(t=>({...t,motor:{secondPlaceRate:45}}))}}]},result,date);
+          assert.equal(maFixture.groups['4|national|6plus|40plus'].second,1);assert.equal(maFixture.coverage[4].valid,1);assert.equal(motorAbilityAudit({records:[row]},result,date).coverage[4].missing,1);console.log('AXIS_MOTOR_ABILITY_FIXTURE passed');
+          for(let n=7;n>=1;n--){const date=new Date(Date.now()+32400000-n*86400000).toISOString().slice(0,10).replaceAll('-','');try{const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);console.log('AXIS_UPSET_AUDIT '+JSON.stringify(summarize(m,r,date)));console.log('AXIS_ALL_RACE_AUDIT '+JSON.stringify(allRaceAudit(m,r,date)));console.log('AXIS_COMPOUND_AUDIT '+JSON.stringify(compoundAudit(m,r,date)));const adj=adjacentAudit(m,r,date);console.log('AXIS_ADJACENT_COVERAGE '+JSON.stringify({date,matched:adj.matched,completePairs:adj.completePairs,missingPairs:adj.missingPairs,missingFields:adj.missingFields}));for(const g of Object.values(adj.groups))console.log('AXIS_ADJACENT_GROUP '+JSON.stringify({date,...g}));const inn=innerAudit(m,r,date);console.log('AXIS_INNER_COVERAGE '+JSON.stringify({date,matched:inn.matched,coverage:inn.coverage}));for(const g of Object.values(inn.groups))console.log('AXIS_INNER_GROUP '+JSON.stringify({date,...g}));console.log('AXIS_MOTOR_AUDIT '+JSON.stringify(motorAudit(m,r,date)));console.log('AXIS_MOTOR_ABILITY_AUDIT '+JSON.stringify(motorAbilityAudit(m,r,date)));}catch(e){console.log('AXIS_UPSET_READ_FAILED '+JSON.stringify({date,error:e.message}));}}
           AXIS_UPSET_AUDIT
       - name: Verify service token against isolated preview
         env:
