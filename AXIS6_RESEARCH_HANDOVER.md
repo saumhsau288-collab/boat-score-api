@@ -95,3 +95,8 @@ access-probe success、7日分＋当日の穴カテゴリ読取監査 success、
 - Actions 47809393794 の AXIS_MORNING_BINDINGS は管理者 boat-score-2-preview と公開 axis6 の KV が期待する同一保存先と一致したことを確認。公開版は cron なし、管理者側の workflow 設定に cron あり。稼働中のコードが現ブランチと一致するかは未確認。過去8日分160件の categoryEvidence 欠落だけでは原因をデプロイ差分と断定できない。
 - 追加修正コミット [8ed1b63c](https://github.com/saumhsau288-collab/boat-score-api/commit/8ed1b63c2f0c7e2e036f84d342d4a098b29c2c0c): worker.js 211行 morningRankingRows で新方式でない行にも rankingMethod:'legacy' を明示。分類しきい値、評価点、順位、買い目ロジック変更なし。旧保存データの変更なし。1行差分を確認。構文・実行テスト、デプロイは未実施。
 - 次工程: 開発環境限定で構文検査と保存テスト、実際のスケジューラの稼働版を照合する。新規保存で5項目充足と categoryEvidenceVersion=2 を検査してから正式な結果照合へ進む。手動Actionsの実行を開始する接続機能は現時点で見つからない。
+
+## 8. 2026-12-07 追記：保存の回帰検査
+- 修正後の worker.js (blob f09ad03d554ca7676cd25b882edadd50cf8ed64d) から本物の保存・分類関数を抽出し、メモリ内KVの架空データで10項目を実行、全合格。従来方式/新方式の識別、順位、締切前証跡、無効3件の除外、原入力不変、JSON保存、監査件数、改変検出時の書込み拒否。実データやネットワークへの書込みなし。
+- 同じ趣旨の自動回帰テストを既存 scripts/test-morning-ranking-persistence.mjs に追記。コミット [39c5dfee](https://github.com/saumhsau288-collab/boat-score-api/commit/39c5dfee68c264f83a53ebe3b9e3b9a2137461c3)。既存 workflow は同テストを呼ぶ。追加テストファイル全体のActions実行、worker.js 全体構文検査、実環境反映は未確認。
+- 次工程: 開発ブランチ限定のActionsで全体テストを確認し、稼働版と保存証跡を照合する。採用済み予想方式の復元と独立検証は引き続き未完了。予想ロジック変更なし。本番・main・旧保存データを変更しない。
