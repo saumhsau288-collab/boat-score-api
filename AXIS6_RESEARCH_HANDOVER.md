@@ -246,3 +246,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 31. 2026-12-07 追記：新規検証の分母と欠測監査を補強
 - [8a147b33](https://github.com/saumhsau288-collab/boat-score-api/commit/8a147b33ca1db6965010cadb4432388c298f8ea3) で同じ読取専用workflowに朝原記録から先に固定条件の該当・非該当・特徴量不足を数える cohortAudit を追加。結果の有無によって朝対象の分母が変わらない構造とし、群別の公式結果待ち・除外・返還不明・通常保存欠落/無効・照合済み・現行共通ベースかつ直前適用の件数を分離する。分母の合計一致をassert。null原記録・重複・特徴量欠測のfixtureも追加。出力 AXIS_FIXED_COHORT_COVERAGE。固定条件そのものの変更なし。
 - GitHub書き込み成功。push実行一覧は確認時点で空、追加fixture実行結果未確認。新規実データは12/8以降で未照合。代替6点採用未確定。本番・main・公開版・worker.js・KV変更なし。
+
+## 32. 2026-12-07 追記：群別分母監査CI合格
+- [Actions 47828755978](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47828755978) job 146661779712 success、独立総合CI 47828755934 success。原ログ AXIS_MAIN_TEN_FIXTURE passed、AXIS_CATEGORY_EVIDENCE_FIXTURE passed、AXIS_FIXED_CONDITION_FIXTURE passed、AXIS_COHORT_COVERAGE_FIXTURE passed、AXIS_PROSPECTIVE fixtures only; no new date supplied を確認。
+- 12/8朝の新規原記録発生前に必要な検査準備完了。次は朝保存後に audit_date=20261208 で同workflowを手動起動し、AXIS_NEW_CATEGORY_EVIDENCE と AXIS_FIXED_COHORT_COVERAGE を確認。結果確定後に再実行して AXIS_FIXED_CONDITION_AUDIT を確認する。新規実データ未照合、最終6点未確定。過去データの再集計やfixtureのみの再実行は不要。
+- 研究記録のみ、本番・main・公開版・worker.js・KV変更なし。
