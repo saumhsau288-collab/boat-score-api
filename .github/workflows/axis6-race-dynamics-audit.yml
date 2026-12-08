@@ -100,5 +100,14 @@ jobs:
             const q=observations.filter(x=>x.venue===venue);
             if(q.length)console.log('AXIS_DYNAMICS_VENUE '+JSON.stringify({venue,n:q.length,techniques:Object.fromEntries([...new Set(q.map(x=>x.kimarite))].sort().map(k=>[k,q.filter(x=>x.kimarite===k).length]))}));
           }
+          for(const [period,filter] of periods){
+            for(let venue=1;venue<=24;venue++){
+              const q=observations.filter(x=>x.venue===venue&&filter(x));
+              if(!q.length)continue;
+              const days=new Set(q.map(x=>x.date)).size;
+              const techniques=Object.fromEntries([...new Set(q.map(x=>x.kimarite))].sort().map(k=>[k,q.filter(x=>x.kimarite===k).length]));
+              console.log('AXIS_DYNAMICS_VENUE_PERIOD '+JSON.stringify({period,venue,days,n:q.length,techniques}));
+            }
+          }
           console.log('AXIS_DYNAMICS_LIMITATIONS observed outcomes only; no causal claim, prediction, or predeadline odds.');
           NODE
