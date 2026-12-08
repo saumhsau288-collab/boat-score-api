@@ -1,0 +1,104 @@
+name: AXIS 6 historical race dynamics descriptive audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-race-dynamics-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7b8071928bb87a5e772d6171fc831ab136299b06
+      - name: Describe archived race dynamics by actual winning technique and course
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const modulePath='./.axis-official-recheck-'+process.pid+'.mjs';
+          fs.writeFileSync(modulePath,fs.readFileSync('worker.js','utf8')+'\nexport {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord};\n');
+          const {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord}=await import(modulePath);
+          fs.unlinkSync(modulePath);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){
+            const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;
+            if(!r.ok)throw Error('KV read HTTP '+r.status);
+            return r.json();
+          }
+          // Descriptive historical data-quality audit only; no prediction, selection, or live changes.
+          const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(v=>Number.isInteger(v)&&v>=1&&v<=6);
+          const identity=(x,m)=>x?.date===m.date&&x.venue===m.venue&&x.race===m.race;
+          const orderOK=x=>Array.isArray(x)&&six(x.map(y=>y.boat))&&six(x.map(y=>y.course));
+          const actualST=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=.5;
+          const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208'];
+          const audit=[],observations=[];
+          for(const date of dates){
+            const [morning,result,before]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('before-archive:v1:'+date)]);
+            const report={date,morning:0,normalResult:0,actualCourse:0,actualST:0,kimarite:0,payout:0,exhibitionCourse:0,bothCourses:0,changedCourse:0,all:0,byKimarite:{}};
+            if(morning?.date!==date||result?.date!==date){console.log('AXIS_TRAITS_COVERAGE '+JSON.stringify(report));continue;}
+            const seen=new Set();
+            for(const m of morning.records||[]){
+              if(!validSavedMorningRecord(m,date))continue;
+              const id=m.venue+':'+m.race;if(seen.has(id))continue;seen.add(id);report.morning++;
+              const r=result.records?.[id];if(result.exclusions?.[id]||!identity(r,m)||r.verified!==true||r.refundStatus!=='none'||!six(r.finishOrder))continue;
+              report.normalResult++;
+              const t=r.raceTraits,ac=t?.verified===true&&orderOK(t.rows),st=ac&&t.rows.every(x=>actualST(x.st));
+              const k=typeof t?.kimarite==='string'&&t.kimarite.trim().length>0&&t.kimarite.length<=30?t.kimarite.trim():null;
+              const p=r.payouts?.length===1?r.payouts[0]:null,paid=p?.combination===r.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(p.yen)&&p.yen>0;
+              const b=before?.date===date?before.records?.[id]:null,bt=Date.parse(b?.capturedAt),dl=Date.parse(m.deadlineAt),mt=Date.parse(m.capturedAt);
+              const ec=identity(b,m)&&Number.isFinite(bt)&&mt<=bt&&bt<dl&&dl-bt<=900000&&b.start?.verified===true&&orderOK(b.start.rows);
+              const both=ac&&ec,changed=both&&t.rows.some(x=>b.start.rows.find(y=>y.boat===x.boat).course!==x.course);
+              report.actualCourse+=Number(ac);report.actualST+=Number(st);report.kimarite+=Number(!!k);report.payout+=Number(paid);report.exhibitionCourse+=Number(ec);report.bothCourses+=Number(both);report.changedCourse+=Number(changed);report.all+=Number(st&&!!k&&paid&&ec);
+              if(k)report.byKimarite[k]=(report.byKimarite[k]||0)+1;
+              // All outcomes and actual course/ST are retrospective only.
+              if(!ac||!k||!paid)continue;
+              const actual=t.rows.slice().sort((a,b)=>a.course-b.course),winner=actual.find(x=>x.boat===r.finishOrder[0]);
+              const follower=actual.find(x=>x.course===winner.course+1),inside=actual.filter(x=>x.course<winner.course);
+              const sorted=m.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat),uniqueScores=new Set(sorted.map(x=>x.score)).size===6;
+              const rank=boat=>uniqueScores?sorted.findIndex(x=>x.boat===boat)+1:null;
+              const actualStDelta=st&&inside.length?Math.min(...inside.map(x=>x.st-winner.st)):null;
+              observations.push({date,venue:m.venue,kimarite:k,course:winner.course,changed:ec?changed:null,payout:p.yen,outerExists:!!follower,outer23:follower?r.finishOrder.slice(1,3).includes(follower.boat):null,winnerRank:rank(winner.boat),outerRank:follower?rank(follower.boat):null,actualStDelta});
+            }
+            audit.push(report);console.log('AXIS_TRAITS_COVERAGE '+JSON.stringify(report));
+          }
+          const total={};for(const key of ['morning','normalResult','actualCourse','actualST','kimarite','payout','exhibitionCourse','bothCourses','changedCourse','all'])total[key]=audit.reduce((s,x)=>s+x[key],0);
+          console.log('AXIS_TRAITS_TOTAL '+JSON.stringify(total));
+          function describe(rows){
+            const pay=rows.map(x=>x.payout).sort((a,b)=>a-b);
+            const median=pay.length?(pay[Math.floor((pay.length-1)/2)]+pay[Math.ceil((pay.length-1)/2)])/2:null;
+            const follow=rows.filter(x=>x.outerExists),ranked=follow.filter(x=>x.winnerRank!==null&&x.outerRank!==null),subset=ranked.filter(x=>x.winnerRank<=3&&x.outerRank>=4);
+            const st=rows.filter(x=>x.actualStDelta!==null),adv=st.filter(x=>x.actualStDelta>=.03-1e-9);
+            return {n:rows.length,payoutMedian:median,outerAvailable:follow.length,outer23:follow.filter(x=>x.outer23).length,highWinnerLowOuter:subset.length,highWinnerLowOuter23:subset.filter(x=>x.outer23).length,actualSTComparable:st.length,actualSTAllInsideAhead:adv.length};
+          }
+          const periods=[['all',()=>true],['early',x=>x.date<'20261205'],['late',x=>x.date>='20261205']];
+          for(const [period,filter] of periods){
+            const rows=observations.filter(filter);
+            for(const technique of [...new Set(rows.map(x=>x.kimarite))].sort()){
+              const q=rows.filter(x=>x.kimarite===technique);
+              console.log('AXIS_DYNAMICS_TECHNIQUE '+JSON.stringify({period,technique,...describe(q)}));
+              for(let course=1;course<=6;course++){
+                const c=q.filter(x=>x.course===course);if(c.length)console.log('AXIS_DYNAMICS_COURSE '+JSON.stringify({period,technique,course,...describe(c)}));
+              }
+            }
+          }
+          for(let venue=1;venue<=24;venue++){
+            const q=observations.filter(x=>x.venue===venue);
+            if(q.length)console.log('AXIS_DYNAMICS_VENUE '+JSON.stringify({venue,n:q.length,techniques:Object.fromEntries([...new Set(q.map(x=>x.kimarite))].sort().map(k=>[k,q.filter(x=>x.kimarite===k).length]))}));
+          }
+          console.log('AXIS_DYNAMICS_LIMITATIONS observed outcomes only; no causal claim, prediction, or predeadline odds.');
+          NODE
