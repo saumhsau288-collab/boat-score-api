@@ -420,6 +420,38 @@ assert.equal((await displayOne('20261126',summarizeOne('20261126',oneMorning,unk
 assert.ok(!src.includes('予想着順（1〜3着）'));
 console.log('Boat-one G display: independent hit/miss, payout, missing and late tickets, exclusions and evaluation order passed.');
 
+ // Public race review fallback uses only approved official race-card fields.
+ const reviewStart=src.indexOf('async function axisOfficialReview('),reviewEnd=src.indexOf('\nasync function axisMemberMorning(',reviewStart);
+ assert.ok(reviewStart>=0&&reviewEnd>reviewStart);
+ const reviewDate='20261126',reviewBoats=[1,2,3,4,5,6],reviewScores=reviewBoats.map(boat=>({boat,score:60-boat}));
+ const reviewRacers=reviewBoats.map(boat=>({boat,racerId:String(4000+boat),name:'選手'+boat})),reviewStats=reviewRacers.map(x=>({boat:x.boat,racerId:x.racerId,nationwide:{winRate:6,secondPlaceRate:45,thirdPlaceRate:65},local:{winRate:5},motor:{secondPlaceRate:35},averageST:.15,privateField:'not for public'}));
+ const reviewRow={date:reviewDate,venue:1,race:1,ready:true,deadlineAt:'2026-11-26T01:00:00Z',raceCard:{racers:reviewRacers,statsByBoat:reviewStats}};
+ const reviewCalls=[],reviewReads=[];let liveCard=null,releaseBefore=null,releaseResult=null,holdOptional=false,buildInput;
+ const reviewPicks={ready:true,main:chosenTickets.slice(0,10),upset:chosenTickets.slice(10)};
+ const review=vm.runInNewContext(src.slice(reviewStart,reviewEnd)+'\naxisOfficialReview;',{
+  URL,AbortSignal,Date,jstDateFromUtc:()=>reviewDate,
+  fetchOfficialRacers:async (d,v,r,o)=>{reviewCalls.push(['card',o.shortInteractive]);return liveCard||{verified:false,reason:'official_timeout'};},
+  validSavedMorningRecord:()=>true,buildMorningRaceInputs:(d,v,r,official)=>{buildInput=official;return official?.verified?{ready:true,date:d,venue:v,race:r,deadlineAt:official.deadlineAt,rankedScores:reviewScores,localMorning:{rankedScores:reviewScores}}:{ready:false};},
+  yellowScoresValid:x=>Array.isArray(x)&&x.length===6,
+  fetch:async u=>{const type=new URL(u).pathname.split('/').pop();reviewCalls.push([type]);if(holdOptional){await new Promise(resolve=>{if(type==='beforeinfo')releaseBefore=resolve;else releaseResult=resolve;});}return {ok:false};},
+  extractOfficialExhibition:()=>null,extractOfficialStartExhibition:()=>null,extractOfficialWeather:()=>null,enrichGamagoriStart:async(d,v,r,x)=>x,last50RacerNamesMatch:()=>true,yellowStartValid:()=>false,
+  yellowModels:()=>[{rankedScores:reviewScores},{rankedScores:reviewScores}],rankServerYellowTrifectaCandidates:()=>reviewPicks,rankResearchGPlus:()=>null,validResearchGPlus:()=>false,rankFrozenResearchG:()=>reviewPicks,validFrozenResearchG:()=>true
+ });
+ const reviewKv={get:async k=>{reviewReads.push(k);return k.startsWith('morning:')?JSON.stringify({date:reviewDate,records:[reviewRow]}):null;}};
+ const approvedReview={AXIS_MEMBER_OFFICIAL_CARD_APPROVED:'1',AXIS_MEMBER_MORNING_APPROVED:'1',MORNING_KV:reviewKv};
+ const deniedReview=await review(reviewDate,1,1,null,{MORNING_KV:reviewKv});assert.equal(deniedReview.ready,false);assert.equal(reviewReads.length,0);
+ holdOptional=true;
+ const pendingReview=review(reviewDate,1,1,null,approvedReview);
+ for(let i=0;i<30&&!(releaseBefore&&releaseResult);i++)await new Promise(resolve=>setImmediate(resolve));
+ assert.ok(releaseBefore&&releaseResult,'Optional beforeinfo and result requests must begin concurrently');
+ releaseBefore();releaseResult();const recoveredReview=await pendingReview;holdOptional=false;
+ assert.equal(recoveredReview.ready,true);assert.equal(recoveredReview.racers.length,6);assert.ok(recoveredReview.source.includes('保存済み公式出走表'));assert.equal(buildInput.statsByBoat[0].privateField,undefined);
+ assert.equal(reviewCalls.filter(x=>x[0]==='card').at(-1)[1],true);
+ liveCard={verified:true,statsVerified:true,racers:reviewRacers,statsByBoat:reviewStats,deadlineAt:reviewRow.deadlineAt};
+ const manualReview=await review(reviewDate,1,1,{rows:[]},approvedReview);assert.equal(manualReview.reason,'manual_deadline_closed');
+ console.log('Public race review: approved official-only fallback, concurrent optional reads, closed manual guard passed.');
+
+
 
  // Exercise the production persistence guard with isolated KV.
 const persistStart=src.indexOf('async function persistMorningState(');
