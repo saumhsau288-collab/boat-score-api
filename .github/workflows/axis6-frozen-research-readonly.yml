@@ -266,6 +266,27 @@ jobs:
             x.n++;x.one+=+(winner===1);x.other+=+(winner!==1);x.hit+=+out.base.includes(out.result);
           }
 
+
+          // Fixed-size descriptive comparison. Equal midrank averaging; ties by boat number.
+          // This is an exploratory diagnostic, not a new ticket model.
+          const equalSize={};
+          function midRanks(values,lower){
+            if(!metricRank(values,1,lower))return null;
+            return Object.fromEntries(values.map(y=>{const m=metricRank(values,y.boat,lower);return [y.boat,(m.rank+m.lastRank)/2]}));
+          }
+          function rankOrder(maps){
+            return [1,2,3,4,5,6].sort((a,b)=>maps.reduce((s,m)=>s+m[a]-m[b],0)||a-b);
+          }
+          function equalSizeCompare(group,name,maps,winner){
+            const q=equalSize[group]??={},x=q[name]??={n:0,complete:0,missing:0,combined1:0,combined3:0,base1:0,base3:0,other3:0,boat123:0,both3:0,combinedOnly3:0,baseOnly3:0,neither3:0};
+            x.n++;if(maps.some(m=>!m)){x.missing++;return}x.complete++;
+            const combined=rankOrder(maps),base=rankOrder([maps[0]]),other=rankOrder([maps[1]]);
+            assert.equal(new Set(combined.slice(0,3)).size,3);
+            const a=combined.slice(0,3).includes(winner),b=base.slice(0,3).includes(winner);
+            x.combined1+=+(combined[0]===winner);x.combined3+=+a;x.base1+=+(base[0]===winner);x.base3+=+b;x.other3+=+other.slice(0,3).includes(winner);x.boat123+=+(winner<=3);x[a?(b?'both3':'combinedOnly3'):(b?'baseOnly3':'neither3')]++;
+          }
+          assert.deepEqual(rankOrder([{1:2,2:1,3:3,4:4,5:5,6:6},{1:1,2:2,3:3,4:4,5:5,6:6}]),[1,2,3,4,5,6]);
+
           const displayIds=new Set(chosen.map(key));
           for(const [id,out] of current){
             if(out.state!=='matched')continue;
@@ -279,6 +300,10 @@ jobs:
             for(const group of groups)for(const [name,v,lower] of metrics)addMetric(group,name,v,score,winner,lower);
 
             const mr=Object.fromEntries(metrics.map(([name,v,lower])=>[name,metricRank(v,winner,lower)]));
+
+            const ranksByMetric=Object.fromEntries(metrics.map(([name,v,lower])=>[name,midRanks(v,lower)]));
+            for(const group of groups)for(const names of [['score','national'],['score','local'],['score','averageST'],['score','exhibitionTime'],['score','national','averageST'],['score','national','exhibitionTime'],['score','national','averageST','exhibitionTime']])equalSizeCompare(group,names.join('+'),names.map(name=>ranksByMetric[name]),winner);
+
             for(const group of groups)for(const [a,b] of [['score','national'],['score','local'],['score','averageST'],['score','exhibitionTime'],['score','exhibitionST_numeric_only'],['national','averageST'],['national','exhibitionTime']])addIntersection(group,a+'+'+b,mr[a],mr[b]);
             const one=scores.find(y=>y.boat===1).v,d=one-Math.max(...scores.filter(y=>y.boat!==1).map(y=>y.v));
             for(const [name,active] of [['oneScoreBelowBy5',d< -5],['oneScoreWithin5Below',d>=-5&&d<0],['oneScoreWithin5Above',d>=0&&d<5],['oneScoreAboveBy5',d>=5]])addGap(name,active,winner,out);
@@ -290,6 +315,10 @@ jobs:
           for(const q of Object.values(intersections))for(const x of Object.values(q)){assert.equal(x.n,x.complete+x.missing);assert.equal(x.complete,x.both+x.aOnly+x.bOnly+x.neither)}
           assert.equal(Object.values(gapGroups).reduce((s,x)=>s+x.n,0),summary.validResult);
           console.log('AXIS_RESEARCH_FEATURE_OVERLAP_AUDIT '+JSON.stringify({date,protocol:'descriptive_overlap_v1',intersections,gapGroups}));
+
+          for(const q of Object.values(equalSize))for(const x of Object.values(q)){assert.equal(x.n,x.complete+x.missing);assert.equal(x.complete,x.both3+x.combinedOnly3+x.baseOnly3+x.neither3);assert.equal(x.combined3,x.both3+x.combinedOnly3);assert.equal(x.base3,x.both3+x.baseOnly3)}
+          console.log('AXIS_RESEARCH_EQUAL_SIZE_AUDIT '+JSON.stringify({date,protocol:'exploratory_equal_midrank_v1',tie:'boat number ascending',groups:equalSize}));
+
 
 
           assert.equal(displaySummary.matched,displaySummary.hit+displaySummary.miss);
