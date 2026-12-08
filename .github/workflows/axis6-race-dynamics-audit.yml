@@ -70,11 +70,14 @@ jobs:
           function morningDiagnostics(date,m){
             const same=m?.date===date,records=same&&Array.isArray(m.records)?m.records:[];
             const invalidReasons={};
+            const timeReasons={captureOnly:0,deadlineOnly:0,both:0};
             for(const x of records){
               const reason=morningInvalidReason(x,date);
               assert.equal(reason===null,validSavedMorningRecord(x,date));
               if(reason)invalidReasons[reason]=(invalidReasons[reason]||0)+1;
+              if(reason==='missingTime'){const c=Number.isFinite(Date.parse(x.capturedAt||'')),d=Number.isFinite(Date.parse(x.deadlineAt||''));timeReasons[!c&&!d?'both':!c?'captureOnly':'deadlineOnly']++;}
             }
+            assert.equal(Object.values(timeReasons).reduce((a,b)=>a+b,0),invalidReasons.missingTime||0);
             const safeReason=v=>typeof v==='string'&&/^[a-z0-9_]{1,80}$/i.test(v)?v:'other';
             const quarantine=same&&Array.isArray(m.invalidMorningRecords)?m.invalidMorningRecords:[],quarantineReasons={},collectionReasons={};
             for(const x of quarantine){const k=safeReason(x?.quarantineReason||morningInvalidReason(x,date)||'unspecified');quarantineReasons[k]=(quarantineReasons[k]||0)+1;}
@@ -83,7 +86,7 @@ jobs:
             const venues=same&&Array.isArray(m.venues)?m.venues.filter(v=>Number.isInteger(v)&&v>=1&&v<=24):[];
             const scheduled=new Set(venues),completed=new Set(same&&Array.isArray(m.completedVenues)?m.completedVenues.filter(v=>scheduled.has(v)):[]);
             const verified=new Set(records.filter(x=>validSavedMorningRecord(x,date)&&scheduled.has(x.venue)).map(x=>x.venue+':'+x.race));
-            return {date,status:same?safeReason(m.status):'absent',scheduledVenues:scheduled.size,completedVenues:completed.size,expectedSlots:scheduled.size*12,verifiedScheduledSlots:verified.size,invalidReasons,quarantineCount:quarantine.length,quarantineReasons,collectionFailureCount:failures.length,collectionReasons};
+            return {date,status:same?safeReason(m.status):'absent',scheduledVenues:scheduled.size,completedVenues:completed.size,expectedSlots:scheduled.size*12,verifiedScheduledSlots:verified.size,invalidReasons,timeReasons,quarantineCount:quarantine.length,quarantineReasons,collectionFailureCount:failures.length,collectionReasons};
           }
           function independentInventory(date,now,m,b,r){
             const morning=m?.date===date&&Array.isArray(m.records)?m.records:[];
