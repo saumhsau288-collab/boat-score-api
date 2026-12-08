@@ -69,6 +69,22 @@ jobs:
           env.MORNING_KV={get:async()=>{unapprovedStorageReads++;throw Error('Unapproved archive read');}};
           const gated=await call('/api/member/saved?venue=1&race=1',member);assert.equal(gated.status,200);assert.deepEqual(await gated.json(),{ready:false,reason:'official_fetch_failed'});assert.ok(officialFixtureCalls>0,'Official fallback attempted');
           assert.equal(unapprovedStorageReads,0,'Unapproved member must not read stored predictions');
+          // Exercise the real member morning endpoint with synthetic, settled races.
+          const fixtureDate='20261208',rankedScores=[70,53,20,19,18,17].map((score,i)=>({boat:i+1,score}));
+          const fixtureRows=[1,2,3].map(race=>({date:fixtureDate,venue:1,race,ready:true,officialVerified:true,statsVerified:true,collectionPhase:'morning_08',capturedAt:'2026-12-07T23:00:00.000Z',deadlineAt:'2026-12-08T00:'+String(race*10).padStart(2,'0')+':00.000Z',rankedScores,predictedOrder:[1,2,3,4,5,6]}));
+          const fixtureMorning={date:fixtureDate,status:'completed',records:fixtureRows,venues:[1],categories:{main:[],upset:[],chaos:[]}};
+          const finish=(race,finishOrder,yen)=>({date:fixtureDate,venue:1,race,verified:true,refundStatus:'none',finishOrder,payouts:[{combination:finishOrder.slice(0,3).join('-'),yen}]});
+          const fixtureResults={date:fixtureDate,records:{'1:1':finish(1,[1,2,3,4,5,6],1200),'1:2':finish(2,[6,5,4,3,2,1],9000)},exclusions:{}};
+          env.MORNING_KV={get:async key=>key==='morning:'+fixtureDate?JSON.stringify(fixtureMorning):key==='result-archive:v1:'+fixtureDate?JSON.stringify(fixtureResults):null};
+          const unapprovedMorning=await call('/api/member/morning?date='+fixtureDate,member);assert.equal((await unapprovedMorning.json()).status,'approval_pending');
+          env.AXIS_MEMBER_MORNING_APPROVED='1';
+          const mr=await call('/api/member/morning?date='+fixtureDate,member);assert.equal(mr.status,200);const memberMorning=await mr.json();assert.equal(memberMorning.status,'ok');assert.equal(memberMorning.researchSelection,true);
+          const research=memberMorning.categories.chaos;assert.equal(research.length,3);assert.ok(research.every(x=>x.main.length===10&&x.upset.length===0&&x.predictionMethod==='axis6_research_frozen_10_v1'));
+          assert.equal(research[0].status,'hit');assert.equal(research[0].actual,'1-2-3');assert.equal(research[0].payout,1200);assert.equal(research[1].status,'miss');assert.equal(research[1].payout,9000);assert.equal(research[2].status,'pending');assert.equal(research[2].actual,null);assert.equal(research[2].payout,null);
+          assert.equal(research[0].deadlineAt,fixtureRows[0].deadlineAt);
+          const ar=await call('/api/morning/snapshot?date='+fixtureDate,owner);assert.equal(ar.status,200);const adminMorning=await ar.json();assert.deepEqual(adminMorning.researchSelection.rows.map(x=>x.main),research.map(x=>x.main));assert.deepEqual(adminMorning.researchSelection.rows.map(x=>x.status),research.map(x=>x.status));assert.deepEqual(adminMorning.researchSelection.rows.map(x=>x.payout),research.map(x=>x.payout));
+          delete env.AXIS_MEMBER_MORNING_APPROVED;
+          console.log('AXIS_RESEARCH_MORNING_MEMBER_ADMIN_FIXTURE passed');
           delete env.MORNING_KV;
           const ownerPage=await call('/',owner);assert.equal(ownerPage.status,200);assert.match(await ownerPage.text(),/researchPanel/);
           delete env.AXIS_MEMBER_PILOT;
