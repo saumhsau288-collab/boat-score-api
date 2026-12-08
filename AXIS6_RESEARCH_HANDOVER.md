@@ -517,3 +517,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 60. 2026-12-08 追記：公開版デプロイの安全停止
 - ユーザー実行 [47977588147](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47977588147)、head 261109f0、job 147178713080 axis6-public-prepare failure。12:17 JST、worker blob ce284d9a、AXIS_MEMBER_GATEWAY_ROUTES / AXIS_MEMBER_INLINE_SYNTAX passed。
 - 停止理由：Self-trial directory version not verified; stop without deploying。管理者previewの現行versionが公開版workflowの明示許可リストに含まれない。公開版アップロード前に停止、今回デプロイなし。管理者版の今回変更後のデプロイrunは一覧に見当たらない。先に管理者版の正規デプロイ（1・2段目のみON）を実行し、その結果で新version、認証/共有directoryの検証を確認する。その後公開版の許可リストの更新要否を検討。未確認versionを追加したり安全ガードを外したりしない。今回研究コード、G、本番、main、KV変更なし。
+
+
+## 61. 2026-12-08 追記：管理者版デプロイ成功、公開版準備
+- ユーザー実行 [47978189544](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47978189544)、head e1807e2c、job 147180740466 authenticated-deploy success。12:22 JST、worker blob ce284d9a（第58節の研究表示、最新workerと一致）。AXIS_AUTH_DEPLOY uploaded、AXIS_DEPLOY_BINDINGS verified 42c4c3ae-59c7-4d29-a867-314bef2f59c8。旧rollback target 7e3b576e-a3f5-4af3-81d1-578c0e082d3d。認証・G・保存・access lifecycleの検査成功、匿名302・service200・admin/users403（serviceからの制限）、rollback未実行。
+- 第60節の公開版安全停止に対して、上記の認証検証済みversionのみを既存明示許可リストへ追加 [8916b0fc](https://github.com/saumhsau288-collab/boat-score-api/commit/8916b0fcdb76ecd065bc6122acfab5f9178f944d)。ガードと認証条件を維持。公開版はまだ未デプロイ。次は同一ブランチの Deploy Boat Score 2 isolated preview を1・2・5段目ON、その他OFFで実行し結果を確認。スマホ管理者実画面は未確認。G、本命、穴、main、本番、KVの手動変更なし。
