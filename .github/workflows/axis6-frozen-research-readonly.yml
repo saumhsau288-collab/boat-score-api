@@ -252,6 +252,20 @@ jobs:
             if(!m){x.missing++;return}
             x.complete++;x.winnerRank[m.rank-1]++;x.top1Inclusive+=+(m.rank===1);x.top1Unique+=+(m.lastRank===1);x.top3Inclusive+=+(m.rank<=3);x.top3Certain+=+(m.lastRank<=3);x.scoreTop1SameSample+=+(score.rank===1);x.boat1Top1+=+m.oneBest;x.boat1UniqueTop1+=+m.oneUnique;x.boat1Wins+=+(winner===1);x.boat1WinsWhenTop+=+(winner===1&&m.oneBest);x.boat1WinsWhenNotTop+=+(winner===1&&!m.oneBest);
           }
+
+          // Descriptive overlap, not a prediction rule: fixed feature pairs, common complete cases.
+          const intersections={};
+          function addIntersection(group,name,ma,mb){
+            const q=intersections[group]??={},x=q[name]??={n:0,complete:0,missing:0,both:0,aOnly:0,bOnly:0,neither:0};
+            x.n++;if(!ma||!mb){x.missing++;return}x.complete++;
+            const a=ma.rank<=3,b=mb.rank<=3;x[a?(b?'both':'aOnly'):(b?'bOnly':'neither')]++;
+          }
+          const gapGroups={};
+          function addGap(name,active,winner,out){
+            if(!active)return;const x=gapGroups[name]??={n:0,one:0,other:0,hit:0};
+            x.n++;x.one+=+(winner===1);x.other+=+(winner!==1);x.hit+=+out.base.includes(out.result);
+          }
+
           const displayIds=new Set(chosen.map(key));
           for(const [id,out] of current){
             if(out.state!=='matched')continue;
@@ -263,9 +277,20 @@ jobs:
             const metrics=[['score',scores,false],['national',val(ability,'national',0,10),false],['local',val(ability,'local',0,10),false],['averageST',val(ability,'averageST',0,.5),true],['exhibitionTime',val(ex,'exhibitionTime',5,9),true],['exhibitionST_numeric_only',val(st,'startTiming',0,1),true]];
             const groups=['all',winner===1?'actualBoat1':'actualOther',...(displayIds.has(id)?['display20']:[])];
             for(const group of groups)for(const [name,v,lower] of metrics)addMetric(group,name,v,score,winner,lower);
+
+            const mr=Object.fromEntries(metrics.map(([name,v,lower])=>[name,metricRank(v,winner,lower)]));
+            for(const group of groups)for(const [a,b] of [['score','national'],['score','local'],['score','averageST'],['score','exhibitionTime'],['score','exhibitionST_numeric_only'],['national','averageST'],['national','exhibitionTime']])addIntersection(group,a+'+'+b,mr[a],mr[b]);
+            const one=scores.find(y=>y.boat===1).v,d=one-Math.max(...scores.filter(y=>y.boat!==1).map(y=>y.v));
+            for(const [name,active] of [['oneScoreBelowBy5',d< -5],['oneScoreWithin5Below',d>=-5&&d<0],['oneScoreWithin5Above',d>=0&&d<5],['oneScoreAboveBy5',d>=5]])addGap(name,active,winner,out);
+
           }
           for(const q of Object.values(featureGroups))for(const x of Object.values(q)){assert.equal(x.complete+x.missing,x.matched);assert.equal(x.winnerRank.reduce((s,v)=>s+v,0),x.complete);assert.equal(x.boat1WinsWhenTop+x.boat1WinsWhenNotTop,x.boat1Wins);}
           console.log('AXIS_RESEARCH_FEATURE_RANK_AUDIT '+JSON.stringify({date,protocol:'descriptive_feature_rank_v1',ties:'best rank inclusive; unique and certain separately; no imputation',groups:featureGroups}));
+
+          for(const q of Object.values(intersections))for(const x of Object.values(q)){assert.equal(x.n,x.complete+x.missing);assert.equal(x.complete,x.both+x.aOnly+x.bOnly+x.neither)}
+          assert.equal(Object.values(gapGroups).reduce((s,x)=>s+x.n,0),summary.validResult);
+          console.log('AXIS_RESEARCH_FEATURE_OVERLAP_AUDIT '+JSON.stringify({date,protocol:'descriptive_overlap_v1',intersections,gapGroups}));
+
 
           assert.equal(displaySummary.matched,displaySummary.hit+displaySummary.miss);
           console.log('AXIS_APP_RESEARCH_DISPLAY_AUDIT '+JSON.stringify({date,eligible:app.eligible,...displaySummary}));
