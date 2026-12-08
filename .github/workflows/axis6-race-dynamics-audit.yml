@@ -50,6 +50,41 @@ jobs:
             const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
             return independentInventory(date,now,m,b,r);
           }
+          // Explain the frozen validator without changing its acceptance criteria.
+          function morningInvalidReason(x,date){
+            if(x?.date!==date)return 'date';
+            if(x.ready!==true)return 'notReady';
+            if(x.officialVerified!==true)return 'officialUnverified';
+            if(x.statsVerified!==true)return 'statsUnverified';
+            if(!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12)return 'raceIdentity';
+            const c=Date.parse(x.capturedAt||''),d=Date.parse(x.deadlineAt||'');
+            if(!Number.isFinite(c)||!Number.isFinite(d))return 'missingTime';
+            if(c>=d)return 'lateCapture';
+            const scores=x.rankedScores;
+            if(!Array.isArray(scores)||scores.length!==6||!six(scores.map(z=>z?.boat))||!scores.every(z=>Number.isFinite(z.score)))return 'scoreEvidence';
+            const day=t=>new Date(t+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
+            if(day(c)!==date||day(d)!==date)return 'jstDate';
+            if(JSON.stringify(x.predictedOrder)!==JSON.stringify(scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(z=>z.boat)))return 'orderMismatch';
+            return null;
+          }
+          function morningDiagnostics(date,m){
+            const same=m?.date===date,records=same&&Array.isArray(m.records)?m.records:[];
+            const invalidReasons={};
+            for(const x of records){
+              const reason=morningInvalidReason(x,date);
+              assert.equal(reason===null,validSavedMorningRecord(x,date));
+              if(reason)invalidReasons[reason]=(invalidReasons[reason]||0)+1;
+            }
+            const safeReason=v=>typeof v==='string'&&/^[a-z0-9_]{1,80}$/i.test(v)?v:'other';
+            const quarantine=same&&Array.isArray(m.invalidMorningRecords)?m.invalidMorningRecords:[],quarantineReasons={},collectionReasons={};
+            for(const x of quarantine){const k=safeReason(x?.quarantineReason||morningInvalidReason(x,date)||'unspecified');quarantineReasons[k]=(quarantineReasons[k]||0)+1;}
+            const failures=same?Object.values(m.collectionFailures||{}):[];
+            for(const x of failures){const k=safeReason(x?.reason);collectionReasons[k]=(collectionReasons[k]||0)+1;}
+            const venues=same&&Array.isArray(m.venues)?m.venues.filter(v=>Number.isInteger(v)&&v>=1&&v<=24):[];
+            const scheduled=new Set(venues),completed=new Set(same&&Array.isArray(m.completedVenues)?m.completedVenues.filter(v=>scheduled.has(v)):[]);
+            const verified=new Set(records.filter(x=>validSavedMorningRecord(x,date)&&scheduled.has(x.venue)).map(x=>x.venue+':'+x.race));
+            return {date,status:same?safeReason(m.status):'absent',scheduledVenues:scheduled.size,completedVenues:completed.size,expectedSlots:scheduled.size*12,verifiedScheduledSlots:verified.size,invalidReasons,quarantineCount:quarantine.length,quarantineReasons,collectionFailureCount:failures.length,collectionReasons};
+          }
           function independentInventory(date,now,m,b,r){
             const morning=m?.date===date&&Array.isArray(m.records)?m.records:[];
             const before=b?.date===date?b.records||{}:{},results=r?.date===date?r.records||{}:{};
@@ -147,6 +182,13 @@ jobs:
             r.records['2:1']=resultFor({...m.records[0],venue:2});
             r.records['1:9']=resultFor(m.records.find(x=>x.race===9));
             r.records['bad']=resultFor(m.records[0]);
+            const diagnostics=morningDiagnostics(date,m);
+            assert.deepEqual(diagnostics.invalidReasons,{notReady:1});
+            assert.deepEqual(morningDiagnostics(date,null).invalidReasons,{});
+            const sample=make(1);
+            for(const [change,reason] of [[{date:'20261208'},'date'],[{officialVerified:false},'officialUnverified'],[{statsVerified:false},'statsUnverified'],[{venue:0},'raceIdentity'],[{capturedAt:null},'missingTime'],[{capturedAt:sample.deadlineAt},'lateCapture'],[{rankedScores:[]},'scoreEvidence'],[{capturedAt:'2026-12-08T00:00:00Z'},'jstDate'],[{predictedOrder:[6,5,4,3,2,1]},'orderMismatch']]){
+              const row={...sample,...change};assert.equal(morningInvalidReason(row,date),reason);assert.equal(validSavedMorningRecord(row,date),false);
+            }
             const q=independentInventory(date,now,m,b,r);
             assert.deepEqual(q.timing,{exhibitionNumeric:3,exhibitionSpecialOnly:1,exhibitionOther:1,actualNumeric:1,allThree:1});
             assert.deepEqual(q.linkage,{before:{invalidIdentity:1,noMorning:1,excludedMorning:1,linkedMorning:7},result:{invalidIdentity:1,noMorning:1,excludedMorning:1,linkedMorning:4}});
@@ -198,6 +240,7 @@ jobs:
           for(const date of ['20261209']){
             const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
             console.log('AXIS_INDEPENDENT_COVERAGE '+JSON.stringify(independentInventory(date,inventoryNow,m,b,r)));
+            console.log('AXIS_INDEPENDENT_MORNING_DIAGNOSTICS '+JSON.stringify(morningDiagnostics(date,m)));
             console.log('AXIS_INDEPENDENT_ST_SCORE '+JSON.stringify(independentScoreST(date,inventoryNow,m,b,r)));
           }
           const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208'];
