@@ -56,6 +56,7 @@ jobs:
             const c={date,checkedAt:new Date(now).toISOString(),morningArchive:m?.date===date,beforeArchive:b?.date===date,resultArchive:r?.date===date,
               morningRaw:morning.length,beforeRaw:Object.keys(before).length,resultRaw:Object.keys(results).length,
               validMorning:0,invalidMorning:0,duplicateMorning:0,futureMorning:0,deadlinePassed:0,deadlineFuture:0,strictBefore:0,averageST:0,uniqueRanks:0,exhibition:0,course:0,weather:0,completeInputs:0,normalResult:0,completeWithResult:0,
+              timing:{exhibitionNumeric:0,exhibitionSpecialOnly:0,exhibitionOther:0,actualNumeric:0,allThree:0},
               stages:{future:{incompleteInputs:0,completeInputs:0},passed:{incompleteInputs:0,completeNoNormalResult:0,completeNormalIncompleteResult:0,completeWithResult:0}}};
             const counts=new Map(),rawMorningKeys=new Set(),validMorningKeys=new Set();
             for(const x of morning)if(x?.date===date&&Number.isInteger(x.venue)&&Number.isInteger(x.race))rawMorningKeys.add(x.venue+':'+x.race);
@@ -82,6 +83,16 @@ jobs:
               const z=results[id],t=z?.raceTraits,p=z?.payouts?.length===1?z.payouts[0]:null;
               const normal=dl<=now&&!r?.exclusions?.[id]&&identity(z,x)&&z.verified===true&&z.refundStatus==='none'&&six(z.finishOrder);
               const resultComplete=normal&&t?.verified===true&&orderOK(t.rows)&&typeof t.kimarite==='string'&&t.kimarite.trim().length>0&&t.kimarite.length<=30&&p?.combination===z.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(p.yen)&&p.yen>0;
+              // Separate timing completeness from the existing inventory definition.
+              const numeric=course&&y.start.rows.every(x=>actualST(x.startTiming));
+              const special=v=>typeof v==='string'&&/^[FL]\.?\d{1,2}$/.test(v);
+              const other=course&&y.start.rows.some(x=>!actualST(x.startTiming)&&!special(x.startTiming));
+              const actual=normal&&t?.verified===true&&orderOK(t.rows)&&t.rows.every(x=>actualST(x.st));
+              c.timing.exhibitionNumeric+=Number(!!numeric);
+              c.timing.exhibitionSpecialOnly+=Number(!!(course&&!numeric&&!other));
+              c.timing.exhibitionOther+=Number(!!other);
+              c.timing.actualNumeric+=Number(!!actual);
+              c.timing.allThree+=Number(!!(avg&&numeric&&actual));
               if(dl>now)c.stages.future[complete?'completeInputs':'incompleteInputs']++;
               else c.stages.passed[!complete?'incompleteInputs':!normal?'completeNoNormalResult':!resultComplete?'completeNormalIncompleteResult':'completeWithResult']++;
               for(const [key,v] of Object.entries({strictBefore:strict,averageST:avg,uniqueRanks:ranks,exhibition:ex,course,weather,completeInputs:complete,normalResult:normal,completeWithResult:complete&&resultComplete}))c[key]+=Number(!!v);
@@ -104,6 +115,8 @@ jobs:
             assert.equal(c.stages.passed.completeWithResult,c.completeWithResult);
             assert.equal(c.stages.future.completeInputs+c.stages.passed.completeNoNormalResult+c.stages.passed.completeNormalIncompleteResult+c.stages.passed.completeWithResult,c.completeInputs);
             assert.ok(c.completeWithResult<=c.completeInputs&&c.completeWithResult<=c.normalResult);
+            assert.equal(c.timing.exhibitionNumeric+c.timing.exhibitionSpecialOnly+c.timing.exhibitionOther,c.course);
+            assert.ok(c.timing.actualNumeric<=c.normalResult&&c.timing.allThree<=c.timing.actualNumeric&&c.timing.allThree<=c.timing.exhibitionNumeric&&c.timing.allThree<=c.averageST);
             return c;
           }
           // Synthetic records exercise every inventory stage without touching the archive.
@@ -114,8 +127,8 @@ jobs:
             const make=(race,deadline= -5,captured= -180)=>({date,venue:1,race,ready:true,officialVerified:true,statsVerified:true,capturedAt:at(captured),deadlineAt:at(deadline),rankedScores:boats.map(boat=>({boat,score:100-boat})),predictedOrder:boats,raceCard:{statsByBoat:boats.map(boat=>({boat,averageST:.15}))}});
             const m={date,records:[make(1,5),make(2,5),make(3),make(4),make(5),make(6),make(7),make(7),make(8,20,1),{...make(9),ready:false},make(10),make(11),make(12)]};
             const b={date,records:{}},r={date,records:{},exclusions:{'1:11':true}};
-            const beforeFor=(x,offset=-10)=>({date,venue:x.venue,race:x.race,deadlineAt:x.deadlineAt,capturedAt:at((Date.parse(x.deadlineAt)-now)/60000+offset),exhibition:{verified:true,rows:boats.map(boat=>({boat,exhibitionTime:6.7}))},start:{verified:true,rows:boats.map(boat=>({boat,course:boat}))},weather:{verified:true,windSpeed:2,waveHeight:1}});
-            const resultFor=x=>({date,venue:x.venue,race:x.race,verified:true,refundStatus:'none',finishOrder:boats,raceTraits:{verified:true,kimarite:'逃げ',rows:boats.map(boat=>({boat,course:boat}))},payouts:[{combination:'1-2-3',yen:500}]});
+            const beforeFor=(x,offset=-10)=>({date,venue:x.venue,race:x.race,deadlineAt:x.deadlineAt,capturedAt:at((Date.parse(x.deadlineAt)-now)/60000+offset),exhibition:{verified:true,rows:boats.map(boat=>({boat,exhibitionTime:6.7}))},start:{verified:true,rows:boats.map(boat=>({boat,course:boat,startTiming:.12}))},weather:{verified:true,windSpeed:2,waveHeight:1}});
+            const resultFor=x=>({date,venue:x.venue,race:x.race,verified:true,refundStatus:'none',finishOrder:boats,raceTraits:{verified:true,kimarite:'逃げ',rows:boats.map(boat=>({boat,course:boat,st:.14}))},payouts:[{combination:'1-2-3',yen:500}]});
             for(const race of [2,4,5,6,10,11,12]){
               const x=m.records.find(x=>x.race===race);
               b.records['1:'+race]=beforeFor(x,race===10?0:race===12?-16:-10);
@@ -125,6 +138,9 @@ jobs:
               r.records['1:'+race]=resultFor(x);
             }
             r.records['1:5'].payouts[0].combination='1-3-2';
+            b.records['1:4'].start.rows[0].startTiming='F.01';
+            b.records['1:5'].start.rows[0].startTiming=null;
+            delete r.records['1:5'].raceTraits.rows[0].st;
             b.records['2:1']=beforeFor({...m.records[0],venue:2});
             b.records['1:7']=beforeFor(m.records.find(x=>x.race===7));
             b.records['bad']=beforeFor(m.records[0]);
@@ -132,6 +148,7 @@ jobs:
             r.records['1:9']=resultFor(m.records.find(x=>x.race===9));
             r.records['bad']=resultFor(m.records[0]);
             const q=independentInventory(date,now,m,b,r);
+            assert.deepEqual(q.timing,{exhibitionNumeric:3,exhibitionSpecialOnly:1,exhibitionOther:1,actualNumeric:1,allThree:1});
             assert.deepEqual(q.linkage,{before:{invalidIdentity:1,noMorning:1,excludedMorning:1,linkedMorning:7},result:{invalidIdentity:1,noMorning:1,excludedMorning:1,linkedMorning:4}});
             assert.deepEqual([q.morningRaw,q.invalidMorning,q.duplicateMorning,q.futureMorning,q.validMorning],[13,1,2,1,9]);
             assert.deepEqual(q.stages,{future:{incompleteInputs:1,completeInputs:1},passed:{incompleteInputs:3,completeNoNormalResult:2,completeNormalIncompleteResult:1,completeWithResult:1}});
@@ -139,7 +156,7 @@ jobs:
             assert.equal(q.strictBefore,5);
             const empty=independentInventory(date,now,null,null,null);
             assert.equal(empty.validMorning,0);assert.equal(empty.completeWithResult,0);
-            console.log('AXIS_INDEPENDENT_FIXTURE '+JSON.stringify({ok:true,synthetic:true,records:q.morningRaw,stages:q.stages,normalResult:q.normalResult,strictBefore:q.strictBefore,linkage:q.linkage}));
+            console.log('AXIS_INDEPENDENT_FIXTURE '+JSON.stringify({ok:true,synthetic:true,records:q.morningRaw,stages:q.stages,normalResult:q.normalResult,strictBefore:q.strictBefore,linkage:q.linkage,timing:q.timing}));
           }
           const inventoryNow=Date.now();
           for(const date of ['20261209'])console.log('AXIS_INDEPENDENT_COVERAGE '+JSON.stringify(await independentCoverage(date,inventoryNow)));
