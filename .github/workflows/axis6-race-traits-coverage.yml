@@ -1,0 +1,73 @@
+name: AXIS 6 archived race traits coverage (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-race-traits-coverage.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7b8071928bb87a5e772d6171fc831ab136299b06
+      - name: Audit official result and exhibition-course coverage
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const modulePath='./.axis-official-recheck-'+process.pid+'.mjs';
+          fs.writeFileSync(modulePath,fs.readFileSync('worker.js','utf8')+'\nexport {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord};\n');
+          const {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord}=await import(modulePath);
+          fs.unlinkSync(modulePath);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){
+            const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;
+            if(!r.ok)throw Error('KV read HTTP '+r.status);
+            return r.json();
+          }
+          // Descriptive historical data-quality audit only; no prediction, selection, or live changes.
+          const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(v=>Number.isInteger(v)&&v>=1&&v<=6);
+          const identity=(x,m)=>x?.date===m.date&&x.venue===m.venue&&x.race===m.race;
+          const orderOK=x=>Array.isArray(x)&&six(x.map(y=>y.boat))&&six(x.map(y=>y.course));
+          const actualST=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=.5;
+          const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208'];
+          const audit=[];
+          for(const date of dates){
+            const [morning,result,before]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('before-archive:v1:'+date)]);
+            const report={date,morning:0,normalResult:0,actualCourse:0,actualST:0,kimarite:0,payout:0,exhibitionCourse:0,bothCourses:0,changedCourse:0,all:0,byKimarite:{}};
+            if(morning?.date!==date||result?.date!==date){console.log('AXIS_TRAITS_COVERAGE '+JSON.stringify(report));continue;}
+            const seen=new Set();
+            for(const m of morning.records||[]){
+              if(!validSavedMorningRecord(m,date))continue;
+              const id=m.venue+':'+m.race;if(seen.has(id))continue;seen.add(id);report.morning++;
+              const r=result.records?.[id];if(result.exclusions?.[id]||!identity(r,m)||r.verified!==true||r.refundStatus!=='none'||!six(r.finishOrder))continue;
+              report.normalResult++;
+              const t=r.raceTraits,ac=t?.verified===true&&orderOK(t.rows),st=ac&&t.rows.every(x=>actualST(x.st));
+              const k=typeof t?.kimarite==='string'&&t.kimarite.trim().length>0&&t.kimarite.length<=30?t.kimarite.trim():null;
+              const p=r.payouts?.length===1?r.payouts[0]:null,paid=p?.combination===r.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(p.yen)&&p.yen>0;
+              const b=before?.date===date?before.records?.[id]:null,bt=Date.parse(b?.capturedAt),dl=Date.parse(m.deadlineAt),mt=Date.parse(m.capturedAt);
+              const ec=identity(b,m)&&Number.isFinite(bt)&&mt<=bt&&bt<dl&&dl-bt<=900000&&b.start?.verified===true&&orderOK(b.start.rows);
+              const both=ac&&ec,changed=both&&t.rows.some(x=>b.start.rows.find(y=>y.boat===x.boat).course!==x.course);
+              report.actualCourse+=Number(ac);report.actualST+=Number(st);report.kimarite+=Number(!!k);report.payout+=Number(paid);report.exhibitionCourse+=Number(ec);report.bothCourses+=Number(both);report.changedCourse+=Number(changed);report.all+=Number(st&&!!k&&paid&&ec);
+              if(k)report.byKimarite[k]=(report.byKimarite[k]||0)+1;
+            }
+            audit.push(report);console.log('AXIS_TRAITS_COVERAGE '+JSON.stringify(report));
+          }
+          const total={};for(const key of ['morning','normalResult','actualCourse','actualST','kimarite','payout','exhibitionCourse','bothCourses','changedCourse','all'])total[key]=audit.reduce((s,x)=>s+x[key],0);
+          console.log('AXIS_TRAITS_TOTAL '+JSON.stringify(total));
+          NODE
