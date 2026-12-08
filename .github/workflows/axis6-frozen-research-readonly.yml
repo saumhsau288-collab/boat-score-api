@@ -52,6 +52,25 @@ jobs:
           const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
           const summary={date,protocol:frozen.protocol,training:frozen.all.n,missTraining:frozen.miss.n,source:0,invalidMorning:0,pending:0,excluded:0,refundUnknown:0,validResult:0,gPresent:0,gValid:0,gMatched:0,gHit:0,groups:{}};
           const records=Array.isArray(m?.records)&&m.date===date?m.records:[],seen=new Set();
+          const firstAuditAt=Date.parse('2026-12-08T02:15:54.7099266Z');
+          const overlap={};
+          function paired(target,name,active,res,base,mix,course,g){
+            if(!active)return;
+            const x=target[name]??={n:0,gValid:0,baseOverlap:0,mixOverlap:0,courseGValid:0,courseOverlap:0,baseMixSame:0,baseOverlapHistogram:{},matched:0,courseMatched:0,base:{both:0,gOnly:0,researchOnly:0,neither:0},mix:{both:0,gOnly:0,researchOnly:0,neither:0},course:{both:0,gOnly:0,researchOnly:0,neither:0}};
+            x.n++;x.baseMixSame+=+base.p.every(t=>mix.p.includes(t));if(!g)return;
+            const gs=new Set(g.prediction.main.map(t=>t.join('-'))),ov=p=>p.p.filter(t=>gs.has(t)).length,bo=ov(base);
+            x.gValid++;x.baseOverlap+=bo;x.mixOverlap+=ov(mix);x.baseOverlapHistogram[bo]=(x.baseOverlapHistogram[bo]||0)+1;
+            if(course){x.courseGValid++;x.courseOverlap+=ov(course)}
+            if(res===null)return;
+            const gh=gs.has(res),add=(key,p)=>{const rh=p.p.includes(res);x[key][gh?(rh?'both':'gOnly'):(rh?'researchOnly':'neither')]++};
+            x.matched++;add('base',base);add('mix',mix);if(course){x.courseMatched++;add('course',course)}
+          }
+          const pf={p:top(fixture,fw).p},pg={prediction:{main:pf.p.map(t=>t.split('-').map(Number))}},pt={};
+          paired(pt,'fixture',true,pf.p[0],pf,pf,pf,pg);paired(pt,'fixture',true,null,pf,pf,null,pg);paired(pt,'fixture',true,pf.p[0],pf,pf,null,null);
+          assert.equal(pt.fixture.n,3);assert.equal(pt.fixture.gValid,2);assert.equal(pt.fixture.baseOverlap,20);assert.equal(pt.fixture.matched,1);assert.equal(pt.fixture.base.both,1);assert.equal(pt.fixture.courseMatched,1);
+          const other={p:perms.map(t=>t.join('-')).filter(t=>!pf.p.includes(t)).slice(0,10)};
+          paired(pt,'fixture',true,other.p[0],pf,other,null,pg);assert.equal(pt.fixture.base.neither,1);assert.equal(pt.fixture.mix.researchOnly,1);
+          console.log('AXIS_FROZEN_PAIRED_FIXTURE passed');
           function count(name,active,res,base,mix,course,g){if(!active)return;const x=summary.groups[name]??={n:0,matched:0,baseHit:0,mixHit:0,courseMatched:0,courseBaseHit:0,courseHit:0,gMatched:0,gHit:0,baseOnG:0,mixOnG:0,gMiss:0,baseComplement:0,mixComplement:0};x.n++;if(res===null)return;x.matched++;x.baseHit+=+base.p.includes(res);x.mixHit+=+mix.p.includes(res);if(course){x.courseMatched++;x.courseBaseHit+=+base.p.includes(res);x.courseHit+=+course.p.includes(res)}if(g){const h=g.prediction.main.some(t=>t.join('-')===res);x.gMatched++;x.gHit+=+h;x.baseOnG+=+base.p.includes(res);x.mixOnG+=+mix.p.includes(res);if(!h){x.gMiss++;x.baseComplement+=+base.p.includes(res);x.mixComplement+=+mix.p.includes(res)}}}
           for(let i=0;i<records.length;i+=6){await Promise.all(records.slice(i,i+6).map(async row=>{
             const id=row.venue+':'+row.race,rr=row.rankedScores;
@@ -60,6 +79,13 @@ jobs:
             const rawG=await read('research-g:v1:'+date+':'+id),g=validG(rawG,row)?rawG:null;summary.gPresent+=+!!rawG;summary.gValid+=+!!g;
             const f=r?.records?.[id];let result=null,state='pending';if(r?.date===date&&(r.exclusions?.[id]||f?.refundStatus==='yes')){state='excluded';summary.excluded++}else if(r?.date!==date||f?.verified!==true||f.date!==date||f.venue!==row.venue||f.race!==row.race||!six(f.finishOrder)){summary.pending++}else if(f.refundStatus!=='none'){state='refundUnknown';summary.refundUnknown++}else{state='matched';summary.validResult++;result=f.finishOrder.slice(0,3).join('-');if(g){summary.gMatched++;summary.gHit+=+g.prediction.main.some(t=>t.join('-')===result)}}
             count('all',true,result,base,mix,course,g);count('fixed50',base.mass>=.5,result,base,mix,course,g);count('fixed50_gap5',base.mass>=.5&&gap<5,result,base,mix,course,g);count('exploratory_gap2',base.mass>=.5&&gap<2,result,base,mix,course,g);
+            for(const [name,active] of [['all',true],['fixed50',base.mass>=.5],['fixed50_gap5',base.mass>=.5&&gap<5],['exploratory_gap2',base.mass>=.5&&gap<2]]){
+              paired(overlap,name,active,result,base,mix,course,g);
+              paired(overlap,(Date.parse(row.deadlineAt)>firstAuditAt?'afterFirstAudit/':'beforeOrAtFirstAudit/')+name,active,result,base,mix,course,g);
+            }
             console.log('AXIS_FROZEN_RESEARCH_ROW '+JSON.stringify({date,venue:row.venue,race:row.race,capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,baseMass:base.mass,gap,base:base.p,mix:mix.p,course:course?.p??null,g:g?.prediction.main??null,gSavedAt:g?.savedAt??null,state,result}));
-          }))}console.log('AXIS_FROZEN_RESEARCH_SUMMARY '+JSON.stringify(summary));
+          }))}
+          for(const x of Object.values(overlap)){const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);assert.equal(sum(x.base),x.matched);assert.equal(sum(x.mix),x.matched);assert.equal(sum(x.course),x.courseMatched);assert.equal(sum(x.baseOverlapHistogram),x.gValid);assert.ok(x.gValid<=x.n&&x.matched<=x.gValid&&x.courseMatched<=x.matched);}
+          console.log('AXIS_FROZEN_PAIRED_SUMMARY '+JSON.stringify({date,firstAuditAt:new Date(firstAuditAt).toISOString(),groups:overlap}));
+          console.log('AXIS_FROZEN_RESEARCH_SUMMARY '+JSON.stringify(summary));
           NODE
