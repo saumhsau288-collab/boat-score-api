@@ -1,0 +1,203 @@
+name: AXIS 6 probability calibration diagnostics (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-probability-diagnostics.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7b8071928bb87a5e772d6171fc831ab136299b06
+      - name: Evaluate archived probability reliability without odds or ticket selection
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const modulePath='./.axis-official-recheck-'+process.pid+'.mjs';
+          fs.writeFileSync(modulePath,fs.readFileSync('worker.js','utf8')+'\nexport {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord};\n');
+          const {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord}=await import(modulePath);
+          fs.unlinkSync(modulePath);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){
+            const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;
+            if(!r.ok)throw Error('KV read HTTP '+r.status);
+            return r.json();
+          }
+          const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+          const triple=a=>Array.isArray(a)&&a.length===3&&new Set(a).size===3&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+          const tickets=p=>p?.main?.length===10&&p?.upset?.length===4&&[...p.main,...p.upset].every(triple)&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===14;
+          const keys=['G','Gplus','normal','legacyAverage','morningNew','GofficialSaved','GofficialReplay','localOfficialReplay'];
+          const id=x=>x?.venue+':'+x?.race;
+          const identity=(x,m)=>x?.date===m.date&&id(x)===id(m);
+          const snap=(s,m,mode)=>identity(s,m)&&s.mode===mode&&s.morningCapturedAt===m.capturedAt&&s.deadlineAt===m.deadlineAt&&Date.parse(s.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(s.savedAt)<Date.parse(m.deadlineAt)&&!s.legacyScoreRetained;
+          function evaluate(m,r,p,g){
+            const out={};
+            if(!identity(r,m)||r.verified!==true||r.refundStatus!=='none'||!six(r.finishOrder))return out;
+            const actual=r.finishOrder.slice(0,3).join('-');
+            out.date=m.date;out.venue=m.venue;out.race=m.race;out.finish=r.finishOrder.slice(0,3);
+            const add=(k,t,v)=>{if(tickets(t)&&v)out[k]={main:t.main.some(x=>x.join('-')===actual),all:[...t.main,...t.upset].some(x=>x.join('-')===actual),version:t.version||t.predictionVersion||t.method||'unknown',...(k==='G'?{order:t.predictedOrder,gap:t.rank4Gap,boost:t.rank4Boost}: {})};};
+            if(identity(g,m)&&g.morningCapturedAt===m.capturedAt&&g.deadlineAt===m.deadlineAt&&Date.parse(g.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(g.savedAt)<Date.parse(m.deadlineAt))add('G',g.prediction,true);
+            if(!out.G&&identity(p,m)&&snap(p.snapshots?.[0],m,0))add('G',p.snapshots[0].researchG,true);
+            if(identity(p,m)&&snap(p.snapshots?.[0],m,0))add('legacyAverage',p.snapshots[0].picks,true);
+            if(identity(p,m)&&snap(p.snapshots?.[1],m,1)){
+              add('normal',p.snapshots[1].picks,true);
+              add('Gplus',p.snapshots[1].researchGPlus,true);
+            }
+            add('morningNew',m.morningNew,m.morningNew?.ready===true&&m.morningNew.capturedAt===m.capturedAt);
+            if(identity(p,m)&&snap(p.snapshots?.[1],m,1)){
+              const q=p.snapshots[1],og=q.researchGOfficial;
+              add('GofficialSaved',og,og?.comparisonVersion==='official_only_gplus_v1'&&og.externalRecentUsed===false&&og.recentCount===0);
+              const before=p.evidence?.before,bt=Date.parse(before?.capturedAt),end=Date.parse(m.deadlineAt),saved=Date.parse(q.savedAt);
+              const verifiedBefore=Number.isFinite(bt)&&bt<=saved&&bt<end&&end-bt<=900000&&before.deadlineAt===m.deadlineAt?before:null;
+              const card=m.raceCard,stats=card?.statsByBoat,racers=card?.racers;
+              // Recreate public scoring with only the official fields present before cutoff; manual races excluded.
+              if(validSavedMorningRecord(m,m.date)&&q.manualRevision==null&&Array.isArray(stats)&&stats.length===6&&Array.isArray(racers)&&racers.length===6&&six(stats.map(x=>x.boat))&&six(racers.map(x=>x.boat))&&stats.every(x=>racers.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)))){
+                const official={verified:true,statsVerified:true,deadlineAt:m.deadlineAt,statsByBoat:stats.map(x=>({boat:x.boat,racerId:x.racerId,nationwide:{winRate:x.nationwide?.winRate,secondPlaceRate:x.nationwide?.secondPlaceRate,thirdPlaceRate:x.nationwide?.thirdPlaceRate},local:{winRate:x.local?.winRate},motor:{secondPlaceRate:x.motor?.secondPlaceRate},averageST:x.averageST})),racers};
+                const base=buildMorningRaceInputs(m.date,m.venue,m.race,official);
+                if(base.ready){
+                  const row={...base,raceCard:official},evidence={before:verifiedBefore,recent:null},formation=yellowStartValid(verifiedBefore?.start)?verifiedBefore.start:null;
+                  const local=yellowModels(row,evidence,formation)[1];
+                  if(local)add('localOfficialReplay',rankServerYellowTrifectaCandidates(local.rankedScores,local.firstPlaceBonus,formation),true);
+                  add('GofficialReplay',rankResearchGPlus(row,evidence,null),true);
+                  out.cohort=(local?.exhibitionApplied?'exhibition':'no_exhibition')+'_'+(formation?'course':'no_course');out.venue=m.venue;
+                }
+              }
+            }
+            return out;
+          }
+          const date='20261205',m={date,venue:1,race:1,capturedAt:'2026-12-05T00:00:00Z',deadlineAt:'2026-12-05T01:00:00Z'};
+          const all=[];for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(triple([i,j,k]))all.push([i,j,k]);
+          const t={main:all.slice(0,10),upset:all.slice(10,14)};
+          const r={...m,verified:true,refundStatus:'none',finishOrder:[1,2,3,4,5,6]};
+          const g={...m,morningCapturedAt:m.capturedAt,savedAt:'2026-12-05T00:20:00Z',prediction:t};
+          assert.equal(evaluate(m,r,null,g).G.main,true);
+          assert.equal(evaluate(m,{...r,refundStatus:'yes'},null,g).G,undefined);
+          assert.equal(evaluate(m,r,null,{...g,savedAt:m.deadlineAt}).G,undefined);
+          console.log('AXIS_METHOD_FIXTURE passed');
+          const dates=['20261205','20261206','20261207','20261208'];
+          const overall=[];
+          function summarize(rows){
+            const out={eligible:rows.length,coverage:{},pairs:[],common:{}};
+            for(const k of keys){const q=rows.filter(x=>x[k]);out.coverage[k]={n:q.length,main:q.filter(x=>x[k].main).length,all:q.filter(x=>x[k].all).length,versions:[...new Set(q.map(x=>x[k].version))]};}
+            for(let i=0;i<keys.length;i++)for(let j=i+1;j<keys.length;j++){
+              const a=keys[i],b=keys[j],q=rows.filter(x=>x[a]&&x[b]);
+              out.pairs.push({a,b,n:q.length,aMain:q.filter(x=>x[a].main).length,bMain:q.filter(x=>x[b].main).length,aAll:q.filter(x=>x[a].all).length,bAll:q.filter(x=>x[b].all).length,aOnly:q.filter(x=>x[a].all&&!x[b].all).length,bOnly:q.filter(x=>x[b].all&&!x[a].all).length});
+            }
+            const q=rows.filter(x=>keys.every(k=>x[k]));
+            out.common={n:q.length,methods:Object.fromEntries(keys.map(k=>[k,{main:q.filter(x=>x[k].main).length,all:q.filter(x=>x[k].all).length}]))};return out;
+          }
+          for(const d of dates){
+            const [morning,results]=await Promise.all([read('morning:'+d),read('result-archive:v1:'+d)]);
+            if(morning?.date!==d||results?.date!==d){console.log('AXIS_METHOD_MISSING '+d);continue;}
+            const records=Array.isArray(morning.records)?morning.records:[],counts=new Map();
+            for(const x of records)counts.set(id(x),(counts.get(id(x))||0)+1);
+            const eligible=records.filter(x=>x.date===d&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12&&counts.get(id(x))===1&&x.ready===true&&x.officialVerified===true&&x.statsVerified===true&&x.collectionPhase!=='outside_morning_window'&&Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)&&!results.exclusions?.[id(x)]&&identity(results.records?.[id(x)],x)&&results.records[id(x)].verified===true&&results.records[id(x)].refundStatus==='none'&&six(results.records[id(x)].finishOrder));
+            const rows=[];
+            for(let i=0;i<eligible.length;i+=6)await Promise.all(eligible.slice(i,i+6).map(async x=>{
+              const [p,g]=await Promise.all([read('yellow-final:v2:'+d+':'+id(x)+':pair'),read('research-g:v1:'+d+':'+id(x))]);
+              rows.push(evaluate(x,results.records[id(x)],p,g));
+            }));
+            overall.push(...rows);console.log('AXIS_METHOD_DAILY '+JSON.stringify({date:d,...summarize(rows)}));
+          }
+          // Venue specialization: frozen G ranking, only the boat-number placement prior changes.
+          // No outcomes from the target date enter either the prior or the routing diagnostic.
+          const national=[[0,541,136,120,97,51,20],[0,156,254,228,143,121,63],[0,93,172,183,181,171,165]];
+          const frozen='fixed_20261204_boat1_15_adj5_v2',minN=30,minDays=2,priorStrength=60;
+          const gOK=x=>x.G?.version===frozen&&six(x.G.order)&&Number.isFinite(x.G.gap)&&x.G.boost===(x.G.gap<=5);
+          const gpOK=x=>x.Gplus?.version==='research_g_plus_v1';
+          const validTrain=x=>typeof x.date==='string'&&triple(x.finish);
+          const dayCount=rows=>new Set(rows.map(x=>x.date)).size;
+          const mainPrior=(j,b)=>(national[j][b]+2)/(965+12);
+          function venuePrior(train){
+            const counts=Array.from({length:3},()=>Array(7).fill(0));
+            for(const r of train)r.finish.forEach((b,j)=>counts[j][b]++);
+            return counts.map((c,j)=>c.map((v,b)=>b===0?0:(v+priorStrength*mainPrior(j,b))/(train.length+priorStrength)));
+          }
+          function dedicated(order,boost,prior){
+            const weights=[6,5,4,3,2,1],blend=[.35,.5,.5],comb=[];
+            for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++){
+              const boats=[a,b,c];if(!triple(boats))continue;
+              const score=boats.reduce((sum,boat,j)=>{
+                let rank=weights[order.indexOf(boat)]/21;
+                if(j===2&&boost&&boat===order[3])rank*=1.1;
+                return sum+Math.log((1-blend[j])*rank+blend[j]*prior[j][boat]);
+              },0);
+              comb.push({boats,key:boats.join('-'),score});
+            }
+            comb.sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
+            const main=comb.slice(0,10),used=new Set(main.map(x=>x.key));
+            return {main:main.map(x=>x.boats),upset:comb.filter(x=>!used.has(x.key)&&x.boats[0]!==order[0]).slice(0,4).map(x=>x.boats)};
+          }
+          function score(t,r){
+            assert.ok(tickets(t));const actual=r.finish.join('-');
+            return {main:t.main.some(x=>x.join('-')===actual),all:[...t.main,...t.upset].some(x=>x.join('-')===actual)};
+          }
+          // Verify the scoring implementation exactly reproduces the frozen G baseline on synthetic inputs.
+          const fixtureRows=[{boat:1,score:50},{boat:2,score:49},{boat:3,score:44},{boat:4,score:40},{boat:5,score:39},{boat:6,score:30}];
+          const fg=rankFrozenResearchG(fixtureRows,frozen);
+          const fp=dedicated(fg.predictedOrder,fg.rank4Boost,national.map((_,j)=>Array.from({length:7},(_,b)=>b?mainPrior(j,b):0)));
+          assert.deepEqual(fp.main,fg.main);assert.deepEqual(fp.upset,fg.upset);
+          console.log('AXIS_VENUE_FIXTURE passed');
+          // Retrospective statistical reliability only; no odds, ticket recommendation or live change.
+          const prior=national.map((_,j)=>Array.from({length:7},(_,b)=>b?mainPrior(j,b):0));
+          const triples=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(triple([a,b,c]))triples.push([a,b,c]);
+          assert.equal(triples.length,120);
+          function norm(logs,T=1){
+            const max=Math.max(...logs)/T,ex=logs.map(x=>Math.exp(x/T-max)),z=ex.reduce((a,b)=>a+b,0);
+            const p=ex.map(x=>x/z);assert.ok(Math.abs(p.reduce((a,b)=>a+b,0)-1)<1e-10);return p;
+          }
+          const nationalLog=triples.map(t=>t.reduce((v,b,j)=>v+Math.log(prior[j][b]),0));
+          const nationalP=norm(nationalLog),uniform=triples.map(()=>1/120);
+          function raw(r){return triples.map(t=>t.reduce((v,b,j)=>{
+            let rank=(6-r.G.order.indexOf(b))/21;
+            if(j===2&&r.G.boost&&b===r.G.order[3])rank*=1.1;
+            return v+Math.log((1-[.35,.5,.5][j])*rank+[.35,.5,.5][j]*prior[j][b]);
+          },0));}
+          const data=[];let parityExcluded=0;
+          for(const r of overall.filter(x=>gOK(x)&&validTrain(x))){
+            const replay=score(dedicated(r.G.order,r.G.boost,prior),r);
+            if(replay.main!==r.G.main||replay.all!==r.G.all){parityExcluded++;continue;}
+            const y=triples.findIndex(t=>t.join('-')===r.finish.join('-'));assert.ok(y>=0);
+            data.push({date:r.date,venue:r.venue,y,logs:raw(r)});
+          }
+          const mean=(x)=>x.length?x.reduce((a,b)=>a+b,0)/x.length:null;
+          function metrics(rows,fn){
+            if(!rows.length)return {n:0};
+            const predictions=rows.map(r=>({r,p:fn(r)}));
+            const bins=[0,.005,.01,.02,.04,.08,.16,1.01];
+            const bands=bins.slice(0,-1).map((lo,i)=>{
+              const hi=bins[i+1];let n=0,total=0,actual=0;
+              for(const {r,p} of predictions)for(let k=0;k<p.length;k++)if(p[k]>=lo&&p[k]<hi){n++;total+=p[k];actual+=Number(k===r.y);}
+              return {lo,hi,n,expected:total,actual,meanP:n?total/n:null,observed:n?actual/n:null};
+            });
+            return {n:rows.length,logLoss:mean(predictions.map(({r,p})=>-Math.log(p[r.y]))),brier:mean(predictions.map(({r,p})=>p.reduce((a,b,i)=>a+(b-Number(i===r.y))**2,0))),bands};
+          }
+          const grid=[.35,.5,.7,1,1.4,2,3];
+          const tests=[];
+          for(const date of dates){
+            const train=data.filter(r=>r.date<date),test=data.filter(r=>r.date===date);
+            if(!test.length)continue;
+            // Fixed small grid; select by training log-loss only and never use target-day outcomes.
+            const chosen=train.length>=30?grid.map(T=>({T,loss:mean(train.map(r=>-Math.log(norm(r.logs,T)[r.y])))})).sort((a,b)=>a.loss-b.loss||a.T-b.T)[0].T:null;
+            console.log('AXIS_PROBABILITY_DAY '+JSON.stringify({date,trainN:train.length,testN:test.length,T:chosen,raw:metrics(test,r=>norm(r.logs)),uniform:metrics(test,()=>uniform),national:metrics(test,()=>nationalP),calibrated:chosen===null?null:metrics(test,r=>norm(r.logs,chosen))}));
+            if(chosen!==null)for(const r of test)tests.push({...r,T:chosen});
+          }
+          console.log('AXIS_PROBABILITY_TOTAL '+JSON.stringify({eligible:data.length,parityExcluded,walkForwardN:tests.length,raw:metrics(tests,r=>norm(r.logs)),uniform:metrics(tests,()=>uniform),national:metrics(tests,()=>nationalP),calibrated:metrics(tests,r=>norm(r.logs,r.T)),limitations:'Previously explored dates; no archived predeadline odds, no profit estimates, no ticket changes; reliability bins are descriptive and race outcomes dependent.'}));
+          NODE
