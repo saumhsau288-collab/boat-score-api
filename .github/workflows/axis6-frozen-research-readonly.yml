@@ -1,4 +1,5 @@
 name: AXIS 6 frozen research comparison (read only)
+# 2026-12-08 section 51: refresh read-only results; frozen model and selection unchanged.
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
