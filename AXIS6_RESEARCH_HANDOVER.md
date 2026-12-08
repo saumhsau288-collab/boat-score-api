@@ -506,3 +506,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - {"venue":15,"race":2,"deadlineAt":"2026-12-08T06:45:00.000Z","main":[[1,2,5],[1,4,2],[1,2,4],[1,2,3],[1,4,5],[1,4,3],[1,3,2],[1,3,5],[1,3,4],[1,5,2]],"mass":0.5129435181203859,"status":"upcoming","actual":null,"payout":null}
 - {"venue":15,"race":8,"deadlineAt":"2026-12-08T09:33:00.000Z","main":[[1,2,3],[1,2,5],[1,2,4],[1,3,2],[1,3,5],[1,3,4],[1,4,2],[1,4,3],[1,4,5],[1,5,2]],"mass":0.5092284841173064,"status":"upcoming","actual":null,"payout":null}
 - 次：アクセスプランテストの失敗原因の切り分け、管理者・公開版の正規デプロイ経路で反映、スマホ実画面確認、同一20Rを結果照合。既存本番・main・KV書込みなし。研究コードは開発ブランチに保存済み、公開/管理者稼働版への反映は未完了。CI: [{"id":47975820526,"status":"completed","conclusion":"success"},{"id":47975820549,"status":"completed","conclusion":"success"}]。
+
+
+## 59. 2026-12-08 追記：公開・管理者版反映前のアクセス試験修正
+- 第58節の失敗は公式race card取得不可時のoffline fixtureの期待値差（実際 official_fetch_failed、旧期待 official_inputs_unavailable）。既存workerの認証・G・研究モデルは変更なし。[0a473377](https://github.com/saumhsau288-collab/boat-score-api/commit/0a473377848e57a6a13210d70e45162553c7d096) で公式取得失敗のモックを明示し、未承認アーカイブアクセス0件を維持。CI 47976183691、47976183774 success。
+- [421570e6](https://github.com/saumhsau288-collab/boat-score-api/commit/421570e6c8a4df12685d416d1034512670a7a2e7) で仮想レース3件を用いて実際のmember morning・admin snapshot endpointを検査。未承認表示停止、研究10件、締切、的中/ハズレ/結果待ち、払戻、両API一致をassert。CI [47976431751](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47976431751)、47976431694 success。
+- 稼働版デプロイ未実施。GitHub接続にはworkflow_dispatchの起動操作がない。既存手動ガードは維持。管理者版は既存 Deploy Boat Score 2 isolated preview の authenticated_deploy_enable と authenticated_deploy_prepare_only のみON、公開版は同2項目＋access_idp_audit_only ON（別run）。ブランチ fix-boat-score-2-syntax-20261115。各既存ジョブの保護・事前検査・rollback条件に従う。本番/main/KV変更なし。スマホ実画面未確認。今日の研究20R結果は第58節のまま、新規実結果未取得。
