@@ -208,6 +208,25 @@ jobs:
             displaySummary[a.status]++;displaySummary.payoutKnown+=+Number.isSafeInteger(a.payout);
             console.log('AXIS_APP_RESEARCH_DISPLAY_ROW '+JSON.stringify({venue:a.venue,race:a.race,deadlineAt:a.deadlineAt,main:a.main,mass:a.researchMass,status:a.status,actual:a.actual,payout:a.payout}));
           }
+          // Read-only diagnostic: compare nested display cohorts, without changing selection or tickets.
+          function displayDiagnostic(rows){
+            const q={n:rows.length,matched:0,hit:0,miss:0,gHit:0,both:0,researchOnly:0,gOnly:0,neither:0,nonOneWinner:0,oneWinnerMiss:0,nonOneWinnerMiss:0,firstCandidateCoveredMiss:0,unsettled:0,excluded:0};
+            for(const {a,x} of rows){
+              if(x.state==='excluded'){q.excluded++;continue}
+              if(x.state!=='matched'){q.unsettled++;continue}
+              const h=x.base.includes(x.result),g=x.g?.some(t=>t.join('-')===x.result),first=x.result.split('-')[0];
+              assert.ok(Array.isArray(x.g)&&x.g.length===10,'G missing in display comparison');
+              q.matched++;q.hit+=+h;q.miss+=+!h;q.gHit+=+g;q.nonOneWinner+=+(first!=='1');
+              q[h?(g?'both':'researchOnly'):(g?'gOnly':'neither')]++;
+              if(!h){q[first==='1'?'oneWinnerMiss':'nonOneWinnerMiss']++;q.firstCandidateCoveredMiss+=+x.base.some(t=>t.split('-')[0]===first)}
+            }
+            assert.equal(q.n,q.matched+q.unsettled+q.excluded);assert.equal(q.matched,q.hit+q.miss);assert.equal(q.matched,q.both+q.researchOnly+q.gOnly+q.neither);assert.equal(q.miss,q.oneWinnerMiss+q.nonOneWinnerMiss);return q;
+          }
+          const pairedDisplay=chosen.map((x,i)=>({x,a:app.rows[i]}));
+          const diag={date,groups:{}};
+          for(const n of [5,10,15,20])diag.groups['top'+n]=displayDiagnostic(pairedDisplay.slice(0,n));
+          for(const [name,predicate] of [['gapUnder5',x=>x.gap<5],['gapAtLeast5',x=>x.gap>=5],['massAtLeast55',x=>x.baseMass>=.55]])diag.groups[name]=displayDiagnostic(pairedDisplay.filter(({x})=>predicate(x)));
+          console.log('AXIS_APP_RESEARCH_DIAGNOSTIC '+JSON.stringify(diag));
           assert.equal(displaySummary.matched,displaySummary.hit+displaySummary.miss);
           console.log('AXIS_APP_RESEARCH_DISPLAY_AUDIT '+JSON.stringify({date,eligible:app.eligible,...displaySummary}));
           assert.equal(allRaceSelection.groups.all.n,summary.source);
