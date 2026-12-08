@@ -203,7 +203,10 @@ jobs:
                     const one=finish.slice(0,2).includes(lead)&&finish.slice(1,3).includes(ranks[0]);
                     const twoEligible=!ranks.slice(0,2).includes(lead);
                     const two=twoEligible&&finish[0]===lead&&finish.slice(1,3).includes(ranks[0])&&finish.slice(1,3).includes(ranks[1]);
-                    stScoreOutcome.push({date,basis,one,twoEligible,two,paid,payout:paid?p.yen:null});
+                    const byCourse=b.start.rows.slice().sort((a,b)=>a.course-b.course),leadCourse=byCourse.find(z=>z.boat===lead).course,scoreCourse=byCourse.find(z=>z.boat===ranks[0]).course;
+                    const times=rows.map(z=>z.value).sort((a,b)=>a-b),gap=Math.round((times[1]-times[0])*1000),scoreGap=m.rankedScores.find(z=>z.boat===ranks[0]).score-m.rankedScores.find(z=>z.boat===lead).score;
+                    const inner=byCourse.filter(z=>z.course<leadCourse),innerGap=inner.length?Math.round((Math.min(...inner.map(z=>rows.find(v=>v.boat===z.boat).value))-times[0])*1000):null;
+                    stScoreOutcome.push({date,basis,one,twoEligible,two,paid,payout:paid?p.yen:null,leadCourse,scoreCourse,gap,scoreGap,innerGap});
                   }
                 }
               }
@@ -291,6 +294,27 @@ jobs:
                 const known=subset.filter(x=>x.paid),hits=known.filter(x=>x[flag]),payouts=hits.map(x=>x.payout);
                 console.log('AXIS_ST_SCORE_OUTCOME '+JSON.stringify({basis,period,name,n:subset.length,hit:subset.filter(x=>x[flag]).length,payoutKnown:known.length,hitWithPayout:hits.length,payoutSum:payouts.reduce((a,b)=>a+b,0),payoutMax:payouts.length?Math.max(...payouts):null}));
               }
+            }
+          }
+          // Prespecified descriptive strata: keep all groups, including small/empty cells; no optimization or routing.
+          const stScoreGroups={
+            gap:[['under30',x=>x.gap<30],['atLeast30',x=>x.gap>=30]],
+            position:[['inside',x=>x.leadCourse<x.scoreCourse],['outside',x=>x.leadCourse>x.scoreCourse]],
+            course:[['one',x=>x.leadCourse===1],['twoThree',x=>x.leadCourse>=2&&x.leadCourse<=3],['fourSix',x=>x.leadCourse>=4]],
+            scoreGap:[['under10',x=>x.scoreGap<10],['atLeast10',x=>x.scoreGap>=10]],
+            innerGap:[['noInside',x=>x.innerGap===null],['under30',x=>x.innerGap!==null&&x.innerGap<30],['atLeast30',x=>x.innerGap!==null&&x.innerGap>=30]]
+          };
+          for(const basis of ['average','exhibition'])for(const period of ['all','early','late']){
+            const rows=stScoreOutcome.filter(x=>x.basis===basis&&(period==='all'||(period==='early'?x.date<'20261205':x.date>='20261205')));
+            for(const [name,subset,flag,points] of [['one',rows,'one',12],['two',rows.filter(x=>x.twoEligible),'two',2]])for(const [dimension,groups] of Object.entries(stScoreGroups)){
+              let count=0,hitCount=0,paidCount=0,paidSum=0;
+              for(const [group,filter] of groups){
+                const q=subset.filter(filter),known=q.filter(x=>x.paid),hits=known.filter(x=>x[flag]),hit=q.filter(x=>x[flag]).length,payoutSum=hits.reduce((a,x)=>a+x.payout,0),max=hits.length?Math.max(...hits.map(x=>x.payout)):0;
+                count+=q.length;hitCount+=hit;paidCount+=known.length;paidSum+=payoutSum;
+                const cost=known.length*points*100;
+                console.log('AXIS_ST_SCORE_STRATUM '+JSON.stringify({basis,period,name,dimension,group,n:q.length,hit,payoutKnown:known.length,hitWithPayout:hits.length,cost,payoutSum,max,roi:cost?100*payoutSum/cost:null,roiWithoutMax:cost?100*(payoutSum-max)/cost:null}));
+              }
+              assert.equal(count,subset.length);assert.equal(hitCount,subset.filter(x=>x[flag]).length);assert.equal(paidCount,subset.filter(x=>x.paid).length);assert.equal(paidSum,subset.filter(x=>x.paid&&x[flag]).reduce((a,x)=>a+x.payout,0));
             }
           }
           const total={};for(const key of ['morning','normalResult','actualCourse','actualST','kimarite','payout','exhibitionCourse','bothCourses','changedCourse','all'])total[key]=audit.reduce((s,x)=>s+x[key],0);
