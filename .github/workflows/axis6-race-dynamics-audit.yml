@@ -51,6 +51,7 @@ jobs:
           const timingAudit=[];
           const relativeAudit=[];
           const outcomeAudit=[];
+          const adjacentOutcomeAudit=[];
           for(const date of dates){
             const [morning,result,before]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('before-archive:v1:'+date)]);
             const report={date,morning:0,normalResult:0,actualCourse:0,actualST:0,kimarite:0,payout:0,exhibitionCourse:0,bothCourses:0,changedCourse:0,all:0,byKimarite:{}};
@@ -110,6 +111,21 @@ jobs:
                   const timeRank=1+ex.rows.filter(x=>x.exhibitionTime<exTime).length;
                   const timeTie=ex.rows.filter(x=>x.exhibitionTime===exTime).length>1;
                   outcomeAudit.push({date,venue:m.venue,technique:k,finish:r.finishOrder.indexOf(boat)+1,course:row.course,scoreRank:rank(boat),timeRank,timeTie,avg,ex:numeric?exST:null,selected:numeric?Math.min(avg,exST):avg,real:actualST(real)?real:null});
+                }
+              }
+              // Preserve predeadline exhibition adjacency; actual finishes are outcomes only.
+              if(uniqueScores&&averageOK&&exhibitionOK&&courseOK&&weatherOK){
+                const pairRows=b.start.rows.slice().sort((a,b)=>a.course-b.course).map(row=>({
+                  boat:row.boat,course:row.course,rank:rank(row.boat),
+                  avg:stats.find(x=>x.boat===row.boat).averageST,
+                  time:ex.rows.find(x=>x.boat===row.boat).exhibitionTime,
+                  finish:r.finishOrder.indexOf(row.boat)+1
+                }));
+                for(let i=1;i<pairRows.length;i++){
+                  const a=pairRows[i-1],z=pairRows[i];
+                  adjacentOutcomeAudit.push({date,venue:m.venue,course:z.course,innerRank:a.rank,outerRank:z.rank,
+                    avgDelta:Math.round((a.avg-z.avg)*1000)/1000,timeDelta:Math.round((a.time-z.time)*1000)/1000,
+                    innerFinish:a.finish,outerFinish:z.finish});
                 }
               }
               // Same predeadline-complete sample: compare adjacent-boat measurement differences.
@@ -248,6 +264,46 @@ jobs:
               for(const [finish,ff] of [['1',x=>x.finish===1],['2',x=>x.finish===2],['3',x=>x.finish===3],['4-6',x=>x.finish>=4]]){
                 const rows=v.filter(ff);
                 console.log('AXIS_DYNAMICS_OUTCOME_MEASUREMENT '+JSON.stringify({period,technique,finish,...outcomeMetrics(rows)}));
+              }
+            }
+          }
+          // Retrospective joint distribution, with all predeadline pairs as denominators.
+          const pairGroup=x=>x.innerRank<=3?(x.outerRank<=3?'HH':'HL'):(x.outerRank<=3?'LH':'LL');
+          const deltaGroup=x=>x>=.03?'outerFaster':x<=-.03?'innerFaster':'near';
+          const timeGroup=x=>x>0?'outerFaster':x<0?'innerFaster':'tie';
+          function pairMetrics(q){
+            const finishes=Array.from({length:6},()=>Array(6).fill(0));
+            for(const x of q)finishes[x.innerFinish-1][x.outerFinish-1]++;
+            const innerWin=q.filter(x=>x.innerFinish===1);
+            return {n:q.length,finishes,innerWin:innerWin.length,outer23GivenInnerWin:innerWin.filter(x=>x.outerFinish===2||x.outerFinish===3).length,
+              outerTop3:q.filter(x=>x.outerFinish<=3).length,outerWin:q.filter(x=>x.outerFinish===1).length};
+          }
+          const toy=[{innerRank:1,outerRank:6,innerFinish:1,outerFinish:2,avgDelta:.03,timeDelta:-.01},{innerRank:1,outerRank:5,innerFinish:4,outerFinish:1,avgDelta:-.03,timeDelta:0}];
+          assert.equal(pairGroup(toy[0]),'HL');
+          assert.equal(deltaGroup(toy[0].avgDelta),'outerFaster');
+          assert.equal(deltaGroup(toy[1].avgDelta),'innerFaster');
+          assert.equal(timeGroup(toy[1].timeDelta),'tie');
+          assert.equal(pairMetrics(toy).outer23GivenInnerWin,1);
+          assert.equal(pairMetrics(toy).outerTop3,2);
+          assert.equal(adjacentOutcomeAudit.length,5*inputAudit.filter(x=>x.complete).length);
+          assert.ok(adjacentOutcomeAudit.every(x=>x.course>=2&&x.course<=6&&x.innerRank>=1&&x.innerRank<=6&&x.outerRank>=1&&x.outerRank<=6&&x.innerRank!==x.outerRank&&x.innerFinish>=1&&x.innerFinish<=6&&x.outerFinish>=1&&x.outerFinish<=6&&x.innerFinish!==x.outerFinish&&Number.isFinite(x.avgDelta)&&Number.isFinite(x.timeDelta)));
+          for(const [period,filter] of periods){
+            const q=adjacentOutcomeAudit.filter(filter);
+            for(const course of [0,2,3,4,5,6]){
+              const v=q.filter(x=>course===0||x.course===course);
+              const groups=['HH','HL','LH','LL'];
+              assert.equal(groups.reduce((n,g)=>n+v.filter(x=>pairGroup(x)===g).length,0),v.length);
+              for(const group of groups){
+                const a=v.filter(x=>pairGroup(x)===group);
+                console.log('AXIS_DYNAMICS_ADJACENT_OUTCOME '+JSON.stringify({period,course,group,...pairMetrics(a)}));
+                if(course===0){
+                  for(const avg of ['innerFaster','near','outerFaster']){
+                    for(const time of ['innerFaster','tie','outerFaster']){
+                      const c=a.filter(x=>deltaGroup(x.avgDelta)===avg&&timeGroup(x.timeDelta)===time);
+                      if(c.length)console.log('AXIS_DYNAMICS_ADJACENT_JOINT '+JSON.stringify({period,group,avg,time,...pairMetrics(c)}));
+                    }
+                  }
+                }
               }
             }
           }
