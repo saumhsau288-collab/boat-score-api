@@ -155,6 +155,23 @@ jobs:
             for(const [k,v] of [['allChaos',true],['fixed50',fixed50],['fixed50_gap5',gap5],['exploratory_national',national],['nationalMissing',gap5&&nat===null]])chaosCount(cs.groups,k,v,out);
             console.log('AXIS_CHAOS_RESEARCH_ROW '+JSON.stringify({venue:out.venue,race:out.race,deadlineAt:out.deadlineAt,categoryMethod:p.rankingMethod,baseMass:out.baseMass,gap:out.gap,natGap:nat,fixed50,gap5,national,state:out.state,result:out.result,base:out.base,mix:out.mix,g:out.g}));
           }
+          // Also report the observed current category membership separately from verified pre-deadline evidence.
+          const observed={date,protocol:'app_chaos_observed_membership_v1',listed:chaos.length,joined:0,unjoined:0,groups:{},diagnostics:[]};
+          const shortId=p=>p?.venue+':'+p?.race;
+          const shortCounts=new Map();for(const k of ['main','upset','chaos'])for(const p of Array.isArray(m?.categories?.[k])?m.categories[k]:[]){const id=shortId(p);shortCounts.set(id,(shortCounts.get(id)||0)+1)}
+          for(const p of chaos){
+            const id=date+':'+shortId(p),rr=byRecord.get(id),out=current.get(id);
+            const valid=categoryCounts.get(key(p||{}))===1&&recordCounts.get(id)===1&&categoryValid(p,rr,out);
+            observed.diagnostics.push({venue:p?.venue??null,race:p?.race??null,datePresent:p?.date!=null,dateMatches:p?.date===date,category:p?.category??null,method:p?.rankingMethod??null,capturedMatches:!!rr&&p?.capturedAt===rr.capturedAt,deadlineMatches:!!rr&&p?.deadlineAt===rr.deadlineAt,hasScores:Array.isArray(p?.rankedScores),hasOrder:Array.isArray(p?.predictedOrder),recordPresent:!!rr,valid});
+            if(m?.date!==date||!rr||!out||(p?.date!=null&&p.date!==date)||shortCounts.get(shortId(p))!==1||recordCounts.get(id)!==1){observed.unjoined++;continue}observed.joined++;
+            const stats=rr.raceCard?.statsByBoat;const nat=Array.isArray(stats)&&six(stats.map(x=>x.boat))&&stats.every(x=>x.nationwide?.winRate!=null&&String(x.nationwide.winRate).trim()!==''&&Number(x.nationwide.winRate)>0&&Number(x.nationwide.winRate)<=10)?Math.max(...stats.filter(x=>x.boat!==1).map(x=>Number(x.nationwide.winRate)))-Number(stats.find(x=>x.boat===1).nationwide.winRate):null;
+            const fixed50=out.baseMass>=.5,gap5=fixed50&&out.gap<5,national=gap5&&nat!==null&&nat<1;
+            for(const [k,v] of [['allChaos',true],['fixed50',fixed50],['fixed50_gap5',gap5],['exploratory_national',national],['nationalMissing',gap5&&nat===null]])chaosCount(observed.groups,k,v,out);
+            console.log('AXIS_CHAOS_OBSERVED_ROW '+JSON.stringify({venue:out.venue,race:out.race,deadlineAt:out.deadlineAt,verifiedCategory:valid,baseMass:out.baseMass,gap:out.gap,natGap:nat,fixed50,gap5,national,state:out.state,result:out.result,base:out.base,mix:out.mix,g:out.g}));
+          }
+          assert.equal(observed.joined+observed.unjoined,observed.listed);
+          for(const k of ['allChaos','fixed50','fixed50_gap5','exploratory_national','nationalMissing']){const x=observed.groups[k]??={n:0,matched:0,pending:0,excluded:0,refundUnknown:0,baseHit:0,mixHit:0,gMatched:0,gHit:0};assert.equal(x.n,x.matched+x.pending+x.excluded+x.refundUnknown);}
+          console.log('AXIS_CHAOS_OBSERVED_SUMMARY '+JSON.stringify(observed));
           assert.equal(cs.valid+cs.invalid,cs.listed);
           for(const k of ['allChaos','fixed50','fixed50_gap5','exploratory_national','nationalMissing']){const x=cs.groups[k]??={n:0,matched:0,pending:0,excluded:0,refundUnknown:0,baseHit:0,mixHit:0,gMatched:0,gHit:0};assert.equal(x.n,x.matched+x.pending+x.excluded+x.refundUnknown);}
           console.log('AXIS_CHAOS_RESEARCH_SUMMARY '+JSON.stringify(cs));
