@@ -167,6 +167,7 @@ jobs:
           const relativeAudit=[];
           const outcomeAudit=[];
           const adjacentOutcomeAudit=[];
+          const stScoreOutcome=[];
           for(const date of dates){
             const [morning,result,before]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('before-archive:v1:'+date)]);
             const report={date,morning:0,normalResult:0,actualCourse:0,actualST:0,kimarite:0,payout:0,exhibitionCourse:0,bothCourses:0,changedCourse:0,all:0,byKimarite:{}};
@@ -185,6 +186,27 @@ jobs:
               const both=ac&&ec,changed=both&&t.rows.some(x=>b.start.rows.find(y=>y.boat===x.boat).course!==x.course);
               report.actualCourse+=Number(ac);report.actualST+=Number(st);report.kimarite+=Number(!!k);report.payout+=Number(paid);report.exhibitionCourse+=Number(ec);report.bothCourses+=Number(both);report.changedCourse+=Number(changed);report.all+=Number(st&&!!k&&paid&&ec);
               if(k)report.byKimarite[k]=(report.byKimarite[k]||0)+1;
+              // Fixed descriptive hypothesis requested by user; outcome/settlement only after input validation.
+              {
+                const b=before?.date===date?before.records?.[id]:null,bt=Date.parse(b?.capturedAt),dl=Date.parse(m.deadlineAt),mt=Date.parse(m.capturedAt);
+                const strict=identity(b,m)&&b.deadlineAt===m.deadlineAt&&Number.isFinite(bt)&&mt<=bt&&bt<dl&&dl-bt<=900000&&b.start?.verified===true&&orderOK(b.start.rows);
+                const stats=m.raceCard?.statsByBoat;
+                if(strict&&new Set(m.rankedScores.map(z=>z.score)).size===6&&(morning.records||[]).filter(z=>z.venue===m.venue&&z.race===m.race).length===1){
+                  const ranks=m.rankedScores.slice().sort((a,b)=>b.score-a.score).map(z=>z.boat);
+                  for(const [basis,rows] of [['average',Array.isArray(stats)?stats.map(z=>({boat:z.boat,value:z.averageST})):[]],['exhibition',b.start.rows.map(z=>({boat:z.boat,value:z.startTiming}))]]){
+                    if(!six(rows.map(z=>z.boat))||!rows.every(z=>actualST(z.value)&&(basis!=='average'||z.value>0)))continue;
+                    const top=rows.filter(z=>z.value===Math.min(...rows.map(v=>v.value)));
+                    if(top.length!==1)continue;
+                    const lead=top[0].boat;
+                    if(lead===ranks[0])continue;
+                    const finish=r.finishOrder;
+                    const one=finish.slice(0,2).includes(lead)&&finish.slice(1,3).includes(ranks[0]);
+                    const twoEligible=!ranks.slice(0,2).includes(lead);
+                    const two=twoEligible&&finish[0]===lead&&finish.slice(1,3).includes(ranks[0])&&finish.slice(1,3).includes(ranks[1]);
+                    stScoreOutcome.push({date,basis,one,twoEligible,two,paid,payout:paid?p.yen:null});
+                  }
+                }
+              }
               // All outcomes and actual course/ST are retrospective only.
               if(!ac||!k||!paid)continue;
               const actual=t.rows.slice().sort((a,b)=>a.course-b.course),winner=actual.find(x=>x.boat===r.finishOrder[0]);
@@ -260,6 +282,16 @@ jobs:
               observations.push({wind:weatherOK?weather.windSpeed:null,wave:weatherOK?weather.waveHeight:null,date,venue:m.venue,kimarite:k,course:winner.course,changed:ec?changed:null,payout:p.yen,outerExists:!!follower,outer23:follower?r.finishOrder.slice(1,3).includes(follower.boat):null,winnerRank:rank(winner.boat),outerRank:follower?rank(follower.boat):null,actualStDelta});
             }
             audit.push(report);console.log('AXIS_TRAITS_COVERAGE '+JSON.stringify(report));
+          }
+          // Aggregate only; fixed historical hypotheses, no live recommendations or condition search.
+          for(const basis of ['average','exhibition']){
+            for(const period of ['all','early','late']){
+              const q=stScoreOutcome.filter(x=>x.basis===basis&&(period==='all'||(period==='early'?x.date<'20261205':x.date>='20261205')));
+              for(const [name,subset,flag] of [['one',q,'one'],['two',q.filter(x=>x.twoEligible),'two']]){
+                const known=subset.filter(x=>x.paid),hits=known.filter(x=>x[flag]),payouts=hits.map(x=>x.payout);
+                console.log('AXIS_ST_SCORE_OUTCOME '+JSON.stringify({basis,period,name,n:subset.length,hit:subset.filter(x=>x[flag]).length,payoutKnown:known.length,hitWithPayout:hits.length,payoutSum:payouts.reduce((a,b)=>a+b,0),payoutMax:payouts.length?Math.max(...payouts):null}));
+              }
+            }
           }
           const total={};for(const key of ['morning','normalResult','actualCourse','actualST','kimarite','payout','exhibitionCourse','bothCourses','changedCourse','all'])total[key]=audit.reduce((s,x)=>s+x[key],0);
           console.log('AXIS_TRAITS_TOTAL '+JSON.stringify(total));
