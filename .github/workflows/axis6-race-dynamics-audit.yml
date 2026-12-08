@@ -307,5 +307,25 @@ jobs:
               }
             }
           }
+          // Compare the same outer score rank and exhibition course; no forecasting or rule choice.
+          function rankStratum(q){
+            return {n:q.length,outerTop3:q.filter(x=>x.outerFinish<=3).length,outerWin:q.filter(x=>x.outerFinish===1).length,
+              innerWin:q.filter(x=>x.innerFinish===1).length,innerWinOuter23:q.filter(x=>x.innerFinish===1&&(x.outerFinish===2||x.outerFinish===3)).length};
+          }
+          assert.deepEqual(rankStratum(toy),{n:2,outerTop3:2,outerWin:1,innerWin:1,innerWinOuter23:1});
+          for(const [period,filter] of periods){
+            const q=adjacentOutcomeAudit.filter(filter);
+            let counted=0;
+            for(let course=2;course<=6;course++){
+              for(let outerRank=1;outerRank<=6;outerRank++){
+                const v=q.filter(x=>x.course===course&&x.outerRank===outerRank);
+                const high=v.filter(x=>x.innerRank<=3),low=v.filter(x=>x.innerRank>=4);
+                assert.equal(high.length+low.length,v.length);
+                counted+=v.length;
+                console.log('AXIS_DYNAMICS_ADJACENT_RANK_COURSE '+JSON.stringify({period,course,outerRank,high:rankStratum(high),low:rankStratum(low)}));
+              }
+            }
+            assert.equal(counted,q.length);
+          }
           console.log('AXIS_DYNAMICS_LIMITATIONS observed outcomes only; no causal claim, prediction, or predeadline odds.');
           NODE
