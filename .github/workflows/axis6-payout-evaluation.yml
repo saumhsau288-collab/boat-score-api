@@ -53,7 +53,7 @@ jobs:
             const actual=r.finishOrder.slice(0,3).join('-');
             out.date=m.date;out.venue=m.venue;out.race=m.race;out.finish=r.finishOrder.slice(0,3);out.deadline=m.deadlineAt;
             const pay=r.payouts?.length===1?r.payouts[0]:null;out.payout=pay&&pay.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0?pay.yen:null;
-            const add=(k,t,v)=>{if(tickets(t)&&v)out[k]={main:t.main.some(x=>x.join('-')===actual),all:[...t.main,...t.upset].some(x=>x.join('-')===actual),version:t.version||t.predictionVersion||t.method||'unknown',...(k==='G'?{order:t.predictedOrder,gap:t.rank4Gap,boost:t.rank4Boost}: {})};};
+            const add=(k,t,v)=>{if(tickets(t)&&v)out[k]={main:t.main.some(x=>x.join('-')===actual),all:[...t.main,...t.upset].some(x=>x.join('-')===actual),version:t.version||t.predictionVersion||t.method||'unknown',hitPosition:[...t.main,...t.upset].findIndex(x=>x.join('-')===actual)+1,...(k==='G'?{order:t.predictedOrder,gap:t.rank4Gap,boost:t.rank4Boost}: {})};};
             if(identity(g,m)&&g.morningCapturedAt===m.capturedAt&&g.deadlineAt===m.deadlineAt&&Date.parse(g.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(g.savedAt)<Date.parse(m.deadlineAt))add('G',g.prediction,true);
             if(!out.G&&identity(p,m)&&snap(p.snapshots?.[0],m,0))add('G',p.snapshots[0].researchG,true);
             if(identity(p,m)&&snap(p.snapshots?.[0],m,0))add('legacyAverage',p.snapshots[0].picks,true);
@@ -218,6 +218,34 @@ jobs:
             return out;
           }
           const baseline=overall.filter(x=>x.G&&x.Gplus&&validTrain(x));
+          // Fixed historical prefix diagnostics; no tuning, routing, or future recommendation.
+          function prefixStats(rows){
+            const known=rows.filter(x=>Number.isSafeInteger(x.payout)&&x.payout>0);
+            const methods={};
+            for(const k of ['G','Gplus']){
+              const q=known.map(x=>{const h=x[k].hitPosition;assert.ok(Number.isInteger(h)&&h>=0&&h<=14);assert.equal(x[k].main,h>0&&h<=10);assert.equal(x[k].all,h>0);return {h,payout:x.payout};});
+              methods[k]={};
+              for(const points of [4,6,8,10,14]){
+                const hits=q.filter(x=>x.h>0&&x.h<=points),cost=q.length*points*100,returns=hits.reduce((a,x)=>a+x.payout,0);
+                methods[k][points]={hits:hits.length,cost,returns,net:returns-cost,roi:cost?100*returns/cost:null};
+              }
+            }
+            return {n:rows.length,payoutKnown:known.length,methods};
+          }
+          {
+            const fixture=[{payout:1200,G:{hitPosition:4,main:true,all:true},Gplus:{hitPosition:11,main:false,all:true}},{payout:500,G:{hitPosition:0,main:false,all:false},Gplus:{hitPosition:6,main:true,all:true}}];
+            const q=prefixStats(fixture);
+            assert.equal(q.methods.G[4].returns,1200);
+            assert.equal(q.methods.Gplus[4].returns,0);
+            assert.equal(q.methods.Gplus[6].returns,500);
+            assert.equal(q.methods.Gplus[14].returns,1700);
+            assert.equal(q.methods.G[4].cost,800);
+          }
+          const fixedPrefix=baseline.filter(x=>x.G.version===frozen&&x.Gplus.version==='research_g_plus_v1');
+          const pp=prefixStats(fixedPrefix),ref=returnStats(fixedPrefix,['G','Gplus']);
+          for(const k of ['G','Gplus'])for(const [n,flag] of [[10,'main'],[14,'all']])for(const field of ['hits','cost','returns','net','roi'])assert.equal(pp.methods[k][n][field],ref.methods[k][flag][field]);
+          console.log('AXIS_PAYOUT_PREFIX_TOTAL '+JSON.stringify({excludedVersion:baseline.length-fixedPrefix.length,...pp}));
+          for(const date of dates)console.log('AXIS_PAYOUT_PREFIX_DAY '+JSON.stringify({date,...prefixStats(fixedPrefix.filter(x=>x.date===date))}));
           const three=evaluated.filter(x=>x.G&&x.Gplus&&x.venueModel);
           console.log('AXIS_PAYOUT_TWO_TOTAL '+JSON.stringify(returnStats(baseline,['G','Gplus'])));
           console.log('AXIS_PAYOUT_THREE_TOTAL '+JSON.stringify(returnStats(three,['G','Gplus','venueModel'])));
