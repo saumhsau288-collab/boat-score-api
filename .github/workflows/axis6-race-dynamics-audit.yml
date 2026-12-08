@@ -57,7 +57,8 @@ jobs:
               morningRaw:morning.length,beforeRaw:Object.keys(before).length,resultRaw:Object.keys(results).length,
               validMorning:0,invalidMorning:0,duplicateMorning:0,futureMorning:0,deadlinePassed:0,deadlineFuture:0,strictBefore:0,averageST:0,uniqueRanks:0,exhibition:0,course:0,weather:0,completeInputs:0,normalResult:0,completeWithResult:0,
               stages:{future:{incompleteInputs:0,completeInputs:0},passed:{incompleteInputs:0,completeNoNormalResult:0,completeNormalIncompleteResult:0,completeWithResult:0}}};
-            const counts=new Map();
+            const counts=new Map(),rawMorningKeys=new Set(),validMorningKeys=new Set();
+            for(const x of morning)if(x?.date===date&&Number.isInteger(x.venue)&&Number.isInteger(x.race))rawMorningKeys.add(x.venue+':'+x.race);
             for(const x of morning)if(validSavedMorningRecord(x,date)){
               const id=x.venue+':'+x.race;counts.set(id,(counts.get(id)||0)+1);
             }
@@ -67,6 +68,7 @@ jobs:
               if(counts.get(id)!==1){c.duplicateMorning++;continue;}
               const dl=Date.parse(x.deadlineAt),mt=Date.parse(x.capturedAt);
               if(mt>now){c.futureMorning++;continue;}
+              validMorningKeys.add(id);
               c.validMorning++;c.deadlinePassed+=Number(dl<=now);c.deadlineFuture+=Number(dl>now);
               const y=before[id],bt=Date.parse(y?.capturedAt);
               const strict=identity(y,x)&&y.deadlineAt===x.deadlineAt&&Number.isFinite(bt)&&mt<=bt&&bt<dl&&bt<=now&&dl-bt<=900000;
@@ -84,6 +86,17 @@ jobs:
               else c.stages.passed[!complete?'incompleteInputs':!normal?'completeNoNormalResult':!resultComplete?'completeNormalIncompleteResult':'completeWithResult']++;
               for(const [key,v] of Object.entries({strictBefore:strict,averageST:avg,uniqueRanks:ranks,exhibition:ex,course,weather,completeInputs:complete,normalResult:normal,completeWithResult:complete&&resultComplete}))c[key]+=Number(!!v);
             }
+            // Partition all stored observations, including those absent from the morning denominator.
+            function linkage(records){
+              const out={invalidIdentity:0,noMorning:0,excludedMorning:0,linkedMorning:0};
+              for(const [key,v] of Object.entries(records)){
+                const valid=v?.date===date&&Number.isInteger(v.venue)&&v.venue>=1&&v.venue<=24&&Number.isInteger(v.race)&&v.race>=1&&v.race<=12&&key===v.venue+':'+v.race;
+                out[!valid?'invalidIdentity':!rawMorningKeys.has(key)?'noMorning':!validMorningKeys.has(key)?'excludedMorning':'linkedMorning']++;
+              }
+              assert.equal(Object.values(out).reduce((a,b)=>a+b,0),Object.keys(records).length);
+              return out;
+            }
+            c.linkage={before:linkage(before),result:linkage(results)};
             assert.equal(c.invalidMorning+c.duplicateMorning+c.futureMorning+c.validMorning,c.morningRaw);
             assert.equal(c.deadlinePassed+c.deadlineFuture,c.validMorning);
             assert.equal(Object.values(c.stages.future).reduce((a,b)=>a+b,0),c.deadlineFuture);
@@ -112,14 +125,21 @@ jobs:
               r.records['1:'+race]=resultFor(x);
             }
             r.records['1:5'].payouts[0].combination='1-3-2';
+            b.records['2:1']=beforeFor({...m.records[0],venue:2});
+            b.records['1:7']=beforeFor(m.records.find(x=>x.race===7));
+            b.records['bad']=beforeFor(m.records[0]);
+            r.records['2:1']=resultFor({...m.records[0],venue:2});
+            r.records['1:9']=resultFor(m.records.find(x=>x.race===9));
+            r.records['bad']=resultFor(m.records[0]);
             const q=independentInventory(date,now,m,b,r);
+            assert.deepEqual(q.linkage,{before:{invalidIdentity:1,noMorning:1,excludedMorning:1,linkedMorning:7},result:{invalidIdentity:1,noMorning:1,excludedMorning:1,linkedMorning:4}});
             assert.deepEqual([q.morningRaw,q.invalidMorning,q.duplicateMorning,q.futureMorning,q.validMorning],[13,1,2,1,9]);
             assert.deepEqual(q.stages,{future:{incompleteInputs:1,completeInputs:1},passed:{incompleteInputs:3,completeNoNormalResult:2,completeNormalIncompleteResult:1,completeWithResult:1}});
             assert.equal(q.normalResult,2);
             assert.equal(q.strictBefore,5);
             const empty=independentInventory(date,now,null,null,null);
             assert.equal(empty.validMorning,0);assert.equal(empty.completeWithResult,0);
-            console.log('AXIS_INDEPENDENT_FIXTURE '+JSON.stringify({ok:true,synthetic:true,records:q.morningRaw,stages:q.stages,normalResult:q.normalResult,strictBefore:q.strictBefore}));
+            console.log('AXIS_INDEPENDENT_FIXTURE '+JSON.stringify({ok:true,synthetic:true,records:q.morningRaw,stages:q.stages,normalResult:q.normalResult,strictBefore:q.strictBefore,linkage:q.linkage}));
           }
           const inventoryNow=Date.now();
           for(const date of ['20261209'])console.log('AXIS_INDEPENDENT_COVERAGE '+JSON.stringify(await independentCoverage(date,inventoryNow)));
