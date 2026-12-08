@@ -536,3 +536,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 64. 2026-12-08 追記：着順表示修正版の管理者デプロイ成功
 - ユーザー実行 [47981421886](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47981421886)、head 7b42f6cb、job 147191376595 authenticated-deploy success。12:47 JST、worker blob 73f00b02。AXIS_AUTH_DEPLOY uploaded、AXIS_DEPLOY_BINDINGS verified 0e9b4694-0814-4d6f-a9e1-6caf902bcd6a、匿名302・service200・admin/users403、G storage/read scope検査成功、rollback未実行（旧version 42c4c3ae-59c7-4d29-a867-314bef2f59c8）。
 - 前回検証済みheadとの比較でworker変更は第63節のUIのみ（3行差替え）。今回の認証検証済みversionのみ公開版の既存明示許可リストへ追加 [98f118b5](https://github.com/saumhsau288-collab/boat-score-api/commit/98f118b53803fbb45e1dc65d79323bb29d4bfa8b)。既存ガード維持。次は同一ブランチ Deploy Boat Score 2 isolated preview を1・2・5段目ON、その他OFFで実行。公開版再デプロイとスマホ実画面確認は未実施。G、本命、穴、main、本番、KV手動変更なし。
+
+## 65. 2026-12-08 追記：着順表示修正版の公開デプロイ成功
+- ユーザー実行 [47981817349](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47981817349)、head c7777f86、job 147192678056 axis6-public-prepare success。12:50 JST、worker blob 73f00b02（管理者版と一致）。AXIS_MEMBER_GATEWAY_ROUTES / AXIS_MEMBER_INLINE_SYNTAX passed、AXIS_DIRECTORY_VERSION verified 0e9b4694-0814-4d6f-a9e1-6caf902bcd6a、AXIS_PUBLIC_DRY_RUN passed、AXIS_PUBLIC_DEPLOY verified 671df5c2-f454-4885-bb98-da3c7f362b40、AXIS_PUBLIC_APPLICANT_POLICY already verified; no policy change。
+- 第63節の研究欄の予想着順（研究10通りの最上位1組、1〜3着）・評価点順（6艇）追加が管理者版と公開版の両方にデプロイ済み。次はスマホChromeで朝8時一斉予想の荒れ研究欄を再読み込みし、研究10通り、予想着順、評価点順、締切、実着順、払戻、的中/不的中/照合前を実画面確認する。今回実画面と当日実結果再取得は未確認。既存G、本命、穴、main、本番、KV手動変更なし。今回の追加コミットはログのみ。
