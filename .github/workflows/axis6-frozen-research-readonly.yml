@@ -130,6 +130,34 @@ jobs:
             const out={date,venue:row.venue,race:row.race,capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,baseMass:base.mass,gap,base:base.p,mix:mix.p,course:course?.p??null,g:g?.prediction.main??null,gSavedAt:g?.savedAt??null,state,result};
             current.set(key(out),out);console.log('AXIS_FROZEN_RESEARCH_ROW '+JSON.stringify(out));
           }))}
+          // Compare the app's saved chaos category, without changing its selection.
+          const chaos=Array.isArray(m?.categories?.chaos)?m.categories.chaos:[];
+          const categoryCounts=new Map(),recordCounts=new Map(),byRecord=new Map();
+          for(const k of ['main','upset','chaos'])for(const p of Array.isArray(m?.categories?.[k])?m.categories[k]:[]){const id=key(p||{});categoryCounts.set(id,(categoryCounts.get(id)||0)+1);}
+          for(const rr of records){const id=key(rr);recordCounts.set(id,(recordCounts.get(id)||0)+1);byRecord.set(id,rr)}
+          const validPicks=(p,n)=>Array.isArray(p)&&p.length===n&&p.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(x=>Number.isInteger(x)&&x>=1&&x<=6))&&new Set(p.map(t=>t.join('-'))).size===n;
+          function categoryValid(p,rr,out){
+            if(!p||!rr||!out||p.date!==date||p.category!=='chaos'||p.capturedAt!==rr.capturedAt||p.deadlineAt!==rr.deadlineAt)return false;
+            const method=p.rankingMethod,src=method==='legacy'?rr:method==='morning_new_local_10_4_v1'?rr.morningNew:null;
+            if(!src||!six(src.rankedScores?.map(x=>x.boat))||!src.rankedScores.every(x=>Number.isFinite(x.score))||!six(src.predictedOrder))return false;
+            if(method!=='legacy'&&(src.ready!==true||src.method!==method||src.capturedAt!==rr.capturedAt||!validPicks(src.main,10)||!validPicks(src.upset,4)||new Set([...src.main,...src.upset].map(t=>t.join('-'))).size!==14))return false;
+            const sorted=src.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score}));
+            return JSON.stringify(p.rankedScores)===JSON.stringify(sorted)&&JSON.stringify(p.predictedOrder)===JSON.stringify(sorted.map(x=>x.boat))&&JSON.stringify(p.predictedOrder)===JSON.stringify(src.predictedOrder);
+          }
+          const cs={date,protocol:'app_chaos_fixed_filter_20261208_v1',categoryVersion:m?.categoryEvidenceVersion??null,listed:chaos.length,valid:0,invalid:0,groups:{}};
+          function chaosCount(target,k,active,out){if(!active)return;const x=target[k]??={n:0,matched:0,pending:0,excluded:0,refundUnknown:0,baseHit:0,mixHit:0,gMatched:0,gHit:0};x.n++;if(out.state!=='matched'){x[out.state]++;return}x.matched++;x.baseHit+=+out.base.includes(out.result);x.mixHit+=+out.mix.includes(out.result);if(out.g){x.gMatched++;x.gHit+=+out.g.some(t=>t.join('-')===out.result)}}
+          const cq1={state:'pending'},cq2={state:'matched',base:['1-2-3'],mix:['1-2-4'],g:[[1,2,3]],result:'1-2-3'},cq={};chaosCount(cq,'test',true,cq1);chaosCount(cq,'test',true,cq2);assert.equal(cq.test.n,2);assert.equal(cq.test.pending,1);assert.equal(cq.test.baseHit,1);assert.equal(cq.test.mixHit,0);assert.equal(cq.test.gHit,1);
+          console.log('AXIS_CHAOS_RESEARCH_FIXTURE passed');
+          for(const p of chaos){const id=key(p||{}),rr=byRecord.get(id),out=current.get(id);
+            if(categoryCounts.get(id)!==1||recordCounts.get(id)!==1||!categoryValid(p,rr,out)){cs.invalid++;continue}cs.valid++;
+            const stats=rr.raceCard?.statsByBoat;const nat=Array.isArray(stats)&&six(stats.map(x=>x.boat))&&stats.every(x=>x.nationwide?.winRate!=null&&String(x.nationwide.winRate).trim()!==''&&Number(x.nationwide.winRate)>0&&Number(x.nationwide.winRate)<=10)?Math.max(...stats.filter(x=>x.boat!==1).map(x=>Number(x.nationwide.winRate)))-Number(stats.find(x=>x.boat===1).nationwide.winRate):null;
+            const fixed50=out.baseMass>=.5,gap5=fixed50&&out.gap<5,national=gap5&&nat!==null&&nat<1;
+            for(const [k,v] of [['allChaos',true],['fixed50',fixed50],['fixed50_gap5',gap5],['exploratory_national',national],['nationalMissing',gap5&&nat===null]])chaosCount(cs.groups,k,v,out);
+            console.log('AXIS_CHAOS_RESEARCH_ROW '+JSON.stringify({venue:out.venue,race:out.race,deadlineAt:out.deadlineAt,categoryMethod:p.rankingMethod,baseMass:out.baseMass,gap:out.gap,natGap:nat,fixed50,gap5,national,state:out.state,result:out.result,base:out.base,mix:out.mix,g:out.g}));
+          }
+          assert.equal(cs.valid+cs.invalid,cs.listed);
+          for(const k of ['allChaos','fixed50','fixed50_gap5','exploratory_national','nationalMissing']){const x=cs.groups[k]??={n:0,matched:0,pending:0,excluded:0,refundUnknown:0,baseHit:0,mixHit:0,gMatched:0,gHit:0};assert.equal(x.n,x.matched+x.pending+x.excluded+x.refundUnknown);}
+          console.log('AXIS_CHAOS_RESEARCH_SUMMARY '+JSON.stringify(cs));
           for(const x of Object.values(overlap)){const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);assert.equal(sum(x.base),x.matched);assert.equal(sum(x.mix),x.matched);assert.equal(sum(x.course),x.courseMatched);assert.equal(sum(x.baseOverlapHistogram),x.gValid);assert.ok(x.gValid<=x.n&&x.matched<=x.gValid&&x.courseMatched<=x.matched);}
           for(const x of Object.values(simpleAudit)){assert.equal(x.both+x.baseOnly+x.simpleOnly+x.neither,x.matched);assert.equal(x.baseHit,x.both+x.baseOnly);assert.equal(x.simpleHit,x.both+x.simpleOnly);assert.ok(x.gMiss<=x.gMatched&&x.gMatched<=x.matched&&x.matched<=x.n);}
           console.log('AXIS_FROZEN_SIMPLE_SUMMARY '+JSON.stringify({date,protocol:'boat_only_control_20261208_v1',training:frozen.all.n,groups:simpleAudit}));
