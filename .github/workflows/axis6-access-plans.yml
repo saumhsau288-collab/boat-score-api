@@ -26,7 +26,8 @@ jobs:
           const issuer='https://fixture.cloudflareaccess.com',origin='https://axis.fixture.invalid',aud='test';
           const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
           const jwk={...publicKey.export({format:'jwk'}),kid:'test',alg:'RS256',use:'sig'};
-          globalThis.fetch=async url=>{assert.equal(url,issuer+'/cdn-cgi/access/certs');return Response.json({keys:[jwk]});};
+          let officialFixtureCalls=0;
+          globalThis.fetch=async url=>{if(String(url)===issuer+'/cdn-cgi/access/certs')return Response.json({keys:[jwk]});const u=new URL(String(url));assert.equal(u.origin,'https://www.boatrace.jp');assert.equal(u.pathname,'/owpc/pc/race/racelist');officialFixtureCalls++;throw Error('Offline official source fixture');};
           const env={AXIS_ACCESS_REQUIRED:'1',AXIS_DIRECTORY_REQUIRED:'1',AXIS_ACCESS_ISSUER:issuer,AXIS_ACCESS_AUD:aud,AXIS_ADMIN_EMAILS:'owner@example.invalid'};
           let saved=null;
           const storage={get:async()=>saved,transaction:async fn=>fn({get:async()=>structuredClone(saved),put:async(k,v)=>{saved=structuredClone(v);}})};
@@ -66,7 +67,7 @@ jobs:
           assert.equal((await call('/api/member/saved?date=20260230&venue=1&race=1',member)).status,400);
           let unapprovedStorageReads=0;
           env.MORNING_KV={get:async()=>{unapprovedStorageReads++;throw Error('Unapproved archive read');}};
-          const gated=await call('/api/member/saved?venue=1&race=1',member);assert.equal(gated.status,200);assert.deepEqual(await gated.json(),{ready:false,reason:'official_inputs_unavailable'});
+          const gated=await call('/api/member/saved?venue=1&race=1',member);assert.equal(gated.status,200);assert.deepEqual(await gated.json(),{ready:false,reason:'official_fetch_failed'});assert.ok(officialFixtureCalls>0,'Official fallback attempted');
           assert.equal(unapprovedStorageReads,0,'Unapproved member must not read stored predictions');
           delete env.MORNING_KV;
           const ownerPage=await call('/',owner);assert.equal(ownerPage.status,200);assert.match(await ownerPage.text(),/researchPanel/);
