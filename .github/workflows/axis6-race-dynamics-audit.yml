@@ -48,6 +48,9 @@ jobs:
           // New dates are held apart from exploratory history. Inventory only, no outcome analysis.
           async function independentCoverage(date,now){
             const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+            return independentInventory(date,now,m,b,r);
+          }
+          function independentInventory(date,now,m,b,r){
             const morning=m?.date===date&&Array.isArray(m.records)?m.records:[];
             const before=b?.date===date?b.records||{}:{},results=r?.date===date?r.records||{}:{};
             const c={date,checkedAt:new Date(now).toISOString(),morningArchive:m?.date===date,beforeArchive:b?.date===date,resultArchive:r?.date===date,
@@ -89,6 +92,34 @@ jobs:
             assert.equal(c.stages.future.completeInputs+c.stages.passed.completeNoNormalResult+c.stages.passed.completeNormalIncompleteResult+c.stages.passed.completeWithResult,c.completeInputs);
             assert.ok(c.completeWithResult<=c.completeInputs&&c.completeWithResult<=c.normalResult);
             return c;
+          }
+          // Synthetic records exercise every inventory stage without touching the archive.
+          {
+            const date='20261209',now=Date.parse('2026-12-09T12:00:00+09:00');
+            const at=minutes=>new Date(now+minutes*60000).toISOString();
+            const boats=[1,2,3,4,5,6];
+            const make=(race,deadline= -5,captured= -180)=>({date,venue:1,race,ready:true,officialVerified:true,statsVerified:true,capturedAt:at(captured),deadlineAt:at(deadline),rankedScores:boats.map(boat=>({boat,score:100-boat})),predictedOrder:boats,raceCard:{statsByBoat:boats.map(boat=>({boat,averageST:.15}))}});
+            const m={date,records:[make(1,5),make(2,5),make(3),make(4),make(5),make(6),make(7),make(7),make(8,20,1),{...make(9),ready:false},make(10),make(11),make(12)]};
+            const b={date,records:{}},r={date,records:{},exclusions:{'1:11':true}};
+            const beforeFor=(x,offset=-10)=>({date,venue:x.venue,race:x.race,deadlineAt:x.deadlineAt,capturedAt:at((Date.parse(x.deadlineAt)-now)/60000+offset),exhibition:{verified:true,rows:boats.map(boat=>({boat,exhibitionTime:6.7}))},start:{verified:true,rows:boats.map(boat=>({boat,course:boat}))},weather:{verified:true,windSpeed:2,waveHeight:1}});
+            const resultFor=x=>({date,venue:x.venue,race:x.race,verified:true,refundStatus:'none',finishOrder:boats,raceTraits:{verified:true,kimarite:'逃げ',rows:boats.map(boat=>({boat,course:boat}))},payouts:[{combination:'1-2-3',yen:500}]});
+            for(const race of [2,4,5,6,10,11,12]){
+              const x=m.records.find(x=>x.race===race);
+              b.records['1:'+race]=beforeFor(x,race===10?0:race===12?-16:-10);
+            }
+            for(const race of [2,5,6,11]){
+              const x=m.records.find(x=>x.race===race);
+              r.records['1:'+race]=resultFor(x);
+            }
+            r.records['1:5'].payouts[0].combination='1-3-2';
+            const q=independentInventory(date,now,m,b,r);
+            assert.deepEqual([q.morningRaw,q.invalidMorning,q.duplicateMorning,q.futureMorning,q.validMorning],[13,1,2,1,9]);
+            assert.deepEqual(q.stages,{future:{incompleteInputs:1,completeInputs:1},passed:{incompleteInputs:3,completeNoNormalResult:2,completeNormalIncompleteResult:1,completeWithResult:1}});
+            assert.equal(q.normalResult,2);
+            assert.equal(q.strictBefore,5);
+            const empty=independentInventory(date,now,null,null,null);
+            assert.equal(empty.validMorning,0);assert.equal(empty.completeWithResult,0);
+            console.log('AXIS_INDEPENDENT_FIXTURE '+JSON.stringify({ok:true,synthetic:true,records:q.morningRaw,stages:q.stages,normalResult:q.normalResult,strictBefore:q.strictBefore}));
           }
           const inventoryNow=Date.now();
           for(const date of ['20261209'])console.log('AXIS_INDEPENDENT_COVERAGE '+JSON.stringify(await independentCoverage(date,inventoryNow)));
