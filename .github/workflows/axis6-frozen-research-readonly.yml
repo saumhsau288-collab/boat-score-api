@@ -146,7 +146,7 @@ jobs:
           }
           const cs={date,protocol:'app_chaos_fixed_filter_20261208_v1',categoryVersion:m?.categoryEvidenceVersion??null,listed:chaos.length,valid:0,invalid:0,groups:{}};
           function chaosCount(target,k,active,out){if(!active)return;const x=target[k]??={n:0,matched:0,pending:0,excluded:0,refundUnknown:0,baseHit:0,mixHit:0,gMatched:0,gHit:0};x.n++;if(out.state!=='matched'){x[out.state]++;return}x.matched++;x.baseHit+=+out.base.includes(out.result);x.mixHit+=+out.mix.includes(out.result);if(out.g){x.gMatched++;x.gHit+=+out.g.some(t=>t.join('-')===out.result)}}
-          const cq1={state:'pending'},cq2={state:'matched',base:['1-2-3'],mix:['1-2-4'],g:[[1,2,3]],result:'1-2-3'},cq={};chaosCount(cq,'test',true,cq1);chaosCount(cq,'test',true,cq2);assert.equal(cq.test.n,2);assert.equal(cq.test.pending,1);assert.equal(cq.test.baseHit,1);assert.equal(cq.test.mixHit,0);assert.equal(cq.test.gHit,1);
+          const cq1={state:'pending'},cq2={state:'matched',base:['1-2-3'],mix:['1-2-4'],g:[[1,2,3]],result:'1-2-3'},chaosFixture={};chaosCount(chaosFixture,'test',true,cq1);chaosCount(chaosFixture,'test',true,cq2);assert.equal(chaosFixture.test.n,2);assert.equal(chaosFixture.test.pending,1);assert.equal(chaosFixture.test.baseHit,1);assert.equal(chaosFixture.test.mixHit,0);assert.equal(chaosFixture.test.gHit,1);
           console.log('AXIS_CHAOS_RESEARCH_FIXTURE passed');
           for(const p of chaos){const id=key(p||{}),rr=byRecord.get(id),out=current.get(id);
             if(categoryCounts.get(id)!==1||recordCounts.get(id)!==1||!categoryValid(p,rr,out)){cs.invalid++;continue}cs.valid++;
