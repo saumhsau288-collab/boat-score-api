@@ -47,6 +47,7 @@ jobs:
           const actualST=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=.5;
           const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208'];
           const audit=[],observations=[];
+          const inputAudit=[];
           for(const date of dates){
             const [morning,result,before]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('before-archive:v1:'+date)]);
             const report={date,morning:0,normalResult:0,actualCourse:0,actualST:0,kimarite:0,payout:0,exhibitionCourse:0,bothCourses:0,changedCourse:0,all:0,byKimarite:{}};
@@ -74,6 +75,15 @@ jobs:
               const actualStDelta=st&&inside.length?Math.min(...inside.map(x=>x.st-winner.st)):null;
               const weather=b?.weather;
               const weatherOK=identity(b,m)&&b.deadlineAt===m.deadlineAt&&Number.isFinite(bt)&&Number.isFinite(mt)&&Number.isFinite(dl)&&mt<=bt&&bt<dl&&dl-bt<=900000&&weather?.verified===true&&typeof weather.windSpeed==='number'&&Number.isFinite(weather.windSpeed)&&weather.windSpeed>=0&&weather.windSpeed<=60&&typeof weather.waveHeight==='number'&&Number.isFinite(weather.waveHeight)&&weather.waveHeight>=0&&weather.waveHeight<=500;
+              // Inspect completeness only, without choosing predictors or using results as inputs.
+              const timestampOK=identity(b,m)&&b.deadlineAt===m.deadlineAt&&Number.isFinite(bt)&&Number.isFinite(mt)&&Number.isFinite(dl)&&mt<=bt&&bt<dl&&dl-bt<=900000;
+              const stats=m.raceCard?.statsByBoat, ex=b?.exhibition;
+              const averageOK=Array.isArray(stats)&&six(stats.map(x=>x.boat))&&stats.every(x=>typeof x.averageST==='number'&&Number.isFinite(x.averageST)&&x.averageST>0&&x.averageST<=.5);
+              const exhibitionOK=timestampOK&&ex?.verified===true&&Array.isArray(ex.rows)&&six(ex.rows.map(x=>x.boat))&&ex.rows.every(x=>typeof x.exhibitionTime==='number'&&Number.isFinite(x.exhibitionTime)&&x.exhibitionTime>=5&&x.exhibitionTime<=9);
+              const courseOK=timestampOK&&ec;
+              const numericST=courseOK&&b.start.rows.every(x=>actualST(x.startTiming));
+              const specialST=courseOK&&b.start.rows.some(x=>typeof x.startTiming==='string'&&/^[FL]\\.?\\d{1,2}$/.test(x.startTiming));
+              inputAudit.push({date,venue:m.venue,timestampOK,uniqueScores,averageOK,exhibitionOK,courseOK,weatherOK,numericST,specialST,complete:uniqueScores&&averageOK&&exhibitionOK&&courseOK&&weatherOK,completeNumeric:uniqueScores&&averageOK&&exhibitionOK&&courseOK&&weatherOK&&numericST});
               observations.push({wind:weatherOK?weather.windSpeed:null,wave:weatherOK?weather.waveHeight:null,date,venue:m.venue,kimarite:k,course:winner.course,changed:ec?changed:null,payout:p.yen,outerExists:!!follower,outer23:follower?r.finishOrder.slice(1,3).includes(follower.boat):null,winnerRank:rank(winner.boat),outerRank:follower?rank(follower.boat):null,actualStDelta});
             }
             audit.push(report);console.log('AXIS_TRAITS_COVERAGE '+JSON.stringify(report));
@@ -125,5 +135,18 @@ jobs:
               }
             }
           }
+          function inputCoverage(q){
+            const keys=['timestampOK','uniqueScores','averageOK','exhibitionOK','courseOK','weatherOK','numericST','specialST','complete','completeNumeric'];
+            return {n:q.length,...Object.fromEntries(keys.map(k=>[k,q.filter(x=>x[k]).length]))};
+          }
+          for(const [period,filter] of periods){
+            const q=inputAudit.filter(filter);
+            console.log('AXIS_DYNAMICS_INPUT_COVERAGE '+JSON.stringify({period,venue:0,...inputCoverage(q)}));
+            for(let venue=1;venue<=24;venue++){
+              const v=q.filter(x=>x.venue===venue);
+              if(v.length)console.log('AXIS_DYNAMICS_INPUT_COVERAGE '+JSON.stringify({period,venue,...inputCoverage(v)}));
+            }
+          }
+          for(const date of dates)console.log('AXIS_DYNAMICS_INPUT_DAY '+JSON.stringify({date,...inputCoverage(inputAudit.filter(x=>x.date===date))}));
           console.log('AXIS_DYNAMICS_LIMITATIONS observed outcomes only; no causal claim, prediction, or predeadline odds.');
           NODE
