@@ -532,3 +532,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 63. 2026-12-08 追記：研究欄の予想着順表示追加
 - ユーザーは第62節の表示を確認済み。研究欄に着順予想表示を追加する要望。[14099772](https://github.com/saumhsau288-collab/boat-score-api/commit/140997724798c308b3b839c572f15b3644d9becf) worker blob 73f00b02。管理者版の研究欄に「予想着順（1〜3着）」として研究10組の最上位1組、「評価点順（6艇）」として既存朝評価点順を明示。公開版は同1〜3着を艇色で表示、既存6艇順位のラベルを評価点順に変更。研究10組・選別・G・本命・穴・締切・照合・払戻の計算変更なし。4〜6着を研究モデルが予測したとは扱わない。
 - CI 47980778764 / 47980778909 / 47980778849 / 47980778827 / 47980778904 全success。コード反映はGitHubのみ、管理者版・公開版の再デプロイ未実施。次は管理者版1・2段目ON、成功versionを公開版許可リストへ追加後、公開版1・2・5段目ON。既存認証ガード維持。スマホで追加表示は未確認。本番/main/KV変更なし。
+
+## 64. 2026-12-08 追記：着順表示修正版の管理者デプロイ成功
+- ユーザー実行 [47981421886](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47981421886)、head 7b42f6cb、job 147191376595 authenticated-deploy success。12:47 JST、worker blob 73f00b02。AXIS_AUTH_DEPLOY uploaded、AXIS_DEPLOY_BINDINGS verified 0e9b4694-0814-4d6f-a9e1-6caf902bcd6a、匿名302・service200・admin/users403、G storage/read scope検査成功、rollback未実行（旧version 42c4c3ae-59c7-4d29-a867-314bef2f59c8）。
+- 前回検証済みheadとの比較でworker変更は第63節のUIのみ（3行差替え）。今回の認証検証済みversionのみ公開版の既存明示許可リストへ追加 [98f118b5](https://github.com/saumhsau288-collab/boat-score-api/commit/98f118b53803fbb45e1dc65d79323bb29d4bfa8b)。既存ガード維持。次は同一ブランチ Deploy Boat Score 2 isolated preview を1・2・5段目ON、その他OFFで実行。公開版再デプロイとスマホ実画面確認は未実施。G、本命、穴、main、本番、KV手動変更なし。
