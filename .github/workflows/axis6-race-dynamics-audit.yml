@@ -82,8 +82,9 @@ jobs:
               const exhibitionOK=timestampOK&&ex?.verified===true&&Array.isArray(ex.rows)&&six(ex.rows.map(x=>x.boat))&&ex.rows.every(x=>typeof x.exhibitionTime==='number'&&Number.isFinite(x.exhibitionTime)&&x.exhibitionTime>=5&&x.exhibitionTime<=9);
               const courseOK=timestampOK&&ec;
               const numericST=courseOK&&b.start.rows.every(x=>actualST(x.startTiming));
-              const specialST=courseOK&&b.start.rows.some(x=>typeof x.startTiming==='string'&&/^[FL]\\.?\\d{1,2}$/.test(x.startTiming));
-              inputAudit.push({date,venue:m.venue,timestampOK,uniqueScores,averageOK,exhibitionOK,courseOK,weatherOK,numericST,specialST,complete:uniqueScores&&averageOK&&exhibitionOK&&courseOK&&weatherOK,completeNumeric:uniqueScores&&averageOK&&exhibitionOK&&courseOK&&weatherOK&&numericST});
+              const specialST=courseOK&&b.start.rows.some(x=>typeof x.startTiming==='string'&&/^[FL]\.?\d{1,2}$/.test(x.startTiming));
+              const otherST=courseOK&&b.start.rows.some(x=>!actualST(x.startTiming)&&!(typeof x.startTiming==='string'&&/^[FL]\.?\d{1,2}$/.test(x.startTiming)));
+              inputAudit.push({date,venue:m.venue,timestampOK,uniqueScores,averageOK,exhibitionOK,courseOK,weatherOK,numericST,specialST,otherST,complete:uniqueScores&&averageOK&&exhibitionOK&&courseOK&&weatherOK,completeNumeric:uniqueScores&&averageOK&&exhibitionOK&&courseOK&&weatherOK&&numericST});
               observations.push({wind:weatherOK?weather.windSpeed:null,wave:weatherOK?weather.waveHeight:null,date,venue:m.venue,kimarite:k,course:winner.course,changed:ec?changed:null,payout:p.yen,outerExists:!!follower,outer23:follower?r.finishOrder.slice(1,3).includes(follower.boat):null,winnerRank:rank(winner.boat),outerRank:follower?rank(follower.boat):null,actualStDelta});
             }
             audit.push(report);console.log('AXIS_TRAITS_COVERAGE '+JSON.stringify(report));
@@ -136,7 +137,7 @@ jobs:
             }
           }
           function inputCoverage(q){
-            const keys=['timestampOK','uniqueScores','averageOK','exhibitionOK','courseOK','weatherOK','numericST','specialST','complete','completeNumeric'];
+            const keys=['timestampOK','uniqueScores','averageOK','exhibitionOK','courseOK','weatherOK','numericST','specialST','otherST','complete','completeNumeric'];
             return {n:q.length,...Object.fromEntries(keys.map(k=>[k,q.filter(x=>x[k]).length]))};
           }
           for(const [period,filter] of periods){
