@@ -1,0 +1,82 @@
+name: AXIS 6 exhibition research coverage (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-exhibition-research-readonly.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - name: Audit pre-deadline observations without writes
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){
+            const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;
+            if(!r.ok)throw Error('Read HTTP '+r.status);
+            return r.json();
+          }
+          const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+          const jst=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const valid=(x,date)=>{const c=Date.parse(x?.capturedAt),d=Date.parse(x?.deadlineAt);return Number.isFinite(c)&&Number.isFinite(d)&&c<d&&d-c<=900000&&jst(c)===date&&jst(d)===date};
+          const numeric=(n,min,max)=>typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max;
+          function observe(full,partial,date,venue,race,kind,deadline){
+            const a=[];
+            if(full?.date===date&&full.venue===venue&&full.race===race)a.push({data:full[kind],capturedAt:full.capturedAt,deadlineAt:full.deadlineAt,origin:'complete'});
+            if(partial?.[kind])a.push({...partial[kind],origin:'partial'});
+            for(const x of a){
+              if(!valid(x,date)||x.deadlineAt!==deadline||x.data?.verified!==true||!six(x.data.rows?.map(y=>y.boat)))continue;
+              const rows=x.data.rows;
+              if(kind==='exhibition'&&!rows.every(y=>numeric(y.exhibitionTime,5,9)))continue;
+              if(kind==='start'&&!six(rows.map(y=>y.course)))continue;
+              return {capturedAt:x.capturedAt,deadlineAt:x.deadlineAt,origin:x.origin,rows:rows.map(y=>kind==='exhibition'?{boat:y.boat,time:y.exhibitionTime}:{boat:y.boat,course:y.course,st:numeric(y.startTiming,0,1)?y.startTiming:null,special:typeof y.startTiming==='string'&&/^[FL]/.test(y.startTiming)?y.startTiming[0]:null,style:y.startStyleVerified===true&&['S','D'].includes(y.startStyle)?y.startStyle:null})};
+            }
+            return null;
+          }
+          const d='20261201',deadline='2026-12-01T01:00:00Z',fixture={date:d,venue:1,race:1,deadlineAt:deadline,capturedAt:'2026-12-01T00:50:00Z',exhibition:{verified:true,rows:[1,2,3,4,5,6].map(boat=>({boat,exhibitionTime:6.8}))},start:{verified:true,rows:[1,2,3,4,5,6].map(boat=>({boat,course:boat,startTiming:boat===1?'F.01':.12}))}};
+          assert.equal(observe(fixture,null,d,1,1,'exhibition',deadline).rows.length,6);
+          assert.equal(observe(fixture,null,d,1,1,'start',deadline).rows[0].st,null);
+          assert.equal(observe({...fixture,capturedAt:deadline},null,d,1,1,'start',deadline),null);
+          assert.equal(observe(fixture,null,d,1,1,'start','2026-12-01T01:01:00Z'),null);
+          console.log('AXIS_EXHIBITION_JOIN_FIXTURE passed');
+          const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208'];
+          for(const date of dates){
+            const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+            const counts={date,morningPresent:!!m,beforePresent:!!b,resultPresent:!!r,morning:0,invalidMorning:0,exhibition:0,start:0,numericST:0,both:0,changedCourse:0,result:0,matchedBoth:0,pending:0,excluded:0,refundUnknown:0};
+            const rows=Array.isArray(m?.records)&&m.date===date?m.records:[];
+            const seen=new Set();
+            for(const x of rows){
+              const id=x.venue+':'+x.race;
+              if(x.date!==date||!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12||x.ready!==true||x.officialVerified!==true||x.statsVerified!==true||x.collectionPhase==='outside_morning_window'||!six(x.rankedScores?.map(y=>y.boat))||!x.rankedScores.every(y=>numeric(y.score,-1000,1000))||!Number.isFinite(Date.parse(x.capturedAt))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt))||seen.has(id)){counts.invalidMorning++;continue}
+              seen.add(id);counts.morning++;
+              const ex=observe(b?.records?.[id],b?.partialRecords?.[id],date,x.venue,x.race,'exhibition',x.deadlineAt);
+              const st=observe(b?.records?.[id],b?.partialRecords?.[id],date,x.venue,x.race,'start',x.deadlineAt);
+              const exOk=ex&&Date.parse(ex.capturedAt)>=Date.parse(x.capturedAt)?ex:null;
+              const stOk=st&&Date.parse(st.capturedAt)>=Date.parse(x.capturedAt)?st:null;
+              counts.exhibition+=+!!exOk;counts.start+=+!!stOk;counts.numericST+=+(!!stOk&&stOk.rows.every(y=>y.st!==null));counts.both+=+(!!exOk&&!!stOk);counts.changedCourse+=+(!!stOk&&stOk.rows.some(y=>y.boat!==y.course));
+              const f=r?.records?.[id];
+              if(r?.exclusions?.[id]||f?.refundStatus==='yes'){counts.excluded++;continue}
+              if(f?.verified!==true||f.date!==date||f.venue!==x.venue||f.race!==x.race||!six(f.finishOrder)){counts.pending++;continue}
+              if(f.refundStatus!=='none'){counts.refundUnknown++;continue}
+              counts.result++;counts.matchedBoth+=+(!!exOk&&!!stOk);
+              if(exOk||stOk)console.log('AXIS_EXHIBITION_JOIN_ROW '+JSON.stringify({date,venue:x.venue,race:x.race,morningCapturedAt:x.capturedAt,deadlineAt:x.deadlineAt,exhibition:exOk,start:stOk,finishOrder:f.finishOrder}));
+            }
+            console.log('AXIS_EXHIBITION_JOIN_COVERAGE '+JSON.stringify(counts));
+          }
+          NODE
