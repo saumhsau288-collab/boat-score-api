@@ -327,5 +327,42 @@ jobs:
             }
             assert.equal(counted,q.length);
           }
+          // Audit common support under joint archived measurements, not choose a rule.
+          function jointStrata(q,withVenue){
+            const cells=new Map();
+            for(const x of q){
+              const key=[x.course,x.outerRank,deltaGroup(x.avgDelta),timeGroup(x.timeDelta),...(withVenue?[x.venue]:[])].join(':');
+              if(!cells.has(key))cells.set(key,{high:[],low:[]});
+              cells.get(key)[x.innerRank<=3?'high':'low'].push(x);
+            }
+            return [...cells].map(([key,v])=>({key,high:rankStratum(v.high),low:rankStratum(v.low)}));
+          }
+          function commonSupport(cells,min){
+            const matched=cells.filter(x=>x.high.n>=min&&x.low.n>=min);
+            const total=cells.reduce((s,x)=>s+x.high.n+x.low.n,0);
+            const n=matched.reduce((s,x)=>s+x.high.n+x.low.n,0);
+            const standardized=(g,metric)=>n?matched.reduce((s,x)=>s+(x.high.n+x.low.n)*x[g][metric]/x[g].n,0)/n:null;
+            return {min,cells:cells.length,matched:matched.length,total,n,highTop3:standardized('high','outerTop3'),lowTop3:standardized('low','outerTop3'),
+              highWin:standardized('high','outerWin'),lowWin:standardized('low','outerWin')};
+          }
+          const jt=toy.map(x=>({...x,course:4,outerRank:6,venue:11}));
+          assert.equal(jointStrata(jt,false).length,2);
+          const jt2=[jt[0],{...jt[0],innerRank:4,outerFinish:5,innerFinish:2}];
+          const jt3=commonSupport(jointStrata(jt2,false),1);
+          assert.equal(jt3.n,2);assert.equal(jt3.highTop3,1);assert.equal(jt3.lowTop3,0);
+          for(const [period,filter] of periods){
+            const q=adjacentOutcomeAudit.filter(filter);
+            for(const [ranks,rf] of [['all',()=>true],['low',x=>x.outerRank>=4],['high',x=>x.outerRank<=3]]){
+              const v=q.filter(rf);
+              for(const withVenue of [false,true]){
+                const cells=jointStrata(v,withVenue);
+                assert.equal(cells.reduce((s,x)=>s+x.high.n+x.low.n,0),v.length);
+                for(const min of [1,5,10,20])console.log('AXIS_DYNAMICS_ADJACENT_SUPPORT '+JSON.stringify({period,ranks,withVenue,...commonSupport(cells,min)}));
+                if(!withVenue&&ranks==='low'){
+                  for(const cell of cells)console.log('AXIS_DYNAMICS_ADJACENT_STRATUM '+JSON.stringify({period,...cell}));
+                }
+              }
+            }
+          }
           console.log('AXIS_DYNAMICS_LIMITATIONS observed outcomes only; no causal claim, prediction, or predeadline odds.');
           NODE
