@@ -1,0 +1,65 @@
+name: AXIS 6 frozen research comparison (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-frozen-research-readonly.yml']
+  workflow_dispatch:
+    inputs:
+      audit_date:
+        description: 'JST date YYYYMMDD; blank uses 20261208'
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - name: Compare fixed research ten and saved independent G ten
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          AUDIT_DATE: ${{ inputs.audit_date }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const frozen={"protocol":"axis6_research_20261208_frozen_v1","lastTrainingDate":"20261207","all":{"n":951,"nCourse":789,"bands":{"0":[2056,175,236,278],"1":[1405,208,235,252],"2":[2069,512,439,382],"3":[176,56,41,39]},"base":{"2/2":[335,61,99,83],"2/1":[452,306,57,36],"1/6":[201,5,11,24],"1/4":[224,13,33,45],"0/3":[331,17,59,64],"0/5":[372,6,31,48],"2/4":[322,42,79,65],"2/5":[311,31,60,65],"2/3":[347,60,107,69],"1/1":[231,122,46,22],"0/2":[332,32,65,54],"0/6":[421,1,12,36],"1/2":[256,29,66,57],"1/3":[251,28,53,54],"2/6":[302,12,37,64],"0/1":[227,105,41,18],"0/4":[373,14,28,58],"3/1":[41,28,4,4],"1/5":[242,11,26,50],"3/2":[28,7,9,6],"3/6":[27,1,5,14],"3/4":[32,9,7,6],"3/5":[26,5,8,5],"3/3":[22,6,8,4]},"course":{"2/5/same":[237,23,44,52],"2/3/same":[281,44,89,55],"2/4/same":[256,36,56,47],"0/1/same":[181,84,35,14],"0/2/same":[262,27,56,40],"0/6/same":[338,1,10,30],"3/6/same":[19,1,3,10],"2/2/same":[268,48,82,69],"1/3/same":[198,20,38,45],"0/4/same":[276,10,24,47],"2/6/same":[220,9,26,45],"1/4/same":[174,9,26,35],"1/2/same":[209,21,58,44],"0/3/same":[256,13,44,49],"2/1/same":[376,257,47,32],"0/5/same":[270,5,22,38],"1/5/same":[186,10,18,38],"3/1/same":[30,20,3,3],"1/6/same":[150,1,4,18],"3/4/same":[27,7,7,5],"3/5/same":[18,3,7,1],"1/1/same":[199,107,39,18],"3/3/same":[16,4,7,2],"0/6/in":[16,0,1,0],"0/5/out":[35,0,1,1],"1/6/in":[13,3,3,0],"0/5/in":[7,0,2,1],"0/4/out":[29,1,1,3],"3/2/same":[18,4,5,4],"2/6/in":[28,3,4,10],"2/4/out":[4,0,1,1],"1/4/out":[10,1,0,3],"1/5/in":[9,0,1,2],"0/3/out":[11,0,1,4],"3/2/out":[3,1,1,0],"2/3/out":[5,1,2,0],"1/2/out":[5,3,0,1],"2/5/in":[10,2,1,2],"1/3/out":[11,4,1,1],"0/2/out":[18,1,4,4],"2/4/in":[9,0,3,1],"2/5/out":[5,0,2,1],"3/5/out":[2,0,1,0],"1/5/out":[8,0,1,2],"3/6/in":[5,0,2,2],"2/3/in":[5,1,2,1],"1/1/out":[2,0,1,0],"2/2/out":[5,2,1,2],"3/5/in":[2,1,0,1],"0/1/out":[1,0,0,0],"1/3/in":[3,0,1,1],"1/4/in":[2,0,0,2],"0/3/in":[1,0,0,1],"3/3/out":[2,0,1,1],"0/4/in":[2,0,0,0],"0/2/in":[1,1,0,0]}},"miss":{"n":372,"nCourse":363,"bands":{"0":[792,98,121,111],"1":[563,92,98,104],"2":[813,173,145,138],"3":[64,9,8,19]},"base":{"3/6":[14,1,2,6],"2/1":[147,67,29,23],"2/2":[130,34,22,31],"1/3":[103,18,10,25],"0/5":[133,5,15,17],"0/4":[141,9,15,22],"2/3":[137,23,35,23],"1/1":[104,39,31,11],"0/2":[134,21,32,19],"2/6":[125,8,13,20],"2/5":[132,21,24,18],"0/1":[108,50,21,8],"1/4":[77,5,17,21],"1/2":[100,17,23,19],"0/3":[128,12,28,28],"0/6":[148,1,10,17],"1/5":[94,9,11,19],"3/1":[13,4,2,4],"1/6":[85,4,6,9],"2/4":[142,20,22,23],"3/5":[13,1,1,3],"3/4":[12,0,2,4],"3/2":[8,1,1,1],"3/3":[4,2,0,1]},"course":{"3/6/same":[9,1,1,3],"2/1/same":[142,66,27,23],"2/2/same":[122,31,22,29],"1/3/same":[92,16,8,22],"0/5/same":[109,5,13,15],"0/4/same":[124,9,15,20],"2/3/same":[127,21,31,22],"1/1/same":[102,39,29,11],"0/2/same":[119,19,29,15],"2/6/same":[109,6,12,17],"2/5/same":[122,18,23,16],"0/1/same":[105,48,21,8],"1/4/same":[70,4,16,18],"1/2/same":[94,15,23,17],"0/3/same":[118,10,27,27],"0/6/same":[136,1,9,17],"1/5/same":[82,9,10,15],"3/1/same":[12,4,2,3],"1/6/same":[75,1,3,9],"2/4/same":[130,20,19,21],"3/5/out":[2,0,1,0],"0/6/in":[11,0,1,0],"2/4/in":[7,0,2,1],"2/3/out":[3,1,1,0],"1/2/out":[3,2,0,1],"2/5/out":[4,0,1,1],"2/6/in":[12,2,1,3],"1/5/out":[6,0,1,2],"0/4/out":[11,0,0,2],"0/2/out":[12,1,3,3],"3/5/same":[9,1,0,1],"3/4/same":[12,0,2,4],"3/6/in":[4,0,1,2],"0/5/out":[17,0,1,0],"3/2/same":[8,1,1,1],"2/3/in":[3,0,1,1],"0/5/in":[3,0,0,1],"1/6/in":[7,2,2,0],"3/3/same":[4,2,0,1],"2/2/out":[4,2,0,2],"1/4/out":[5,1,0,2],"0/3/out":[6,0,1,1],"1/3/out":[7,2,1,1],"3/5/in":[1,0,0,1],"2/5/in":[5,2,0,1],"0/1/out":[1,0,0,0],"1/3/in":[3,0,1,1],"1/5/in":[3,0,0,0],"2/4/out":[2,0,0,1],"1/1/out":[1,0,1,0],"0/4/in":[1,0,0,0],"0/2/in":[1,1,0,0],"1/4/in":[1,0,0,1]}}};
+          assert.equal(frozen.all.n,951);
+          assert.equal(frozen.miss.n,372);
+          assert.equal(frozen.all.nCourse,789);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const date=process.env.AUDIT_DATE||'20261208';
+          const jst=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          assert.match(date,/^20[0-9]{6}$/);assert.ok(date>frozen.lastTrainingDate&&date<=jst(Date.now()));
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('Read HTTP '+r.status);return r.json()}
+          const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+          const band=s=>s<30?0:s<40?1:s<60?2:3;
+          const perms=[];for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)perms.push([i,j,k]);
+          function weights(rows,model,course=null){
+            const w=new Map(rows.map(x=>{const b=band(x.score),k=b+'/'+x.boat,z=model.bands[b]||[0,0,0,0],y=model.base[k]||[0,0,0,0],c=course?.get(x.boat),g=c==null?null:model.course[k+'/'+(c<x.boat?'in':c>x.boat?'out':'same')]||[0,0,0,0];return [x.boat,[1,2,3].map(p=>{const q=(y[p]+20*(z[0]?z[p]/z[0]:1/6))/(y[0]+20);return g?(g[p]+30*q)/(g[0]+30):q})]}));
+            const raw=perms.map(p=>p.reduce((v,n,i)=>v*w.get(n)[i],1)),total=raw.reduce((a,b)=>a+b,0);assert.ok(total>0);return raw.map(v=>v/total);
+          }
+          function top(rows,w){const rank=new Map(rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map((x,i)=>[x.boat,i+1]));const a=perms.map((p,i)=>({p:p.join('-'),w:w[i],s:p.reduce((v,n)=>v+rank.get(n),0),r:p.map(n=>rank.get(n)).join('-')})).sort((a,b)=>b.w-a.w||a.s-b.s||a.r.localeCompare(b.r)).slice(0,10);return {p:a.map(x=>x.p),mass:a.reduce((s,x)=>s+x.w,0)}}
+          function validG(g,row){const p=g?.prediction;return g?.date===date&&g.venue===row.venue&&g.race===row.race&&g.morningCapturedAt===row.capturedAt&&g.deadlineAt===row.deadlineAt&&Date.parse(g.savedAt)>=Date.parse(row.capturedAt)&&Date.parse(g.savedAt)<Date.parse(row.deadlineAt)&&Date.parse(g.savedAt)<=Date.now()&&p?.version==='fixed_20261204_boat1_15_adj5_v2'&&p.source==='morning_saved'&&p.trainingN===965&&p.main?.length===10&&p.upset?.length===4&&[...p.main,...p.upset].every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(n=>Number.isInteger(n)&&n>=1&&n<=6))&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===14}
+          function exhibitionCourse(b,row){const id=row.venue+':'+row.race,full=b?.records?.[id],part=b?.partialRecords?.[id]?.start;const options=[];if(full?.date===date&&full.venue===row.venue&&full.race===row.race)options.push({data:full.start,capturedAt:full.capturedAt,deadlineAt:full.deadlineAt});if(part)options.push(part);for(const x of options){const c=Date.parse(x.capturedAt),d=Date.parse(x.deadlineAt);if(x.deadlineAt!==row.deadlineAt||!Number.isFinite(c)||!(c>=Date.parse(row.capturedAt)&&c<d&&d-c<=900000)||jst(c)!==date||x.data?.verified!==true||!six(x.data.rows?.map(y=>y.boat))||!six(x.data.rows.map(y=>y.course)))continue;return new Map(x.data.rows.map(y=>[y.boat,y.course]))}return null}
+          const fixture=[1,2,3,4,5,6].map(boat=>({boat,score:70-boat*8}));const fw=weights(fixture,frozen.all);assert.equal(fw.length,120);assert.ok(Math.abs(fw.reduce((a,b)=>a+b,0)-1)<1e-9);assert.equal(new Set(top(fixture,fw).p).size,10);console.log('AXIS_FROZEN_RESEARCH_FIXTURE passed');
+          const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+          const summary={date,protocol:frozen.protocol,training:frozen.all.n,missTraining:frozen.miss.n,source:0,invalidMorning:0,pending:0,excluded:0,refundUnknown:0,validResult:0,gPresent:0,gValid:0,gMatched:0,gHit:0,groups:{}};
+          const records=Array.isArray(m?.records)&&m.date===date?m.records:[],seen=new Set();
+          function count(name,active,res,base,mix,course,g){if(!active)return;const x=summary.groups[name]??={n:0,matched:0,baseHit:0,mixHit:0,courseMatched:0,courseBaseHit:0,courseHit:0,gMatched:0,gHit:0,baseOnG:0,mixOnG:0,gMiss:0,baseComplement:0,mixComplement:0};x.n++;if(res===null)return;x.matched++;x.baseHit+=+base.p.includes(res);x.mixHit+=+mix.p.includes(res);if(course){x.courseMatched++;x.courseBaseHit+=+base.p.includes(res);x.courseHit+=+course.p.includes(res)}if(g){const h=g.prediction.main.some(t=>t.join('-')===res);x.gMatched++;x.gHit+=+h;x.baseOnG+=+base.p.includes(res);x.mixOnG+=+mix.p.includes(res);if(!h){x.gMiss++;x.baseComplement+=+base.p.includes(res);x.mixComplement+=+mix.p.includes(res)}}}
+          for(let i=0;i<records.length;i+=6){await Promise.all(records.slice(i,i+6).map(async row=>{
+            const id=row.venue+':'+row.race,rr=row.rankedScores;
+            if(row.date!==date||!Number.isInteger(row.venue)||row.venue<1||row.venue>24||!Number.isInteger(row.race)||row.race<1||row.race>12||row.ready!==true||row.officialVerified!==true||row.statsVerified!==true||row.collectionPhase==='outside_morning_window'||!six(rr?.map(x=>x.boat))||!rr.every(x=>Number.isFinite(x.score))||new Set(rr.map(x=>x.score)).size!==6||!(Date.parse(row.capturedAt)<Date.parse(row.deadlineAt))||seen.has(id)){summary.invalidMorning++;return}seen.add(id);summary.source++;
+            const w=weights(rr,frozen.all),mw=weights(rr,frozen.miss),base=top(rr,w),mix=top(rr,w.map((v,i)=>(v+mw[i])/2));const ranks=rr.slice().sort((a,b)=>b.score-a.score),gap=ranks[0].score-ranks[1].score;const ec=exhibitionCourse(b,row),course=ec?top(rr,weights(rr,frozen.all,ec)):null;
+            const rawG=await read('research-g:v1:'+date+':'+id),g=validG(rawG,row)?rawG:null;summary.gPresent+=+!!rawG;summary.gValid+=+!!g;
+            const f=r?.records?.[id];let result=null,state='pending';if(r?.date===date&&(r.exclusions?.[id]||f?.refundStatus==='yes')){state='excluded';summary.excluded++}else if(r?.date!==date||f?.verified!==true||f.date!==date||f.venue!==row.venue||f.race!==row.race||!six(f.finishOrder)){summary.pending++}else if(f.refundStatus!=='none'){state='refundUnknown';summary.refundUnknown++}else{state='matched';summary.validResult++;result=f.finishOrder.slice(0,3).join('-');if(g){summary.gMatched++;summary.gHit+=+g.prediction.main.some(t=>t.join('-')===result)}}
+            count('all',true,result,base,mix,course,g);count('fixed50',base.mass>=.5,result,base,mix,course,g);count('fixed50_gap5',base.mass>=.5&&gap<5,result,base,mix,course,g);count('exploratory_gap2',base.mass>=.5&&gap<2,result,base,mix,course,g);
+            console.log('AXIS_FROZEN_RESEARCH_ROW '+JSON.stringify({date,venue:row.venue,race:row.race,capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,baseMass:base.mass,gap,base:base.p,mix:mix.p,course:course?.p??null,g:g?.prediction.main??null,gSavedAt:g?.savedAt??null,state,result}));
+          }))}console.log('AXIS_FROZEN_RESEARCH_SUMMARY '+JSON.stringify(summary));
+          NODE
