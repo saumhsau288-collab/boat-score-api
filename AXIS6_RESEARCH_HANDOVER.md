@@ -540,3 +540,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 65. 2026-12-08 追記：着順表示修正版の公開デプロイ成功
 - ユーザー実行 [47981817349](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47981817349)、head c7777f86、job 147192678056 axis6-public-prepare success。12:50 JST、worker blob 73f00b02（管理者版と一致）。AXIS_MEMBER_GATEWAY_ROUTES / AXIS_MEMBER_INLINE_SYNTAX passed、AXIS_DIRECTORY_VERSION verified 0e9b4694-0814-4d6f-a9e1-6caf902bcd6a、AXIS_PUBLIC_DRY_RUN passed、AXIS_PUBLIC_DEPLOY verified 671df5c2-f454-4885-bb98-da3c7f362b40、AXIS_PUBLIC_APPLICANT_POLICY already verified; no policy change。
 - 第63節の研究欄の予想着順（研究10通りの最上位1組、1〜3着）・評価点順（6艇）追加が管理者版と公開版の両方にデプロイ済み。次はスマホChromeで朝8時一斉予想の荒れ研究欄を再読み込みし、研究10通り、予想着順、評価点順、締切、実着順、払戻、的中/不的中/照合前を実画面確認する。今回実画面と当日実結果再取得は未確認。既存G、本命、穴、main、本番、KV手動変更なし。今回の追加コミットはログのみ。
+
+## 66. 2026-12-08 追記：表示確認完了・的中率精査に移行
+- ユーザーが第65節のスマホ表示を「問題ない」と確認。以後は的中率精査・改善候補の比較を優先。固定研究10通り、G、本命、穴、公開/管理者UIは今回変更しない。
+- 第55節再確認: 全580R 266一致、指標50以上95R 53一致、さらに点差5未満49R 31一致、さらに全国勝率差1未満38R 27一致（艇番のみ対照も27一致）。既使用日探索であり71.1%は独立成績ではない。第58節12:04保存20Rを再集計: 上位5R=確定0、上位10R=2/2一致、上位15R=4/5一致、上位20R=4/5一致。唯一の不一致は10場3R、実3-4-5、指標0.5246997。全体未確定15Rで新規結果ではない。小標本・締切順の偏りあり、選別変更を正当化しない。
+- [c10a5716](https://github.com/saumhsau288-collab/boat-score-api/commit/c10a5716368450cc50a7c4b5b50f1a8750f26b68) 読み取り専用監査workflowにAXIS_APP_RESEARCH_DIAGNOSTICを追加。既存表示順位の上位5/10/15/20、点差5未満/以上、指標55%以上で、確定分母、研究/G両一致・片方一致・両不一致、1号艇勝利有無と1着候補のカバー、不一致原因、未確定/除外を集計。G未取得の確定レースがあれば対比較を停止する。現行20Rの固定比較は既存初回スナップショット照合で監査。新規push [47983789361](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47983789361) は取得時in_progress、総合CI 47983789313 success。新規結果未確認。次は同runのログで固定20Rの結果・分母・不一致原因・G比較を確認し、条件を後から変更せず12/9以降の独立日でも追試。今回研究workflowとログのみ変更、worker.js、main、本番、KV書込みなし。
