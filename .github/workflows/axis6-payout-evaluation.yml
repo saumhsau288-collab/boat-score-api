@@ -227,7 +227,11 @@ jobs:
               methods[k]={};
               for(const points of [4,6,8,10,14]){
                 const hits=q.filter(x=>x.h>0&&x.h<=points),cost=q.length*points*100,returns=hits.reduce((a,x)=>a+x.payout,0);
-                methods[k][points]={hits:hits.length,cost,returns,net:returns-cost,roi:cost?100*returns/cost:null};
+                const sorted=hits.map(x=>x.payout).sort((a,b)=>b-a);
+                const top=sorted[0]||0,top3=sorted.slice(0,3).reduce((a,b)=>a+b,0);
+                methods[k][points]={hits:hits.length,cost,returns,net:returns-cost,roi:cost?100*returns/cost:null,
+                  maxPayout:top||null,topShare:returns?top/returns:null,top3Share:returns?top3/returns:null,
+                  roiWithoutTop:cost?100*(returns-top)/cost:null,roiWithoutTop3:cost?100*(returns-top3)/cost:null};
               }
             }
             return {n:rows.length,payoutKnown:known.length,methods};
@@ -240,12 +244,38 @@ jobs:
             assert.equal(q.methods.Gplus[6].returns,500);
             assert.equal(q.methods.Gplus[14].returns,1700);
             assert.equal(q.methods.G[4].cost,800);
+            assert.equal(q.methods.G[4].roiWithoutTop,0);
+            assert.equal(q.methods.Gplus[14].roiWithoutTop,100*500/2800);
+            assert.equal(q.methods.Gplus[14].roiWithoutTop3,0);
+            assert.equal(q.methods.Gplus[14].top3Share,1);
+            assert.equal(q.methods.Gplus[4].topShare,null);
           }
           const fixedPrefix=baseline.filter(x=>x.G.version===frozen&&x.Gplus.version==='research_g_plus_v1');
           const pp=prefixStats(fixedPrefix),ref=returnStats(fixedPrefix,['G','Gplus']);
           for(const k of ['G','Gplus'])for(const [n,flag] of [[10,'main'],[14,'all']])for(const field of ['hits','cost','returns','net','roi'])assert.equal(pp.methods[k][n][field],ref.methods[k][flag][field]);
           console.log('AXIS_PAYOUT_PREFIX_TOTAL '+JSON.stringify({excludedVersion:baseline.length-fixedPrefix.length,...pp}));
           for(const date of dates)console.log('AXIS_PAYOUT_PREFIX_DAY '+JSON.stringify({date,...prefixStats(fixedPrefix.filter(x=>x.date===date))}));
+          // All venue strata, not a filter or venue-selection policy.
+          const venueRows=[],venueDayRows=[];
+          for(let venue=1;venue<=24;venue++){
+            const q=fixedPrefix.filter(x=>x.venue===venue);
+            if(!q.length)continue;
+            const summary={venue,days:new Set(q.map(x=>x.date)).size,...prefixStats(q)};
+            venueRows.push(summary);
+            console.log('AXIS_PAYOUT_PREFIX_VENUE '+JSON.stringify(summary));
+            for(const date of dates){
+              const day=q.filter(x=>x.date===date);
+              if(!day.length)continue;
+              const cell={date,venue,...prefixStats(day)};
+              venueDayRows.push(cell);
+              console.log('AXIS_PAYOUT_PREFIX_VENUE_DAY '+JSON.stringify(cell));
+            }
+          }
+          for(const groups of [venueRows,venueDayRows]){
+            for(const field of ['n','payoutKnown'])assert.equal(groups.reduce((a,x)=>a+x[field],0),pp[field]);
+            for(const k of ['G','Gplus'])for(const n of [4,6,8,10,14])for(const field of ['hits','cost','returns','net'])assert.equal(groups.reduce((a,x)=>a+x.methods[k][n][field],0),pp.methods[k][n][field]);
+          }
+          console.log('AXIS_PAYOUT_PREFIX_PARTITION '+JSON.stringify({venues:venueRows.length,venueDays:venueDayRows.length,n:pp.n,ok:true}));
           const three=evaluated.filter(x=>x.G&&x.Gplus&&x.venueModel);
           console.log('AXIS_PAYOUT_TWO_TOTAL '+JSON.stringify(returnStats(baseline,['G','Gplus'])));
           console.log('AXIS_PAYOUT_THREE_TOTAL '+JSON.stringify(returnStats(three,['G','Gplus','venueModel'])));
