@@ -50,6 +50,7 @@ jobs:
           const inputAudit=[];
           const timingAudit=[];
           const relativeAudit=[];
+          const outcomeAudit=[];
           for(const date of dates){
             const [morning,result,before]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('before-archive:v1:'+date)]);
             const report={date,morning:0,normalResult:0,actualCourse:0,actualST:0,kimarite:0,payout:0,exhibitionCourse:0,bothCourses:0,changedCourse:0,all:0,byKimarite:{}};
@@ -97,6 +98,18 @@ jobs:
                   const selected=validEx?Math.min(avg,exST):avg;
                   const kind=validEx?'numeric':typeof exST==='string'&&/^[FL]\.?\d{1,2}$/.test(exST)?'FL':'other';
                   timingAudit.push({date,venue:m.venue,kind,avg,ex:validEx?exST:null,selected,real,stable:row.course===t.rows.find(x=>x.boat===row.boat).course});
+                }
+              }
+              // Describe archived inputs by retrospective finish position and winning technique.
+              if(uniqueScores&&averageOK&&exhibitionOK&&courseOK&&weatherOK){
+                for(const row of b.start.rows){
+                  const boat=row.boat, avg=stats.find(x=>x.boat===boat).averageST;
+                  const exTime=ex.rows.find(x=>x.boat===boat).exhibitionTime;
+                  const real=t.rows.find(x=>x.boat===boat)?.st, exST=row.startTiming;
+                  const numeric=typeof exST==='number'&&Number.isFinite(exST)&&exST>=0&&exST<=1;
+                  const timeRank=1+ex.rows.filter(x=>x.exhibitionTime<exTime).length;
+                  const timeTie=ex.rows.filter(x=>x.exhibitionTime===exTime).length>1;
+                  outcomeAudit.push({date,venue:m.venue,technique:k,finish:r.finishOrder.indexOf(boat)+1,course:row.course,scoreRank:rank(boat),timeRank,timeTie,avg,ex:numeric?exST:null,selected:numeric?Math.min(avg,exST):avg,real:actualST(real)?real:null});
                 }
               }
               // Same predeadline-complete sample: compare adjacent-boat measurement differences.
@@ -217,6 +230,25 @@ jobs:
             for(let venue=1;venue<=24;venue++){
               const q=relativeAudit.filter(x=>filter(x)&&x.venue===venue);
               if(q.length)console.log('AXIS_DYNAMICS_RELATIVE_VENUE '+JSON.stringify({period,venue,days:new Set(q.map(x=>x.date)).size,...relativeMetrics(q),numeric:relativeMetrics(q.filter(x=>x.exhibition!==null))}));
+            }
+          }
+          // Finish and technique are outcomes, never available predeadline. No rule selection.
+          function outcomeMetrics(q){
+            const ranks=k=>Array.from({length:6},(_,i)=>q.filter(x=>x[k]===i+1).length);
+            const valid=q.filter(x=>x.real!==null),numeric=valid.filter(x=>x.ex!==null);
+            return {n:q.length,scoreRanks:ranks('scoreRank'),timeRanks:ranks('timeRank'),timeTies:q.filter(x=>x.timeTie).length,
+              actualST:valid.length,allTiming:timingMetrics(valid),numericTiming:timingMetrics(numeric)};
+          }
+          assert.equal(outcomeAudit.length,6*inputAudit.filter(x=>x.complete).length);
+          assert.ok(outcomeAudit.every(x=>x.finish>=1&&x.finish<=6&&x.scoreRank>=1&&x.scoreRank<=6&&x.timeRank>=1&&x.timeRank<=6));
+          for(const [period,filter] of periods){
+            const q=outcomeAudit.filter(filter);
+            for(const technique of ['all',...new Set(q.map(x=>x.technique))]){
+              const v=q.filter(x=>technique==='all'||x.technique===technique);
+              for(const [finish,ff] of [['1',x=>x.finish===1],['2',x=>x.finish===2],['3',x=>x.finish===3],['4-6',x=>x.finish>=4]]){
+                const rows=v.filter(ff);
+                console.log('AXIS_DYNAMICS_OUTCOME_MEASUREMENT '+JSON.stringify({period,technique,finish,...outcomeMetrics(rows)}));
+              }
             }
           }
           console.log('AXIS_DYNAMICS_LIMITATIONS observed outcomes only; no causal claim, prediction, or predeadline odds.');
