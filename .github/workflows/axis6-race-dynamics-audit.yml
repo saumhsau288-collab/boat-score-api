@@ -194,7 +194,10 @@ jobs:
             const out={n:q.length};
             for(const k of ['average','exhibition','existingRule']){
               const v=q.filter(x=>x[k]!==null);
-              out[k]={n:v.length,mae:v.length?v.reduce((a,x)=>a+Math.abs(x[k]-x.actual),0)/v.length:null,agreement:v.filter(x=>sign(x[k])===sign(x.actual)).length};
+              const confusion=Array.from({length:3},()=>Array(3).fill(0));
+              for(const x of v)confusion[sign(x.actual)+1][sign(x[k])+1]++;
+              const actualCounts=confusion.map(row=>row.reduce((sum,n)=>sum+n,0));
+              out[k]={n:v.length,mae:v.length?v.reduce((a,x)=>a+Math.abs(x[k]-x.actual),0)/v.length:null,agreement:v.filter(x=>sign(x[k])===sign(x.actual)).length,confusion,actualCounts,zeroDifferenceAgreement:actualCounts[1]};
             }
             return out;
           }
@@ -204,6 +207,16 @@ jobs:
               const v=q.filter(x=>sample==='all'||x.exhibition!==null);
               console.log('AXIS_DYNAMICS_RELATIVE_MEASUREMENT '+JSON.stringify({period,sample,...relativeMetrics(v),stable:relativeMetrics(v.filter(x=>x.stable)),changed:relativeMetrics(v.filter(x=>!x.stable))}));
               for(let course=2;course<=6;course++)console.log('AXIS_DYNAMICS_RELATIVE_COURSE '+JSON.stringify({period,sample,course,...relativeMetrics(v.filter(x=>x.course===course))}));
+            }
+          }
+          for(const date of dates){
+            const q=relativeAudit.filter(x=>x.date===date);
+            console.log('AXIS_DYNAMICS_RELATIVE_DAY '+JSON.stringify({date,...relativeMetrics(q),numeric:relativeMetrics(q.filter(x=>x.exhibition!==null))}));
+          }
+          for(const [period,filter] of periods){
+            for(let venue=1;venue<=24;venue++){
+              const q=relativeAudit.filter(x=>filter(x)&&x.venue===venue);
+              if(q.length)console.log('AXIS_DYNAMICS_RELATIVE_VENUE '+JSON.stringify({period,venue,days:new Set(q.map(x=>x.date)).size,...relativeMetrics(q),numeric:relativeMetrics(q.filter(x=>x.exhibition!==null))}));
             }
           }
           console.log('AXIS_DYNAMICS_LIMITATIONS observed outcomes only; no causal claim, prediction, or predeadline odds.');
