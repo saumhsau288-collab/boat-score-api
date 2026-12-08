@@ -512,3 +512,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 第58節の失敗は公式race card取得不可時のoffline fixtureの期待値差（実際 official_fetch_failed、旧期待 official_inputs_unavailable）。既存workerの認証・G・研究モデルは変更なし。[0a473377](https://github.com/saumhsau288-collab/boat-score-api/commit/0a473377848e57a6a13210d70e45162553c7d096) で公式取得失敗のモックを明示し、未承認アーカイブアクセス0件を維持。CI 47976183691、47976183774 success。
 - [421570e6](https://github.com/saumhsau288-collab/boat-score-api/commit/421570e6c8a4df12685d416d1034512670a7a2e7) で仮想レース3件を用いて実際のmember morning・admin snapshot endpointを検査。未承認表示停止、研究10件、締切、的中/ハズレ/結果待ち、払戻、両API一致をassert。CI [47976431751](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47976431751)、47976431694 success。
 - 稼働版デプロイ未実施。GitHub接続にはworkflow_dispatchの起動操作がない。既存手動ガードは維持。管理者版は既存 Deploy Boat Score 2 isolated preview の authenticated_deploy_enable と authenticated_deploy_prepare_only のみON、公開版は同2項目＋access_idp_audit_only ON（別run）。ブランチ fix-boat-score-2-syntax-20261115。各既存ジョブの保護・事前検査・rollback条件に従う。本番/main/KV変更なし。スマホ実画面未確認。今日の研究20R結果は第58節のまま、新規実結果未取得。
+
+
+## 60. 2026-12-08 追記：公開版デプロイの安全停止
+- ユーザー実行 [47977588147](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47977588147)、head 261109f0、job 147178713080 axis6-public-prepare failure。12:17 JST、worker blob ce284d9a、AXIS_MEMBER_GATEWAY_ROUTES / AXIS_MEMBER_INLINE_SYNTAX passed。
+- 停止理由：Self-trial directory version not verified; stop without deploying。管理者previewの現行versionが公開版workflowの明示許可リストに含まれない。公開版アップロード前に停止、今回デプロイなし。管理者版の今回変更後のデプロイrunは一覧に見当たらない。先に管理者版の正規デプロイ（1・2段目のみON）を実行し、その結果で新version、認証/共有directoryの検証を確認する。その後公開版の許可リストの更新要否を検討。未確認versionを追加したり安全ガードを外したりしない。今回研究コード、G、本番、main、KV変更なし。
