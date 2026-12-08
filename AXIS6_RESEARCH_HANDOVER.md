@@ -527,3 +527,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 62. 2026-12-08 追記：公開版デプロイ成功
 - ユーザー実行 [47979410547](https://github.com/saumhsau288-collab/boat-score-api/actions/runs/47979410547)、head 2bc1dbdc、job 147184775179 axis6-public-prepare success。12:31 JST、worker blob ce284d9a（管理者版と同一）。AXIS_MEMBER_GATEWAY_ROUTES / AXIS_MEMBER_INLINE_SYNTAX passed、AXIS_DIRECTORY_VERSION verified 42c4c3ae-59c7-4d29-a867-314bef2f59c8、AXIS_PUBLIC_DRY_RUN passed、AXIS_PUBLIC_DEPLOY verified eaef0c92-e221-403b-b1c4-c83a0edde576、AXIS_PUBLIC_APPLICANT_POLICY already verified; no policy change。
 - 管理者preview・公開axis6への研究20R表示コードのデプロイ完了。既存G、本命、穴の計算は変更なし。次はスマホChromeで朝8時一覧の研究10通り、最大20R、締切、公式実着順、払戻、的中/ハズレ/未確定表示を確認。実画面未確認、今回当日実結果再取得なし。既存本番/mainへの変更なし。
+
+
+## 63. 2026-12-08 追記：研究欄の予想着順表示追加
+- ユーザーは第62節の表示を確認済み。研究欄に着順予想表示を追加する要望。[14099772](https://github.com/saumhsau288-collab/boat-score-api/commit/140997724798c308b3b839c572f15b3644d9becf) worker blob 73f00b02。管理者版の研究欄に「予想着順（1〜3着）」として研究10組の最上位1組、「評価点順（6艇）」として既存朝評価点順を明示。公開版は同1〜3着を艇色で表示、既存6艇順位のラベルを評価点順に変更。研究10組・選別・G・本命・穴・締切・照合・払戻の計算変更なし。4〜6着を研究モデルが予測したとは扱わない。
+- CI 47980778764 / 47980778909 / 47980778849 / 47980778827 / 47980778904 全success。コード反映はGitHubのみ、管理者版・公開版の再デプロイ未実施。次は管理者版1・2段目ON、成功versionを公開版許可リストへ追加後、公開版1・2・5段目ON。既存認証ガード維持。スマホで追加表示は未確認。本番/main/KV変更なし。
