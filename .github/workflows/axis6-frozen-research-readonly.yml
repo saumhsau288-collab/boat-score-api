@@ -227,6 +227,46 @@ jobs:
           for(const n of [5,10,15,20])diag.groups['top'+n]=displayDiagnostic(pairedDisplay.slice(0,n));
           for(const [name,predicate] of [['gapUnder5',x=>x.gap<5],['gapAtLeast5',x=>x.gap>=5],['massAtLeast55',x=>x.baseMass>=.55]])diag.groups[name]=displayDiagnostic(pairedDisplay.filter(({x})=>predicate(x)));
           console.log('AXIS_APP_RESEARCH_DIAGNOSTIC '+JSON.stringify(diag));
+
+          // Descriptive feature audit only; no change to selection, predictions, or weights.
+          const abilityContext=vm.createContext({});
+          vm.runInContext(sourcePart('function archivedAbilityStats(row,date){','function savedMorningHit(')+';globalThis.ability=archivedAbilityStats;',abilityContext);
+          function verifiedMetricRows(row,kind){
+            const id=row.venue+':'+row.race,full=b?.records?.[id],part=b?.partialRecords?.[id]?.[kind],options=[];
+            if(full?.date===date&&full.venue===row.venue&&full.race===row.race)options.push({data:full[kind],capturedAt:full.capturedAt,deadlineAt:full.deadlineAt});
+            if(part)options.push(part);
+            return options.find(x=>x.deadlineAt===row.deadlineAt&&Date.parse(x.capturedAt)>=Date.parse(row.capturedAt)&&Date.parse(x.capturedAt)<Date.parse(row.deadlineAt)&&Date.parse(row.deadlineAt)-Date.parse(x.capturedAt)<=900000&&jst(Date.parse(x.capturedAt))===date&&x.data?.verified===true&&six(x.data.rows?.map(y=>y.boat)))?.data.rows??null;
+          }
+          const featureGroups={};
+          function metricRank(values,winner,lower){
+            if(!values||!six(values.map(y=>y.boat))||!values.every(y=>typeof y.v==='number'&&Number.isFinite(y.v)))return null;
+            const w=values.find(y=>y.boat===winner).v,one=values.find(y=>y.boat===1).v;
+            const best=Math.min(...values.map(y=>lower?y.v:-y.v)),better=values.filter(y=>lower?y.v<w:y.v>w).length;
+            const equal=values.filter(y=>y.v===w).length,oneBest=(lower?one:-one)===best,oneUnique=oneBest&&values.filter(y=>(lower?y.v:-y.v)===best).length===1;
+            return {rank:better+1,lastRank:better+equal,oneBest,oneUnique};
+          }
+          assert.deepEqual(metricRank([1,2,3,4,5,6].map(boat=>({boat,v:boat<3?1:boat})),2,true),{rank:1,lastRank:2,oneBest:true,oneUnique:false});
+          function addMetric(group,name,v,score,winner,lower){
+            const q=featureGroups[group]??={};const x=q[name]??={matched:0,complete:0,missing:0,winnerRank:[0,0,0,0,0,0],top1Inclusive:0,top1Unique:0,top3Inclusive:0,top3Certain:0,scoreTop1SameSample:0,boat1Top1:0,boat1UniqueTop1:0,boat1Wins:0,boat1WinsWhenTop:0,boat1WinsWhenNotTop:0};
+            x.matched++;const m=metricRank(v,winner,lower);
+            if(!m){x.missing++;return}
+            x.complete++;x.winnerRank[m.rank-1]++;x.top1Inclusive+=+(m.rank===1);x.top1Unique+=+(m.lastRank===1);x.top3Inclusive+=+(m.rank<=3);x.top3Certain+=+(m.lastRank<=3);x.scoreTop1SameSample+=+(score.rank===1);x.boat1Top1+=+m.oneBest;x.boat1UniqueTop1+=+m.oneUnique;x.boat1Wins+=+(winner===1);x.boat1WinsWhenTop+=+(winner===1&&m.oneBest);x.boat1WinsWhenNotTop+=+(winner===1&&!m.oneBest);
+          }
+          const displayIds=new Set(chosen.map(key));
+          for(const [id,out] of current){
+            if(out.state!=='matched')continue;
+            const row=byRecord.get(id),winner=Number(out.result.split('-')[0]),ability=abilityContext.ability(row,date);
+            const scores=row.rankedScores.map(y=>({boat:y.boat,v:y.score})),score=metricRank(scores,winner,false);
+            assert.ok(score);
+            const ex=verifiedMetricRows(row,'exhibition'),st=verifiedMetricRows(row,'start');
+            const val=(rows,k,lo,hi)=>rows?.map(y=>({boat:y.boat,v:typeof y[k]==='number'&&Number.isFinite(y[k])&&y[k]>=lo&&y[k]<=hi?y[k]:null}))??null;
+            const metrics=[['score',scores,false],['national',val(ability,'national',0,10),false],['local',val(ability,'local',0,10),false],['averageST',val(ability,'averageST',0,.5),true],['exhibitionTime',val(ex,'exhibitionTime',5,9),true],['exhibitionST_numeric_only',val(st,'startTiming',0,1),true]];
+            const groups=['all',winner===1?'actualBoat1':'actualOther',...(displayIds.has(id)?['display20']:[])];
+            for(const group of groups)for(const [name,v,lower] of metrics)addMetric(group,name,v,score,winner,lower);
+          }
+          for(const q of Object.values(featureGroups))for(const x of Object.values(q)){assert.equal(x.complete+x.missing,x.matched);assert.equal(x.winnerRank.reduce((s,v)=>s+v,0),x.complete);assert.equal(x.boat1WinsWhenTop+x.boat1WinsWhenNotTop,x.boat1Wins);}
+          console.log('AXIS_RESEARCH_FEATURE_RANK_AUDIT '+JSON.stringify({date,protocol:'descriptive_feature_rank_v1',ties:'best rank inclusive; unique and certain separately; no imputation',groups:featureGroups}));
+
           assert.equal(displaySummary.matched,displaySummary.hit+displaySummary.miss);
           console.log('AXIS_APP_RESEARCH_DISPLAY_AUDIT '+JSON.stringify({date,eligible:app.eligible,...displaySummary}));
           assert.equal(allRaceSelection.groups.all.n,summary.source);
