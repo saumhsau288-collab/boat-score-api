@@ -1,0 +1,119 @@
+name: AXIS 6 official-only method recheck (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-official-method-recheck.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare saved tickets and official-only replay on common races
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const modulePath='./.axis-official-recheck-'+process.pid+'.mjs';
+          fs.writeFileSync(modulePath,fs.readFileSync('worker.js','utf8')+'\nexport {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord};\n');
+          const {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord}=await import(modulePath);
+          fs.unlinkSync(modulePath);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){
+            const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;
+            if(!r.ok)throw Error('KV read HTTP '+r.status);
+            return r.json();
+          }
+          const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+          const triple=a=>Array.isArray(a)&&a.length===3&&new Set(a).size===3&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+          const tickets=p=>p?.main?.length===10&&p?.upset?.length===4&&[...p.main,...p.upset].every(triple)&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===14;
+          const keys=['G','Gplus','normal','legacyAverage','morningNew','GofficialSaved','GofficialReplay','localOfficialReplay'];
+          const id=x=>x?.venue+':'+x?.race;
+          const identity=(x,m)=>x?.date===m.date&&id(x)===id(m);
+          const snap=(s,m,mode)=>identity(s,m)&&s.mode===mode&&s.morningCapturedAt===m.capturedAt&&s.deadlineAt===m.deadlineAt&&Date.parse(s.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(s.savedAt)<Date.parse(m.deadlineAt)&&!s.legacyScoreRetained;
+          function evaluate(m,r,p,g){
+            const out={};
+            if(!identity(r,m)||r.verified!==true||r.refundStatus!=='none'||!six(r.finishOrder))return out;
+            const actual=r.finishOrder.slice(0,3).join('-');
+            const add=(k,t,v)=>{if(tickets(t)&&v)out[k]={main:t.main.some(x=>x.join('-')===actual),all:[...t.main,...t.upset].some(x=>x.join('-')===actual),version:t.version||t.predictionVersion||t.method||'unknown'};};
+            if(identity(g,m)&&g.morningCapturedAt===m.capturedAt&&g.deadlineAt===m.deadlineAt&&Date.parse(g.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(g.savedAt)<Date.parse(m.deadlineAt))add('G',g.prediction,true);
+            if(!out.G&&identity(p,m)&&snap(p.snapshots?.[0],m,0))add('G',p.snapshots[0].researchG,true);
+            if(identity(p,m)&&snap(p.snapshots?.[0],m,0))add('legacyAverage',p.snapshots[0].picks,true);
+            if(identity(p,m)&&snap(p.snapshots?.[1],m,1)){
+              add('normal',p.snapshots[1].picks,true);
+              add('Gplus',p.snapshots[1].researchGPlus,true);
+            }
+            add('morningNew',m.morningNew,m.morningNew?.ready===true&&m.morningNew.capturedAt===m.capturedAt);
+            if(identity(p,m)&&snap(p.snapshots?.[1],m,1)){
+              const q=p.snapshots[1],og=q.researchGOfficial;
+              add('GofficialSaved',og,og?.comparisonVersion==='official_only_gplus_v1'&&og.externalRecentUsed===false&&og.recentCount===0);
+              const before=p.evidence?.before,bt=Date.parse(before?.capturedAt),end=Date.parse(m.deadlineAt),saved=Date.parse(q.savedAt);
+              const verifiedBefore=Number.isFinite(bt)&&bt<=saved&&bt<end&&end-bt<=900000&&before.deadlineAt===m.deadlineAt?before:null;
+              const card=m.raceCard,stats=card?.statsByBoat,racers=card?.racers;
+              // Recreate public scoring with only the official fields present before cutoff; manual races excluded.
+              if(validSavedMorningRecord(m,m.date)&&q.manualRevision==null&&Array.isArray(stats)&&stats.length===6&&Array.isArray(racers)&&racers.length===6&&six(stats.map(x=>x.boat))&&six(racers.map(x=>x.boat))&&stats.every(x=>racers.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)))){
+                const official={verified:true,statsVerified:true,deadlineAt:m.deadlineAt,statsByBoat:stats.map(x=>({boat:x.boat,racerId:x.racerId,nationwide:{winRate:x.nationwide?.winRate,secondPlaceRate:x.nationwide?.secondPlaceRate,thirdPlaceRate:x.nationwide?.thirdPlaceRate},local:{winRate:x.local?.winRate},motor:{secondPlaceRate:x.motor?.secondPlaceRate},averageST:x.averageST})),racers};
+                const base=buildMorningRaceInputs(m.date,m.venue,m.race,official);
+                if(base.ready){
+                  const row={...base,raceCard:official},evidence={before:verifiedBefore,recent:null},formation=yellowStartValid(verifiedBefore?.start)?verifiedBefore.start:null;
+                  const local=yellowModels(row,evidence,formation)[1];
+                  if(local)add('localOfficialReplay',rankServerYellowTrifectaCandidates(local.rankedScores,local.firstPlaceBonus,formation),true);
+                  add('GofficialReplay',rankResearchGPlus(row,evidence,null),true);
+                  out.cohort=(local?.exhibitionApplied?'exhibition':'no_exhibition')+'_'+(formation?'course':'no_course');out.venue=m.venue;
+                }
+              }
+            }
+            return out;
+          }
+          const date='20261205',m={date,venue:1,race:1,capturedAt:'2026-12-05T00:00:00Z',deadlineAt:'2026-12-05T01:00:00Z'};
+          const all=[];for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(triple([i,j,k]))all.push([i,j,k]);
+          const t={main:all.slice(0,10),upset:all.slice(10,14)};
+          const r={...m,verified:true,refundStatus:'none',finishOrder:[1,2,3,4,5,6]};
+          const g={...m,morningCapturedAt:m.capturedAt,savedAt:'2026-12-05T00:20:00Z',prediction:t};
+          assert.equal(evaluate(m,r,null,g).G.main,true);
+          assert.equal(evaluate(m,{...r,refundStatus:'yes'},null,g).G,undefined);
+          assert.equal(evaluate(m,r,null,{...g,savedAt:m.deadlineAt}).G,undefined);
+          console.log('AXIS_METHOD_FIXTURE passed');
+          const dates=['20261205','20261206','20261207','20261208'];
+          const overall=[];
+          function summarize(rows){
+            const out={eligible:rows.length,coverage:{},pairs:[],common:{}};
+            for(const k of keys){const q=rows.filter(x=>x[k]);out.coverage[k]={n:q.length,main:q.filter(x=>x[k].main).length,all:q.filter(x=>x[k].all).length,versions:[...new Set(q.map(x=>x[k].version))]};}
+            for(let i=0;i<keys.length;i++)for(let j=i+1;j<keys.length;j++){
+              const a=keys[i],b=keys[j],q=rows.filter(x=>x[a]&&x[b]);
+              out.pairs.push({a,b,n:q.length,aMain:q.filter(x=>x[a].main).length,bMain:q.filter(x=>x[b].main).length,aAll:q.filter(x=>x[a].all).length,bAll:q.filter(x=>x[b].all).length,aOnly:q.filter(x=>x[a].all&&!x[b].all).length,bOnly:q.filter(x=>x[b].all&&!x[a].all).length});
+            }
+            const q=rows.filter(x=>keys.every(k=>x[k]));
+            out.common={n:q.length,methods:Object.fromEntries(keys.map(k=>[k,{main:q.filter(x=>x[k].main).length,all:q.filter(x=>x[k].all).length}]))};return out;
+          }
+          for(const d of dates){
+            const [morning,results]=await Promise.all([read('morning:'+d),read('result-archive:v1:'+d)]);
+            if(morning?.date!==d||results?.date!==d){console.log('AXIS_METHOD_MISSING '+d);continue;}
+            const records=Array.isArray(morning.records)?morning.records:[],counts=new Map();
+            for(const x of records)counts.set(id(x),(counts.get(id(x))||0)+1);
+            const eligible=records.filter(x=>x.date===d&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12&&counts.get(id(x))===1&&x.ready===true&&x.officialVerified===true&&x.statsVerified===true&&x.collectionPhase!=='outside_morning_window'&&Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)&&!results.exclusions?.[id(x)]&&identity(results.records?.[id(x)],x)&&results.records[id(x)].verified===true&&results.records[id(x)].refundStatus==='none'&&six(results.records[id(x)].finishOrder));
+            const rows=[];
+            for(let i=0;i<eligible.length;i+=6)await Promise.all(eligible.slice(i,i+6).map(async x=>{
+              const [p,g]=await Promise.all([read('yellow-final:v2:'+d+':'+id(x)+':pair'),read('research-g:v1:'+d+':'+id(x))]);
+              rows.push(evaluate(x,results.records[id(x)],p,g));
+            }));
+            overall.push(...rows);console.log('AXIS_METHOD_DAILY '+JSON.stringify({date:d,...summarize(rows)}));
+          }
+          console.log('AXIS_METHOD_TOTAL '+JSON.stringify(summarize(overall)));
+          for(const c of [...new Set(overall.map(x=>x.cohort).filter(Boolean))])console.log('AXIS_OFFICIAL_COHORT '+JSON.stringify({cohort:c,...summarize(overall.filter(x=>x.cohort===c))}));
+          for(let venue=1;venue<=24;venue++){const rows=overall.filter(x=>x.venue===venue&&x.GofficialReplay&&x.localOfficialReplay);if(rows.length)console.log('AXIS_OFFICIAL_VENUE '+JSON.stringify({venue,n:rows.length,G:rows.filter(x=>x.GofficialReplay.all).length,local:rows.filter(x=>x.localOfficialReplay.all).length,GOnly:rows.filter(x=>x.GofficialReplay.all&&!x.localOfficialReplay.all).length,localOnly:rows.filter(x=>x.localOfficialReplay.all&&!x.GofficialReplay.all).length}));}
+          NODE
