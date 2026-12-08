@@ -45,6 +45,45 @@ jobs:
           const identity=(x,m)=>x?.date===m.date&&x.venue===m.venue&&x.race===m.race;
           const orderOK=x=>Array.isArray(x)&&six(x.map(y=>y.boat))&&six(x.map(y=>y.course));
           const actualST=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=.5;
+          // New dates are held apart from exploratory history. Inventory only, no outcome analysis.
+          async function independentCoverage(date,now){
+            const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+            const morning=m?.date===date&&Array.isArray(m.records)?m.records:[];
+            const before=b?.date===date?b.records||{}:{},results=r?.date===date?r.records||{}:{};
+            const c={date,checkedAt:new Date(now).toISOString(),morningArchive:m?.date===date,beforeArchive:b?.date===date,resultArchive:r?.date===date,
+              morningRaw:morning.length,beforeRaw:Object.keys(before).length,resultRaw:Object.keys(results).length,
+              validMorning:0,duplicateMorning:0,deadlinePassed:0,deadlineFuture:0,strictBefore:0,averageST:0,uniqueRanks:0,exhibition:0,course:0,weather:0,completeInputs:0,normalResult:0,completeWithResult:0};
+            const counts=new Map();
+            for(const x of morning)if(validSavedMorningRecord(x,date)){
+              const id=x.venue+':'+x.race;counts.set(id,(counts.get(id)||0)+1);
+            }
+            for(const x of morning){
+              if(!validSavedMorningRecord(x,date))continue;
+              const id=x.venue+':'+x.race;
+              if(counts.get(id)!==1){c.duplicateMorning++;continue;}
+              const dl=Date.parse(x.deadlineAt),mt=Date.parse(x.capturedAt);
+              if(mt>now)continue;
+              c.validMorning++;c.deadlinePassed+=Number(dl<=now);c.deadlineFuture+=Number(dl>now);
+              const y=before[id],bt=Date.parse(y?.capturedAt);
+              const strict=identity(y,x)&&y.deadlineAt===x.deadlineAt&&Number.isFinite(bt)&&mt<=bt&&bt<dl&&bt<=now&&dl-bt<=900000;
+              const stats=x.raceCard?.statsByBoat,e=y?.exhibition,w=y?.weather;
+              const avg=Array.isArray(stats)&&six(stats.map(z=>z.boat))&&stats.every(z=>typeof z.averageST==='number'&&Number.isFinite(z.averageST)&&z.averageST>0&&z.averageST<=.5);
+              const ranks=new Set(x.rankedScores.map(z=>z.score)).size===6;
+              const ex=strict&&e?.verified===true&&Array.isArray(e.rows)&&six(e.rows.map(z=>z.boat))&&e.rows.every(z=>typeof z.exhibitionTime==='number'&&Number.isFinite(z.exhibitionTime)&&z.exhibitionTime>=5&&z.exhibitionTime<=9);
+              const course=strict&&y.start?.verified===true&&orderOK(y.start.rows);
+              const weather=strict&&w?.verified===true&&typeof w.windSpeed==='number'&&Number.isFinite(w.windSpeed)&&w.windSpeed>=0&&w.windSpeed<=60&&typeof w.waveHeight==='number'&&Number.isFinite(w.waveHeight)&&w.waveHeight>=0&&w.waveHeight<=500;
+              const complete=avg&&ranks&&ex&&course&&weather;
+              const z=results[id],t=z?.raceTraits,p=z?.payouts?.length===1?z.payouts[0]:null;
+              const normal=dl<=now&&!r?.exclusions?.[id]&&identity(z,x)&&z.verified===true&&z.refundStatus==='none'&&six(z.finishOrder);
+              const resultComplete=normal&&t?.verified===true&&orderOK(t.rows)&&typeof t.kimarite==='string'&&t.kimarite.trim().length>0&&t.kimarite.length<=30&&p?.combination===z.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(p.yen)&&p.yen>0;
+              for(const [key,v] of Object.entries({strictBefore:strict,averageST:avg,uniqueRanks:ranks,exhibition:ex,course,weather,completeInputs:complete,normalResult:normal,completeWithResult:complete&&resultComplete}))c[key]+=Number(!!v);
+            }
+            assert.equal(c.deadlinePassed+c.deadlineFuture,c.validMorning);
+            assert.ok(c.completeWithResult<=c.completeInputs&&c.completeWithResult<=c.normalResult);
+            return c;
+          }
+          const inventoryNow=Date.now();
+          for(const date of ['20261209'])console.log('AXIS_INDEPENDENT_COVERAGE '+JSON.stringify(await independentCoverage(date,inventoryNow)));
           const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208'];
           const audit=[],observations=[];
           const inputAudit=[];
