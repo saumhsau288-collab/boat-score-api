@@ -172,6 +172,20 @@ jobs:
           assert.equal(observed.joined+observed.unjoined,observed.listed);
           for(const k of ['allChaos','fixed50','fixed50_gap5','exploratory_national','nationalMissing']){const x=observed.groups[k]??={n:0,matched:0,pending:0,excluded:0,refundUnknown:0,baseHit:0,mixHit:0,gMatched:0,gHit:0};assert.equal(x.n,x.matched+x.pending+x.excluded+x.refundUnknown);}
           console.log('AXIS_CHAOS_OBSERVED_SUMMARY '+JSON.stringify(observed));
+          // All eligible saved morning races; no app category filter.
+          const allRaceSelection={date,protocol:'all_races_fixed_filters_v1',groups:{},nationalMissing:0};
+          for(const [id,out] of current){
+            const rr=byRecord.get(id),stats=rr?.raceCard?.statsByBoat;
+            const nat=Array.isArray(stats)&&six(stats.map(x=>x.boat))&&stats.every(x=>x.nationwide?.winRate!=null&&String(x.nationwide.winRate).trim()!==''&&Number(x.nationwide.winRate)>0&&Number(x.nationwide.winRate)<=10)?Math.max(...stats.filter(x=>x.boat!==1).map(x=>Number(x.nationwide.winRate)))-Number(stats.find(x=>x.boat===1).nationwide.winRate):null;
+            const fixed50=out.baseMass>=.5,gap5=fixed50&&out.gap<5,national=gap5&&nat!==null&&nat<1;
+            if(gap5&&nat===null)allRaceSelection.nationalMissing++;
+            for(const [k,v] of [['all',true],['fixed50',fixed50],['fixed50_gap5',gap5],['exploratory_national',national]])chaosCount(allRaceSelection.groups,k,v,out);
+            if(fixed50)console.log('AXIS_ALL_RACE_SELECTION_ROW '+JSON.stringify({...out,natGap:nat,gap5,national}));
+          }
+          for(const k of ['all','fixed50','fixed50_gap5','exploratory_national']){const x=allRaceSelection.groups[k]??={n:0,matched:0,pending:0,excluded:0,refundUnknown:0,baseHit:0,mixHit:0,gMatched:0,gHit:0};assert.equal(x.n,x.matched+x.pending+x.excluded+x.refundUnknown);}
+          assert.equal(allRaceSelection.groups.all.n,summary.source);
+          for(const k of ['all','fixed50','fixed50_gap5'])for(const field of ['n','matched','baseHit','mixHit','gMatched','gHit'])assert.equal(allRaceSelection.groups[k][field],summary.groups[k][field]);
+          console.log('AXIS_ALL_RACE_SELECTION_SUMMARY '+JSON.stringify(allRaceSelection));
           assert.equal(cs.valid+cs.invalid,cs.listed);
           for(const k of ['allChaos','fixed50','fixed50_gap5','exploratory_national','nationalMissing']){const x=cs.groups[k]??={n:0,matched:0,pending:0,excluded:0,refundUnknown:0,baseHit:0,mixHit:0,gMatched:0,gHit:0};assert.equal(x.n,x.matched+x.pending+x.excluded+x.refundUnknown);}
           console.log('AXIS_CHAOS_RESEARCH_SUMMARY '+JSON.stringify(cs));
