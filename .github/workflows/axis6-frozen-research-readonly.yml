@@ -55,6 +55,24 @@ jobs:
             const raw=perms.map(p=>p.reduce((v,n,i)=>v*w.get(n)[i],1)),total=raw.reduce((a,b)=>a+b,0);assert.ok(total>0);return raw.map(v=>v/total);
           }
           function top(rows,w){const rank=new Map(rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map((x,i)=>[x.boat,i+1]));const a=perms.map((p,i)=>({p:p.join('-'),w:w[i],s:p.reduce((v,n)=>v+rank.get(n),0),r:p.map(n=>rank.get(n)).join('-')})).sort((a,b)=>b.w-a.w||a.s-b.s||a.r.localeCompare(b.r)).slice(0,10);return {p:a.map(x=>x.p),mass:a.reduce((s,x)=>s+x.w,0)}}
+          const boatOnly={"1":[951,561,148,80],"2":[951,129,239,200],"3":[951,111,227,191],"4":[951,78,147,174],"5":[951,53,125,168],"6":[951,19,65,138]};
+          for(const [boat,counts] of Object.entries(boatOnly)){
+            const combined=[0,0,0,0];for(const [key,x] of Object.entries(frozen.all.base))if(key.split('/')[1]===boat)x.forEach((v,i)=>combined[i]+=v);
+            assert.deepEqual(counts,combined);assert.equal(counts[0],frozen.all.n);
+          }
+          const simpleRaw=perms.map(p=>p.reduce((v,n,i)=>v*boatOnly[n][i+1]/boatOnly[n][0],1));
+          const simpleTotal=simpleRaw.reduce((a,b)=>a+b,0);const simpleW=simpleRaw.map(x=>x/simpleTotal);
+          assert.equal(simpleW.length,120);assert.ok(Math.abs(simpleW.reduce((a,b)=>a+b,0)-1)<1e-9);
+          const simpleAudit={};
+          function countSimple(target,name,active,res,base,simple,g){
+            if(!active)return;
+            const x=target[name]??={n:0,matched:0,baseHit:0,simpleHit:0,both:0,baseOnly:0,simpleOnly:0,neither:0,overlap:0,firstBoat1:0,gMatched:0,gMiss:0,baseComplement:0,simpleComplement:0};
+            x.n++;x.overlap+=base.p.filter(t=>simple.p.includes(t)).length;
+            if(res===null)return;x.matched++;const b=base.p.includes(res),s=simple.p.includes(res);x.baseHit+=+b;x.simpleHit+=+s;x[b?(s?'both':'baseOnly'):(s?'simpleOnly':'neither')]++;x.firstBoat1+=+(res.split('-')[0]==='1');
+            if(g){x.gMatched++;if(!g.prediction.main.some(t=>t.join('-')===res)){x.gMiss++;x.baseComplement+=+b;x.simpleComplement+=+s}}
+          }
+          const ct={},cp={p:['1-2-3']},cq={p:['1-3-2']};countSimple(ct,'test',true,null,cp,cq,null);countSimple(ct,'test',true,'1-2-3',cp,cq,null);countSimple(ct,'test',true,'1-3-2',cp,cq,null);assert.equal(ct.test.n,3);assert.equal(ct.test.matched,2);assert.equal(ct.test.baseOnly,1);assert.equal(ct.test.simpleOnly,1);assert.equal(ct.test.firstBoat1,2);
+          console.log('AXIS_FROZEN_SIMPLE_FIXTURE passed');
           function validG(g,row){const p=g?.prediction;return g?.date===date&&g.venue===row.venue&&g.race===row.race&&g.morningCapturedAt===row.capturedAt&&g.deadlineAt===row.deadlineAt&&Date.parse(g.savedAt)>=Date.parse(row.capturedAt)&&Date.parse(g.savedAt)<Date.parse(row.deadlineAt)&&Date.parse(g.savedAt)<=Date.now()&&p?.version==='fixed_20261204_boat1_15_adj5_v2'&&p.source==='morning_saved'&&p.trainingN===965&&p.main?.length===10&&p.upset?.length===4&&[...p.main,...p.upset].every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(n=>Number.isInteger(n)&&n>=1&&n<=6))&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===14}
           function exhibitionCourse(b,row){const id=row.venue+':'+row.race,full=b?.records?.[id],part=b?.partialRecords?.[id]?.start;const options=[];if(full?.date===date&&full.venue===row.venue&&full.race===row.race)options.push({data:full.start,capturedAt:full.capturedAt,deadlineAt:full.deadlineAt});if(part)options.push(part);for(const x of options){const c=Date.parse(x.capturedAt),d=Date.parse(x.deadlineAt);if(x.deadlineAt!==row.deadlineAt||!Number.isFinite(c)||!(c>=Date.parse(row.capturedAt)&&c<d&&d-c<=900000)||jst(c)!==date||x.data?.verified!==true||!six(x.data.rows?.map(y=>y.boat))||!six(x.data.rows.map(y=>y.course)))continue;return new Map(x.data.rows.map(y=>[y.boat,y.course]))}return null}
           const fixture=[1,2,3,4,5,6].map(boat=>({boat,score:70-boat*8}));const fw=weights(fixture,frozen.all);assert.equal(fw.length,120);assert.ok(Math.abs(fw.reduce((a,b)=>a+b,0)-1)<1e-9);assert.equal(new Set(top(fixture,fw).p).size,10);console.log('AXIS_FROZEN_RESEARCH_FIXTURE passed');
@@ -101,7 +119,10 @@ jobs:
             const rawG=await read('research-g:v1:'+date+':'+id),g=validG(rawG,row)?rawG:null;summary.gPresent+=+!!rawG;summary.gValid+=+!!g;
             const f=r?.records?.[id];let result=null,state='pending';if(r?.date===date&&(r.exclusions?.[id]||f?.refundStatus==='yes')){state='excluded';summary.excluded++}else if(r?.date!==date||f?.verified!==true||f.date!==date||f.venue!==row.venue||f.race!==row.race||!six(f.finishOrder)){summary.pending++}else if(f.refundStatus!=='none'){state='refundUnknown';summary.refundUnknown++}else{state='matched';summary.validResult++;result=f.finishOrder.slice(0,3).join('-');if(g){summary.gMatched++;summary.gHit+=+g.prediction.main.some(t=>t.join('-')===result)}}
             count('all',true,result,base,mix,course,g);count('fixed50',base.mass>=.5,result,base,mix,course,g);count('fixed50_gap5',base.mass>=.5&&gap<5,result,base,mix,course,g);count('exploratory_gap2',base.mass>=.5&&gap<2,result,base,mix,course,g);
+            const simple=top(rr,simpleW);
             for(const [name,active] of [['all',true],['fixed50',base.mass>=.5],['fixed50_gap5',base.mass>=.5&&gap<5],['exploratory_gap2',base.mass>=.5&&gap<2]]){
+              countSimple(simpleAudit,name,active,result,base,simple,g);
+              countSimple(simpleAudit,(Date.parse(row.deadlineAt)>firstAuditAt?'afterFirstAudit/':'beforeOrAtFirstAudit/')+name,active,result,base,simple,g);
               paired(overlap,name,active,result,base,mix,course,g);
               paired(overlap,(Date.parse(row.deadlineAt)>firstAuditAt?'afterFirstAudit/':'beforeOrAtFirstAudit/')+name,active,result,base,mix,course,g);
             }
@@ -109,6 +130,8 @@ jobs:
             current.set(key(out),out);console.log('AXIS_FROZEN_RESEARCH_ROW '+JSON.stringify(out));
           }))}
           for(const x of Object.values(overlap)){const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);assert.equal(sum(x.base),x.matched);assert.equal(sum(x.mix),x.matched);assert.equal(sum(x.course),x.courseMatched);assert.equal(sum(x.baseOverlapHistogram),x.gValid);assert.ok(x.gValid<=x.n&&x.matched<=x.gValid&&x.courseMatched<=x.matched);}
+          for(const x of Object.values(simpleAudit)){assert.equal(x.both+x.baseOnly+x.simpleOnly+x.neither,x.matched);assert.equal(x.baseHit,x.both+x.baseOnly);assert.equal(x.simpleHit,x.both+x.simpleOnly);assert.ok(x.gMiss<=x.gMatched&&x.gMatched<=x.matched&&x.matched<=x.n);}
+          console.log('AXIS_FROZEN_SIMPLE_SUMMARY '+JSON.stringify({date,protocol:'boat_only_control_20261208_v1',training:frozen.all.n,groups:simpleAudit}));
           console.log('AXIS_FROZEN_PAIRED_SUMMARY '+JSON.stringify({date,firstAuditAt:new Date(firstAuditAt).toISOString(),groups:overlap}));
           console.log('AXIS_FROZEN_RESEARCH_SUMMARY '+JSON.stringify(summary));
           if(date==='20261208'){
