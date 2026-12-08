@@ -376,12 +376,12 @@ assert.ok(src.split('+morningSettlementLabel(info)').length>=3);
 const labelStart=src.indexOf('function adminMorningOrderText(order,size)');
 const labelEnd=src.indexOf('\nconst morningCacheKey=',labelStart);
 assert.ok(labelStart>=0&&labelEnd>labelStart);
-const {settlementLabel,rowsLabel}=vm.runInNewContext(src.slice(labelStart,labelEnd)+'\n({settlementLabel:morningSettlementLabel,rowsLabel:adminMorningRowsLabel})');
+const {settlementLabel,rowsLabel,boatOneLabel}=vm.runInNewContext(src.slice(labelStart,labelEnd)+'\n({settlementLabel:morningSettlementLabel,rowsLabel:adminMorningRowsLabel,boatOneLabel:adminBoatOneResultLabel})');
 assert.equal(settlementLabel({status:'pending'}),'');
 assert.equal(settlementLabel({status:'upcoming'}),'');
 for(const [status,actual,payout,label,amount] of [['hit','1-2-3',2480,'的中','2,480円'],['miss','2-1-3',8620,'ハズレ','8,620円']]){
  const info={status,actual,payout},text=settlementLabel(info)+rowsLabel('1-2-3-4-5-6',info);
- assert.ok(text.includes(label));assert.ok(text.includes('払戻 '+amount));assert.ok(text.includes('予想着順：1-2-3-4-5-6'));assert.ok(text.includes('実際の着順（1〜3着）：'+actual));
+ assert.ok(text.includes(label));assert.ok(text.includes('払戻 '+amount));assert.ok(text.includes('評価点順：1-2-3-4-5-6'));assert.ok(text.includes('実際の着順（1〜3着）：'+actual));
 }
 assert.match(settlementLabel({status:'excluded',exclusionReason:'返還',actual:'1-2-3',payout:1520}),/集計対象外（返還）.*払戻 1,520円/);
 assert.ok(!settlementLabel({status:'excluded',exclusionReason:'転覆',actual:'1-2-3'}).includes('着順'));
@@ -390,6 +390,36 @@ assert.ok(rowsLabel('未確認',{actual:'1-1-3'}).includes('実際の着順（1�
 assert.ok(src.includes('+morningSettlementLabel(info)+adminMorningRowsLabel('),'Actual result row must be rendered alongside settlement');
 assert.ok(src.includes('linkedOriginal'));
 console.log('Compact morning list display regression passed.');
+
+// Production boat-one display: archived G bets and official result are independent of boat-one win.
+const gStart=src.indexOf('function validFrozenResearchG('),gEnd=src.indexOf('\nasync function saveIndependentResearchG(',gStart);
+const displayStart=src.indexOf('async function boatOneSavedDisplay('),displayEnd=src.indexOf('\nfunction classifyDailyRaceCandidates(',displayStart);
+assert.ok(gStart>=0&&gEnd>gStart&&displayStart>=0&&displayEnd>displayStart);
+const displayOne=vm.runInNewContext(src.slice(gStart,gEnd)+'\n'+src.slice(displayStart,displayEnd)+'\nboatOneSavedDisplay;');
+const allTickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)allTickets.push([a,b,c]);
+const chosenTickets=[[2,1,3],...allTickets.filter(t=>t.join('-')!=='2-1-3'&&t.join('-')!=='1-2-3').slice(0,13)];
+const archived=new Map(oneSelected.slice(0,2).map(r=>['research-g:v1:20261126:1:'+r.race,{date:r.date,venue:r.venue,race:r.race,morningCapturedAt:r.capturedAt,deadlineAt:r.deadlineAt,savedAt:'2026-11-25T23:20:00Z',prediction:{version:'fixed_20261204_boat1_15_adj5_v2',source:'morning_saved',trainingN:965,main:chosenTickets.slice(0,10),upset:chosenTickets.slice(10)}}]));
+const archiveVerified={...oneArchive,records:Object.fromEntries(Object.entries(oneArchive.records).map(([k,v])=>[k,{...v,refundStatus:'none',payouts:[{combination:v.finishOrder.slice(0,3).join('-'),yen:4650}]}]))};
+const readOnlyKv={get:async k=>JSON.stringify(archived.get(k)||null)};
+const displayed=await displayOne('20261126',summarizeOne('20261126',oneMorning,archiveVerified),archiveVerified,readOnlyKv);
+assert.equal(displayed[0].status,'win');assert.equal(displayed[0].ticketStatus,'miss');
+assert.equal(displayed[1].status,'loss');assert.equal(displayed[1].ticketStatus,'hit');
+assert.equal(displayed[1].payout,4650);assert.equal(displayed[1].main.length,10);assert.equal(displayed[1].upset.length,4);
+assert.equal(displayed[0].predictedOrder.join('-'),'1-2-3-4-5-6');
+assert.equal(displayed[2].ticketStatus,'pending');assert.equal(displayed[2].main.length,0);
+const labelHit=boatOneLabel(displayed[1]);assert.ok(labelHit.includes('的中 🎯'));assert.ok(labelHit.includes('1着以外'));assert.ok(labelHit.includes('4,650円'));assert.ok(labelHit.includes('評価点順：'));assert.ok(!labelHit.includes('予想着順'));
+assert.ok(boatOneLabel(displayed[0]).includes('ハズレ'));
+const lateKey='research-g:v1:20261126:1:2';const oldRecord=archived.get(lateKey);
+archived.set(lateKey,{...oldRecord,savedAt:oldRecord.deadlineAt});
+assert.equal((await displayOne('20261126',oneAudit,archiveVerified,readOnlyKv))[1].ticketStatus,'pending');
+archived.set(lateKey,oldRecord);
+const excludedArchive={...archiveVerified,exclusions:{'1:2':true}};
+assert.equal((await displayOne('20261126',summarizeOne('20261126',oneMorning,excludedArchive),excludedArchive,readOnlyKv))[1].ticketStatus,'excluded');
+const unknownRefund={...archiveVerified,records:{...archiveVerified.records,'1:2':{...archiveVerified.records['1:2'],refundStatus:'unknown'}}};
+assert.equal((await displayOne('20261126',summarizeOne('20261126',oneMorning,unknownRefund),unknownRefund,readOnlyKv))[1].ticketStatus,'pending');
+assert.ok(!src.includes('予想着順（1〜3着）'));
+console.log('Boat-one G display: independent hit/miss, payout, missing and late tickets, exclusions and evaluation order passed.');
+
 
  // Exercise the production persistence guard with isolated KV.
 const persistStart=src.indexOf('async function persistMorningState(');
