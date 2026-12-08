@@ -52,17 +52,18 @@ jobs:
             const before=b?.date===date?b.records||{}:{},results=r?.date===date?r.records||{}:{};
             const c={date,checkedAt:new Date(now).toISOString(),morningArchive:m?.date===date,beforeArchive:b?.date===date,resultArchive:r?.date===date,
               morningRaw:morning.length,beforeRaw:Object.keys(before).length,resultRaw:Object.keys(results).length,
-              validMorning:0,duplicateMorning:0,deadlinePassed:0,deadlineFuture:0,strictBefore:0,averageST:0,uniqueRanks:0,exhibition:0,course:0,weather:0,completeInputs:0,normalResult:0,completeWithResult:0};
+              validMorning:0,invalidMorning:0,duplicateMorning:0,futureMorning:0,deadlinePassed:0,deadlineFuture:0,strictBefore:0,averageST:0,uniqueRanks:0,exhibition:0,course:0,weather:0,completeInputs:0,normalResult:0,completeWithResult:0,
+              stages:{future:{incompleteInputs:0,completeInputs:0},passed:{incompleteInputs:0,completeNoNormalResult:0,completeNormalIncompleteResult:0,completeWithResult:0}}};
             const counts=new Map();
             for(const x of morning)if(validSavedMorningRecord(x,date)){
               const id=x.venue+':'+x.race;counts.set(id,(counts.get(id)||0)+1);
             }
             for(const x of morning){
-              if(!validSavedMorningRecord(x,date))continue;
+              if(!validSavedMorningRecord(x,date)){c.invalidMorning++;continue;}
               const id=x.venue+':'+x.race;
               if(counts.get(id)!==1){c.duplicateMorning++;continue;}
               const dl=Date.parse(x.deadlineAt),mt=Date.parse(x.capturedAt);
-              if(mt>now)continue;
+              if(mt>now){c.futureMorning++;continue;}
               c.validMorning++;c.deadlinePassed+=Number(dl<=now);c.deadlineFuture+=Number(dl>now);
               const y=before[id],bt=Date.parse(y?.capturedAt);
               const strict=identity(y,x)&&y.deadlineAt===x.deadlineAt&&Number.isFinite(bt)&&mt<=bt&&bt<dl&&bt<=now&&dl-bt<=900000;
@@ -76,9 +77,16 @@ jobs:
               const z=results[id],t=z?.raceTraits,p=z?.payouts?.length===1?z.payouts[0]:null;
               const normal=dl<=now&&!r?.exclusions?.[id]&&identity(z,x)&&z.verified===true&&z.refundStatus==='none'&&six(z.finishOrder);
               const resultComplete=normal&&t?.verified===true&&orderOK(t.rows)&&typeof t.kimarite==='string'&&t.kimarite.trim().length>0&&t.kimarite.length<=30&&p?.combination===z.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(p.yen)&&p.yen>0;
+              if(dl>now)c.stages.future[complete?'completeInputs':'incompleteInputs']++;
+              else c.stages.passed[!complete?'incompleteInputs':!normal?'completeNoNormalResult':!resultComplete?'completeNormalIncompleteResult':'completeWithResult']++;
               for(const [key,v] of Object.entries({strictBefore:strict,averageST:avg,uniqueRanks:ranks,exhibition:ex,course,weather,completeInputs:complete,normalResult:normal,completeWithResult:complete&&resultComplete}))c[key]+=Number(!!v);
             }
+            assert.equal(c.invalidMorning+c.duplicateMorning+c.futureMorning+c.validMorning,c.morningRaw);
             assert.equal(c.deadlinePassed+c.deadlineFuture,c.validMorning);
+            assert.equal(Object.values(c.stages.future).reduce((a,b)=>a+b,0),c.deadlineFuture);
+            assert.equal(Object.values(c.stages.passed).reduce((a,b)=>a+b,0),c.deadlinePassed);
+            assert.equal(c.stages.passed.completeWithResult,c.completeWithResult);
+            assert.equal(c.stages.future.completeInputs+c.stages.passed.completeNoNormalResult+c.stages.passed.completeNormalIncompleteResult+c.stages.passed.completeWithResult,c.completeInputs);
             assert.ok(c.completeWithResult<=c.completeInputs&&c.completeWithResult<=c.normalResult);
             return c;
           }
