@@ -1609,7 +1609,7 @@ function memberTick(){if(memberCutoff!==null&&Date.now()>=memberCutoff){memberFo
 let memberAuthRetry=false;
 function suspendMemberAuth(){if(stopped)return;memberAuthRetry=true;authorized=false;memberVenueGeneration++;memberMorningGeneration++;generation++;clearMemberMethods();memberFormation.disabled=true;memberManual=null;out.textContent='';load.disabled=true;memberVenueData=null;renderMemberVenueRates();document.getElementById('memberMorningRows').replaceChildren();document.getElementById('memberMorningStatus').textContent='認証通信を再確認中';status.textContent='認証通信が一時的に不安定です。自動で再確認します。';}
 async function session(){if(stopped)return false;if(checking)return checking;checking=(async()=>{for(let attempt=0;attempt<3;attempt++){if(stopped)return false;try{const r=await fetch('/api/access/session',{cache:'no-store',signal:AbortSignal.timeout(12000)});if(stopped)return false;if(r.status===401||r.status===403){stopMember('利用権限を確認できません。再読み込みしてください。');return false;}if(!r.ok)throw Error('session_unavailable');const d=await r.json();if(stopped)return false;if(d.authenticated!==true||d.role!=='member'||(d.expiresAt!==null&&(!Number.isSafeInteger(d.expiresAt)||!Number.isSafeInteger(d.serverNow)))){stopMember('利用権限を確認できません。');return false;}const recover=memberAuthRetry;sessionDeadline=d.expiresAt===null?null:performance.now()+Math.max(0,d.expiresAt-d.serverNow);expiry.textContent=d.expiresAt?'利用期限 '+new Date(d.expiresAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'利用中';authorized=true;memberTick();if(stopped)return false;memberAuthRetry=false;memberFormation.disabled=loading||day.value<day.max||memberCutoff!==null&&Date.now()>=memberCutoff;load.disabled=loading;if(recover){status.textContent='認証が復旧しました。必要に応じて再予想してください。';void loadMemberVenueRates();void loadMemberMorning();}return true;}catch{if(stopped)return false;suspendMemberAuth();if(attempt<2)await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));}}return false;})();try{return await checking;}finally{checking=null;}}
-load.onclick=async()=>{if(stopped){status.textContent='利用権限を再確認するため画面を更新してください。';return;}if(loading){status.textContent='予想取得中です。';return;}loading=true;const g=++generation;status.textContent='予想ボタン受付・利用権限確認中';load.disabled=true;try{clearMemberMethods();out.textContent='';memberFormation.disabled=true;if(!await session())return;status.textContent='公式情報取得中';const r=await fetch('/api/member/saved?'+new URLSearchParams({date:day.value.replaceAll('-',''),venue:venue.value,race:race.value,...(memberManual||{})}),{cache:'no-store',signal:AbortSignal.timeout(90000)});const d=await r.json();if(!r.ok&&!d.reason)throw Error('HTTP '+r.status);if(g!==generation||stopped||!authorized)return;memberTick();if(stopped)return;if(d.reason==='manual_deadline_closed'){memberManual=null;memberCutoff=Date.now();memberFormation.disabled=true;memberFormationStatus.textContent='締切済み・手動設定不可';status.textContent='締切済みです。通常予想で振り返りできます。';return;}status.textContent=d.ready?(d.reviewOnly?(d.closed?'終了レース・参考再計算（実績集計対象外）':'公式情報による予想'):'保存済み情報'):({'official_timeout':'公式情報の取得がタイムアウトしました。再試行してください。','official_six_boat_stats_unverified':'公式出走表の6艇データを確認できません。開催日・開催場をご確認ください。','invalid_or_missing_morning_metrics':'公式勝率・モーター情報が不足しています。','prediction_model_unavailable':'評価点から予想を作成できません。','official_fetch_failed':'公式サイトとの通信に失敗しました。'}[d.reason]||'公式情報取得不可（'+String(d.reason||'未確認')+'）');if(d.ready){memberCutoff=Date.parse(d.deadlineAt||'');if(!Number.isFinite(memberCutoff))memberCutoff=null;memberFormation.disabled=d.closed===true||day.value<day.max||memberCutoff!==null&&Date.now()>=memberCutoff;memberFormationStatus.textContent=d.manualApplied?(memberSD.every(Boolean)?'手動進入・S/D反映済み':'手動進入反映済み・S/D一部または未確認'):'未反映';memberScenarioScores=Array.isArray(d.scenarioScores)?d.scenarioScores:null;memberScenarioData=d;scenarioStatus.textContent=memberScenarioScores?'着順を指定してください':'評価点未取得';renderMemberRacers(d);renderMemberMethods(d);out.textContent='開催日 '+d.date+' / 締切 '+(d.deadlineAt?new Date(d.deadlineAt).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'}):'未確認') +String.fromCharCode(10)+'本命 '+d.main.map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'穴 '+d.upset.map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'公式着順：'+(d.actual||'未確認')+String.fromCharCode(10)+(d.reviewOnly&&d.closed?'参考照合：':'結果：')+({hit:'🎯 的中',miss:'不的中',excluded:'集計対象外',pending:'照合前'}[d.outcome]||'照合前')+String.fromCharCode(10)+'公式三連単払戻金：'+(Number.isFinite(d.payout)?d.payout.toLocaleString('ja-JP')+'円':'未取得')+(d.exclusionReason?String.fromCharCode(10)+'除外理由：'+d.exclusionReason:'');}}catch(e){if(g===generation&&!stopped)status.textContent=e?.name==='TimeoutError'?'予想取得がタイムアウトしました。再試行してください。':'情報を取得できません。再試行してください。';}finally{loading=false;load.disabled=stopped||!authorized;memberFormation.disabled=stopped||!authorized||day.value<day.max||memberCutoff!==null&&Date.now()>=memberCutoff;if(memberManual&&memberFormationStatus.textContent==='反映確認中')memberFormationStatus.textContent='未反映・再試行してください';}};
+load.onclick=async()=>{if(stopped){status.textContent='利用権限を再確認するため画面を更新してください。';return;}if(loading){status.textContent='予想取得中です。';return;}loading=true;const g=++generation;status.textContent='予想ボタン受付・利用権限確認中';load.disabled=true;try{clearMemberMethods();out.textContent='';memberFormation.disabled=true;if(!await session())return;status.textContent='公式情報取得中（出走表・展示・結果）';const r=await fetch('/api/member/saved?'+new URLSearchParams({date:day.value.replaceAll('-',''),venue:venue.value,race:race.value,...(memberManual||{})}),{cache:'no-store',signal:AbortSignal.timeout(40000)});const d=await r.json();if(!r.ok&&!d.reason)throw Error('HTTP '+r.status);if(g!==generation||stopped||!authorized)return;memberTick();if(stopped)return;if(d.reason==='manual_deadline_closed'){memberManual=null;memberCutoff=Date.now();memberFormation.disabled=true;memberFormationStatus.textContent='締切済み・手動設定不可';status.textContent='締切済みです。通常予想で振り返りできます。';return;}status.textContent=d.ready?(d.reviewOnly?(d.closed?'終了レース・参考再計算（実績集計対象外）':'公式情報による予想'):'保存済み情報'):({'official_timeout':'公式情報の取得がタイムアウトしました。再試行してください。','official_six_boat_stats_unverified':'公式出走表の6艇データを確認できません。開催日・開催場をご確認ください。','invalid_or_missing_morning_metrics':'公式勝率・モーター情報が不足しています。','prediction_model_unavailable':'評価点から予想を作成できません。','official_fetch_failed':'公式サイトとの通信に失敗しました。'}[d.reason]||'公式情報取得不可（'+String(d.reason||'未確認')+'）');if(d.ready){memberCutoff=Date.parse(d.deadlineAt||'');if(!Number.isFinite(memberCutoff))memberCutoff=null;memberFormation.disabled=d.closed===true||day.value<day.max||memberCutoff!==null&&Date.now()>=memberCutoff;memberFormationStatus.textContent=d.manualApplied?(memberSD.every(Boolean)?'手動進入・S/D反映済み':'手動進入反映済み・S/D一部または未確認'):'未反映';memberScenarioScores=Array.isArray(d.scenarioScores)?d.scenarioScores:null;memberScenarioData=d;scenarioStatus.textContent=memberScenarioScores?'着順を指定してください':'評価点未取得';renderMemberRacers(d);renderMemberMethods(d);out.textContent='開催日 '+d.date+' / 締切 '+(d.deadlineAt?new Date(d.deadlineAt).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'}):'未確認') +String.fromCharCode(10)+'本命 '+d.main.map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'穴 '+d.upset.map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'公式着順：'+(d.actual||'未確認')+String.fromCharCode(10)+(d.reviewOnly&&d.closed?'参考照合：':'結果：')+({hit:'🎯 的中',miss:'不的中',excluded:'集計対象外',pending:'照合前'}[d.outcome]||'照合前')+String.fromCharCode(10)+'公式三連単払戻金：'+(Number.isFinite(d.payout)?d.payout.toLocaleString('ja-JP')+'円':'未取得')+(d.exclusionReason?String.fromCharCode(10)+'除外理由：'+d.exclusionReason:'');}}catch(e){if(g===generation&&!stopped)status.textContent=e?.name==='TimeoutError'?'予想取得がタイムアウトしました。再試行してください。':'情報を取得できません。再試行してください。';}finally{loading=false;load.disabled=stopped||!authorized;memberFormation.disabled=stopped||!authorized||day.value<day.max||memberCutoff!==null&&Date.now()>=memberCutoff;if(memberManual&&memberFormationStatus.textContent==='反映確認中')memberFormationStatus.textContent='未反映・再試行してください';}};
 day.onchange=venue.onchange=race.onchange=()=>{generation++;resetMemberFormation();memberFormation.disabled=stopped||!authorized||loading||day.value<day.max;scenarioChecks.flat().forEach(x=>x.checked=false);clearMemberMethods();out.textContent='';status.textContent='';};day.addEventListener('change',loadMemberVenueRates);day.addEventListener('change',loadMemberMorning);venue.addEventListener('change',renderMemberVenueRates);session().then(ok=>{if(ok&&!loading&&status.textContent==='利用権限確認中'){status.textContent='予想できます。開催場・レースを選択してください。';loadMemberVenueRates();loadMemberMorning();}});setInterval(session,30000);setInterval(memberTick,1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){memberTick();session();}});
 </script></html>`;
  if(preview){
@@ -1620,29 +1620,50 @@ day.onchange=venue.onchange=race.onchange=()=>{generation++;resetMemberFormation
 }
 // Read-only official-source fallback; never writes shared predictions or consumes unapproved archived inputs.
 async function axisOfficialReview(date,venue,race,manual=null,env=null){
- let official=await fetchOfficialRacers(date,venue,race,{interactive:true});
+ let official=null,archivedCard=null;
  let archivedOfficial=false;
- // Historical reference only: use verified official race-card fields, never archived prediction or external recent metrics.
- if((official?.verified!==true||official?.statsVerified!==true)&&!manual&&date<jstDateFromUtc(new Date())&&env?.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'&&env.MORNING_KV){
+ // Approved official-only fields, not archived prediction inputs or external recent metrics. Manual formation still requires a fresh official deadline.
+ if(!manual&&date<=jstDateFromUtc(new Date())&&env?.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'&&env.MORNING_KV){
   try{
    const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
    const row=state?.records?.find(x=>x.date===date&&x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));
    const card=row?.raceCard,racers=card?.racers,stats=card?.statsByBoat;
    if(Array.isArray(racers)&&racers.length===6&&Array.isArray(stats)&&stats.length===6&&new Set(racers.map(x=>x.boat)).size===6&&new Set(stats.map(x=>x.boat)).size===6&&racers.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&/^\d{4}$/.test(String(x.racerId))&&typeof x.name==='string'&&x.name.trim())&&stats.every(x=>racers.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)))){
-    official={verified:true,statsVerified:true,racers:racers.map(x=>({boat:x.boat,racerId:x.racerId,name:x.name})),statsByBoat:stats.map(x=>({boat:x.boat,racerId:x.racerId,nationwide:{winRate:x.nationwide?.winRate,secondPlaceRate:x.nationwide?.secondPlaceRate,thirdPlaceRate:x.nationwide?.thirdPlaceRate},local:{winRate:x.local?.winRate},motor:{secondPlaceRate:x.motor?.secondPlaceRate},averageST:x.averageST})),deadlineAt:row.deadlineAt};
-    archivedOfficial=true;
+    archivedCard={verified:true,statsVerified:true,racers:racers.map(x=>({boat:x.boat,racerId:x.racerId,name:x.name})),statsByBoat:stats.map(x=>({boat:x.boat,racerId:x.racerId,nationwide:{winRate:x.nationwide?.winRate,secondPlaceRate:x.nationwide?.secondPlaceRate,thirdPlaceRate:x.nationwide?.thirdPlaceRate},local:{winRate:x.local?.winRate},motor:{secondPlaceRate:x.motor?.secondPlaceRate},averageST:x.averageST})),deadlineAt:row.deadlineAt};
    }
   }catch{}
  }
+ official=await fetchOfficialRacers(date,venue,race,{interactive:true,shortInteractive:!!archivedCard});
+ if((official?.verified!==true||official?.statsVerified!==true)&&archivedCard){official=archivedCard;archivedOfficial=true;}
  const base=buildMorningRaceInputs(date,venue,race,official);
  if(!base.ready||!yellowScoresValid(base.rankedScores))return {ready:false,reason:official?.reason||base.reason||'official_scores_unverified'};
  let exhibition=null,start=null,weather=null;
- try{
-  const url=new URL('https://www.boatrace.jp/owpc/pc/race/beforeinfo');
-  url.searchParams.set('rno',String(race));url.searchParams.set('jcd',String(venue).padStart(2,'0'));url.searchParams.set('hd',date);
-  const response=await fetch(url.toString(),{headers:{Accept:'text/html'},signal:AbortSignal.timeout(12000)});
-  if(response.ok){const html=await response.text();if(html.length<=1000000){exhibition=extractOfficialExhibition(html);start=await enrichGamagoriStart(date,venue,race,extractOfficialStartExhibition(html));weather=extractOfficialWeather(html);}}
- }catch{}
+ const cutoff=Date.parse(base.deadlineAt||''),past=date<jstDateFromUtc(new Date());let closed=past||Number.isFinite(cutoff)&&Date.now()>=cutoff;
+ let actual=null,payout=null,excluded=false,refundStatus='unknown';
+ if(manual&&(!Number.isFinite(cutoff)||closed||date!==jstDateFromUtc(new Date())))return {ready:false,reason:'manual_deadline_closed'};
+ // Independent official requests run concurrently. An unavailable optional source never blocks base scoring.
+ await Promise.all([
+  (async()=>{try{
+   const url=new URL('https://www.boatrace.jp/owpc/pc/race/beforeinfo');
+   url.searchParams.set('rno',String(race));url.searchParams.set('jcd',String(venue).padStart(2,'0'));url.searchParams.set('hd',date);
+   const response=await fetch(url.toString(),{headers:{Accept:'text/html'},signal:AbortSignal.timeout(7000)});
+   if(response.ok){const html=await response.text();if(html.length<=1000000){exhibition=extractOfficialExhibition(html);start=extractOfficialStartExhibition(html);weather=extractOfficialWeather(html);start=await enrichGamagoriStart(date,venue,race,start);}}
+  }catch{}})(),
+  (async()=>{if(!closed&&Number.isFinite(cutoff))return;
+   if(env?.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.MORNING_KV)try{
+    const archive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null'),id=venue+':'+race,r=archive?.date===date?archive.records?.[id]:null,order=r?.finishOrder;
+    if(archive?.date===date&&(archive.exclusions?.[id]||r?.refundStatus==='yes')){excluded=true;closed=true;refundStatus=r?.refundStatus||'unknown';return;}
+    if(r?.date===date&&r.venue===venue&&r.race===race&&r.verified===true&&r.refundStatus==='none'&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)){
+     actual=order.slice(0,3).join('-');refundStatus='none';closed=true;const p=r.payouts?.length===1?r.payouts[0]:null;if(p?.combination===actual&&Number.isSafeInteger(p.yen)&&p.yen>0){payout=p.yen;return;}
+    }
+   }catch{}
+   try{
+    const url=new URL('https://www.boatrace.jp/owpc/pc/race/raceresult');url.searchParams.set('rno',String(race));url.searchParams.set('jcd',String(venue).padStart(2,'0'));url.searchParams.set('hd',date);
+    const response=await fetch(url.toString(),{headers:{Accept:'text/html'},signal:AbortSignal.timeout(7000)});
+    if(response.ok){const html=await response.text();if(html.length<=1000000){const result=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html);refundStatus=settlement.refundStatus;excluded=refundStatus==='yes'||result.reason==='official_nonfinish_excluded'&&!!result.excludedBoats?.length;closed=closed||result.verified===true||excluded;actual=result.verified===true?result.finishOrder.slice(0,3).join('-'):actual;const p=settlement.payouts?.length===1?settlement.payouts[0]:null;if(p&&Number.isSafeInteger(p.yen)&&p.yen>0&&(excluded||actual===p.combination))payout=p.yen;}}
+   }catch{}
+  })()
+ ]);
  if(Array.isArray(exhibition?.rows)&&Array.isArray(official.racers)&&official.racers.length===6){const rows=exhibition.rows.filter(x=>official.racers.some(y=>y.boat===x.boat&&typeof x.name==='string'&&last50RacerNamesMatch(y.name,x.name)));exhibition={...exhibition,rows,verified:exhibition.verified===true&&rows.length===6,partialVerified:rows.some(x=>Number.isFinite(x.exhibitionTime))};}
  const row={...base,raceCard:{racers:official.racers,statsByBoat:official.statsByBoat}};
  const evidence={before:{exhibition,start,weather},recent:null};
@@ -1652,13 +1673,6 @@ async function axisOfficialReview(date,venue,race,manual=null,env=null){
  const picks=model&&rankServerYellowTrifectaCandidates(model.rankedScores,model.firstPlaceBonus,formation);
  if(!picks?.ready||picks.main?.length!==10||picks.upset?.length!==4)return {ready:false,reason:'prediction_model_unavailable'};
  const plus=rankResearchGPlus(row,evidence,manual);
- const cutoff=Date.parse(base.deadlineAt||''),past=date<jstDateFromUtc(new Date());let closed=past||Number.isFinite(cutoff)&&Date.now()>=cutoff;
- let actual=null,payout=null,excluded=false,refundStatus='unknown';
- if(closed||!Number.isFinite(cutoff))try{
-  const url=new URL('https://www.boatrace.jp/owpc/pc/race/raceresult');url.searchParams.set('rno',String(race));url.searchParams.set('jcd',String(venue).padStart(2,'0'));url.searchParams.set('hd',date);
-  const response=await fetch(url.toString(),{headers:{Accept:'text/html'},signal:AbortSignal.timeout(10000)});
-  if(response.ok){const html=await response.text();if(html.length<=1000000){const result=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html);refundStatus=settlement.refundStatus;excluded=refundStatus==='yes'||result.reason==='official_nonfinish_excluded'&&!!result.excludedBoats?.length;closed=closed||result.verified===true||excluded;actual=result.verified===true?result.finishOrder.slice(0,3).join('-'):null;const p=settlement.payouts?.length===1?settlement.payouts[0]:null;if(p&&Number.isSafeInteger(p.yen)&&p.yen>0&&(excluded||actual===p.combination))payout=p.yen;}}
- }catch{}
  if(manual&&(closed||Date.now()>=cutoff))return {ready:false,reason:'manual_deadline_closed'};
  const pack=(p,rows,flags={})=>p?.main?.length===10&&p.upset?.length===4&&yellowScoresValid(rows)?{main:p.main,upset:p.upset,predictedOrder:p.predictedOrder||rows.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat),hit:actual&&!excluded?{main:p.main.some(x=>x.join('-')===actual),upset:p.upset.some(x=>x.join('-')===actual)}:null,...flags}:null;
  const flags={exhibition:model.exhibitionApplied===true,st:model.startApplied===true,course:!!formation,recentCount:0,manualApplied:!!manual};
@@ -1758,7 +1772,7 @@ async function axisMemberSaved(request,env){
  const boats=u.searchParams.get('boats'),styles=u.searchParams.get('styles');
  let manual=null;
  if(boats!==null||styles!==null){manual=manualYellowFormation((boats||'').split('-').map(Number),(styles||'').split('').map(x=>x==='?'?null:x));if(!manual)return reply(request,{ready:false,reason:'invalid_manual_formation'},400);}
- const fallback=async()=>{try{return reply(request,await axisOfficialReview(date,venue,race,manual,env)||{ready:false,reason:'official_inputs_unavailable'});}catch{return reply(request,{ready:false,reason:'official_inputs_unavailable'},503);}};
+ const fallback=async()=>{try{return reply(request,await axisOfficialReview(date,venue,race,manual,env)||{ready:false,reason:'official_inputs_unavailable'});}catch(error){console.warn('member_official_review_failed',date,venue,race,String(error?.name||'Error'));return reply(request,{ready:false,reason:'official_inputs_unavailable'},503);}};
  if(manual||env.AXIS_MEMBER_DATA_APPROVED!=='1')return fallback();
  try{
   const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
@@ -7656,7 +7670,7 @@ async function fetchOfficialRacersUncached(date,venue,race,options={}){
     // never treat a timeout or an unverified response as valid racer data.
     let response;
     let lastTransportError;
-    for (const timeoutMs of (options.interactive ? [6000, 12000] : options.fastVerification ? [4500, 4500] : [10000, 18000])) {
+    for (const timeoutMs of (options.interactive && options.shortInteractive ? [6000] : options.interactive ? [6000, 12000] : options.fastVerification ? [4500, 4500] : [10000, 18000])) {
       try {
         response = await fetch(url.toString(), {
           headers: {Accept: 'text/html,application/xhtml+xml'},
@@ -7664,7 +7678,7 @@ async function fetchOfficialRacersUncached(date,venue,race,options={}){
         });
         // Interactive review retries temporary upstream gateway failures once.
         // Never retry access denials or rate-limit responses.
-        if(options.interactive&&[502,503,504].includes(response.status)&&timeoutMs===6000){
+        if(options.interactive&&!options.shortInteractive&&[502,503,504].includes(response.status)&&timeoutMs===6000){
           try{await response.body?.cancel();}catch{}
           response=undefined;
           continue;
