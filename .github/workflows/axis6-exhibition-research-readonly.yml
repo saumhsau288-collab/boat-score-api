@@ -49,16 +49,38 @@ jobs:
             }
             return null;
           }
+          const compass=new Set(['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西','無風']);
+          function observeWeather(full,partial,date,venue,race,deadline,morningCapturedAt){
+            const a=[];
+            if(full?.date===date&&full.venue===venue&&full.race===race)a.push({data:full.weather,capturedAt:full.capturedAt,deadlineAt:full.deadlineAt,origin:'complete'});
+            if(partial?.weather)a.push({...partial.weather,origin:'partial'});
+            const m=Date.parse(morningCapturedAt);
+            if(!Number.isFinite(m))return null;
+            const good=a.filter(x=>valid(x,date)&&x.deadlineAt===deadline&&Date.parse(x.capturedAt)>=m&&x.data?.verified===true&&numeric(x.data.windSpeed,0,60)&&numeric(x.data.waveHeight,0,500)).sort((a,b)=>Date.parse(b.capturedAt)-Date.parse(a.capturedAt));
+            if(!good.length)return null;
+            const x=good[0],w=x.data;
+            return {capturedAt:x.capturedAt,deadlineAt:x.deadlineAt,origin:x.origin,windSpeed:w.windSpeed,waveHeight:w.waveHeight,windDirection:w.windDirectionVerified===true&&compass.has(w.windDirection)?w.windDirection:null,windIconCode:Number.isInteger(w.windIconCode)&&numeric(w.windIconCode,1,16)?w.windIconCode:null};
+          }
           const d='20261201',deadline='2026-12-01T01:00:00Z',fixture={date:d,venue:1,race:1,deadlineAt:deadline,capturedAt:'2026-12-01T00:50:00Z',exhibition:{verified:true,rows:[1,2,3,4,5,6].map(boat=>({boat,exhibitionTime:6.8}))},start:{verified:true,rows:[1,2,3,4,5,6].map(boat=>({boat,course:boat,startTiming:boat===1?'F.01':.12}))}};
           assert.equal(observe(fixture,null,d,1,1,'exhibition',deadline).rows.length,6);
           assert.equal(observe(fixture,null,d,1,1,'start',deadline).rows[0].st,null);
           assert.equal(observe({...fixture,capturedAt:deadline},null,d,1,1,'start',deadline),null);
           assert.equal(observe(fixture,null,d,1,1,'start','2026-12-01T01:01:00Z'),null);
+          const wf={...fixture,weather:{verified:true,windSpeed:3,waveHeight:2,windDirection:'北',windDirectionVerified:true}};
+          const mc='2026-12-01T00:00:00Z';
+          assert.equal(observeWeather(wf,null,d,1,1,deadline,mc).windDirection,'北');
+          assert.equal(observeWeather({...wf,capturedAt:deadline},null,d,1,1,deadline,mc),null);
+          assert.equal(observeWeather(wf,null,d,2,1,deadline,mc),null);
+          assert.equal(observeWeather(wf,null,d,1,1,deadline,'2026-12-01T00:55:00Z'),null);
+          assert.equal(observeWeather({...wf,weather:{...wf.weather,windDirectionVerified:false,windIconCode:4}},null,d,1,1,deadline,mc).windDirection,null);
+          assert.equal(observeWeather(wf,{weather:{data:{...wf.weather,windSpeed:4},capturedAt:'2026-12-01T00:55:00Z',deadlineAt:deadline}},d,1,1,deadline,mc).windSpeed,4);
+          assert.equal(observeWeather({...wf,weather:{...wf.weather,waveHeight:null}},null,d,1,1,deadline,mc),null);
+          console.log('AXIS_WEATHER_JOIN_FIXTURE passed');
           console.log('AXIS_EXHIBITION_JOIN_FIXTURE passed');
           const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208'];
           for(const date of dates){
             const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
-            const counts={date,morningPresent:!!m,beforePresent:!!b,resultPresent:!!r,morning:0,invalidMorning:0,exhibition:0,start:0,numericST:0,both:0,changedCourse:0,result:0,matchedBoth:0,pending:0,excluded:0,refundUnknown:0};
+            const counts={date,morningPresent:!!m,beforePresent:!!b,resultPresent:!!r,morning:0,invalidMorning:0,exhibition:0,start:0,numericST:0,both:0,changedCourse:0,result:0,matchedBoth:0,pending:0,excluded:0,refundUnknown:0,weather:0,weatherDirection:0,matchedWeather:0,matchedWeatherDirection:0};
             const rows=Array.isArray(m?.records)&&m.date===date?m.records:[];
             const seen=new Set();
             for(const x of rows){
@@ -69,12 +91,15 @@ jobs:
               const st=observe(b?.records?.[id],b?.partialRecords?.[id],date,x.venue,x.race,'start',x.deadlineAt);
               const exOk=ex&&Date.parse(ex.capturedAt)>=Date.parse(x.capturedAt)?ex:null;
               const stOk=st&&Date.parse(st.capturedAt)>=Date.parse(x.capturedAt)?st:null;
+              const weather=observeWeather(b?.records?.[id],b?.partialRecords?.[id],date,x.venue,x.race,x.deadlineAt,x.capturedAt);
+              counts.weather+=+!!weather;counts.weatherDirection+=+(!!weather&&weather.windDirection!==null);
               counts.exhibition+=+!!exOk;counts.start+=+!!stOk;counts.numericST+=+(!!stOk&&stOk.rows.every(y=>y.st!==null));counts.both+=+(!!exOk&&!!stOk);counts.changedCourse+=+(!!stOk&&stOk.rows.some(y=>y.boat!==y.course));
               const f=r?.records?.[id];
               if(r?.exclusions?.[id]||f?.refundStatus==='yes'){counts.excluded++;continue}
               if(f?.verified!==true||f.date!==date||f.venue!==x.venue||f.race!==x.race||!six(f.finishOrder)){counts.pending++;continue}
               if(f.refundStatus!=='none'){counts.refundUnknown++;continue}
               counts.result++;counts.matchedBoth+=+(!!exOk&&!!stOk);
+              if(weather){counts.matchedWeather++;counts.matchedWeatherDirection+=+(weather.windDirection!==null);console.log('AXIS_WEATHER_JOIN_ROW '+JSON.stringify({date,venue:x.venue,race:x.race,morningCapturedAt:x.capturedAt,deadlineAt:x.deadlineAt,weather,finishOrder:f.finishOrder}));}
               if(exOk||stOk)console.log('AXIS_EXHIBITION_JOIN_ROW '+JSON.stringify({date,venue:x.venue,race:x.race,morningCapturedAt:x.capturedAt,deadlineAt:x.deadlineAt,exhibition:exOk,start:stOk,finishOrder:f.finishOrder}));
             }
             console.log('AXIS_EXHIBITION_JOIN_COVERAGE '+JSON.stringify(counts));
