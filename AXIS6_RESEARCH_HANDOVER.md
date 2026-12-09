@@ -1100,3 +1100,6 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 182. 2026-12-09：評価点生成直後の構造との比較
 - 現行worker.js 6950〜6991行のbuildMorningRaceInputsを確認。正常な生成直後の戻り値にはdeadlineAt（未確認ならnull）、localMorning、rankedScoresが存在する。第181節の異常行はdeadlineAtとlocalMorningがともに項目自体欠落し、単純な現行生成途中の保存という説明だけでは一致しない。旧形式・別経路・変換処理は未検証候補。発生元未確定。新規実績未取得、固定仮説変更なし。今回は静的比較とログ追記のみ。worker.js・既存G方式・研究10通り・UI・KV・main・本番変更なし。再開地点第182節。
+
+## 183. 2026-12-09：独立期間の評価順位と実着順の記述集計を追加
+- 0044b30efe0ec7e9eab6a0bd8b1b5f3f9def16cfで読み取り専用workflowにAXIS_INDEPENDENT_RANK_OUTCOMESを追加。既存の全入力完備ゲートとは独立に、締切済み・保存証拠正常・重複なし・評価同点なし・朝窓内・公式正常確定結果を照合し、評価順位1〜6×実着順1〜6の度数表と場別度数表、対象/照合済み件数を出力する。6艇×照合件数の総数assert。固定ST検証は維持。push照会：[{"id":48199706535,"name":"AXIS 6 historical race dynamics descriptive audit (read only)","status":"in_progress","conclusion":null},{"id":48199706598,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null}]。新規実データ未確認。予測・収益推奨ではなく記述統計。worker.js・既存G方式・研究10通り・UI・KV・main・本番変更なし。再開地点第183節。
