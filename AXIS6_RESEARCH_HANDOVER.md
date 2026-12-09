@@ -1343,3 +1343,10 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 235. 2026-12-09：公式旧管理用画面の個別進入再計算接続
 - ae8783140549d97dc64a3a64fb60c32416579cd1 でworker.js旧UIの手動進入applyに公式ホスト限定のGET /api/member/saved 接続を追加。boats/styles、race identity、reviewOnly、manualApplied、締切、世代を確認し、通常とG+直前の参考結果を手動欄に別表示。既存previewのPOST共有保存経路を維持。
 - 公式管理者向けの段階的変更。一般利用者の旧画面接続、G2/G2改の個別反映、ブラウザ試験、CI結果確認は未完了。公式デプロイ、実KV、既存G方式・係数変更なし。再開地点第235節。
+
+## 236–237. 2026-12-09：共通画面接続調査
+- 旧管理用UIのAPI呼出を抽出。member/saved、member/morning、member/venue-ratesの既存認証済み経路を再利用候補とする。データ公開承認条件を維持。旧管理用画面の一般利用者への適用は未実施。
+
+## 238. 2026-12-09：個別進入の締切・レース同一性ガード
+- 7d19e93a3f989fe268c0599aa41cb2b7aac9622dで既存member UIの締切未確認時の入力禁止、レース変更時のロック、認証復旧・finallyでの締切ガード、応答レース同一性確認、終了応答の再有効化防止を追加。旧管理用UIの共通化そのものは未完了。
+- push CI取得時点：[{"id":48308606494,"name":"AXIS 6 access plans offline test","status":"completed","conclusion":"success"},{"id":48308606772,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48308606566,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"success"},{"id":48308606396,"name":"Validate Boat Score 2 preview syntax","status":"completed","conclusion":"success"},{"id":48308606368,"name":"Partial beforeinfo chain test","status":"completed","conclusion":"success"}]。新規ブラウザ実機試験なし。公式デプロイ、実KV、G方式・G2係数変更なし。再開地点第238節。
