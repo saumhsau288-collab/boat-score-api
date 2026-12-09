@@ -1320,3 +1320,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 第229節のpush検証5件は全success。fac8e0aaca5b3693c49717f484b2c7a4800a3aeeで管理者GET許可リストに/api/makulabo/heatmapを追加。公式ホスト設定時にtraceDisplayOnlyを有効とし、sendYellowEvidenceとrecent50-evidenceのKV保存をスキップ、recentArchiveStatus=display_only。既存の6艇照合・取得・解析は維持。一般利用者の権限は未変更。
 - 第225節の未許可候補11種類中10種類を開発コードで追加済み。残りmorning/race-predictionsはGETでfour-final、yellow pair、DO mirror等の書込があり、専用読取経路が必要。既存axisOfficialReviewとaxisMemberSavedの独立計算は利用候補。TRACEのG2係数への反映、共通画面、公式実機は未実施。
 - 新規CIは確認途中。公式デプロイ、実KV、既存G方式・係数変更なし。再開地点第230節。
+
+
+## 231. 2026-12-09：公式管理者の黄色欄保存済み予想読取分離
+- 第230節push検証5件全success。c297a56c728aaf01f4f31acec2843bb1251754fcで管理者GET許可リストに/api/morning/race-predictionsを追加。公式ホストGETはofficialReadOnlyとしてDO転送、four-final保存、ライブ基礎取得、黄色ペアの再計算保存をスキップする。保存済みKVからの読取を優先し、既存G2表示データも返す。通常プレビューの処理は維持。
+- 第225節の未許可候補11種類すべてに開発コードで接続対応。ただし機能完成率ではない。公式GETはDO未ミラー情報を取得しない、未保存予想を新規生成しない。POST手動進入は依然不可。一般利用者共通画面・権限別実機試験・副作用なしの専用実行試験は未完了。既存CIは確認途中。
+- 公式デプロイ・実KV・既存G方式・係数変更なし。再開地点第231節。次は権限別・読み取り専用のfixture試験と個別進入の共通画面接続。
