@@ -801,6 +801,7 @@ jobs:
           {
             const joined=[], coverage={morning:0,valid:0,missingMotor:0,missingExhibition:0};
             const fieldCoverage={};
+            const qualityByPeriod={};
             const metric=(v,max)=>v!==null&&v!==undefined&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=max?Number(v):null;
             for(const date of dates.filter(d=>d>='20261130'&&d<='20261207')){
               const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
@@ -832,6 +833,24 @@ jobs:
                 assert.ok(features.every(v=>v.every(Number.isFinite)));
                 joined.push({date,features,y:z.finishOrder.slice(0,3).map(boat=>boats.findIndex(q=>q.boat===boat))});
                 coverage.valid++;
+                for(const period of ['all',date<='20261204'?'early':'late']){
+                  const q=qualityByPeriod[period]??={n:0,localMissingBoats:0,localIncompleteRaces:0,zeroMotorBoats:0,stNumericBoats:0,stSpecialBoats:0,stOtherBoats:0,directionAbsent:0,directionUnverified:0,directionVerified:0,venueCounts:{}};
+                  q.n++;
+                  q.venueCounts[x.venue]=(q.venueCounts[x.venue]||0)+1;
+                  const missing=boats.filter(v=>v.local===null||v.local<=0).length;
+                  q.localMissingBoats+=missing;
+                  q.localIncompleteRaces+=+(missing>0);
+                  q.zeroMotorBoats+=boats.filter(v=>v.motor===0).length;
+                  for(const row of y.start.rows){
+                    if(typeof row.startTiming==='number'&&Number.isFinite(row.startTiming)&&row.startTiming>=0&&row.startTiming<=.5)q.stNumericBoats++;
+                    else if(typeof row.startTiming==='string'&&/^(F|L)/i.test(row.startTiming.trim()))q.stSpecialBoats++;
+                    else q.stOtherBoats++;
+                  }
+                  const direction=y.weather?.windDirection;
+                  if(typeof direction!=='string'||!direction.trim())q.directionAbsent++;
+                  else if(y.weather?.verified===true&&y.weather?.windDirectionVerified===true)q.directionVerified++;
+                  else q.directionUnverified++;
+                }
                 const flags={
                   weather:y.weather?.verified===true&&typeof y.weather.windSpeed==='number'&&Number.isFinite(y.weather.windSpeed)&&y.weather.windSpeed>=0&&y.weather.windSpeed<=60&&typeof y.weather.waveHeight==='number'&&Number.isFinite(y.weather.waveHeight)&&y.weather.waveHeight>=0&&y.weather.waveHeight<=500,
                   direction:y.weather?.verified===true&&y.weather.windDirectionVerified===true&&typeof y.weather.windDirection==='string'&&!!y.weather.windDirection.trim(),
@@ -850,6 +869,12 @@ jobs:
               }
             }
             assert.equal(coverage.valid,joined.length);
+            for(const q of Object.values(qualityByPeriod)){
+              assert.equal(q.stNumericBoats+q.stSpecialBoats+q.stOtherBoats,6*q.n);
+              assert.equal(q.directionAbsent+q.directionUnverified+q.directionVerified,q.n);
+              assert.equal(Object.values(q.venueCounts).reduce((a,b)=>a+b,0),q.n);
+            }
+            console.log('AXIS_INTEGRATED_QUALITY '+JSON.stringify(qualityByPeriod));
             assert.equal(fieldCoverage.all?.n||0,joined.length);
             for(const row of Object.values(fieldCoverage))assert.equal(Object.values(row.patterns).reduce((a,b)=>a+b,0),row.n);
             console.log('AXIS_INTEGRATED_FIELD_COVERAGE '+JSON.stringify({fieldOrder:['weather','direction','tilt','style','exhibitionST'],fieldCoverage}));
