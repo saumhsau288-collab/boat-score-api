@@ -13,6 +13,27 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 15
     steps:
+      - name: Read existing authenticated durable archive coverage for Gamagori
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          const {CF_ACCESS_CLIENT_ID:id,CF_ACCESS_CLIENT_SECRET:secret}=process.env;
+          if(!id||!secret){console.log('AXIS_DURABLE_RECOVERY_STATUS not_configured');process.exit(0);}
+          const url='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/research/g-storage-audit?date=20261209&venue=7&scope=all_slots';
+          try{
+            const r=await fetch(url,{method:'GET',headers:{'CF-Access-Client-Id':id,'CF-Access-Client-Secret':secret},redirect:'manual',signal:AbortSignal.timeout(30000)});
+            if(!r.ok||!(r.headers.get('content-type')||'').includes('application/json')){console.log('AXIS_DURABLE_RECOVERY_STATUS '+JSON.stringify({http:r.status,available:false}));await r.body?.cancel();process.exit(0);}
+            const d=await r.json();
+            const valid=d.date==='20261209'&&d.venue===7&&d.scope==='all_slots'&&Array.isArray(d.records)&&d.records.length===12&&new Set(d.records.map(x=>x.race)).size===12&&d.records.every(x=>Number.isInteger(x.race)&&x.race>=1&&x.race<=12);
+            if(!valid){console.log('AXIS_DURABLE_RECOVERY_STATUS invalid_response');process.exit(0);}
+            const fields=['independentDurable','independentKV','pairDurable','pairKV','yellowPairDurable','yellowPairKV'];
+            const allowed=new Set(['absent','invalid','noG','baseUnavailable','baseMismatch','saved','present']);
+            const slots=d.records.map(x=>({race:x.race,...Object.fromEntries(fields.map(k=>[k,allowed.has(x[k])?x[k]:'unknown'])),independentMirrorPending:x.independentMirrorPending===true,pairMirrorPending:x.pairMirrorPending===true}));
+            console.log('AXIS_DURABLE_RECOVERY_STATUS '+JSON.stringify({http:r.status,available:true,slots}));
+          }catch(e){console.log('AXIS_DURABLE_RECOVERY_STATUS '+JSON.stringify({available:false,reason:e?.name==='TimeoutError'?'timeout':'request_failed'}));}
+          NODE
       - uses: actions/checkout@v4
         with:
           ref: 7b8071928bb87a5e772d6171fc831ab136299b06
