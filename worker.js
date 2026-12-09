@@ -1686,14 +1686,14 @@ function renderMemberVenueRates(){
  box.replaceChildren();
  if(!venue.value){box.textContent='開催場を選択してください';return;}
  if(!data||data.status!=='ok'){box.textContent=!data?'集計確認中':data.status==='approval_pending'?'この接続先では未公開。公開版URLを使用してください。':'集計データ取得不可';return;}
- const sections=[['選択日',data.selectedDay?.venues?.[venue.value],data.selectedDay?.nation,data.selectedDay?'取得済み':'取得不可'],['前3日',data.venues?.[venue.value],data.nation,'取得 '+data.days+'/3日']];
+ const source=document.createElement("small");source.style.display="block";source.textContent="G方式＋直前（公式情報のみ）";box.append(source);const sections=[['選択日',data.selectedDay?.venues?.[venue.value],data.selectedDay?.nation,data.selectedDay?'取得済み':'取得不可'],['前3日',data.venues?.[venue.value],data.nation,'取得 '+data.days+'/3日']];
  for(const [label,row,nation,coverage] of sections){
   const head=document.createElement('strong');head.style.display='block';head.style.marginTop='6px';head.textContent=label;box.append(head);
   if(!row?.matched){const n=document.createElement('small');n.textContent='照合済み実績なし／'+coverage+'／全国 '+(nation?.matched||0)+'R';box.append(n);continue;}
   for(const [key,title] of [['main6Hits','本命6点'],['mainHits','本命10点'],['upsetHits','穴4点'],['eitherHits','合計14点']]){
-   const el=document.createElement('div'),rate=100*row[key]/row.matched,delta=nation?.matched?rate-100*nation[key]/nation.matched:0;el.textContent=title+' '+rate.toFixed(1)+'%';el.style.color=delta>3?'#86efac':delta< -3?'#facc15':'#fff';box.append(el);
+   const el=document.createElement('div'),rate=100*row[key]/row.matched,avg=nation?.matched?100*nation[key]/nation.matched:null,delta=avg===null?null:rate-avg;el.textContent=title+' '+rate.toFixed(1)+'%';el.style.color=delta!==null&&delta>3?'#86efac':delta!==null&&delta< -3?'#facc15':'#fff';const comparison=document.createElement('small');comparison.style.cssText='display:block;color:#cbd5e1';comparison.textContent='全国 '+(avg===null?'未確認':avg.toFixed(1)+'%（'+(delta>0?'+':'')+delta.toFixed(1)+'pt）');el.append(comparison);box.append(el);
   }
-  const note=document.createElement('small');note.textContent='照合 '+row.matched+'R／'+coverage+(row.matched<30?'（参考値）':'');box.append(note);
+  const note=document.createElement('small');note.textContent='照合 '+row.matched+'R／全国 '+(nation?.matched||0)+'R／'+coverage+(row.matched<30?'（参考値）':'');box.append(note);
  }
 }
 async function loadMemberVenueRates(){
