@@ -839,7 +839,7 @@ jobs:
                   const wave=y.weather?.verified===true?metric(y.weather.waveHeight,500):null;
                   const tilt=typeof er.tilt==='number'&&Number.isFinite(er.tilt)&&er.tilt>=-2&&er.tilt<=3?er.tilt:null;
                   const inner=boats.find(v=>v.course===q.course-1);
-                  return [...features[i],(.17-q.avg)/.03,validST?(.17-sr.startTiming)/.1:0,+special,+(!validST&&!special),tilt??0,+(tilt===null),wind===null?0:wind/5*+(q.course>=4),wave===null?0:wave/5*+(q.course>=4),+(wind===null||wave===null)*+(q.course>=4),+(q.local===null||q.local<=0),+(q.motor===0),+(q.course!==q.boat),inner?(inner.avg-q.avg)/.03:0];
+                  return [...features[i],(.17-q.avg)/.03,validST?(.17-sr.startTiming)/.1:0,+special,+(!validST&&!special),tilt??0,+(tilt===null),wind===null?0:wind/5*+(q.course>=4),wave===null?0:wave/5*+(q.course>=4),+(wind===null||wave===null)*+(q.course>=4),+(q.local===null||q.local<=0),+(q.motor===0),+(q.course!==q.boat)];
                 });
                 assert.ok(integrated.every(v=>v.every(Number.isFinite)));
                 joined.push({date,features,integrated,y:z.finishOrder.slice(0,3).map(boat=>boats.findIndex(q=>q.boat===boat))});
@@ -923,7 +923,23 @@ jobs:
             // Retrospective conditional association only. Preserve original feature arrays and fits.
             if(train.length>=50&&test.length>=30){
               const names=['score20','course1','course2','course3','course4','course5','national2','local2','innerScore10','innerAvgST03','motor40','exTop3','motorExInteraction','motor10','relativeExTime01','avgST03','numericExST01','specialExST','otherExST','tilt1','tiltMissing','windOuter5','waveOuter5','weatherMissingOuter','localMissing','motorZero','courseChanged'];
+              assert.equal(new Set(names).size,names.length);
+              assert.ok(joined.every(q=>q.integrated.length===6&&q.integrated.every(v=>v.length===names.length&&v.every(Number.isFinite))));
               const cols=names.map((_,i)=>i);
+              // Descriptive feature dependencies, without selecting or refitting coefficients.
+              const dependency={};
+              for(const [period,ds] of [['early',train],['late',test]]){
+                const rows=ds.flatMap(q=>q.integrated.map(v=>v.map((x,i)=>x-q.integrated.reduce((sum,z)=>sum+z[i],0)/6)));
+                const norms=names.map((_,i)=>Math.sqrt(rows.reduce((sum,v)=>sum+v[i]*v[i],0)));
+                const pairs=[];
+                for(let i=0;i<names.length;i++)for(let k=i+1;k<names.length;k++){
+                  if(norms[i]===0||norms[k]===0)continue;
+                  const corr=rows.reduce((sum,v)=>sum+v[i]*v[k],0)/(norms[i]*norms[k]);
+                  if(Math.abs(corr)>=.7)pairs.push({a:names[i],b:names[k],corr});
+                }
+                dependency[period]={races:ds.length,constantWithinRace:names.filter((_,i)=>norms[i]===0),pairs};
+              }
+              console.log('AXIS_INTEGRATED_DEPENDENCY '+JSON.stringify(dependency));
               for(let j=0;j<3;j++){
                 let beta=cols.map(()=>0);
                 for(let it=0;it<450;it++){
