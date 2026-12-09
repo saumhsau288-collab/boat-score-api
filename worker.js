@@ -1935,6 +1935,13 @@ async function axisMemberVenueRates(request,env){
  }));
  return reply(request,{date,status:days||selectedDay?'ok':'unavailable',days,nation,venues,selectedDay});
 }
+function axisMemberSavedRacers(row,env){
+ if(env?.AXIS_MEMBER_OFFICIAL_CARD_APPROVED!=='1'||!row)return [];
+ const card=row.raceCard,racers=card?.racers,stats=card?.statsByBoat;
+ if(!Array.isArray(racers)||racers.length!==6||!Array.isArray(stats)||stats.length!==6||new Set(racers.map(x=>x?.boat)).size!==6||new Set(stats.map(x=>x?.boat)).size!==6||!racers.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&/^\d{4}$/.test(String(x.racerId))&&typeof x.name==='string'&&x.name.trim())||!stats.every(x=>racers.some(y=>x?.boat===y.boat&&String(x.racerId)===String(y.racerId))))return [];
+ const metric=(v,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=max?v:typeof v==='string'&&v.trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=max?Number(v):null;
+ return stats.map(x=>({boat:x.boat,name:racers.find(y=>y.boat===x.boat).name.slice(0,30),national:metric(x.nationwide?.winRate,10),local:metric(x.local?.winRate,10),nationalSecond:metric(x.nationwide?.secondPlaceRate,100),nationalThird:metric(x.nationwide?.thirdPlaceRate,100),localSecond:metric(x.local?.secondPlaceRate,100),localThird:metric(x.local?.thirdPlaceRate,100),motor:metric(x.motor?.secondPlaceRate,100),motorThird:metric(x.motor?.thirdPlaceRate,100),averageST:metric(x.averageST,.5),exhibitionTime:null,exhibitionST:null,course:null,tilt:null,score:null})).sort((a,b)=>a.boat-b.boat);
+}
 async function axisMemberSaved(request,env){
  const u=new URL(request.url),today=jstDateFromUtc(new Date()),date=u.searchParams.get('date')||today,venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
  const dt=new Date(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
@@ -1975,7 +1982,7 @@ async function axisMemberSaved(request,env){
   let g2Data=axisSharedG2Data(state,date,venue,race,archive,null);
   try{const beforeArchive=JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');g2Data=axisSharedG2Data(state,date,venue,race,archive,beforeArchive);}catch{/* keep valid saved morning data */}
  const replay=rankFrozenResearchG(m.rankedScores,f.prediction.version),verifiedOrder=replay&&JSON.stringify([replay.main,replay.upset])===JSON.stringify([f.prediction.main,f.prediction.upset])?replay.predictedOrder:null;
-  return reply(request,{ready:true,date,venue,race,...g2Data,deadlineAt:f.deadlineAt,main:f.prediction.main,upset:f.prediction.upset,closed,excluded,morning:{main:f.prediction.main,upset:f.prediction.upset,predictedOrder:verifiedOrder,hit:actual&&!excluded?{main:f.prediction.main.some(x=>x.join('-')===actual),upset:f.prediction.upset.some(x=>x.join('-')===actual)}:null},normal,plus,localBase,actual,outcome,payout,exclusionReason:excluded?(settlement.refundStatus==='yes'?'返還':(settlement.boats||[]).map(x=>x.status).join('、')||'集計対象外'):null,refundStatus:settlement?.refundStatus||'unknown'});
+  return reply(request,{ready:true,date,venue,race,...g2Data,racers:axisMemberSavedRacers(m,env),deadlineAt:f.deadlineAt,main:f.prediction.main,upset:f.prediction.upset,closed,excluded,morning:{main:f.prediction.main,upset:f.prediction.upset,predictedOrder:verifiedOrder,hit:actual&&!excluded?{main:f.prediction.main.some(x=>x.join('-')===actual),upset:f.prediction.upset.some(x=>x.join('-')===actual)}:null},normal,plus,localBase,actual,outcome,payout,exclusionReason:excluded?(settlement.refundStatus==='yes'?'返還':(settlement.boats||[]).map(x=>x.status).join('、')||'集計対象外'):null,refundStatus:settlement?.refundStatus||'unknown'});
  }catch{return reply(request,{ready:false},503);}
 }
 const axisAccessKeys = new Map();
