@@ -1592,7 +1592,7 @@ const yellowInternalEnvironments = new WeakSet();
 const axisAccessInternal = Symbol('axis-access-internal');
 // Stage 1: legacy administrator UI and its narrowly scoped core read endpoints.
 // This list does not grant access: the public worker must first verify role=admin.
-export const AXIS_PUBLIC_LEGACY_ADMIN_GET = Object.freeze(['/','/index.html','/api/official/active-venues','/api/official/racers-only','/api/official/race-data','/api/official/beforeinfo','/api/official/result','/api/predict/selected-race','/api/predict/independent-methods','/api/morning/venues','/api/morning/snapshot','/api/daily/verified-venue-screen','/api/research/race-review','/api/research/archive-inventory','/api/research/morning-recovery','/api/research/before-archive','/api/research/morning-boat-one-audit','/api/research/rank-audit','/api/research/rank-audit-windows','/api/research/result-archive','/api/research/yellow-daily-summary']);
+export const AXIS_PUBLIC_LEGACY_ADMIN_GET = Object.freeze(['/','/index.html','/api/official/active-venues','/api/official/racers-only','/api/official/race-data','/api/official/beforeinfo','/api/official/result','/api/predict/selected-race','/api/predict/independent-methods','/api/morning/venues','/api/morning/snapshot','/api/daily/verified-venue-screen','/api/research/race-review','/api/research/archive-inventory','/api/research/morning-recovery','/api/research/before-archive','/api/research/morning-boat-one-audit','/api/research/rank-audit','/api/research/rank-audit-windows','/api/research/result-archive','/api/research/yellow-daily-summary','/api/makulabo/heatmap']);
 const AXIS_TERMS_VERSION='2026-12-05-draft-3';
 const AXIS_PLANS=Object.freeze({day:{days:1},week:{days:7},month:{days:30}});
 function axisTermsPage(expired=false,trial=false){
@@ -6515,12 +6515,14 @@ const htmlLength = html.length;
      const allSixVerified = verifiedRows.length === 6 &&
        verifiedRows.every(row => row.verified === true) &&
        new Set(verifiedRows.map(row => row.boat)).size === 6;
-let recentArchiveStatus='not_verified';
-if(officialRacers.verified===true&&env?.YELLOW_RACE_LOCK){
+// Official host TRACE acquisition is display-only until a separate storage path is approved.
+const traceDisplayOnly=env?.AXIS_PUBLIC_HOST_ONLY==='1';
+let recentArchiveStatus=traceDisplayOnly?'display_only':'not_verified';
+if(!traceDisplayOnly&&officialRacers.verified===true&&env?.YELLOW_RACE_LOCK){
  const verifiedPartial=parsedLast50.rows.filter(x=>parsedLast50.rows.filter(y=>y.boat===x.boat).length===1&&officialRacers.racers.some(y=>y.boat===x.boat&&last50RacerNamesMatch(y.name,x.name)));
  if(verifiedPartial.length)await sendYellowEvidence(env,date,venue,race,'recent',{capturedAt:new Date().toISOString(),rows:verifiedPartial});
 }
-if(last50MatchesOfficial&&allSixVerified&&env?.MORNING_KV){
+if(!traceDisplayOnly&&last50MatchesOfficial&&allSixVerified&&env?.MORNING_KV){
  try{
  const v=Number(venue),rr=Number(race),id=v+':'+rr;
  const morning=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
