@@ -320,6 +320,24 @@ jobs:
           for(const date of ['20261209']){
             const [m,b,r,recovery]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date),read('morning-recovery:v1:'+date)]);
             console.log('AXIS_MORNING_RECOVERY_INVENTORY '+JSON.stringify(recoveryInventory(date,m,recovery,b,r,inventoryNow)));
+            // Audit original morning provenance only; never reconstruct or alter archived records.
+            const provenance=[];
+            const morningHour=t=>Number.isFinite(t)&&new Date(t+9*3600000).getUTCHours()===8&&new Date(t+9*3600000).toISOString().slice(0,10).replace(/-/g,'')===date;
+            for(let race=1;race<=12;race++){
+              const venue=7,id=venue+':'+race;
+              const [g,pair]=await Promise.all([read('research-g:v1:'+date+':'+id),read('yellow-final:v2:'+date+':'+id+':pair')]);
+              const match=x=>x?.date===date&&x.venue===venue&&x.race===race;
+              const validTime=x=>{const c=Date.parse(x?.morningCapturedAt),d=Date.parse(x?.deadlineAt),t=Date.parse(x?.savedAt);return match(x)&&morningHour(c)&&Number.isFinite(d)&&Number.isFinite(t)&&c<=t&&t<d;};
+              const snapshots=match(pair)&&Array.isArray(pair.snapshots)?pair.snapshots.filter(match):[];
+              const categories=Object.values(m?.categories||{}).filter(Array.isArray).flat().filter(match);
+              const categoryEvidence=categories.filter(x=>morningHour(Date.parse(x.capturedAt))&&Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)&&Array.isArray(x.rankedScores)&&x.rankedScores.length===6&&Array.isArray(x.predictedOrder)&&x.predictedOrder.length===6);
+              const originals=(m?.records||[]).filter(match);
+              const normalize=x=>Array.isArray(x)&&x.length===6&&six(x.map(y=>y?.boat))&&x.every(y=>Number.isFinite(y.score))?JSON.stringify(x.map(y=>({boat:y.boat,score:y.score})).sort((a,b)=>a.boat-b.boat)):null;
+              const originalScores=originals.length===1?normalize(originals[0].rankedScores):null;
+              const matchingCategory=categoryEvidence.filter(x=>originalScores!==null&&normalize(x.rankedScores)===originalScores).length;
+              provenance.push({race,gPresent:match(g),gMorningTime:validTime(g),pairPresent:match(pair),pairMorningTime:snapshots.some(validTime),categoryCount:categories.length,categoryMorningEvidence:categoryEvidence.length,matchingCategoryScores:matchingCategory,originalScoresPresent:originalScores!==null,fullOriginalEvidence:originals.some(x=>validSavedMorningRecord(x,date)&&morningHour(Date.parse(x.capturedAt)))});
+            }
+            console.log('AXIS_MORNING_ORIGINAL_PROVENANCE '+JSON.stringify({date,venue:7,slots:provenance}));
             console.log('AXIS_INDEPENDENT_COVERAGE '+JSON.stringify(independentInventory(date,inventoryNow,m,b,r)));
             console.log('AXIS_INDEPENDENT_MORNING_DIAGNOSTICS '+JSON.stringify(morningDiagnostics(date,m)));
             console.log('AXIS_INDEPENDENT_RANK_OUTCOMES '+JSON.stringify(independentRankOutcomes(date,inventoryNow,m,r)));
