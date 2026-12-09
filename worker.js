@@ -268,6 +268,23 @@ function axisG2MorningRows(records,date,archive,now=Date.now()){
  return rows.sort((a,b)=>a.venue-b.venue||a.race-b.race);
 }
 
+// Shared read-only G2 response: does not expose raw inputs or alter archived predictions.
+function axisSharedG2Data(state,date,venue,race,archive,beforeArchive){
+ const empty={g2Comparison:null,g2BeforeReference:null};
+ if(state?.date!==date||!Array.isArray(state.records))return empty;
+ const records=state.records.filter(x=>x.venue===venue&&x.race===race);
+ const g2Comparison=axisG2MorningRows(records,date,archive)[0]||null;
+ if(!g2Comparison||records.length!==1)return empty;
+ const before=beforeArchive?.date===date?beforeArchive.records?.[venue+':'+race]:null;
+ const row=records[0];
+ let g2BeforeReference=null;
+ if(before){const p=axisG2Projection(row,date,before);if(p){
+  const actual=g2Comparison.actual;
+  g2BeforeReference={...p,actual,status:g2Comparison.status==='excluded'?'excluded':actual?'reference':g2Comparison.status,hit:actual?{main:p.main.some(x=>x.join('-')===actual),upset:p.upset.some(x=>x.join('-')===actual)}:null,payout:g2Comparison.payout??null};
+ }}
+ return {g2Comparison,g2BeforeReference};
+}
+
 // Frozen AXIS6 research display: independent of existing G and archived categories.
 // Training through 2026-12-07; deterministic read-only calculation from verified morning inputs.
 const AXIS_RESEARCH_TEN_MODEL={"n":951,"bands":{"0":[2056,175,236,278],"1":[1405,208,235,252],"2":[2069,512,439,382],"3":[176,56,41,39]},"base":{"2/2":[335,61,99,83],"2/1":[452,306,57,36],"1/6":[201,5,11,24],"1/4":[224,13,33,45],"0/3":[331,17,59,64],"0/5":[372,6,31,48],"2/4":[322,42,79,65],"2/5":[311,31,60,65],"2/3":[347,60,107,69],"1/1":[231,122,46,22],"0/2":[332,32,65,54],"0/6":[421,1,12,36],"1/2":[256,29,66,57],"1/3":[251,28,53,54],"2/6":[302,12,37,64],"0/1":[227,105,41,18],"0/4":[373,14,28,58],"3/1":[41,28,4,4],"1/5":[242,11,26,50],"3/2":[28,7,9,6],"3/6":[27,1,5,14],"3/4":[32,9,7,6],"3/5":[26,5,8,5],"3/3":[22,6,8,4]}};
@@ -1923,9 +1940,10 @@ async function axisMemberSaved(request,env){
     normal=packMember(q.picks,q.rows);
    }
   }catch{}
-  const g2Comparison=state?.date===date?axisG2MorningRows((state.records||[]).filter(x=>x.venue===venue&&x.race===race),date,archive)[0]||null:null;
+  let g2Data=axisSharedG2Data(state,date,venue,race,archive,null);
+  try{const beforeArchive=JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');g2Data=axisSharedG2Data(state,date,venue,race,archive,beforeArchive);}catch{/* keep valid saved morning data */}
  const replay=rankFrozenResearchG(m.rankedScores,f.prediction.version),verifiedOrder=replay&&JSON.stringify([replay.main,replay.upset])===JSON.stringify([f.prediction.main,f.prediction.upset])?replay.predictedOrder:null;
-  return reply(request,{ready:true,date,venue,race,g2Comparison,deadlineAt:f.deadlineAt,main:f.prediction.main,upset:f.prediction.upset,closed,excluded,morning:{main:f.prediction.main,upset:f.prediction.upset,predictedOrder:verifiedOrder,hit:actual&&!excluded?{main:f.prediction.main.some(x=>x.join('-')===actual),upset:f.prediction.upset.some(x=>x.join('-')===actual)}:null},normal,plus,localBase,actual,outcome,payout,exclusionReason:excluded?(settlement.refundStatus==='yes'?'返還':(settlement.boats||[]).map(x=>x.status).join('、')||'集計対象外'):null,refundStatus:settlement?.refundStatus||'unknown'});
+  return reply(request,{ready:true,date,venue,race,...g2Data,deadlineAt:f.deadlineAt,main:f.prediction.main,upset:f.prediction.upset,closed,excluded,morning:{main:f.prediction.main,upset:f.prediction.upset,predictedOrder:verifiedOrder,hit:actual&&!excluded?{main:f.prediction.main.some(x=>x.join('-')===actual),upset:f.prediction.upset.some(x=>x.join('-')===actual)}:null},normal,plus,localBase,actual,outcome,payout,exclusionReason:excluded?(settlement.refundStatus==='yes'?'返還':(settlement.boats||[]).map(x=>x.status).join('、')||'集計対象外'):null,refundStatus:settlement?.refundStatus||'unknown'});
  }catch{return reply(request,{ready:false},503);}
 }
 const axisAccessKeys = new Map();
@@ -2571,9 +2589,8 @@ if(u.pathname==='/api/morning/race-predictions'){
  const yellowFamily=savedFamilyPrediction(yellowSnapshots,date,venue,race,yellowDeadline,actual);
  const useNewMorning=validMorningNewPrediction(row);
  const morningHits=[savedMorningHit(row,useNewMorning?row.morningNew:row?.averageMorning,resultRow,Date.now(),useNewMorning),savedMorningHit(row,row?.localMorning,resultRow)];
- const g2Comparison=row&&state?.date===date?axisG2MorningRows((state.records||[]).filter(x=>x.venue===venue&&x.race===race),date,resultArchive)[0]||null:null;
- const g2BeforeReference=g2Comparison&&validBefore?axisG2Projection(row,date,before):null;
- return reply(request,{date,venue,race,g2Comparison,g2BeforeReference,localRates,deadlineAt:yellowDeadline,morningDeadlineAt:row?.deadlineAt??null,morningHits,average:row?.averageMorning||null,morningNew:useNewMorning?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowResearchG,whiteG,yellowGPlus,yellowFamily,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
+ const g2Data=axisSharedG2Data(state,date,venue,race,resultArchive,beforeArchive);
+ return reply(request,{date,venue,race,...g2Data,localRates,deadlineAt:yellowDeadline,morningDeadlineAt:row?.deadlineAt??null,morningHits,average:row?.averageMorning||null,morningNew:useNewMorning?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowResearchG,whiteG,yellowGPlus,yellowFamily,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
 }
 if(u.pathname==='/api/research/bonus-weather'){
  if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
