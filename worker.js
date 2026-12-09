@@ -1601,6 +1601,7 @@ function axisTermsPage(expired=false,trial=false){
 }
 
 function axisSharedMorningCategorySummary(rows,statusOf,research=false){const counts={hit:0,miss:0};for(const item of rows){const status=statusOf(item);if(status==='hit'||status==='miss')counts[status]++;}const n=counts.hit+counts.miss;const summary=document.createElement('small');summary.style.display='block';summary.textContent=(research?'研究10通り：的中 ':'朝の保存方式（新14点／旧12点）：的中 ')+counts.hit+' / 照合 '+n+'R　的中率 '+(n?(100*counts.hit/n).toFixed(1)+'%':'未確認');return summary;}
+// Shared morning display boundary: role-specific API authorization remains unchanged.
 function axisSharedMorningG2Section(d,names){const g2section=document.createElement('details');const g2head=document.createElement('summary');g2head.textContent='G2 朝イチ暫定着順（検証用） '+(d.morningG2?.length||0)+'R';g2section.append(g2head);const g2note=document.createElement('p');g2note.textContent='M5の朝取得項目のみ。進入は艇番仮定、直前情報なし。独立検証前。';g2section.append(g2note);for(const p of d.morningG2||[]){const line=document.createElement('p');line.textContent=(names[p.venue-1]||p.venue+'場')+' '+p.race+'R ／ '+new Date(p.deadlineAt).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'})+' ／ G2着順 '+p.order.join('-')+' ／ 実着順 '+(p.actual||'未確認')+' ／ '+({match:'一致',different:'不一致',excluded:'集計対象外',upcoming:'締切前',pending:'照合前'}[p.status]||'未確認');g2section.append(line);}return g2section;}
 function axisSharedG2Cards(host,data){
  if(!host)return;
