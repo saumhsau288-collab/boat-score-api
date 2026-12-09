@@ -727,11 +727,12 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const a=src.indexOf('function renderMemberMethods(d)'),b=src.indexOf('function stopMember(',a);
  assert.ok(a>=0&&b>a);
  const node=()=>({children:[],style:{},textContent:'',append(...items){this.children.push(...items)},replaceChildren(){this.children=[]}});
- const host=node(),document={getElementById(){return host},createElement(){return node()}};
- const render=vm.runInNewContext(src.slice(a,b)+'\nrenderMemberMethods;',{document,axisSharedG2Cards(){}});
+ const host=node(),researchHost=node(),document={getElementById(id){return id==='memberMethods'?host:id==='memberG2Methods'?researchHost:null},createElement(){return node()}};
+ const render=vm.runInNewContext(src.slice(a,b)+'\nrenderMemberMethods;',{document,axisSharedG2Cards(target){assert.equal(target,researchHost);target.append('G2 fixture')}});
  const method={main:[[1,2,3]],upset:[[2,1,3]],...details(input)};
  const flatten=n=>typeof n==='string'?n:[n.textContent,...n.children.map(flatten)].join('\n');
  render({plus:method});let output=flatten(host);
+ assert.equal(host.children.length,2);assert.equal(flatten(researchHost).includes('G2 fixture'),true);assert.ok(!output.includes('G2 fixture'));
  assert.ok(output.includes('保存時の進入：1-2-3-5-4-6（手動）'));
  assert.ok(output.includes('角艇補正：5号艇（確認）'));
  assert.ok(output.includes('連動艇：4号艇'));
