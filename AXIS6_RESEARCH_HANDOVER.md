@@ -1295,3 +1295,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - a619fd3865181a94092c48359144b8699f821edaでAXIS_PUBLIC_LEGACY_ADMIN_GETに/api/daily/verified-venue-screenを追加。既存ゲートウェイは同じリストを参照するため両側に適用。認証済み管理者GETのみ。scanVenueMorning/buildMorningRaceInputsの既存計算を変更しない。
 - /api/morning/race-predictionsはGETにもfour-finalのKV保存・Durable Objectミラー更新があり、/api/makulabo/heatmapのGETにも証跡保存がある。一般利用者にそのまま開放しない。次は独立した読み取り・計算経路を検証する。
 - 新規変更のCI・実機確認未完了。公式デプロイ、実KV、既存G、係数、一般利用者画面変更なし。再開地点第226節。
+
+
+## 227. 2026-12-09：公式管理者の保存管理・復旧表示API接続
+- 第226節の分離検証run48305461205/job148308585530はsuccess。e02ea8f800410f29c632ec18ad9115c6caaf9422でAXIS_PUBLIC_LEGACY_ADMIN_GETに/api/research/archive-inventoryと/api/research/morning-recoveryを追加。既存ハンドラはKV読み取り・集計のみ。認証済み管理者GET限定、一般利用者のmember scopeは不変。
+- axisMemberSaved→axisOfficialReviewに手動進入/S-Dの独立計算と締切制限が存在することを確認。共通画面への接続は未実施。共有保存に作用する黄色欄・TRACEの旧GETは未開放。
+- 新規変更の総合CI・実機未確認。公式デプロイ、実KV、予想係数、既存G方式、一般利用者画面変更なし。再開地点第227節。
