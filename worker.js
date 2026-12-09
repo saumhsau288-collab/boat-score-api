@@ -1592,7 +1592,7 @@ const yellowInternalEnvironments = new WeakSet();
 const axisAccessInternal = Symbol('axis-access-internal');
 // Stage 1: legacy administrator UI and its narrowly scoped core read endpoints.
 // This list does not grant access: the public worker must first verify role=admin.
-export const AXIS_PUBLIC_LEGACY_ADMIN_GET = Object.freeze(['/','/index.html','/api/official/active-venues','/api/official/racers-only','/api/official/race-data','/api/official/beforeinfo','/api/official/result','/api/predict/selected-race','/api/predict/independent-methods','/api/morning/venues','/api/morning/snapshot','/api/research/race-review']);
+export const AXIS_PUBLIC_LEGACY_ADMIN_GET = Object.freeze(['/','/index.html','/api/official/active-venues','/api/official/racers-only','/api/official/race-data','/api/official/beforeinfo','/api/official/result','/api/predict/selected-race','/api/predict/independent-methods','/api/morning/venues','/api/morning/snapshot','/api/daily/verified-venue-screen','/api/research/race-review']);
 const AXIS_TERMS_VERSION='2026-12-05-draft-3';
 const AXIS_PLANS=Object.freeze({day:{days:1},week:{days:7},month:{days:30}});
 function axisTermsPage(expired=false,trial=false){
@@ -2113,7 +2113,7 @@ const workerHandler = {
         }
         return reply(request,{error:access.status===503?'Access configuration unavailable':access.status===403?'Access denied':'Authentication required',reason:access.reason??null},access.status);
       }
-      // Public hostname never exposes the legacy administrator application or operational APIs.
+      // Public hostname exposes only explicitly allowed routes after role verification.
       if(env.AXIS_PUBLIC_HOST_ONLY==='1'){
         if(accessHost!=='axis6.saumh-sau-288.workers.dev'||env.AXIS_MEMBER_PILOT!=='1')return reply(request,{error:'Access configuration unavailable'},503);
         if(access.role==='admin'){
