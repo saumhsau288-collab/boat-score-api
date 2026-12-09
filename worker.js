@@ -1590,6 +1590,9 @@ const yellowInternalEnvironments = new WeakSet();
 // Optional Access gate for a separately configured public environment.
 // The existing isolated preview remains unchanged until explicitly enabled.
 const axisAccessInternal = Symbol('axis-access-internal');
+// Stage 1: legacy administrator UI and its narrowly scoped core read endpoints.
+// This list does not grant access: the public worker must first verify role=admin.
+export const AXIS_PUBLIC_LEGACY_ADMIN_GET = Object.freeze(['/','/index.html','/api/official/active-venues','/api/official/racers-only','/api/official/race-data','/api/official/beforeinfo','/api/official/result','/api/predict/selected-race','/api/predict/independent-methods','/api/morning/venues','/api/morning/snapshot','/api/research/race-review']);
 const AXIS_TERMS_VERSION='2026-12-05-draft-3';
 const AXIS_PLANS=Object.freeze({day:{days:1},week:{days:7},month:{days:30}});
 function axisTermsPage(expired=false,trial=false){
@@ -2114,17 +2117,17 @@ const workerHandler = {
       if(env.AXIS_PUBLIC_HOST_ONLY==='1'){
         if(accessHost!=='axis6.saumh-sau-288.workers.dev'||env.AXIS_MEMBER_PILOT!=='1')return reply(request,{error:'Access configuration unavailable'},503);
         if(access.role==='admin'){
-          // Official host: common read routes and explicit administrator directory routes only.
-          // Never fall through to the legacy administrator application.
+          // Official host: legacy administrator screen and explicit authenticated routes only.
+          // Only the explicit legacy administrator GET allowlist may reach existing handlers.
           if(request.method==='GET'){
-            if(['/', '/index.html'].includes(u.pathname))return axisMemberPage(false,true,true);
             if(u.pathname==='/api/access/session')return reply(request,{authenticated:true,role:'admin',expiresAt:null,serverNow:Date.now()});
             if(u.pathname==='/api/member/saved')return axisMemberSaved(request,env);
             if(u.pathname==='/api/member/morning')return axisMemberMorning(request,env);
             if(u.pathname==='/api/member/venue-rates')return axisMemberVenueRates(request,env);
           }
           const directoryRoute=(request.method==='GET'&&['/admin/access','/api/access/users'].includes(u.pathname))||(request.method==='POST'&&u.pathname==='/api/access/users');
-          if(!directoryRoute&&!(['GET','HEAD'].includes(request.method)&&['/axis6.webmanifest','/axis6-icon.svg','/robots.txt'].includes(u.pathname)))return reply(request,{error:'Public administrator scope denied'},403);
+          const legacyAdminRoute=request.method==='GET'&&AXIS_PUBLIC_LEGACY_ADMIN_GET.includes(u.pathname)&&!u.searchParams.has('refreshDeadlines');
+          if(!directoryRoute&&!legacyAdminRoute&&!(['GET','HEAD'].includes(request.method)&&['/axis6.webmanifest','/axis6-icon.svg','/robots.txt'].includes(u.pathname)))return reply(request,{error:'Public administrator scope denied'},403);
         }
         if(access.role==='service'){
           if(request.method!=='GET'||u.pathname!=='/api/version')return reply(request,{error:'Service scope denied'},403);
