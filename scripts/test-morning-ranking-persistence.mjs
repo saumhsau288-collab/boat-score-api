@@ -618,7 +618,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   slice('function validMorningNewPrediction(','// Distinguish source failure'),
   slice('function yellowScoresValid(','function yellowStartValid('),
   slice('function classifyDailyRaceCandidates(','function summarizeHistoricalOuterFollow('),
-  slice('async function persistMorningState(','// Separate recovery archive')
+  slice('function assertMorningArchiveIntegrity(','// Separate recovery archive')
  ].join('\n');
  const {build,persist}=vm.runInNewContext(actualSource+'\n({build:buildVerifiedMorningCategories,persist:persistMorningState})',{archiveIndependentResearchG:async()=>{},console:{log(){},warn(){},error(){}}});
  const date='20261208',capturedAt='2026-12-07T23:00:00.000Z',deadlineAt='2026-12-08T01:00:00.000Z';
@@ -632,7 +632,11 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(JSON.stringify(categories.main[0].predictedOrder),JSON.stringify(order));assert.equal(JSON.stringify(categories.upset[0].predictedOrder),JSON.stringify(newOrder));
  assert.ok(picks.every(p=>p.capturedAt===capturedAt&&p.deadlineAt===deadlineAt&&p.rankedScores.length===6));assert.equal(JSON.stringify(records),original);
  const store=new Map(),env={MORNING_KV:{async put(k,v){store.set(k,v)},async get(k){return store.get(k)}}},key='morning:'+date;
- await persist(env,key,{date,categoryEvidenceVersion:2,records,categories});
+ const archiveState={date,venues:[1],completedVenues:[],status:'partial',categoryEvidenceVersion:2,records,categories};
+ await assert.rejects(persist(env,key,archiveState),/Morning archive invalid record/);
+ assert.equal(store.has(key),false);
+ const verifiedRecords=records.filter(x=>x.race!==3&&x.race!==5);
+ await persist(env,key,{...archiveState,records:verifiedRecords});
  const payload=store.get(key),saved=JSON.parse(payload);
  assert.equal(saved.categories.main[0].rankingMethod,'legacy');assert.equal(saved.categories.upset[0].rankingMethod,'morning_new_local_10_4_v1');
  assert.equal(saved.persistenceAudit.counts.main.saved,1);assert.equal(saved.persistenceAudit.counts.upset.saved,1);
