@@ -842,7 +842,7 @@ jobs:
                   return [...features[i],(.17-q.avg)/.03,validST?(.17-sr.startTiming)/.1:0,+special,+(!validST&&!special),tilt??0,+(tilt===null),wind===null?0:wind/5*+(q.course>=4),wave===null?0:wave/5*+(q.course>=4),+(wind===null||wave===null)*+(q.course>=4),+(q.local===null||q.local<=0),+(q.motor===0),+(q.course!==q.boat)];
                 });
                 assert.ok(integrated.every(v=>v.every(Number.isFinite)));
-                joined.push({date,features,integrated,y:z.finishOrder.slice(0,3).map(boat=>boats.findIndex(q=>q.boat===boat))});
+                joined.push({date,venue:x.venue,features,integrated,y:z.finishOrder.slice(0,3).map(boat=>boats.findIndex(q=>q.boat===boat))});
                 coverage.valid++;
                 for(const period of ['all',date<='20261204'?'early':'late']){
                   const q=qualityByPeriod[period]??={n:0,localMissingBoats:0,localIncompleteRaces:0,zeroMotorBoats:0,stNumericBoats:0,stSpecialBoats:0,stOtherBoats:0,directionAbsent:0,directionUnverified:0,directionVerified:0,venueCounts:{}};
@@ -940,6 +940,42 @@ jobs:
                 dependency[period]={races:ds.length,constantWithinRace:names.filter((_,i)=>norms[i]===0),pairs};
               }
               console.log('AXIS_INTEGRATED_DEPENDENCY '+JSON.stringify(dependency));
+              // Fixed retrospective sensitivity variants; late period remains previously explored.
+              const variants={
+                M5:null,
+                full:cols,
+                reducedScore:cols.filter(i=>![6,7,8,11,12,20,22,23].includes(i)),
+                reducedAbility:cols.filter(i=>![0,11,12,15,20,22,23].includes(i))
+              };
+              for(let j=0;j<3;j++){
+                const results={};
+                for(const [variant,indices] of Object.entries(variants)){
+                  const c=indices??[0,1,2,3,4,5,6,7,8,...(j===0?[9]:[]),10,11,12,13,14];
+                  let beta=c.map(()=>0);
+                  const logits=q=>q.integrated.map(v=>c.reduce((s,k,i)=>s+v[k]*beta[i],0));
+                  for(let it=0;it<450;it++){
+                    const grad=beta.map(v=>-.04*v);
+                    for(const q of train){
+                      const z=logits(q),max=Math.max(...z),p=z.map(v=>Math.exp(v-max)),sum=p.reduce((a,b)=>a+b,0);
+                      for(let k=0;k<6;k++)for(let i=0;i<c.length;i++)grad[i]+=(+(k===q.y[j])-p[k]/sum)*q.integrated[k][c[i]]/train.length;
+                    }
+                    beta=beta.map((v,i)=>v+.18*grad[i]);
+                  }
+                  assert.ok(beta.every(Number.isFinite));
+                  const losses=test.map(q=>{const z=logits(q),max=Math.max(...z);return max+Math.log(z.reduce((s,v)=>s+Math.exp(v-max),0))-z[q.y[j]];});
+                  assert.ok(losses.every(Number.isFinite));
+                  results[variant]={losses,features:c.map(i=>names[i]),beta};
+                }
+                const byVenue={};
+                for(let i=0;i<test.length;i++){
+                  const q=byVenue[test[i].venue]??={n:0,sums:Object.fromEntries(Object.keys(results).map(k=>[k,0]))};
+                  q.n++;
+                  for(const [k,v] of Object.entries(results))q.sums[k]+=v.losses[i];
+                }
+                assert.equal(Object.values(byVenue).reduce((s,v)=>s+v.n,0),test.length);
+                const summary=Object.fromEntries(Object.entries(results).map(([k,v])=>[k,{features:v.features,beta:v.beta,meanLogLoss:v.losses.reduce((a,b)=>a+b,0)/test.length}]));
+                console.log('AXIS_INTEGRATED_SENSITIVITY '+JSON.stringify({finish:j+1,train:train.length,test:test.length,summary,byVenue:Object.fromEntries(Object.entries(byVenue).map(([k,v])=>[k,{n:v.n,meanLogLoss:Object.fromEntries(Object.entries(v.sums).map(([m,sum])=>[m,sum/v.n]))}])),limitations:'previously explored test period; venue strata descriptive only; no independent validation'}));
+              }
               for(let j=0;j<3;j++){
                 let beta=cols.map(()=>0);
                 for(let it=0;it<450;it++){
