@@ -1414,3 +1414,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 254. 2026-12-10：保存済み評価点・直前情報の出走表接続
 - 第253節push CI全5件成功（48410739447、48410739397、48410739388、48410739290、48410739197）。4a79a15a4a04c6a5dc1d7d434c614c99e66286efで既存公開承認を維持し、保存済み朝イチ評価点と公式直前情報をmember出走表に接続。開催日・場・R・締切・取得時刻・6艇の選手名照合を条件とし、直前情報は締切前15分以内かつ朝保存以降に限定。展示ST・進入は展示照合と6艇進入検証が成功した場合のみ。朝評価点と直前情報表示を区別し、予想反映済みと誤認させない表示を追加。直前補正評価点・風波の数値表示は未接続。既存予想計算・保存・認証条件は変更なし。
 - 新規CI確認時点：[{"id":48411300380,"name":"Boat Score 2 isolated validation","status":"completed","conclusion":"success"},{"id":48411300484,"name":"Partial beforeinfo chain test","status":"completed","conclusion":"success"},{"id":48411300481,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null},{"id":48411300349,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48411300463,"name":"Validate Boat Score 2 preview syntax","status":"completed","conclusion":"success"}]。実機確認・全画面統合・公式デプロイ未完了。本番・実KV変更なし。再開地点第254節。
+
+
+## 255. 2026-12-10：保存済み展示STの特殊表記修正
+- 第254節push CI全5件成功（48411300484、48411300463、48411300481、48411300380、48411300349）。最新コード照合でaxisMemberSavedRacersのF/L表記正規表現に余分なエスケープを発見。abcaeec2d519b6afd8a6df5069300bed5e2fffb9で修正。F.01/L.02/F01を受理、F.001/F.xxを拒否する単体正規表現確認とGitHub再取得照合：true。予想計算・保存・認証は変更なし。
+- 新規CI確認時点：[{"id":48411492654,"status":"in_progress","conclusion":null},{"id":48411492554,"status":"in_progress","conclusion":null},{"id":48411492644,"status":"in_progress","conclusion":null},{"id":48411492586,"status":"in_progress","conclusion":null},{"id":48411492594,"status":"in_progress","conclusion":null}]。直前補正後の評価点と風波数値表示、共通画面全体、実機検証、公式デプロイ未完了。本番・実KV変更なし。再開地点第255節。
