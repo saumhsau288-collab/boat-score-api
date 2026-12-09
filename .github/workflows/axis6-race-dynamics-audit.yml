@@ -800,6 +800,7 @@ jobs:
           // Joint motor/exhibition evidence, same retrospective sample and fixed temporal split.
           {
             const joined=[], coverage={morning:0,valid:0,missingMotor:0,missingExhibition:0};
+            const fieldCoverage={};
             const metric=(v,max)=>v!==null&&v!==undefined&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=max?Number(v):null;
             for(const date of dates.filter(d=>d>='20261130'&&d<='20261207')){
               const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
@@ -831,9 +832,27 @@ jobs:
                 assert.ok(features.every(v=>v.every(Number.isFinite)));
                 joined.push({date,features,y:z.finishOrder.slice(0,3).map(boat=>boats.findIndex(q=>q.boat===boat))});
                 coverage.valid++;
+                const flags={
+                  weather:y.weather?.verified===true&&typeof y.weather.windSpeed==='number'&&Number.isFinite(y.weather.windSpeed)&&y.weather.windSpeed>=0&&y.weather.windSpeed<=60&&typeof y.weather.waveHeight==='number'&&Number.isFinite(y.weather.waveHeight)&&y.weather.waveHeight>=0&&y.weather.waveHeight<=500,
+                  direction:y.weather?.verified===true&&y.weather.windDirectionVerified===true&&typeof y.weather.windDirection==='string'&&!!y.weather.windDirection.trim(),
+                  tilt:e.rows.every(q=>typeof q.tilt==='number'&&Number.isFinite(q.tilt)&&q.tilt>=-2&&q.tilt<=3),
+                  style:y.start.rows.every(q=>q.startStyleVerified===true&&['S','D'].includes(q.startStyle)),
+                  exhibitionST:y.start.rows.every(q=>typeof q.startTiming==='number'&&Number.isFinite(q.startTiming)&&q.startTiming>=0&&q.startTiming<=.5)
+                };
+                for(const group of ['all',date<='20261204'?'early':'late']){
+                  const row=fieldCoverage[group]??={n:0,weather:0,direction:0,tilt:0,style:0,exhibitionST:0,allFields:0,patterns:{}};
+                  row.n++;
+                  for(const [k,v] of Object.entries(flags))row[k]+=+v;
+                  const pattern=Object.values(flags).map(Number).join('');
+                  row.patterns[pattern]=(row.patterns[pattern]||0)+1;
+                  row.allFields+=+Object.values(flags).every(Boolean);
+                }
               }
             }
             assert.equal(coverage.valid,joined.length);
+            assert.equal(fieldCoverage.all?.n||0,joined.length);
+            for(const row of Object.values(fieldCoverage))assert.equal(Object.values(row.patterns).reduce((a,b)=>a+b,0),row.n);
+            console.log('AXIS_INTEGRATED_FIELD_COVERAGE '+JSON.stringify({fieldOrder:['weather','direction','tilt','style','exhibitionST'],fieldCoverage}));
             const train=joined.filter(q=>q.date<='20261204'),test=joined.filter(q=>q.date>'20261204');
             const group=(q,k)=>q.features[k][10]*2+q.features[k][11];
             const describe=ds=>Array.from({length:4},(_,g)=>{
