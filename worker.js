@@ -2210,9 +2210,10 @@ const workerHandler = {
       if(env.AXIS_PUBLIC_HOST_ONLY==='1'){
         if(accessHost!=='axis6.saumh-sau-288.workers.dev'||env.AXIS_MEMBER_PILOT!=='1')return reply(request,{error:'Access configuration unavailable'},503);
         if(access.role==='admin'){
-          // Official host: legacy administrator screen and explicit authenticated routes only.
+          // Official host: shared read-only administrator screen and explicit authenticated routes only.
           // Only the explicit legacy administrator GET allowlist may reach existing handlers.
           if(request.method==='GET'){
+            if(['/','/index.html'].includes(u.pathname))return axisMemberPage(false,true,true);
             if(u.pathname==='/api/access/session')return reply(request,{authenticated:true,role:'admin',expiresAt:null,serverNow:Date.now()});
             if(u.pathname==='/api/member/saved')return axisMemberSaved(request,env);
             if(u.pathname==='/api/member/morning')return axisMemberMorning(request,env);
