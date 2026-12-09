@@ -1350,3 +1350,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 238. 2026-12-09：個別進入の締切・レース同一性ガード
 - 7d19e93a3f989fe268c0599aa41cb2b7aac9622dで既存member UIの締切未確認時の入力禁止、レース変更時のロック、認証復旧・finallyでの締切ガード、応答レース同一性確認、終了応答の再有効化防止を追加。旧管理用UIの共通化そのものは未完了。
 - push CI取得時点：[{"id":48308606494,"name":"AXIS 6 access plans offline test","status":"completed","conclusion":"success"},{"id":48308606772,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48308606566,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"success"},{"id":48308606396,"name":"Validate Boat Score 2 preview syntax","status":"completed","conclusion":"success"},{"id":48308606368,"name":"Partial beforeinfo chain test","status":"completed","conclusion":"success"}]。新規ブラウザ実機試験なし。公式デプロイ、実KV、G方式・G2係数変更なし。再開地点第238節。
+
+## 239. 2026-12-09：旧管理用ヘッダーの共通部品化
+- 第238節push CI全5件success確認。f07eddf0f6c93128d8cc350a1bed2a6890f77f6dで旧管理用ヘッダーをaxisLegacyBrandHeaderとして抽出し、旧UIとmember UIで共有。member版には管理リンクを含めず、試験表示案内の挿入位置を変更。
+- 本変更はヘッダーのみ。旧管理用画面全体の共通化は未完了。予想表示・一斉予想・開催場別実績の共通部品化が次工程。公式デプロイ、実KV、既存予想方式・係数変更なし。実機未確認。
+- push CI取得時点：[{"id":48308899653,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"success"},{"id":48308899500,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null},{"id":48308899933,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null},{"id":48308899965,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48308899539,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null}]。再開地点第239節。
