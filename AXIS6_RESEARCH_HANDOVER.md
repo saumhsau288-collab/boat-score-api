@@ -1374,3 +1374,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 245–246. 2026-12-09：朝イチ分類別実績表示の共通化
 - 第244節push CI全5件success確認。682609dc927c943103635a72e780cf81cf1d34abでaxisSharedMorningCategorySummaryを抽出し、旧管理用・member UIの本命、穴、荒れの分類別結果要約に共用。hit/missのみ分母とし、未確定・除外を含めない。既存管理用とmemberの各データ経路は維持。
 - CI取得時点：[{"id":48310183057,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null},{"id":48310183042,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"success"},{"id":48310183126,"name":"AXIS 6 access plans offline test","status":"completed","conclusion":"success"},{"id":48310183322,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48310184200,"name":"Partial beforeinfo chain test","status":"completed","conclusion":"success"}]。旧管理用画面全体の統合、朝一覧の各行描画統一、データ経路統一、実機検証は未完了。公式デプロイ、実KV、既存方式・係数変更なし。再開地点第246節。
+
+
+## 247. 2026-12-10：朝イチ締切表示の共通化
+- 12c952e15da9aadcda6118e07602b91893516336でaxisSharedMorningDeadlineを抽出し、旧管理用とmember UIの朝一覧締切表示6箇所に適用。管理用の再取得・更新経路、認証、既存予想方式・係数は維持。欠落・不正時刻は未確認表示。変更箇所の一致件数を確認して書き込み成功。
+- 新規CI・実機確認は未実施。次は実着順・評価点順・結果表示の共通化。旧管理用全画面統合・データ経路統合は未完了。公式デプロイ・実KV・本番変更なし。再開地点第247節。
