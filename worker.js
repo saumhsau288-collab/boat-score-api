@@ -234,7 +234,7 @@ function axisResearchRaceSelection(records,date,archive,now=Date.now()){
   const identity=x=>x?.date===date&&x.venue===row.venue&&x.race===row.race;
   const excluded=closed&&(identity(ex)||(identity(f)&&f.refundStatus==='yes'));
   const order=f?.finishOrder,verified=closed&&identity(f)&&f.verified===true&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
-  const actual=verified?order.slice(0,3).join('-'):null,valid=verified&&f.refundStatus==='none'&&!excluded;
+  const actual=verified?order.slice(0,3).join('-'):excluded?excludedDisplayOrder(identity(ex)?ex:f,date,row.venue,row.race):null,valid=verified&&f.refundStatus==='none'&&!excluded;
   const status=excluded?'excluded':!closed?'upcoming':!valid?'pending':main.some(t=>t.join('-')===actual)?'hit':'miss';
   const settlement=excluded?(identity(ex)?ex:f):verified?f:null,pay=settlement?.payouts?.length===1?settlement.payouts[0]:null;
   const payout=pay&&Number.isSafeInteger(pay.yen)&&pay.yen>0&&(!actual||pay.combination===actual)?pay.yen:null;
@@ -850,7 +850,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    const html=await response.text();if(html.length>1000000)return {id,reason:'response_too_large'};
    const result=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html);
    const settlementShape=axisSettlementShape(html);
-   if(result.reason==='official_nonfinish_excluded'&&result.excludedBoats?.length||settlement.refundStatus==='yes')return {id,reason:'official_excluded',exclusion:{date,venue,race,boats:result.excludedBoats||[],finishOrder:result.verified?result.finishOrder:null,...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
+   if(result.reason==='official_nonfinish_excluded'&&result.excludedBoats?.length||settlement.refundStatus==='yes')return {id,reason:'official_excluded',exclusion:{date,venue,race,boats:result.excludedBoats||[],finishOrder:result.verified?result.finishOrder:null,displayPodium:result.displayPodium||null,...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
    if(result.verified!==true)return {id,reason:result.reason||'unverified'};
    return {id,record:{date,venue,race,finishOrder:result.finishOrder,verified:true,racerIdentities:parseOfficialResultIdentities(html,result.finishOrder),raceTraits:parseOfficialRaceTraits(html,result.finishOrder[0]),...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
   }catch(error){return {id,reason:['TimeoutError','AbortError'].includes(error?.name)?'official_timeout':'fetch_failed'};}
@@ -870,7 +870,8 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    if(Array.isArray(fresh.racerIdentities)&&fresh.racerIdentities.length===6&&!old.racerIdentities)old.racerIdentities=fresh.racerIdentities;
    if(fresh.raceTraits?.verified===true&&old.raceTraits?.verified!==true)old.raceTraits=fresh.raceTraits;
    else if(fresh.raceTraits?.kimarite&&!old.raceTraits?.kimarite)old.raceTraits={...(old.raceTraits||{verified:false,rows:[]}),kimarite:fresh.raceTraits.kimarite};
-   const payout=fresh.payouts?.length===1?fresh.payouts:null;
+   if(oldExclusion&&!old.displayPodium&&Array.isArray(fresh.displayPodium))old.displayPodium=fresh.displayPodium;
+    const payout=fresh.payouts?.length===1?fresh.payouts:null;
    if(payout&&(!old.payouts?.length)&&(!old.finishOrder||old.finishOrder.slice(0,3).join('-')===payout[0].combination))old.payouts=payout;
    if(fresh.refundStatus==='yes'||(!['yes','none'].includes(old.refundStatus)&&fresh.refundStatus==='none'))old.refundStatus=fresh.refundStatus;
    if(!oldExclusion&&row.exclusion){
@@ -3080,7 +3081,7 @@ if (u.pathname === '/api/morning/snapshot') {
     if(excluded)status='excluded';
     const settlement=closed?(excluded?(identity(exclusion)?exclusion:result):(identity(result)&&result.verified===true?result:null)):null;
     const finish=settlement?.finishOrder;
-    const actual=Array.isArray(finish)&&finish.length===6&&new Set(finish).size===6&&finish.every(n=>Number.isInteger(n)&&n>=1&&n<=6)?finish.slice(0,3).join('-'):null;
+    const actual=Array.isArray(finish)&&finish.length===6&&new Set(finish).size===6&&finish.every(n=>Number.isInteger(n)&&n>=1&&n<=6)?finish.slice(0,3).join('-'):excluded?excludedDisplayOrder(settlement,date,pick.venue,pick.race):null;
     const officialPayout=settlement?.payouts?.length===1?settlement.payouts[0]:null;
     const payout=officialPayout&&Number.isSafeInteger(officialPayout.yen)&&officialPayout.yen>0&&(!actual||officialPayout.combination===actual)?officialPayout.yen:null;
     const exclusionReason=excluded?(settlement?.refundStatus==='yes'?'返還':(settlement?.boats||[]).map(x=>x.status).filter(Boolean).join('、')||'集計対象外'):null;
@@ -7108,7 +7109,7 @@ function summarizeMorningBoatOne(date,morning,result){
 async function boatOneSavedDisplay(date,audit,result,kv){
  const rows=(audit?.details||[]).slice(0,20),out=[];
  for(let i=0;i<rows.length;i+=6)out.push(...await Promise.all(rows.slice(i,i+6).map(async a=>{
-  const verified=a.status==='win'||a.status==='loss',actual=verified?a.finishOrder.slice(0,3).join('-'):null;
+  const verified=a.status==='win'||a.status==='loss',e=a.status==='result_excluded'&&result?.date===date?(result.exclusions?.[a.venue+':'+a.race]||result.records?.[a.venue+':'+a.race]):null,actual=verified?a.finishOrder.slice(0,3).join('-'):excludedDisplayOrder(e,date,a.venue,a.race);
   const p={rank:a.rank,venue:a.venue,race:a.race,deadlineAt:a.deadlineAt||null,predictedOrder:a.predictedOrder||[],status:verified?a.status:a.status==='result_excluded'?'excluded':'pending',actual,payout:verified&&Number.isSafeInteger(a.payout)?a.payout:null,main:[],upset:[],ticketStatus:a.status==='result_excluded'?'excluded':'pending'};
   if(!a.capturedAt||!a.deadlineAt||!kv)return p;
   try{
@@ -7389,6 +7390,17 @@ function parseOfficialRaceTraits(html,winner){
  const known=[...new Set([...methodCandidates,...(entry?.method?[entry.method]:[])])];
  return {verified:!!entry,rows:entry?.entries??[],kimarite:known.length===1?known[0]:null};
 }
+// Display only; excluded results remain excluded from all aggregates.
+function excludedDisplayOrder(row,date,venue,race){
+ if(row?.date!==date||row.venue!==venue||row.race!==race)return null;
+ const valid=a=>Array.isArray(a)&&a.length===3&&new Set(a).size===3&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+ const full=row.finishOrder;
+ if(Array.isArray(full)&&full.length===6&&new Set(full).size===6&&full.every(n=>Number.isInteger(n)&&n>=1&&n<=6))return full.slice(0,3).join('-');
+ if(valid(row.displayPodium))return row.displayPodium.join('-');
+ const p=row.payouts?.length===1?row.payouts[0]:null;
+ const a=typeof p?.combination==='string'&&/^[1-6]-[1-6]-[1-6]$/.test(p.combination)?p.combination.split('-').map(Number):null;
+ return valid(a)&&Number.isSafeInteger(p.yen)&&p.yen>0?a.join('-'):null;
+}
 function parseOfficialFinishOrder(html) {
   const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(m=>m[0]);
   const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').replace(/\s+/g,' ').trim().normalize('NFKC');
@@ -7408,7 +7420,7 @@ function parseOfficialFinishOrder(html) {
     const nonFinish=found.filter(x=>!/^[1-6]$/.test(x.rank));
     const recognized=/^(?:転|落|F|L|欠|失|妨|不|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/;
     if(found.length===6&&new Set(found.map(x=>x.boat)).size===6&&nonFinish.length>0&&numeric.length>0&&ranks.size===numeric.length&&numeric.every(x=>x.rank<=numeric.length)&&nonFinish.every(x=>recognized.test(x.rank))){
-      return {verified:false,finishOrder:[],podiumVerified:false,podium:[],reason:'official_nonfinish_excluded',excludedBoats:nonFinish.map(x=>({boat:Number(x.boat),status:x.rank})),parserDiagnostics:diagnostics};
+      return {verified:false,finishOrder:[],podiumVerified:false,podium:[],displayPodium:numeric.length>=3?numeric.slice().sort((a,b)=>a.rank-b.rank).slice(0,3).map(x=>x.boat):null,reason:'official_nonfinish_excluded',excludedBoats:nonFinish.map(x=>({boat:Number(x.boat),status:x.rank})),parserDiagnostics:diagnostics};
     }
     if(found.length!==6||numeric.length!==6||ranks.size!==6||boats.size!==6)continue;
     numeric.sort((x,y)=>x.rank-y.rank);
