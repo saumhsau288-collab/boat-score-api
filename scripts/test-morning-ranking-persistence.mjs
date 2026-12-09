@@ -745,3 +745,25 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(src.includes('referenceRecalculation:true,...axisMemberEntryDetails(plus)'));
  console.log('Shared formation display: archived and reference routes, invalid metadata and client labels passed.');
 }
+
+ // Shared page integration: actual HTML for both roles and client compilation.
+{
+ const begin=src.indexOf('function axisSharedMorningRaceButton('),end=src.indexOf('// Read-only official-source fallback;',begin);
+ assert.ok(begin>=0&&end>begin);
+ const page=vm.runInNewContext(src.slice(begin,end)+'\naxisMemberPage;',{Response,axisLegacyRaceSelect:()=>'<select></select>',axisSharedRacerCell:()=>{}});
+ for(const admin of [false,true]){
+  const response=page(false,admin),html=await response.text();
+  for(const id of ['memberRoleNotice','memberMethods','memberG2Methods','memberRacers','memberTableScroll','memberTableLeft','memberTableRight','memberScenario','memberMorningRows','memberVenueRates','memberFormation','load']){
+   assert.ok(html.includes('id="'+id+'"'),'Missing shared element '+id);
+  }
+  assert.equal(html.includes('id="memberAdminMenu" hidden'),admin);
+  const script=html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script);new vm.Script(script);
+  assert.ok(script.includes("adminMenu.hidden=d.role!=='admin'"));
+  assert.ok(script.includes("if(menu)menu.hidden=true"));
+  assert.ok(script.includes("d.role!=="+JSON.stringify(admin?'admin':'member')));
+  for(const route of ['/api/member/saved?','/api/member/morning?','/api/member/venue-rates?'])assert.ok(script.includes(route));
+  assert.equal(response.headers.get('Cache-Control'),'no-store');
+ }
+ console.log('Shared page integration: both role HTML, client syntax, role menu and common elements passed.');
+}
