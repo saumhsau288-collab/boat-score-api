@@ -1336,3 +1336,10 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - ca192ac9のpush専用run48307062249、job148314115019はsuccess。実ログで AXIS_OFFICIAL_ROLE_AND_READONLY_FIXTURE passed を確認。別の孤立検証run48307062183に専用fixtureがないことはCI接続不備ではない。
 - 署名付き模擬環境で一般・期限切れ・サービス・未認証の管理API拒否、管理者POST/refresh拒否、管理者GET 200、KV書込0・DO接続0を確認。実環境試験ではない。
 - 公式デプロイ・worker.js・G方式・係数・実KV変更なし。次は旧管理用画面を基準に共通UIの権限別接続と手動進入の分離を精査。再開地点第233節。
+
+## 234. 2026-12-09：旧管理用画面の進入接続調査
+- 旧UIの手動進入は共有保存POST、member UIは /api/member/saved のboats/stylesによる独立GET再計算。axisOfficialReviewは公式情報・締切確認を使用し共有保存しない。一般利用者の旧UI接続は未完了。
+
+## 235. 2026-12-09：公式旧管理用画面の個別進入再計算接続
+- ae8783140549d97dc64a3a64fb60c32416579cd1 でworker.js旧UIの手動進入applyに公式ホスト限定のGET /api/member/saved 接続を追加。boats/styles、race identity、reviewOnly、manualApplied、締切、世代を確認し、通常とG+直前の参考結果を手動欄に別表示。既存previewのPOST共有保存経路を維持。
+- 公式管理者向けの段階的変更。一般利用者の旧画面接続、G2/G2改の個別反映、ブラウザ試験、CI結果確認は未完了。公式デプロイ、実KV、既存G方式・係数変更なし。再開地点第235節。
