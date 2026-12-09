@@ -669,3 +669,44 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  await assert.rejects(persist(env,key,saved),/Morning persistence evidence mismatch/);assert.equal(store.get(key),payload);
  console.log('Actual morning category provenance, evidence serialization and tamper rejection passed.');
 }
+
+
+// Shared recovery cohort: verify the actual production reader against isolated KV fixtures.
+{
+ const slice=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert.ok(i>=0&&j>i);return src.slice(i,j);};
+ const source=[
+  slice('function validSavedMorningRecord(','// Frozen morning evidence'),
+  slice('function yellowScoresValid(','function yellowStartValid('),
+  slice('function validMorningNewPrediction(','function morningRankingSource('),
+  slice('async function axisMemberRecoveryRead(','async function axisMemberMorning(')
+ ].join('\n');
+ const now=Date.parse('2026-12-08T04:00:00Z');
+ class RecoveryDate extends Date {static now(){return now;}}
+ const read=vm.runInNewContext(source+'\naxisMemberRecoveryRead;',{Date:RecoveryDate});
+ const date='20261208',capturedAt='2026-12-08T00:15:00Z',deadlineAt='2026-12-08T01:00:00Z';
+ const order=[1,2,3,4,5,6],rankedScores=order.map((boat,i)=>({boat,score:60-i*5}));
+ const tickets=[];for(const a of order)for(const b of order)for(const c of order)if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
+ const row=(race,extra={})=>({date,venue:1,race,ready:true,officialVerified:true,statsVerified:true,capturedAt,deadlineAt,rankedScores,predictedOrder:order,collectionPhase:'outside_morning_window',morningNew:{ready:true,method:'morning_new_local_10_4_v1',capturedAt,rankedScores,predictedOrder:order,main:tickets.slice(0,10),upset:tickets.slice(10,14)},...extra});
+ const official=(race,extra={})=>({date,venue:1,race,verified:true,refundStatus:'none',finishOrder:order,payouts:[{combination:'1-2-3',yen:1200}],...extra});
+ const store=new Map([
+  ['morning:'+date,JSON.stringify({date,records:[row(2)]})],
+  ['morning-recovery:v1:'+date,JSON.stringify({date,version:1,records:[row(1),row(1),row(2),row(3),row(4),row(5,{deadlineAt:'2026-12-08T05:00:00Z'}),row(6),row(7),row(8,{capturedAt:deadlineAt}),row(9,{collectionPhase:'morning_window'})]})],
+  ['result-archive:v1:'+date,JSON.stringify({date,records:{'1:1':official(1),'1:3':official(3,{refundStatus:'yes'}),'1:4':official(4,{refundStatus:'unknown'}),'1:5':official(5),'1:6':official(6,{payouts:[{combination:'2-1-3',yen:999}]}),'1:7':official(7,{finishOrder:[6,5,4,3,2,1],payouts:[{combination:'6-5-4',yen:8000}]})}})]
+ ]);
+ let reads=0;const env={MORNING_KV:{async get(k){reads++;return store.get(k)},async put(){throw Error('Read-only recovery must not write')}}};
+ assert.equal((await read(date,env)).status,'approval_pending');assert.equal(reads,0);
+ const approved={...env,AXIS_MEMBER_MORNING_APPROVED:'1'},before=JSON.stringify([...store]);
+ const data=await read(date,approved);assert.equal(data.status,'ok');
+ const byRace=Object.fromEntries(data.records.map(x=>[x.race,x]));
+ assert.equal(data.records.length,6);assert.equal(byRace[2],undefined);assert.equal(byRace[8],undefined);assert.equal(byRace[9],undefined);
+ assert.equal(byRace[1].status,'hit');assert.equal(byRace[1].payout,1200);
+ assert.equal(byRace[3].status,'excluded');assert.equal(byRace[3].actual,null);
+ assert.equal(byRace[4].status,'pending');assert.equal(byRace[4].payout,null);
+ assert.equal(byRace[5].status,'upcoming');assert.equal(byRace[5].actual,null);
+ assert.equal(byRace[6].payout,null);assert.equal(byRace[7].status,'miss');assert.equal(byRace[7].payout,8000);
+ assert.equal(JSON.stringify([...store]),before);
+ store.set('morning-recovery:v1:'+date,JSON.stringify({date:'20261207',version:1,records:[]}));
+ assert.equal((await read(date,approved)).status,'unavailable');
+ store.delete('morning-recovery:v1:'+date);assert.equal((await read(date,approved)).status,'not_saved');
+ console.log('Shared recovery reader: approval, separate cohort, duplicates, cutoff, refund, result and payout validation passed.');
+}
