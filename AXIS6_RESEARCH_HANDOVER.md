@@ -1441,3 +1441,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 第259〜264節は読み取り調査のみでworker.jsの新規変更なし。/appは認証済み管理者・公開利用者でaxisMemberPageを共用し、旧管理画面は別途維持。旧管理画面を基準に通常機能を共通化し、研究・設定・保存操作は管理者専用の方針を維持。
 - 次の実装対象：9時以降の補完予想。morning-recovery:v1:<date>に独立保存され、saveMorningRecoveryBatchは締切前・朝8時保存との重複防止を行う。旧管理画面は/api/research/morning-recoveryを使用。共通画面のaxisMemberMorning / loadMemberMorningには未接続。既存研究APIの公開範囲を広げず、承認済み読み取り経路で必要最小限の表示項目を検証して接続する。朝8時ランキングと補完予想の集計は混在させない。結果・払戻は公式照合済みのみ。次回は調査の繰り返しではなくコード変更とテストを優先。
 - 残件：旧管理画面との配置・機能差、進入予測・展開情報、管理専用機能の接続、スマホ実機確認、正式デプロイ。既存G方式・本番・実KVの変更なし。再開地点第264節（次の実装は第265節）。
+
+
+## 265. 2026-12-10：補完予想の共通画面接続
+- 9bf479a085c127fa86781b238822713d89733c4fでworker.jsの実変更・書き込み成功。既存member朝予想承認条件を維持し、独立保存morning-recovery:v1の日付・時刻・6艇・方式・重複を検証。朝8時保存と重複するRを除外。結果は締切後かつ返還なし・公式照合済みのみ集計、事故等は分母除外、払戻は公式組合せ一致を条件。共通画面の別details欄に取得・締切・評価点順・保存予想・確定着順・払戻・独立的中率を表示。既存研究API公開範囲変更なし。
+- CI確認時点：[{"id":48415778217,"name":"Validate Boat Score 2 preview syntax","status":"completed","conclusion":"success"},{"id":48415778156,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48415778164,"name":"Boat Score 2 isolated validation","status":"completed","conclusion":"success"},{"id":48415778151,"name":"AXIS 6 access plans offline test","status":"completed","conclusion":"success"},{"id":48415778178,"name":"Partial beforeinfo chain test","status":"completed","conclusion":"success"}]。新規コードの実機確認・正式デプロイは未実施。既存G計算・認証・本番・実KV変更なし。再開地点第265節。次はCI確認と補完予想専用回帰テスト、旧管理画面の機能差解消。
