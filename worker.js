@@ -285,6 +285,28 @@ function summarizeMorningCollectionGaps(state,date){
  }
  return {expectedSlots:venues.length*12,verifiedSlots:venues.length*12-missing.length,missing,counts};
 }
+// Unified read-only coverage, never promote a recovery row to original morning.
+function unifiedMorningCoverage(state,recovery,date,now=Date.now()){
+ const venues=[...new Set((Array.isArray(state?.venues)?state.venues:[]).filter(v=>Number.isInteger(v)&&v>=1&&v<=24))].sort((a,b)=>a-b);
+ if(state?.date!==date||recovery&&(recovery.date!==date||recovery.version!==1||!Array.isArray(recovery.records)))throw Error('Unified archive identity mismatch');
+ const group=rows=>{const m=new Map();for(const x of rows||[]){const id=x?.venue+':'+x?.race;const a=m.get(id)||[];a.push(x);m.set(id,a);}return m;};
+ const original=group(Array.isArray(state.records)?state.records:[]),later=group(recovery?.records);
+ const totals={expected:venues.length*12,morning:0,recovery:0,missing:0},byVenue=[],records=[];
+ for(const venue of venues){
+  const counts={venue,expected:12,morning:0,recovery:0,missing:0};
+  for(let race=1;race<=12;race++){
+   const id=venue+':'+race,a=original.get(id)||[],b=later.get(id)||[];
+   const valid=x=>validSavedMorningRecord(x,date)&&Date.parse(x.capturedAt)<=now;
+   const m=a.length===1&&valid(a[0])&&a[0].collectionPhase!=='outside_morning_window'&&new Date(Date.parse(a[0].capturedAt)+9*3600000).getUTCHours()===8?a[0]:null;
+   const q=b.length===1&&valid(b[0])&&b[0].collectionPhase==='outside_morning_window'&&new Date(Date.parse(b[0].capturedAt)+9*3600000).getUTCHours()>=9?b[0]:null;
+   const row=m||q,source=m?'morning':q?'recovery':'missing';
+   counts[source]++;totals[source]++;
+   records.push({venue,race,source,capturedAt:row?.capturedAt??null,deadlineAt:row?.deadlineAt??null,originalUnverified:a.length>0&&!m,rankedScores:row?.rankedScores??null,predictedOrder:row?.predictedOrder??null});
+  }
+  byVenue.push({...counts,covered:counts.morning+counts.recovery,morningComplete:counts.morning===12,coverageComplete:counts.missing===0});
+ }
+ return {status:'verified',date,totals:{...totals,covered:totals.morning+totals.recovery},byVenue,records,note:'Separate cohorts; recovery never counts as morning evidence.'};
+}
 // Fail closed at the final serialization boundary; no timestamps are synthesized.
 function assertMorningArchiveIntegrity(state,key){
   if(!state||!/^20[0-9]{6}$/.test(state.date)||key!=='morning:'+state.date)
@@ -3096,9 +3118,11 @@ if (u.pathname === '/api/morning/snapshot') {
     else candidateEvidenceIssues.mismatch++;
   }
 
+  let unifiedCoverage={status:'unavailable'};
+  try{const recovery=JSON.parse(await env.MORNING_KV.get('morning-recovery:v1:'+date)||'null');unifiedCoverage=unifiedMorningCoverage(state,recovery,date);}catch(error){console.warn('unified_morning_coverage_failed',date,error?.name||'Error');}
   const boatOneAudit=summarizeMorningBoatOne(date,state,resultArchive);
   const boatOneDisplay=refreshRequested?[]:await boatOneSavedDisplay(date,boatOneAudit,resultArchive,env.MORNING_KV);
-  return reply(request,{date,status:state.status,collectionGaps:summarizeMorningCollectionGaps(state,date),evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null,categoryViewSource:legacyNeedsVerification?'read_only_verified_archived_records':'saved_categories',legacyCandidateCount:legacyCandidates.length,categoryCandidateCounts:classifyDailyRaceCandidates(morningRankingRows(verifiedSourceRecords)).categoryCandidateCounts},updatedAt:state.updatedAt||null,venues:state.venues||[],
+  return reply(request,{date,status:state.status,unifiedCoverage,collectionGaps:summarizeMorningCollectionGaps(state,date),evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null,categoryViewSource:legacyNeedsVerification?'read_only_verified_archived_records':'saved_categories',legacyCandidateCount:legacyCandidates.length,categoryCandidateCounts:classifyDailyRaceCandidates(morningRankingRows(verifiedSourceRecords)).categoryCandidateCounts},updatedAt:state.updatedAt||null,venues:state.venues||[],
     completedVenues:state.completedVenues||[],failedVenues:state.failedVenues||[],exhaustedVenues:state.exhaustedVenues||[],
     scheduleLastCheck:state.scheduleLastCheck||'unknown',
     verifiedRacesByVenue:Object.fromEntries((state.venues||[]).map(v=>[v,(state.records||[]).filter(r=>r.venue===v&&evidenceValid(r)).length])),
