@@ -1308,3 +1308,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 8724e1bbfcb80c1fed44c1ce0098d6e81a50cb5eで管理者GET許可リストに/api/research/before-archive、morning-boat-one-audit、rank-audit、rank-audit-windows、result-archiveを追加。既存ハンドラはKV読取と集計のみ。readRankAuditWindowsも30日分読取のみ。一般利用者の権限は変更しない。
 - 第225節で抽出した未許可候補11種類のうち8種類を開発コードで追加済み。残りはyellow-daily-summary（エッジキャッシュ書込あり、要確認）、morning/race-predictions（共有保存副作用）、makulabo/heatmap（証跡保存副作用）。静的文字列比較であり全機能動作保証ではない。
 - 新規CI・実機確認未完了。公式デプロイ・実KV・既存G方式・係数・一般利用者画面変更なし。再開地点第228節。
+
+
+## 229. 2026-12-09：公式管理者の黄色欄日別集計接続
+- 54758f20ebc1c9f99074e02eb04c74a29c65a5b0で管理者GET許可リストに/api/research/yellow-daily-summaryを追加。公式ホスト限定設定時は共有エッジキャッシュを無効化し、既存KV読み取り・集計ロジックを維持。
+- 第225節の静的未許可候補11種類中9種類を開発コードで追加済み。残りmorning/race-predictionsとmakulabo/heatmapはGETにも共有保存の副作用があり未開放。一般利用者の権限・画面は未変更。
+- 新規CI・公式実機確認未完了。公式デプロイ・実KV・既存G方式・予想係数変更なし。再開地点第229節。
