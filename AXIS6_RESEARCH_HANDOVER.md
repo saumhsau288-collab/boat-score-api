@@ -1464,3 +1464,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 269. 2026-12-10：共通進入表示回帰テスト
 - 第268節CI全5件成功（48419523795、48419523898、48419523682、48419523738、48419523748）。e7e3aca6bb63309a7db5769aa199db7a43bf25ac で既存朝イチ保存テストに本番関数の分離VM検証と簡易DOM表示検証を追加。手動進入、暫定、重複・不正隣接・不正S/D、保存と参考再計算の区別を確認対象とした。
 - 新規CI確認時点：[{"id":48419912565,"status":"in_progress","conclusion":null}]。専用テスト成功確定・旧管理画面の配置統合・実機確認は未完了。worker.js・認証・本番・実KV変更なし。次回はCI確定確認と配置差の具体的修正。
+
+## 270. 2026-12-10：共通画面の選手比較表操作統合
+- 第269節CI2件成功（48419912547、48419912565）。旧管理用の選手比較表と共通画面の実コードを比較。5c9b6ff515ea41652c1dfcb7b0dfe6bd72e7d439 で共通画面に左右スクロールボタン、艇番・選手名の固定列、スクロール領域のラベルとキーボードフォーカス表示を追加。既存の出走表項目、予想計算、認証、本番、実KVは変更なし。
+- CI確認時点：[{"id":48421578708,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null},{"id":48421578690,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48421578549,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null},{"id":48421578578,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48421578667,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null}]。スマホ実機の固定列幅・操作確認、予想欄・一斉予想・場別成績・管理専用機能の配置差解消は未完了。次回はCI確定と共通予想欄の配置比較。
