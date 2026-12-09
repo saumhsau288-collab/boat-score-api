@@ -1592,7 +1592,7 @@ const yellowInternalEnvironments = new WeakSet();
 const axisAccessInternal = Symbol('axis-access-internal');
 // Stage 1: legacy administrator UI and its narrowly scoped core read endpoints.
 // This list does not grant access: the public worker must first verify role=admin.
-export const AXIS_PUBLIC_LEGACY_ADMIN_GET = Object.freeze(['/','/index.html','/api/official/active-venues','/api/official/racers-only','/api/official/race-data','/api/official/beforeinfo','/api/official/result','/api/predict/selected-race','/api/predict/independent-methods','/api/morning/venues','/api/morning/snapshot','/api/daily/verified-venue-screen','/api/research/race-review','/api/research/archive-inventory','/api/research/morning-recovery','/api/research/before-archive','/api/research/morning-boat-one-audit','/api/research/rank-audit','/api/research/rank-audit-windows','/api/research/result-archive']);
+export const AXIS_PUBLIC_LEGACY_ADMIN_GET = Object.freeze(['/','/index.html','/api/official/active-venues','/api/official/racers-only','/api/official/race-data','/api/official/beforeinfo','/api/official/result','/api/predict/selected-race','/api/predict/independent-methods','/api/morning/venues','/api/morning/snapshot','/api/daily/verified-venue-screen','/api/research/race-review','/api/research/archive-inventory','/api/research/morning-recovery','/api/research/before-archive','/api/research/morning-boat-one-audit','/api/research/rank-audit','/api/research/rank-audit-windows','/api/research/result-archive','/api/research/yellow-daily-summary']);
 const AXIS_TERMS_VERSION='2026-12-05-draft-3';
 const AXIS_PLANS=Object.freeze({day:{days:1},week:{days:7},month:{days:30}});
 function axisTermsPage(expired=false,trial=false){
@@ -2775,7 +2775,8 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
   if(!date)return reply(request,{status:'ready',storage:'MORNING_KV'});
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid date'},400);
   // Historical summaries are shared across users at the edge, never cache today's live coverage or errors.
-  const summaryCache=date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
+  // Official administrator summaries must not enter a shared edge cache.
+  const summaryCache=env.AXIS_PUBLIC_HOST_ONLY!=='1'&&date<jstDateFromUtc(new Date())?globalThis.caches?.default:null;
   const summaryCacheKey=new Request(u.origin+'/api/research/yellow-daily-summary?date='+date+'&cacheVersion=20261206-read-v18');
   if(summaryCache){try{const hit=await summaryCache.match(summaryCacheKey);if(hit){const cached=await hit.json();if(cached?.status==='ok'&&cached.date===date)return reply(request,cached);}}catch(error){console.warn('yellow_summary_cache_read_failed',String(error));}}
   const prefix='yellow-final:v2:'+date+':';
