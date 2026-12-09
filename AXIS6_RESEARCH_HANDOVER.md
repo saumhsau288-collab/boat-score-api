@@ -1090,3 +1090,6 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 179. 2026-12-09：時刻項目欠落の実証と独立期間進捗
 - run48198140920/job147943197910 compare、run48198140986/job147943198471 validateとも成功。09:40:42 JST、朝原120、有効108、無効12、全12件missingTime/bothかつabsent/absent。隔離57件も全absent/absent。失敗12件invalid_morning_evidence。予定10場120枠、完了扱い10場だが有効108枠。項目自体の欠落を実証、発生元は未確定。隔離数と現行無効数は別集計。
 - 直前7、結果4、全入力結果完備3、平均ST86、展示ST数値完備3、展示特殊4、実ST数値4、全ST完備1。固定ST群は平均外1未来、展示外1結果未確認、両内0、全群settled0、ROI null。新規的中率なし。次は欠落行のスキーマ識別と完了扱いの差、独立結果追跡を並行。固定仮説・既存G方式・研究10通り・worker.js・UI・KV・main・本番変更なし。再開地点第179節。
+
+## 180. 2026-12-09：欠落行の構造・場別完了差の並行監査
+- 現行worker.jsのmorningキー参照と時刻削除パターンを静的確認。明示的なcapturedAt/deadlineAt削除は見つからず、発生元未確定。dc8ea7ce6933a0c9184af2337b315cff9dbfd513で読み取り専用workflowに正常・missingTime・隔離行の9項目存在ビット集計、場別raw/invalid/validSlots/markedComplete、falseCompleteを追加。固定validator・ST仮説は維持。push照会：[{"id":48198464766,"name":"AXIS 6 historical race dynamics descriptive audit (read only)","status":"in_progress","conclusion":null},{"id":48198464812,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null}]。新規実データ未確認。worker.js・UI・KV・main・本番変更なし。再開地点第180節。
