@@ -1282,3 +1282,10 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 公式版デプロイrun48301811951成功、稼働版fcf25a18-9cbf-4964-b0e8-2ee8be302db0。ユーザーのスマホ確認では旧公開画面が表示され、管理者画面と異なる。レース情報の取得不良も報告。原因未確定。管理者側稼働版93f57efa-a322-4443-beb2-7157c7b666a2。認証・共有KV・利用者管理接続の監査run48301052611成功。
 - 未デプロイの開発コミット63489029004a5d27f397ba2cbf4a6b7ab15de3e7（worker.js：公式ホストの管理者に従来ルートと限定GET許可リスト）、598bc5808c078752dc177fdf8de2a2b4886eccb8（axis6-public.js：同許可リストをゲートウェイから認証付きworkerへ転送）。コード書き込み済みだが、新規変更の総合テスト・実機確認・公式版反映は未実施。これ以降の調査のみの会話では実装進展なし。
 - 再開時は①従来管理者画面を公式URLで正常稼働させるためのテスト・API接続（特に朝保存、G2系、YELLOW_RACE_LOCK等の接続要否を確認）、②同じ画面生成処理を一般利用者に適用、③管理機能と内部データ・共有書き込みの権限分離、④一斉予想と手動進入の独立処理・スマホ実機検証の順。現在の公式版は維持し、事前検証が成功するまでデプロイしない。予想係数研究とは分離し、同じ箇所の調査だけを反復しない。再開地点：第224節、実装ベース598bc580。
+
+
+## 225. 2026-12-09：公式版の従来画面API接続差分監査
+- 598bc580のpush分離検証run48303144233/job148300465720はsuccess。公式版実機・新規認証経路の総合検証ではない。
+- 従来画面HTML/JSのAPI文字列22種類中、公式許可リストにない候補11種類：/api/daily/verified-venue-screen、/api/makulabo/heatmap、/api/morning/race-predictions、/api/research/archive-inventory、/api/research/before-archive、/api/research/morning-boat-one-audit、/api/research/morning-recovery、/api/research/rank-audit、/api/research/rank-audit-windows、/api/research/result-archive、/api/research/yellow-daily-summary。リンクや研究専用分岐を含む静的候補であり全件開放はしない。
+- race-predictionsはGET/POSTとも公式ゲートウェイで不許可。YELLOW_RACE_LOCK必須。POSTは共有保存に作用するため一般利用者に開放しない。GETも副作用・binding検証が必要。一般利用者はaxisMemberPageのまま。次は読み取り専用経路と利用者独立処理を分離し、認証別テストを追加する。
+- 静的監査とログ保存のみ。worker.js・公式版・KV・既存G変更なし。再開地点第225節。
