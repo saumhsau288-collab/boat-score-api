@@ -222,14 +222,22 @@ const AXIS_G2_MORNING_RATIO=[
  [0.9580856142216393,1.1370144425151363,1.8475293980312375,1.761110306825994,1.12129497273869,1.0614035209187842,1.4988634403966576,1.1577218144639645,1.0016564116703313,1,1.227954707899731,1.06181113107131],
  [1.088947095662842,0.6353758084226261,1.2197540112225234,1.2326002947583612,1.1622165515147556,1.1062721286203219,1.2070208869549806,0.9981119148518697,1.0054663916589244,1,1.0084260137625323,1.050712104538094]
 ];
-function buildAxisG2Morning(row,date){
+function buildAxisG2Morning(row,date){return axisG2Projection(row,date,null);}
+function axisG2Projection(row,date,before){
  if(date<'20261210'||row?.collectionPhase!=='morning_08'||!validSavedMorningRecord(row,date))return null;
  const stats=row.raceCard?.statsByBoat;
  const metric=(v,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=max?Number(v):null;
  if(!Array.isArray(stats)||stats.length!==6||new Set(stats.map(x=>x.boat)).size!==6)return null;
  const boats=row.rankedScores.map(x=>{const t=stats.find(v=>v.boat===x.boat);return {boat:x.boat,score:x.score,national:metric(t?.nationwide?.winRate,10),local:metric(t?.local?.winRate,10),motor:metric(t?.motor?.secondPlaceRate,100),avg:metric(t?.averageST,.5)};});
  if(!boats.every(x=>x.national>0&&x.avg>0&&x.motor>0))return null;
- const values=boats.map(q=>{const inner=boats.find(v=>v.boat===q.boat-1);const x=[(q.score-35)/20,...[1,2,3,4,5].map(i=>+(q.boat===i)),(q.national-5)/2,((q.local>0?q.local:q.national)-5)/2,inner?(q.score-inner.score)/10:0,inner?(inner.avg-q.avg)/.03:0,+(q.motor>=40),(q.motor-35)/10];return {boat:q.boat,z:AXIS_G2_MORNING_RATIO.map(r=>r.reduce((sum,v,i)=>sum+Math.log(v)*x[i],0))};});
+ const revised=before!==null;
+ let courses=null,exTimes=null,exTop=null,exMean=null;
+ if(revised){
+  const t=Date.parse(before?.capturedAt),end=Date.parse(row.deadlineAt),ex=before?.exhibition,st=before?.start,racers=row.raceCard?.racers;
+  if(!Number.isFinite(t)||t>=end||t>Date.now()||end-t>900000||before.deadlineAt!==row.deadlineAt||before.date!==date||before.venue!==row.venue||before.race!==row.race||!yellowStartValid(st)||ex?.verified!==true||!Array.isArray(ex.rows)||ex.rows.length!==6||new Set(ex.rows.map(v=>v.boat)).size!==6||!Array.isArray(racers)||racers.length!==6||!ex.rows.every(v=>Number.isInteger(v.boat)&&v.boat>=1&&v.boat<=6&&Number.isFinite(v.exhibitionTime)&&v.exhibitionTime>=5&&v.exhibitionTime<=9&&racers.some(a=>a.boat===v.boat&&typeof v.name==='string'&&last50RacerNamesMatch(a.name,v.name))))return null;
+  courses=new Map(st.rows.map(v=>[v.boat,v.course]));exTimes=new Map(ex.rows.map(v=>[v.boat,v.exhibitionTime]));exTop=new Set(ex.rows.slice().sort((a,b)=>a.exhibitionTime-b.exhibitionTime||a.boat-b.boat).slice(0,3).map(v=>v.boat));exMean=ex.rows.reduce((a,b)=>a+b.exhibitionTime,0)/6;
+ }
+ const values=boats.map(q=>{const course=courses?.get(q.boat)??q.boat;const inner=boats.find(v=>(courses?.get(v.boat)??v.boat)===course-1);const x=[(q.score-35)/20,...[1,2,3,4,5].map(i=>+(course===i)),(q.national-5)/2,((q.local>0?q.local:q.national)-5)/2,inner?(q.score-inner.score)/10:0,inner?(inner.avg-q.avg)/.03:0,+(q.motor>=40),(q.motor-35)/10];return {boat:q.boat,z:AXIS_G2_MORNING_RATIO.map((r,j)=>{const base=r.reduce((sum,v,i)=>sum+Math.log(v)*x[i],0);if(!revised)return base;const top=+exTop.has(q.boat),coef=[[1.385,.922,1.503],[1.264,.935,1.120],[1.000,1.043,.995]][j];return base+Math.log(coef[0])*top+Math.log(coef[1])*top*+(q.motor>=40)+Math.log(coef[2])*(exMean-exTimes.get(q.boat))/.1;})};});
  const candidates=[];let best=null;
  for(const a of values)for(const b of values)for(const c of values){if(a.boat===b.boat||a.boat===c.boat||b.boat===c.boat)continue;const order=[a.boat,b.boat,c.boat],score=a.z[0]+b.z[1]+c.z[2];candidates.push({order,score});if(!best||score>best.score||(score===best.score&&order.join('')<best.order.join('')))best={order,score};}
  if(!best||!Number.isFinite(best.score)||!candidates.every(x=>Number.isFinite(x.score)))return null;
@@ -237,7 +245,7 @@ function buildAxisG2Morning(row,date){
  const main=candidates.slice(0,10).map(x=>x.order),used=new Set(main.map(x=>x.join('-')));
  const upset=candidates.filter(x=>x.order[0]!==best.order[0]&&!used.has(x.order.join('-'))).slice(0,10).map(x=>x.order);
  const remaining=values.filter(x=>!best.order.includes(x.boat)).sort((a,b)=>b.z[2]-a.z[2]||a.boat-b.boat).map(x=>x.boat);
- return {method:'axis_g2_morning_m5_projection_v1',extensionVersion:'g2_order_20_v1',capturedAt:row.capturedAt,order:best.order,predictedOrder:[...best.order,...remaining],evaluationOrder:boats.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat),main,upset,courseAssumed:true,localFallbackBoats:boats.filter(q=>!(q.local>0)).map(q=>q.boat)};
+ return {method:revised?'axis_g2_before_m5_reference_v1':'axis_g2_morning_m5_projection_v1',extensionVersion:'g2_order_20_v1',capturedAt:row.capturedAt,...(revised?{beforeCapturedAt:before.capturedAt,referenceRecalculation:true}:{}),order:best.order,predictedOrder:[...best.order,...remaining],evaluationOrder:boats.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat),main,upset,courseAssumed:!revised,localFallbackBoats:boats.filter(q=>!(q.local>0)).map(q=>q.boat)};
 }
 function axisG2MorningRows(records,date,archive,now=Date.now()){
  const counts=new Map();for(const row of records){const id=row.venue+':'+row.race;counts.set(id,(counts.get(id)||0)+1);}
@@ -2546,7 +2554,8 @@ if(u.pathname==='/api/morning/race-predictions'){
  const useNewMorning=validMorningNewPrediction(row);
  const morningHits=[savedMorningHit(row,useNewMorning?row.morningNew:row?.averageMorning,resultRow,Date.now(),useNewMorning),savedMorningHit(row,row?.localMorning,resultRow)];
  const g2Comparison=row&&state?.date===date?axisG2MorningRows((state.records||[]).filter(x=>x.venue===venue&&x.race===race),date,resultArchive)[0]||null:null;
- return reply(request,{date,venue,race,g2Comparison,localRates,deadlineAt:yellowDeadline,morningDeadlineAt:row?.deadlineAt??null,morningHits,average:row?.averageMorning||null,morningNew:useNewMorning?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowResearchG,whiteG,yellowGPlus,yellowFamily,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
+ const g2BeforeReference=g2Comparison&&validBefore?axisG2Projection(row,date,before):null;
+ return reply(request,{date,venue,race,g2Comparison,g2BeforeReference,localRates,deadlineAt:yellowDeadline,morningDeadlineAt:row?.deadlineAt??null,morningHits,average:row?.averageMorning||null,morningNew:useNewMorning?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowResearchG,whiteG,yellowGPlus,yellowFamily,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
 }
 if(u.pathname==='/api/research/bonus-weather'){
  if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
@@ -3721,14 +3730,14 @@ function renderSavedMorningBlue(){
 function renderAxisG2Comparison(data=null){
  const host=document.getElementById('axisG2ComparisonOutput');if(!host)return;
  host.replaceChildren();
- const p=data?.g2Comparison;
  const nl=String.fromCharCode(10);
  for(const [i,name] of ['G2','G2改','G2＋TRACE','G2改＋TRACE'].entries()){
   const card=document.createElement('section');card.style.cssText='flex:0 0 220px;box-sizing:border-box;min-width:0;padding:10px;border:1px solid #64748b;border-radius:8px;scroll-snap-align:start;overflow-wrap:anywhere';
   const h=document.createElement('h3');h.textContent=name;card.append(h);
   const body=document.createElement('div');body.style.whiteSpace='pre-wrap';
-  const available=i===0&&Array.isArray(p?.order)&&p.order.length===3;
-  body.textContent=available?['朝イチ保存済み（暫定）','予想着順（上位3艇）：'+p.order.join('-'),'評価点順：'+(p.evaluationOrder?.join('-')||'未保存'),'6艇予想着順：'+(p.predictedOrder?.join('-')||'未保存'),...(p.main?.length===10&&p.upset?.length===10?['本命10点',p.main.map(x=>x.join('-')).join('、'),'穴10点',p.upset.map(x=>x.join('-')).join('、'),'20点照合：'+(p.hit?(p.hit.main?'🎯 本命':p.hit.upset?'🎯 穴':'ハズレ'):'未確認'),'公式払戻金：'+(p.payout==null?'未確認':p.payout+'円')]:['10＋10：未保存']),'実着順：'+(p.actual||'未確認'),'照合：'+({match:'一致',different:'不一致',excluded:'集計対象外',upcoming:'締切前',pending:'照合前'}[p.status]||'未確認')].join(nl):i===0?(data?'朝イチG2保存なし':'保存予想確認待ち'):'方式未実装・予想なし';
+  const p=i===0?data?.g2Comparison:i===1?data?.g2BeforeReference:null;
+  const available=Array.isArray(p?.order)&&p.order.length===3;
+  body.textContent=available?[i===1?'参考再計算・未保存／展示タイム・展示進入反映（風波・TRACE未反映）':'朝イチ保存済み（暫定）','予想着順（上位3艇）：'+p.order.join('-'),'評価点順：'+(p.evaluationOrder?.join('-')||'未保存'),'6艇予想着順：'+(p.predictedOrder?.join('-')||'未保存'),...(p.main?.length===10&&p.upset?.length===10?['本命10点',p.main.map(x=>x.join('-')).join('、'),'穴10点',p.upset.map(x=>x.join('-')).join('、'),'20点照合：'+(p.hit?(p.hit.main?'🎯 本命':p.hit.upset?'🎯 穴':'ハズレ'):'未確認'),'公式払戻金：'+(p.payout==null?'未確認':p.payout+'円')]:['10＋10：未保存']),'実着順：'+(p.actual||'未確認'),'照合：'+({match:'一致',different:'不一致',excluded:'集計対象外',upcoming:'締切前',pending:'照合前'}[p.status]||'未確認')].join(nl):i===0?(data?'朝イチG2保存なし':'保存予想確認待ち'):i===1?'照合済み締切前展示・進入データ待ち':'方式未実装・予想なし';
   card.append(body);host.append(card);
  }
 }
