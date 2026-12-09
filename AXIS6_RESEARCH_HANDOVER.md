@@ -1456,3 +1456,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 267. 2026-12-10：共通画面の保存済み進入情報接続
 - 第266節の専用回帰CI2件成功（48416540518、48416540519）。a1385ba7f5cc4260dcf8bc6e0f483dd1900fd863でworker.js更新成功。保存済み公式情報G＋の6艇進入順・S/D・手動/展示の区別を検証して共通画面に表示する処理を追加。
 - CI確認時点：[{"id":48417808553,"status":"completed","conclusion":"success"},{"id":48417808499,"status":"completed","conclusion":"success"},{"id":48417808529,"status":"completed","conclusion":"success"},{"id":48417808448,"status":"completed","conclusion":"success"},{"id":48417808516,"status":"completed","conclusion":"success"}]。角艇・連動艇・展開情報、公式参考再計算経路の進入情報表示、旧管理用画面との配置差、実機確認・正式デプロイは未完了。以後の継続指示で書き込み未試行の回答が繰り返されたが、具体的な権限・接続エラーは確認されていない。次回は実際のツール結果を確認し、コード変更・CI・ログを優先する。既存G計算・認証・本番・実KV変更なし。再開地点第267節（次の作業は第268節）。
+
+## 268. 2026-12-10：共通画面の角艇・連動艇・展開表示接続
+- 2818564038433b1e70c86beee79485b34a82c43a でworker.js書き込み成功。保存済みG＋と公式参考再計算の両経路で進入順・S/D・角艇・連動艇の検証済み表示情報を共通化。進入順の隣接関係・角艇根拠を検査し、未確認を明示。参考再計算と保存済みを区別。既存G計算・認証・本番・実KV変更なし。
+- CI確認時点：[{"id":48419523682,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null},{"id":48419523795,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null},{"id":48419523898,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48419523748,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48419523738,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null}]。実機確認・旧管理用画面との配置差解消・専用回帰試験は未完了。次はCI確定と表示回帰テスト。
