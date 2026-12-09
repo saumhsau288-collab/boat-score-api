@@ -1289,3 +1289,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 従来画面HTML/JSのAPI文字列22種類中、公式許可リストにない候補11種類：/api/daily/verified-venue-screen、/api/makulabo/heatmap、/api/morning/race-predictions、/api/research/archive-inventory、/api/research/before-archive、/api/research/morning-boat-one-audit、/api/research/morning-recovery、/api/research/rank-audit、/api/research/rank-audit-windows、/api/research/result-archive、/api/research/yellow-daily-summary。リンクや研究専用分岐を含む静的候補であり全件開放はしない。
 - race-predictionsはGET/POSTとも公式ゲートウェイで不許可。YELLOW_RACE_LOCK必須。POSTは共有保存に作用するため一般利用者に開放しない。GETも副作用・binding検証が必要。一般利用者はaxisMemberPageのまま。次は読み取り専用経路と利用者独立処理を分離し、認証別テストを追加する。
 - 静的監査とログ保存のみ。worker.js・公式版・KV・既存G変更なし。再開地点第225節。
+
+
+## 226. 2026-12-09：公式管理者の開催場集計API接続追加
+- a619fd3865181a94092c48359144b8699f821edaでAXIS_PUBLIC_LEGACY_ADMIN_GETに/api/daily/verified-venue-screenを追加。既存ゲートウェイは同じリストを参照するため両側に適用。認証済み管理者GETのみ。scanVenueMorning/buildMorningRaceInputsの既存計算を変更しない。
+- /api/morning/race-predictionsはGETにもfour-finalのKV保存・Durable Objectミラー更新があり、/api/makulabo/heatmapのGETにも証跡保存がある。一般利用者にそのまま開放しない。次は独立した読み取り・計算経路を検証する。
+- 新規変更のCI・実機確認未完了。公式デプロイ、実KV、既存G、係数、一般利用者画面変更なし。再開地点第226節。
