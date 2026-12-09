@@ -105,12 +105,26 @@ jobs:
             assert.equal(timeShape({capturedAt:'2026-12-09T00:00:00Z'},'capturedAt'),'parseable');
             assert.equal(timeShape({capturedAt:123},'capturedAt'),'non_string_number');
             const timeShapes={invalidRecords:shapeCounts(records.filter(x=>morningInvalidReason(x,date)==='missingTime')),quarantine:shapeCounts(quarantine)};
+            const schemaCounts=rows=>{
+              const out={};
+              for(const x of rows){
+                const fields=['morningCaptureSchema','evidenceVersion','raceCard','averageMorning','localMorning','morningNew','rankedScores','predictedOrder','collectionPhase'];
+                const k=fields.map(f=>Object.prototype.hasOwnProperty.call(x||{},f)?'1':'0').join('');
+                out[k]=(out[k]||0)+1;
+              }
+              assert.equal(Object.values(out).reduce((a,b)=>a+b,0),rows.length);
+              return out;
+            };
+            const schemaFields=['morningCaptureSchema','evidenceVersion','raceCard','averageMorning','localMorning','morningNew','rankedScores','predictedOrder','collectionPhase'];
+            const schemaShapes={fields:schemaFields,invalid: schemaCounts(records.filter(x=>morningInvalidReason(x,date)==='missingTime')),quarantine:schemaCounts(quarantine),valid:schemaCounts(records.filter(x=>validSavedMorningRecord(x,date)))};
             const failures=same?Object.values(m.collectionFailures||{}):[];
             for(const x of failures){const k=safeReason(x?.reason);collectionReasons[k]=(collectionReasons[k]||0)+1;}
             const venues=same&&Array.isArray(m.venues)?m.venues.filter(v=>Number.isInteger(v)&&v>=1&&v<=24):[];
             const scheduled=new Set(venues),completed=new Set(same&&Array.isArray(m.completedVenues)?m.completedVenues.filter(v=>scheduled.has(v)):[]);
             const verified=new Set(records.filter(x=>validSavedMorningRecord(x,date)&&scheduled.has(x.venue)).map(x=>x.venue+':'+x.race));
-            return {date,status:same?safeReason(m.status):'absent',scheduledVenues:scheduled.size,completedVenues:completed.size,expectedSlots:scheduled.size*12,verifiedScheduledSlots:verified.size,invalidReasons,timeReasons,timeShapes,quarantineCount:quarantine.length,quarantineReasons,collectionFailureCount:failures.length,collectionReasons};
+            const venueCoverage=venues.map(v=>({venue:v,markedComplete:completed.has(v),validSlots:[...verified].filter(k=>k.startsWith(v+':')).length,raw:records.filter(x=>x?.venue===v).length,invalid:records.filter(x=>x?.venue===v&&!validSavedMorningRecord(x,date)).length}));
+            const falseComplete=venueCoverage.filter(x=>x.markedComplete&&x.validSlots!==12).length;
+            return {date,status:same?safeReason(m.status):'absent',scheduledVenues:scheduled.size,completedVenues:completed.size,expectedSlots:scheduled.size*12,verifiedScheduledSlots:verified.size,invalidReasons,timeReasons,timeShapes,schemaShapes,venueCoverage,falseComplete,quarantineCount:quarantine.length,quarantineReasons,collectionFailureCount:failures.length,collectionReasons};
           }
           function independentInventory(date,now,m,b,r){
             const morning=m?.date===date&&Array.isArray(m.records)?m.records:[];
