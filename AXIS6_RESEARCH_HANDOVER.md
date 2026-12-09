@@ -1451,3 +1451,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 266. 2026-12-10：補完予想専用回帰テスト追加
 - 第265節実装CI全5件成功（48415778217、48415778156、48415778164、48415778151、48415778178）。d78cf7209f42bb063e8a5b8e29e10b83b5ec0671で実際のaxisMemberRecoveryReadを分離VM・合成KVで検証するテストを追加。公開承認、重複、時刻、返還、未確定結果、払戻組合せ一致、読み取り専用、アーカイブ日付不一致・欠落を検証対象とした。worker.js・既存G方式・認証・本番・実KV変更なし。
 - 新規CI確認時点：[{"id":48416540519,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48416540518,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null}]。実機確認・正式デプロイ未実施。次は新規CI確定確認、旧管理画面との配置・機能差解消。再開地点第266節。
+
+
+## 267. 2026-12-10：共通画面の保存済み進入情報接続
+- 第266節の専用回帰CI2件成功（48416540518、48416540519）。a1385ba7f5cc4260dcf8bc6e0f483dd1900fd863でworker.js更新成功。保存済み公式情報G＋の6艇進入順・S/D・手動/展示の区別を検証して共通画面に表示する処理を追加。
+- CI確認時点：[{"id":48417808553,"status":"completed","conclusion":"success"},{"id":48417808499,"status":"completed","conclusion":"success"},{"id":48417808529,"status":"completed","conclusion":"success"},{"id":48417808448,"status":"completed","conclusion":"success"},{"id":48417808516,"status":"completed","conclusion":"success"}]。角艇・連動艇・展開情報、公式参考再計算経路の進入情報表示、旧管理用画面との配置差、実機確認・正式デプロイは未完了。以後の継続指示で書き込み未試行の回答が繰り返されたが、具体的な権限・接続エラーは確認されていない。次回は実際のツール結果を確認し、コード変更・CI・ログを優先する。既存G計算・認証・本番・実KV変更なし。再開地点第267節（次の作業は第268節）。
