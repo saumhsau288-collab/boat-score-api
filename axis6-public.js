@@ -1,4 +1,4 @@
-import worker from './worker.js';
+import worker, { AXIS_PUBLIC_LEGACY_ADMIN_GET } from './worker.js';
 
 const HOST='axis6.saumh-sau-288.workers.dev';
 const routes=new Map([
@@ -17,7 +17,9 @@ export default {
   const url=new URL(request.url);
   if(url.hostname!==HOST||url.protocol!=='https:')return deny(403);
   if(env.AXIS_PUBLIC_HOST_ONLY!=='1'||env.AXIS_MEMBER_PILOT!=='1'||env.AXIS_ACCESS_REQUIRED!=='1'||env.AXIS_DIRECTORY_REQUIRED!=='1'||env.AXIS_MEMBER_DATA_APPROVED!=='0'||!env.AXIS_ACCESS_DIRECTORY||!env.MORNING_KV)return deny(503);
-  if(!routes.has(url.pathname)||!routes.get(url.pathname).includes(request.method))return deny(403);
+  const legacyAdminCandidate=request.method==='GET'&&AXIS_PUBLIC_LEGACY_ADMIN_GET.includes(url.pathname)&&!url.searchParams.has('refreshDeadlines');
+  if(!legacyAdminCandidate&&(!routes.has(url.pathname)||!routes.get(url.pathname).includes(request.method)))return deny(403);
+  // Worker performs authentication and role checks; the gateway never grants administrator access.
   return worker.fetch(request,env,ctx);
  }
 };
