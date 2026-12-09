@@ -111,7 +111,7 @@ jobs:
           import vm from 'node:vm';
           import assert from 'node:assert/strict';
           const source=fs.readFileSync('worker.js','utf8');
-          const start=source.indexOf('function axisMemberPage(preview=false){');
+          const start=source.indexOf('function axisMemberPage(');
           const end=source.indexOf('async function axisOfficialReview(',start);
           assert.ok(start>=0&&end>start,'Member page source not found');
           const page=source.slice(start,end);
@@ -120,8 +120,17 @@ jobs:
           const scriptEnd=page.indexOf('</script>',scriptStart);
           assert.ok(htmlStart>=0&&scriptStart>htmlStart&&scriptEnd>scriptStart,'Member script not found');
           const html=page.slice(htmlStart,scriptStart);
-          const script=page.slice(scriptStart+8,scriptEnd);
-          new vm.Script(script,{filename:'axis-member-inline.js'});
+          const render=new vm.Script(page+'\naxisMemberPage').runInNewContext({Response});
+          let script='';
+          for(const [admin,publicMode] of [[false,false],[true,false],[true,true]]){
+            const rendered=await render(false,admin,publicMode).text();
+            const match=rendered.match(/<script>([\s\S]*?)<\/script>/);
+            assert.ok(match,'Rendered member script missing');
+            new vm.Script(match[1],{filename:'axis-member-inline.js'});
+            if(!admin)script=match[1];
+            assert.equal(rendered.includes('<h2>管理者モード</h2>'),admin&&publicMode);
+            if(admin&&publicMode)assert.ok(rendered.includes('href="/admin/access"'));
+          }
           for(const id of ['memberFormationRows','memberApplyFormation','memberScenarioRows','memberScenarioRun','memberMorningRows','memberMorningRefresh','memberVenueRates','memberMethods']){
             assert.ok(html.includes('id="'+id+'"'),'Missing member element '+id);
           }
