@@ -1460,3 +1460,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 268. 2026-12-10：共通画面の角艇・連動艇・展開表示接続
 - 2818564038433b1e70c86beee79485b34a82c43a でworker.js書き込み成功。保存済みG＋と公式参考再計算の両経路で進入順・S/D・角艇・連動艇の検証済み表示情報を共通化。進入順の隣接関係・角艇根拠を検査し、未確認を明示。参考再計算と保存済みを区別。既存G計算・認証・本番・実KV変更なし。
 - CI確認時点：[{"id":48419523682,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null},{"id":48419523795,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null},{"id":48419523898,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48419523748,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48419523738,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null}]。実機確認・旧管理用画面との配置差解消・専用回帰試験は未完了。次はCI確定と表示回帰テスト。
+
+## 269. 2026-12-10：共通進入表示回帰テスト
+- 第268節CI全5件成功（48419523795、48419523898、48419523682、48419523738、48419523748）。e7e3aca6bb63309a7db5769aa199db7a43bf25ac で既存朝イチ保存テストに本番関数の分離VM検証と簡易DOM表示検証を追加。手動進入、暫定、重複・不正隣接・不正S/D、保存と参考再計算の区別を確認対象とした。
+- 新規CI確認時点：[{"id":48419912565,"status":"in_progress","conclusion":null}]。専用テスト成功確定・旧管理画面の配置統合・実機確認は未完了。worker.js・認証・本番・実KV変更なし。次回はCI確定確認と配置差の具体的修正。
