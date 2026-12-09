@@ -1314,3 +1314,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 54758f20ebc1c9f99074e02eb04c74a29c65a5b0で管理者GET許可リストに/api/research/yellow-daily-summaryを追加。公式ホスト限定設定時は共有エッジキャッシュを無効化し、既存KV読み取り・集計ロジックを維持。
 - 第225節の静的未許可候補11種類中9種類を開発コードで追加済み。残りmorning/race-predictionsとmakulabo/heatmapはGETにも共有保存の副作用があり未開放。一般利用者の権限・画面は未変更。
 - 新規CI・公式実機確認未完了。公式デプロイ・実KV・既存G方式・予想係数変更なし。再開地点第229節。
+
+
+## 230. 2026-12-09：公式管理者のTRACE表示分離
+- 第229節のpush検証5件は全success。fac8e0aaca5b3693c49717f484b2c7a4800a3aeeで管理者GET許可リストに/api/makulabo/heatmapを追加。公式ホスト設定時にtraceDisplayOnlyを有効とし、sendYellowEvidenceとrecent50-evidenceのKV保存をスキップ、recentArchiveStatus=display_only。既存の6艇照合・取得・解析は維持。一般利用者の権限は未変更。
+- 第225節の未許可候補11種類中10種類を開発コードで追加済み。残りmorning/race-predictionsはGETでfour-final、yellow pair、DO mirror等の書込があり、専用読取経路が必要。既存axisOfficialReviewとaxisMemberSavedの独立計算は利用候補。TRACEのG2係数への反映、共通画面、公式実機は未実施。
+- 新規CIは確認途中。公式デプロイ、実KV、既存G方式・係数変更なし。再開地点第230節。
