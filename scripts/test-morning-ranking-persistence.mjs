@@ -454,26 +454,30 @@ console.log('Boat-one G display: independent hit/miss, payout, missing and late 
 
 
  // Exercise the production persistence guard with isolated KV.
-const persistStart=src.indexOf('async function persistMorningState(');
+const persistStart=src.indexOf('function assertMorningArchiveIntegrity(');
 const persistEnd=src.indexOf('async function runScheduledMorning(',persistStart);
 assert.ok(persistStart>=0&&persistEnd>persistStart);
 const warnings=[],writes=[];
 let stored=null,stale=false;
-const persist=vm.runInNewContext(src.slice(persistStart,persistEnd)+'\npersistMorningState;',{
+const persist=vm.runInNewContext(src.slice(src.indexOf('function validSavedMorningRecord('),src.indexOf('function savedMorningHit('))+'\n'+src.slice(persistStart,persistEnd)+'\npersistMorningState;',{
  buildVerifiedMorningCategories:()=>({main:[{venue:1,race:1}],upset:[],chaos:[]}),
  archiveIndependentResearchG:async()=>{}, // Independent G lifecycle is covered by the Worker integration test.
  console:{log(){},warn:(...args)=>warnings.push(args),error(...args){throw new Error(args.join(' '));}}
 });
 const persistenceEnv={MORNING_KV:{async put(k,v){writes.push(k);stored=v;},async get(){return stale?null:stored;}}};
-const persistenceState={date:'20261123',categoryEvidenceVersion:2,records:[{}],categories:{main:[{venue:1,race:1}],upset:[],chaos:[]}};
-await persist(persistenceEnv,'morning:fixture',persistenceState);
+const persistenceState={date:'20261123',venues:[1],completedVenues:[],status:'partial',categoryEvidenceVersion:2,records:[{...row,ready:true,predictedOrder:[1,2,3,4,5,6]}],categories:{main:[{venue:1,race:1}],upset:[],chaos:[]}};
+await persist(persistenceEnv,'morning:20261123',persistenceState);
 assert.equal(JSON.parse(stored).persistenceAudit.counts.main.shortfall,19);
 assert.equal(JSON.parse(stored).persistenceAudit.status,'shortfall');
 assert.equal(warnings.length,0);
-await assert.rejects(persist(persistenceEnv,'morning:fixture',{...persistenceState,categories:{main:[],upset:[],chaos:[]}}),/evidence mismatch/);
+await assert.rejects(persist(persistenceEnv,'morning:20261123',{...persistenceState,categories:{main:[],upset:[],chaos:[]}}),/evidence mismatch/);
+assert.equal(writes.length,1);
+await assert.rejects(persist(persistenceEnv,'morning:20261123',{...persistenceState,records:[{...persistenceState.records[0],capturedAt:undefined}]}),/invalid record/);
+await assert.rejects(persist(persistenceEnv,'morning:20261123',{...persistenceState,completedVenues:[1]}),/completion mismatch/);
+await assert.rejects(persist(persistenceEnv,'morning:20261123',{...persistenceState,records:[...persistenceState.records,...persistenceState.records]}),/duplicate record/);
 assert.equal(writes.length,1);
 stale=true;
-await persist(persistenceEnv,'morning:fixture',persistenceState);
+await persist(persistenceEnv,'morning:20261123',persistenceState);
 assert.equal(warnings.length,1);
 assert.equal(writes.length,2,'Stale read must not trigger an overwrite');
 console.log('Morning persistence audit, mismatch rejection and stale KV readback regression passed.');
