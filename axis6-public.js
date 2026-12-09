@@ -4,6 +4,8 @@ const HOST='axis6.saumh-sau-288.workers.dev';
 const routes=new Map([
  ['/', ['GET']], ['/index.html',['GET']],
  ['/api/version',['GET']], ['/api/access/session',['GET']],
+ // Directory routes are forwarded to worker.js for authenticated administrator-only enforcement.
+ ['/admin/access',['GET']], ['/api/access/users',['GET','POST']],
  ['/api/access/consent',['POST']], ['/api/access/apply',['POST']], ['/api/member/saved',['GET']],
  ['/api/member/morning',['GET']], ['/api/member/venue-rates',['GET']],
  ['/axis6.webmanifest',['GET','HEAD']], ['/axis6-icon.svg',['GET','HEAD']],
