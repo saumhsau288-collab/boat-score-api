@@ -1484,3 +1484,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 274. 2026-12-10：共通画面の管理者メニュー権限表示
 - 第273節CI全5件成功。c897d7d67a73dd3cce8b6482c3eee8b34c87d678 で共通画面の管理者メニューを初期非表示とし、既存セッションの管理者確認後のみ表示、認証中断・利用停止時に再び非表示。利用者モードでは個別参考再計算・共有データ変更なしと明記。既存APIのサーバー権限制御、24時間試用、予想計算、正式本番、実KVを変更していない。管理・公開共通画面と従来管理者画面への導線は維持。
 - CI確認時点：[{"id":48423242113,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48423242093,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null},{"id":48423242166,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48423242009,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null},{"id":48423242037,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null}]。公開ホスト管理者の共通画面への切替は未実施、実機確認と朝G/G2独立集計も未完了。次はCI確定・権限別画面の回帰検証と統合動作確認。
+
+## 275. 2026-12-10：共通画面の権限別HTML統合回帰検証
+- 第274節CI全5件成功（48423242113、48423242093、48423242166、48423242037、48423242009）。2e4c199696a2736cfaef2e4d4febcf274071c8ae で本番画面生成関数を分離VMで呼び出し、管理者・利用者両方のHTML、共通機能の要素、管理者メニュー初期非表示、セッションによる表示条件、クライアント構文、既存API接続、no-storeを検証するテストを追加。認証の実通信・実機ブラウザー操作は未検証。
+- CI確認時点：[{"id":48423437603,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null}]。新規テスト成功確定後にPreviewデプロイ経路・対象ホスト・実機確認を進める。worker.js・予想計算・認証・本番・実KV変更なし。公開ホスト管理者切替、朝G/G2独立集計は未完了。
