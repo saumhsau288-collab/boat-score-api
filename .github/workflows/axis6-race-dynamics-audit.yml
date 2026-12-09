@@ -796,5 +796,75 @@ jobs:
               }
             }
           }
+
+          // Joint motor/exhibition evidence, same retrospective sample and fixed temporal split.
+          {
+            const joined=[], coverage={morning:0,valid:0,missingMotor:0,missingExhibition:0};
+            const metric=(v,max)=>v!==null&&v!==undefined&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=max?Number(v):null;
+            for(const date of dates.filter(d=>d>='20261130'&&d<='20261207')){
+              const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+              if(m?.date!==date||b?.date!==date||r?.date!==date)continue;
+              const counts=new Map();
+              for(const x of m.records||[]){const id=x.venue+':'+x.race;counts.set(id,(counts.get(id)||0)+1);}
+              for(const x of m.records||[]){
+                const id=x.venue+':'+x.race, y=b.records?.[id], z=r.records?.[id];
+                if(!validSavedMorningRecord(x,date)||counts.get(id)!==1||r.exclusions?.[id]||!identity(z,x)||z.verified!==true||z.refundStatus!=='none'||!six(z.finishOrder))continue;
+                coverage.morning++;
+                const mt=Date.parse(x.capturedAt),dl=Date.parse(x.deadlineAt),bt=Date.parse(y?.capturedAt);
+                const st=x.raceCard?.statsByBoat,e=y?.exhibition;
+                const motorOK=Array.isArray(st)&&six(st.map(q=>q.boat))&&st.every(q=>metric(q.motor?.secondPlaceRate,100)!==null);
+                const exOK=identity(y,x)&&y.deadlineAt===x.deadlineAt&&Number.isFinite(bt)&&mt<=bt&&bt<dl&&dl-bt<=900000&&e?.verified===true&&Array.isArray(e.rows)&&six(e.rows.map(q=>q.boat))&&e.rows.every(q=>typeof q.exhibitionTime==='number'&&q.exhibitionTime>=5&&q.exhibitionTime<=9)&&y.start?.verified===true&&orderOK(y.start.rows);
+                if(!motorOK){coverage.missingMotor++;continue;}
+                if(!exOK){coverage.missingExhibition++;continue;}
+                const boats=x.rankedScores.map(q=>{
+                  const stats=st.find(v=>v.boat===q.boat), time=e.rows.find(v=>v.boat===q.boat).exhibitionTime;
+                  const motor=metric(stats.motor.secondPlaceRate,100),course=y.start.rows.find(v=>v.boat===q.boat).course;
+                  const national=metric(stats.nationwide?.winRate,10),local=metric(stats.local?.winRate,10);
+                  return {boat:q.boat,score:q.score,course,motor,time,national,local,avg:metric(stats.averageST,.5)};
+                });
+                if(!boats.every(q=>q.national!==null&&q.national>0&&q.avg!==null&&q.avg>0))continue;
+                const features=boats.map(q=>{
+                  const inner=boats.find(v=>v.course===q.course-1);
+                  const mh=+(q.motor>=40),eh=+(boats.filter(v=>v.time<q.time).length<3);
+                  return [(q.score-35)/20,...[1,2,3,4,5].map(i=>+(q.course===i)),(q.national-5)/2,((q.local>0?q.local:q.national)-5)/2,inner?(q.score-inner.score)/10:0,inner?(inner.avg-q.avg)/.03:0,mh,eh,mh*eh,(q.motor-35)/10,(boats.reduce((s,v)=>s+v.time,0)/6-q.time)/.1];
+                });
+                assert.ok(features.every(v=>v.every(Number.isFinite)));
+                joined.push({date,features,y:z.finishOrder.slice(0,3).map(boat=>boats.findIndex(q=>q.boat===boat))});
+                coverage.valid++;
+              }
+            }
+            assert.equal(coverage.valid,joined.length);
+            const train=joined.filter(q=>q.date<='20261204'),test=joined.filter(q=>q.date>'20261204');
+            const group=(q,k)=>q.features[k][10]*2+q.features[k][11];
+            const describe=ds=>Array.from({length:4},(_,g)=>{
+              const n=[0,0,0,0];for(const q of ds)for(let k=0;k<6;k++)if(group(q,k)===g){n[0]++;for(let j=0;j<3;j++)n[j+1]+=+(q.y[j]===k);}return n;
+            });
+            console.log('AXIS_JOINT_MOTOR_EX_COVERAGE '+JSON.stringify({coverage,train:train.length,test:test.length,groups:['neither','exOnly','motorOnly','both'],trainCounts:describe(train),testCounts:describe(test)}));
+            function fitJoint(j,cols){
+              let beta=cols.map(()=>0);
+              for(let it=0;it<450;it++){
+                const grad=beta.map(v=>-.04*v);
+                for(const q of train){
+                  const z=q.features.map(v=>cols.reduce((s,c,i)=>s+v[c]*beta[i],0)),max=Math.max(...z),p=z.map(v=>Math.exp(v-max)),sum=p.reduce((a,b)=>a+b,0);
+                  for(let k=0;k<6;k++)for(let i=0;i<cols.length;i++)grad[i]+=(+(k===q.y[j])-p[k]/sum)*q.features[k][cols[i]]/train.length;
+                }
+                beta=beta.map((v,i)=>v+.18*grad[i]);
+              }
+              let loss=0,top=0;
+              for(const q of test){
+                const z=q.features.map(v=>cols.reduce((s,c,i)=>s+v[c]*beta[i],0)),max=Math.max(...z);
+                loss+=max+Math.log(z.reduce((s,v)=>s+Math.exp(v-max),0))-z[q.y[j]];
+                top+=+(z.indexOf(max)===q.y[j]);
+              }
+              return {columns:cols,ratio:beta.map(Math.exp),meanLogLoss:loss/test.length,topCount:top};
+            }
+            if(train.length>=50&&test.length>=30){
+              for(let j=0;j<3;j++){
+                const base=[0,1,2,3,4,5,6,7,8,...(j===0?[9]:[])];
+                for(const [model,extra] of [['base',[]],['M1',[10]],['M2',[11]],['M3',[10,11]],['M4',[12]],['M5',[10,11,12,13,14]]])
+                  console.log('AXIS_JOINT_MOTOR_EX_MODEL '+JSON.stringify({finish:j+1,model,train:train.length,test:test.length,...fitJoint(j,[...base,...extra])}));
+              }
+            }else console.log('AXIS_JOINT_MOTOR_EX_MODEL insufficient_sample');
+          }
           console.log('AXIS_DYNAMICS_LIMITATIONS observed outcomes only; no causal claim, prediction, or predeadline odds.');
           NODE
