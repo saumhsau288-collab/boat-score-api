@@ -278,10 +278,33 @@ jobs:
             return {date,checkedAt:new Date(now).toISOString(),groups};
           }
           const inventoryNow=Date.now();
+          // Descriptive outcome inventory independent of the stricter exhibition completeness gate.
+          function independentRankOutcomes(date,now,m,r){
+            const rows=m?.date===date&&Array.isArray(m.records)?m.records:[];
+            const results=r?.date===date?r.records||{}:{};
+            const counts=new Map();
+            for(const x of rows)if(validSavedMorningRecord(x,date)){const k=x.venue+':'+x.race;counts.set(k,(counts.get(k)||0)+1);}
+            const out={date,eligible:0,settled:0,rankTies:0,rankByFinish:Array.from({length:6},()=>Array(6).fill(0)),byVenue:{}};
+            for(const x of rows){
+              const k=x?.venue+':'+x?.race;
+              if(!validSavedMorningRecord(x,date)||counts.get(k)!==1||Date.parse(x.deadlineAt)>now||x.collectionPhase==='outside_morning_window')continue;
+              if(new Set(x.rankedScores.map(z=>z.score)).size!==6){out.rankTies++;continue;}
+              out.eligible++;
+              const z=results[k];
+              if(r?.exclusions?.[k]||!identity(z,x)||z.verified!==true||z.refundStatus!=='none'||!six(z.finishOrder))continue;
+              out.settled++;
+              const v=out.byVenue[x.venue]??={n:0,rankByFinish:Array.from({length:6},()=>Array(6).fill(0))};
+              v.n++;
+              for(let i=0;i<6;i++){const rank=x.predictedOrder.indexOf(z.finishOrder[i]);assert.ok(rank>=0);out.rankByFinish[rank][i]++;v.rankByFinish[rank][i]++;}
+            }
+            assert.equal(out.rankByFinish.flat().reduce((a,b)=>a+b,0),out.settled*6);
+            return out;
+          }
           for(const date of ['20261209']){
             const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
             console.log('AXIS_INDEPENDENT_COVERAGE '+JSON.stringify(independentInventory(date,inventoryNow,m,b,r)));
             console.log('AXIS_INDEPENDENT_MORNING_DIAGNOSTICS '+JSON.stringify(morningDiagnostics(date,m)));
+            console.log('AXIS_INDEPENDENT_RANK_OUTCOMES '+JSON.stringify(independentRankOutcomes(date,inventoryNow,m,r)));
             console.log('AXIS_INDEPENDENT_ST_SCORE '+JSON.stringify(independentScoreST(date,inventoryNow,m,b,r)));
           }
           const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208'];
