@@ -376,7 +376,17 @@ assert.ok(src.split('+morningSettlementLabel(info)').length>=3);
 const labelStart=src.indexOf('function adminMorningOrderText(order,size)');
 const labelEnd=src.indexOf('\nconst morningCacheKey=',labelStart);
 assert.ok(labelStart>=0&&labelEnd>labelStart);
-const {settlementLabel,rowsLabel,boatOneLabel}=vm.runInNewContext(src.slice(labelStart,labelEnd)+'\n({settlementLabel:morningSettlementLabel,rowsLabel:adminMorningRowsLabel,boatOneLabel:adminBoatOneResultLabel})');
+const sharedLabelStart=src.indexOf('function axisSharedMorningOrderText(order,size)'),sharedLabelEnd=src.indexOf('function axisSharedMorningDeadline(',sharedLabelStart);
+ assert.ok(sharedLabelStart>=0&&sharedLabelEnd>sharedLabelStart);
+ const {settlementLabel,rowsLabel,boatOneLabel,sharedOrder,sharedActual,sharedPayout,sharedVerdict}=vm.runInNewContext(src.slice(sharedLabelStart,sharedLabelEnd)+'\n'+src.slice(labelStart,labelEnd)+'\n({settlementLabel:morningSettlementLabel,rowsLabel:adminMorningRowsLabel,boatOneLabel:adminBoatOneResultLabel,sharedOrder:axisSharedMorningOrderText,sharedActual:axisSharedMorningActual,sharedPayout:axisSharedMorningPayout,sharedVerdict:axisSharedMorningVerdict})');
+ assert.equal(sharedOrder([1,2,3,4,5,6],6),'1-2-3-4-5-6');
+ assert.equal(sharedOrder([1,2,3,4,5,5],6),'未確認');
+ assert.equal(sharedActual({actual:'1-1-3'}),'未確認');
+ assert.equal(sharedActual({actual:'3-2-1'}),'3-2-1');
+ for(const value of [null,0,-1,1.5,Infinity,'100'])assert.equal(sharedPayout(value),'未取得');
+ assert.equal(sharedPayout(2480),'2,480円');
+ assert.equal(sharedVerdict('hit'),'的中 🎯');
+ assert.equal(sharedVerdict('miss'),'ハズレ');
 assert.equal(settlementLabel({status:'pending'}),'');
 assert.equal(settlementLabel({status:'upcoming'}),'');
 for(const [status,actual,payout,label,amount] of [['hit','1-2-3',2480,'的中','2,480円'],['miss','2-1-3',8620,'ハズレ','8,620円']]){
