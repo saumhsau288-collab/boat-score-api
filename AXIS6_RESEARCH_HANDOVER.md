@@ -1163,3 +1163,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 63e27abcf3b84fb9074c06b730ff184c70f60d82の監査run48228413747成功。13:25 JST、蒲郡12Rの元評価点は全件存在するが、独立G KV・個別pair KVの記録は0、朝カテゴリ記録5件も有効な時刻証跡0。元の朝8時台取得は立証不可。
 - 4860d87ec0b758e84a8b17da2de86ff46210bd82の監査run48228737173/job148046904171成功。13:28 JST、既存認証済みall_slots API HTTP200、蒲郡12Rすべて独立Durable/KV・pair Durable/KV absent、転送待ち0。朝有効108、分離復旧12、直前原55、結果正常43、全入力結果完備32。分離復旧は朝8時の復元ではない。Cloudflare過去ログの保存有無・内容は未確認。
 - Preview deploy workflowの通常デプロイは明示停止中。認証付きデプロイは既存workflow_dispatchのauthenticated_deploy_enableとauthenticated_deploy_prepare_onlyを両方true、その他falseとする経路。現行接続にworkflow_dispatch実行機能がなく未実行。既存認証ガードを迂回しない。既存G・本番・KV変更なし。再開地点第197節。
+
+## 198. 2026-12-09：朝保存・分離復旧の読み取り専用統合検証
+- run48229221648のauthenticated-deploy成功。第196節の保存整合性ガードをPreview反映。1106ac4de4f7519e2587d929f7b669112278c376でunifiedMorningCoverageを朝snapshot応答へ追加、d10f3cc50542e31e130b4c2b5062581e1cbfc21fで管理者朝保存表示の朝完了と統合完了を分離。各コミットの自動テスト5種成功。
+- de79e09bb84413e1636f7ea7874631d9f0ef019bのrun48230089016成功。13:39:27 JSTの実KVを固定実装で読み取り検証し、対象120、朝108、復旧12、未取得0、日場R重複0、蒲郡のみ朝完了false・統合完了true。他9場は朝12/12。入力不変もassert成功。朝8時の元記録復元ではない。統合版のPreviewデプロイ・実機確認は未実施。既存G・元KV・本番変更なし。再開地点第198節。
