@@ -1419,3 +1419,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 255. 2026-12-10：保存済み展示STの特殊表記修正
 - 第254節push CI全5件成功（48411300484、48411300463、48411300481、48411300380、48411300349）。最新コード照合でaxisMemberSavedRacersのF/L表記正規表現に余分なエスケープを発見。abcaeec2d519b6afd8a6df5069300bed5e2fffb9で修正。F.01/L.02/F01を受理、F.001/F.xxを拒否する単体正規表現確認とGitHub再取得照合：true。予想計算・保存・認証は変更なし。
 - 新規CI確認時点：[{"id":48411492654,"status":"in_progress","conclusion":null},{"id":48411492554,"status":"in_progress","conclusion":null},{"id":48411492644,"status":"in_progress","conclusion":null},{"id":48411492586,"status":"in_progress","conclusion":null},{"id":48411492594,"status":"in_progress","conclusion":null}]。直前補正後の評価点と風波数値表示、共通画面全体、実機検証、公式デプロイ未完了。本番・実KV変更なし。再開地点第255節。
+
+
+## 256. 2026-12-10：公式風波数値の共通画面接続
+- 第255節CI全5件成功確認。be8d97cd0a4c1635928209da4c4a92f71cdbfb46でmember画面に公式風速(m/s)・波高(cm)・確認済み風向を表示。保存経路は公式カード承認、6艇照合、日付・場・R・締切・朝保存以降かつ締切前15分以内の時刻を条件とする。未確認値は表示しない。公式参考再計算経路にも数値表示を接続。予想計算・保存・認証変更なし。
+- CI確認時点：[{"id":48411956264,"status":"in_progress","conclusion":null},{"id":48411955277,"status":"in_progress","conclusion":null},{"id":48411955153,"status":"in_progress","conclusion":null},{"id":48411955691,"status":"in_progress","conclusion":null},{"id":48411955233,"status":"in_progress","conclusion":null}]。直前補正評価点、全画面統合、実機検証、正式デプロイは未完了。本番・実KV変更なし。再開地点第256節。
