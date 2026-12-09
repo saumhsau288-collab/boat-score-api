@@ -300,8 +300,26 @@ jobs:
             assert.equal(out.rankByFinish.flat().reduce((a,b)=>a+b,0),out.settled*6);
             return out;
           }
+          // Inspect missing slots and independently preserved recovery evidence without KV writes.
+          function recoveryInventory(date,m,recovery,b,r,now){
+            const valid=x=>validSavedMorningRecord(x,date);
+            const rows=a=>a?.date===date&&Array.isArray(a.records)?a.records:[];
+            const main=rows(m),recovered=rows(recovery),quarantine=m?.date===date&&Array.isArray(m.invalidMorningRecords)?m.invalidMorningRecords:[];
+            const slots=[];
+            for(const venue of [7])for(let race=1;race<=12;race++){
+              const id=venue+':'+race,match=x=>x?.date===date&&x.venue===venue&&x.race===race;
+              const original=main.filter(match),isolated=quarantine.filter(match),later=recovered.filter(match);
+              const deadlineRows=[...original,...isolated,...later,b?.date===date?b.deadlines?.[id]:null,b?.date===date?b.records?.[id]:null].filter(match);
+              const deadlines=[...new Set(deadlineRows.map(x=>Date.parse(x.deadlineAt)).filter(Number.isFinite))];
+              const deadline=deadlines.length===1?deadlines[0]:null;
+              const result=r?.date===date?r.records?.[id]:null;
+              slots.push({venue,race,original:original.length,originalValid:original.filter(valid).length,quarantined:isolated.length,quarantineValid:isolated.filter(valid).length,recovery:later.length,recoveryValid:later.filter(valid).length,deadlineStatus:deadlines.length>1?'conflict':deadline===null?'unknown':deadline>now?'future':'elapsed',resultVerified:match(result)&&result.verified===true});
+            }
+            return {date,checkedAt:new Date(now).toISOString(),venue:7,originalArchivePresent:m?.date===date,recoveryArchivePresent:recovery?.date===date,slots};
+          }
           for(const date of ['20261209']){
-            const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+            const [m,b,r,recovery]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date),read('morning-recovery:v1:'+date)]);
+            console.log('AXIS_MORNING_RECOVERY_INVENTORY '+JSON.stringify(recoveryInventory(date,m,recovery,b,r,inventoryNow)));
             console.log('AXIS_INDEPENDENT_COVERAGE '+JSON.stringify(independentInventory(date,inventoryNow,m,b,r)));
             console.log('AXIS_INDEPENDENT_MORNING_DIAGNOSTICS '+JSON.stringify(morningDiagnostics(date,m)));
             console.log('AXIS_INDEPENDENT_RANK_OUTCOMES '+JSON.stringify(independentRankOutcomes(date,inventoryNow,m,r)));
