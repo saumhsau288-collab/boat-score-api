@@ -1093,3 +1093,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 180. 2026-12-09：欠落行の構造・場別完了差の並行監査
 - 現行worker.jsのmorningキー参照と時刻削除パターンを静的確認。明示的なcapturedAt/deadlineAt削除は見つからず、発生元未確定。dc8ea7ce6933a0c9184af2337b315cff9dbfd513で読み取り専用workflowに正常・missingTime・隔離行の9項目存在ビット集計、場別raw/invalid/validSlots/markedComplete、falseCompleteを追加。固定validator・ST仮説は維持。push照会：[{"id":48198464766,"name":"AXIS 6 historical race dynamics descriptive audit (read only)","status":"in_progress","conclusion":null},{"id":48198464812,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null}]。新規実データ未確認。worker.js・UI・KV・main・本番変更なし。再開地点第180節。
+
+## 181. 2026-12-09：欠落構造と場別完了判定の原ログ確認
+- 監査run48198464766/job147944306531、分離検証run48198464812/job147944306753とも成功。09:42:55 JSTの原ログで現行無効12件・隔離57件は9項目存在ビット000000100（rankedScoresのみ）、有効108件は111111111。両時刻欠落に加え証拠構造の差を確認。生成経路・旧形式由来かは未確定。場コード7（蒲郡）のみ完了扱いで有効0/12、他9場は12/12、falseComplete=1。隔離57は現行12とは別集計。
+- 朝原120、有効108、平均ST86、直前正常7、結果正常4、全入力結果完備3、全ST完備1。固定ST群は平均外1未来、展示外1結果未確認、内側両群0、settled全群0、ROI null。第179節から件数変化なし。今回原ログ確認と引継ぎ追記のみ。次は欠落構造の生成経路特定と独立期間の新規照合。既存G方式・研究10通り・worker.js・UI・KV・main・本番変更なし。再開地点第181節。
