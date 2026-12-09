@@ -406,3 +406,38 @@ try {
  assert.equal(accumulate({},25,'leftA','v1',picks,actual),false);
  console.log('VENUE_HISTORY_ARCHIVED_VERSION_COUNTS passed');
 }
+
+
+ // Exercise the actual official gateway and signed roles with an empty archive; no deployment.
+ {
+ const {generateKeyPairSync,sign}=await import('node:crypto');
+ const {mkdtemp,cp,writeFile,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {pathToFileURL}=await import('node:url');
+ const temp=await mkdtemp(join(tmpdir(),'axis-official-route-'));
+ const originalFetch=globalThis.fetch;
+ try{
+  for(const p of ['worker.js','axis6-public.js','generate-twelve-independent-methods.mjs','match-official-course-stats.mjs','research'])await cp(p,join(temp,p),{recursive:true});
+  await writeFile(join(temp,'package.json'),'{"type":"module"}');
+  const gateway=(await import(pathToFileURL(join(temp,'axis6-public.js')).href)).default;
+  const {AXIS_PUBLIC_LEGACY_ADMIN_GET:routes}=await import(pathToFileURL(join(temp,'worker.js')).href);
+  const issuer='https://official-fixture.cloudflareaccess.com',aud='official-fixture-aud',origin='https://axis6.saumh-sau-288.workers.dev';
+  const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+  const jwk={...publicKey.export({format:'jwk'}),kid:'test',alg:'RS256',use:'sig'};
+  globalThis.fetch=async url=>{assert.equal(String(url),issuer+'/cdn-cgi/access/certs');return Response.json({keys:[jwk]});};
+  const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+  const token=(email,extra={})=>{const now=Math.floor(Date.now()/1000),raw=enc({alg:'RS256',kid:'test'})+'.'+enc({iss:issuer,aud:[aud],sub:'test',email,iat:now-1,exp:now+300,...extra});return raw+'.'+sign('RSA-SHA256',Buffer.from(raw),privateKey).toString('base64url');};
+  let reads=0,writes=0,locks=0;
+  const env={AXIS_PUBLIC_HOST_ONLY:'1',AXIS_MEMBER_PILOT:'1',AXIS_ACCESS_REQUIRED:'1',AXIS_DIRECTORY_REQUIRED:'1',AXIS_MEMBER_DATA_APPROVED:'0',AXIS_ACCESS_ISSUER:issuer,AXIS_ACCESS_AUD:aud,AXIS_ADMIN_EMAILS:'owner@example.invalid',AXIS_USER_EMAILS:'member@example.invalid',AXIS_SERVICE_CLIENT_ID:'fixture.access',AXIS_ACCESS_DIRECTORY:{idFromName:x=>x,get:()=>({fetch:async()=>Response.json({revision:0,entries:[{email:'expired@example.invalid',status:'paid',expiresAt:1}],audit:[]})})},MORNING_KV:{get:async()=>{reads++;return null;},put:async()=>{writes++;throw Error('unexpected write');}},YELLOW_RACE_LOCK:{idFromName:x=>x,get:()=>{locks++;throw Error('unexpected lock');}}};
+  const admin=token('owner@example.invalid'),member=token('member@example.invalid'),expired=token('expired@example.invalid'),service=token(undefined,{sub:'',common_name:'fixture.access'});
+  const req=(p,t,method='GET')=>gateway.fetch(new Request(origin+p,{method,headers:t?{'Cf-Access-Jwt-Assertion':t}:{}}),env,{});
+  const p='/api/morning/race-predictions?date=20261209&venue=1&race=1';
+  for(const route of routes.filter(x=>x.startsWith('/api/'))){for(const [t,status] of [[member,403],[expired,403],[service,403],[null,401]])assert.equal((await req(route,t)).status,status,route);}
+  assert.equal(reads,0);assert.equal(writes,0);assert.equal(locks,0);
+  assert.equal((await req(p,admin,'POST')).status,403);
+  assert.equal((await req(p+'&refreshDeadlines=1',admin)).status,403);
+  const response=await req(p,admin);assert.equal(response.status,200);const data=await response.json();assert.equal(data.officialReadOnly,true);assert.equal(data.whiteG,null);assert.ok(reads>0);assert.equal(writes,0);assert.equal(locks,0);
+  console.log('AXIS_OFFICIAL_ROLE_AND_READONLY_FIXTURE passed');
+ }finally{globalThis.fetch=originalFetch;await rm(temp,{recursive:true,force:true});}
+ }
