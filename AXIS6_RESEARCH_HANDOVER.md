@@ -1434,3 +1434,10 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 258. 2026-12-10：朝評価点と直前参考評価点の分離表示
 - 第257節修正CI2件成功（48412205310、48412205176）。3a9a0df37e714ec69d1024c79c863420bbf9e588でmember出走表に朝評価点と直前評価点（参考）を分離。保存経路では6艇照合、展示・進入検証、朝保存時刻一致、締切前15分以内、既存researchPrediction方式・状態・補正フラグ・6艇評価点検証を条件とする。未確認は未確認表示。公式参考再計算経路では朝基準点と既存直前モデル点を表示。予想計算・保存・認証は変更なし。
 - CI確認時点：[{"id":48412402425,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null},{"id":48412402359,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48412402558,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48412402755,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null},{"id":48412402842,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null}]。全画面統合、実機検証、正式デプロイは未完了。本番・実KV変更なし。再開地点第258節。
+
+
+## 264. 2026-12-10：第259〜264節の共通画面統合調査引き継ぎ
+- 第258節の実装コミット3a9a0df37e714ec69d1024c79c863420bbf9e588のCI全5件成功（48412402842、48412402359、48412402425、48412402558、48412402755）。朝評価点・直前参考評価点・風波表示のコード接続済み。実機・正式デプロイ未確認。
+- 第259〜264節は読み取り調査のみでworker.jsの新規変更なし。/appは認証済み管理者・公開利用者でaxisMemberPageを共用し、旧管理画面は別途維持。旧管理画面を基準に通常機能を共通化し、研究・設定・保存操作は管理者専用の方針を維持。
+- 次の実装対象：9時以降の補完予想。morning-recovery:v1:<date>に独立保存され、saveMorningRecoveryBatchは締切前・朝8時保存との重複防止を行う。旧管理画面は/api/research/morning-recoveryを使用。共通画面のaxisMemberMorning / loadMemberMorningには未接続。既存研究APIの公開範囲を広げず、承認済み読み取り経路で必要最小限の表示項目を検証して接続する。朝8時ランキングと補完予想の集計は混在させない。結果・払戻は公式照合済みのみ。次回は調査の繰り返しではなくコード変更とテストを優先。
+- 残件：旧管理画面との配置・機能差、進入予測・展開情報、管理専用機能の接続、スマホ実機確認、正式デプロイ。既存G方式・本番・実KVの変更なし。再開地点第264節（次の実装は第265節）。
