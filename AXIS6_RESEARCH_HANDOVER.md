@@ -1355,3 +1355,10 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 第238節push CI全5件success確認。f07eddf0f6c93128d8cc350a1bed2a6890f77f6dで旧管理用ヘッダーをaxisLegacyBrandHeaderとして抽出し、旧UIとmember UIで共有。member版には管理リンクを含めず、試験表示案内の挿入位置を変更。
 - 本変更はヘッダーのみ。旧管理用画面全体の共通化は未完了。予想表示・一斉予想・開催場別実績の共通部品化が次工程。公式デプロイ、実KV、既存予想方式・係数変更なし。実機未確認。
 - push CI取得時点：[{"id":48308899653,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"success"},{"id":48308899500,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null},{"id":48308899933,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null},{"id":48308899965,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48308899539,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null}]。再開地点第239節。
+
+## 240–241. 2026-12-09：開催場・レース選択共通化調査
+- 第239節CI全5件success。旧管理用選択欄とmember UIの初期選択・イベントの差異を確認。
+
+## 242. 2026-12-09：旧管理用開催場・レース選択部品を共有
+- fd8f54a750a1a107cbc1e1ca45ef522410663009でaxisLegacyRaceSelectを抽出、旧UIとmember UIで24場・12Rの選択部品を共有。member初期は未選択、場変更でRリセット、未選択予想を拒否、朝一覧からの選択イベント順序を修正。場選択右側の幅比を旧UIに合わせた。公式開催一覧ボタンの共通化・的中率APIの統一・旧管理用全画面統合は未完了。
+- CI取得時点：[{"id":48309316901,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48309317108,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48309317099,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null},{"id":48309316889,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null},{"id":48309317128,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null}]。実機未確認。公式デプロイ、実KV、既存G/G2係数変更なし。再開地点第242節。
