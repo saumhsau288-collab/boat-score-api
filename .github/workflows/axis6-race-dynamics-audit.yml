@@ -831,7 +831,18 @@ jobs:
                   return [(q.score-35)/20,...[1,2,3,4,5].map(i=>+(q.course===i)),(q.national-5)/2,((q.local>0?q.local:q.national)-5)/2,inner?(q.score-inner.score)/10:0,inner?(inner.avg-q.avg)/.03:0,mh,eh,mh*eh,(q.motor-35)/10,(boats.reduce((s,v)=>s+v.time,0)/6-q.time)/.1];
                 });
                 assert.ok(features.every(v=>v.every(Number.isFinite)));
-                joined.push({date,features,y:z.finishOrder.slice(0,3).map(boat=>boats.findIndex(q=>q.boat===boat))});
+                const integrated=boats.map((q,i)=>{
+                  const sr=y.start.rows.find(v=>v.boat===q.boat), er=e.rows.find(v=>v.boat===q.boat);
+                  const validST=typeof sr.startTiming==='number'&&Number.isFinite(sr.startTiming)&&sr.startTiming>=0&&sr.startTiming<=.5;
+                  const special=typeof sr.startTiming==='string'&&/^(F|L)/i.test(sr.startTiming.trim());
+                  const wind=y.weather?.verified===true?metric(y.weather.windSpeed,60):null;
+                  const wave=y.weather?.verified===true?metric(y.weather.waveHeight,500):null;
+                  const tilt=typeof er.tilt==='number'&&Number.isFinite(er.tilt)&&er.tilt>=-2&&er.tilt<=3?er.tilt:null;
+                  const inner=boats.find(v=>v.course===q.course-1);
+                  return [...features[i],(.17-q.avg)/.03,validST?(.17-sr.startTiming)/.1:0,+special,+(!validST&&!special),tilt??0,+(tilt===null),wind===null?0:wind/5*+(q.course>=4),wave===null?0:wave/5*+(q.course>=4),+(wind===null||wave===null)*+(q.course>=4),+(q.local===null||q.local<=0),+(q.motor===0),+(q.course!==q.boat),inner?(inner.avg-q.avg)/.03:0];
+                });
+                assert.ok(integrated.every(v=>v.every(Number.isFinite)));
+                joined.push({date,features,integrated,y:z.finishOrder.slice(0,3).map(boat=>boats.findIndex(q=>q.boat===boat))});
                 coverage.valid++;
                 for(const period of ['all',date<='20261204'?'early':'late']){
                   const q=qualityByPeriod[period]??={n:0,localMissingBoats:0,localIncompleteRaces:0,zeroMotorBoats:0,stNumericBoats:0,stSpecialBoats:0,stOtherBoats:0,directionAbsent:0,directionUnverified:0,directionVerified:0,venueCounts:{}};
@@ -909,6 +920,29 @@ jobs:
                   console.log('AXIS_JOINT_MOTOR_EX_MODEL '+JSON.stringify({finish:j+1,model,train:train.length,test:test.length,...fitJoint(j,[...base,...extra])}));
               }
             }else console.log('AXIS_JOINT_MOTOR_EX_MODEL insufficient_sample');
+            // Retrospective conditional association only. Preserve original feature arrays and fits.
+            if(train.length>=50&&test.length>=30){
+              const names=['score20','course1','course2','course3','course4','course5','national2','local2','innerScore10','innerAvgST03','motor40','exTop3','motorExInteraction','motor10','relativeExTime01','avgST03','numericExST01','specialExST','otherExST','tilt1','tiltMissing','windOuter5','waveOuter5','weatherMissingOuter','localMissing','motorZero','courseChanged'];
+              const cols=names.map((_,i)=>i);
+              for(let j=0;j<3;j++){
+                let beta=cols.map(()=>0);
+                for(let it=0;it<450;it++){
+                  const grad=beta.map(v=>-.04*v);
+                  for(const q of train){
+                    const z=q.integrated.map(v=>cols.reduce((s,c,i)=>s+v[c]*beta[i],0)),max=Math.max(...z),p=z.map(v=>Math.exp(v-max)),sum=p.reduce((a,b)=>a+b,0);
+                    for(let k=0;k<6;k++)for(let i=0;i<cols.length;i++)grad[i]+=(+(k===q.y[j])-p[k]/sum)*q.integrated[k][cols[i]]/train.length;
+                  }
+                  beta=beta.map((v,i)=>v+.18*grad[i]);
+                }
+                assert.ok(beta.every(Number.isFinite));
+                let loss=0;
+                for(const q of test){
+                  const z=q.integrated.map(v=>cols.reduce((s,c,i)=>s+v[c]*beta[i],0)),max=Math.max(...z);
+                  loss+=max+Math.log(z.reduce((s,v)=>s+Math.exp(v-max),0))-z[q.y[j]];
+                }
+                console.log('AXIS_INTEGRATED_ASSOCIATION '+JSON.stringify({finish:j+1,train:train.length,test:test.length,features:names,beta,meanLogLoss:loss/test.length,limitations:'retrospective, regularized, no causal inference; direction and verified S/D unavailable'}));
+              }
+            }
           }
           console.log('AXIS_DYNAMICS_LIMITATIONS observed outcomes only; no causal claim, prediction, or predeadline odds.');
           NODE
