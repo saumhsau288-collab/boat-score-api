@@ -1429,3 +1429,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 257. 2026-12-10：風波表示CI回帰の修正
 - 第256節CIは3成功・2失敗。両ログで分離VMに新規axisMemberWeatherValuesが未注入のReferenceErrorを確認。565edebb6d236df70950bf164ee9c8367d1928a1で実際のヘルパーをテストVMへ読み込ませ、未検証・範囲外・ゼロ・風向確認のテストを追加。worker・予想計算・認証・本番・実KVは変更なし。
 - CI確認時点：[{"id":48412205310,"status":"in_progress","conclusion":null},{"id":48412205176,"status":"in_progress","conclusion":null}]。直前補正評価点はbefore archiveのresearchPrediction/localResearchPrediction.rankedScoresに保存される構造を確認したが、画面接続は未実装。再開地点第257節。
+
+
+## 258. 2026-12-10：朝評価点と直前参考評価点の分離表示
+- 第257節修正CI2件成功（48412205310、48412205176）。3a9a0df37e714ec69d1024c79c863420bbf9e588でmember出走表に朝評価点と直前評価点（参考）を分離。保存経路では6艇照合、展示・進入検証、朝保存時刻一致、締切前15分以内、既存researchPrediction方式・状態・補正フラグ・6艇評価点検証を条件とする。未確認は未確認表示。公式参考再計算経路では朝基準点と既存直前モデル点を表示。予想計算・保存・認証は変更なし。
+- CI確認時点：[{"id":48412402425,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null},{"id":48412402359,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48412402558,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48412402755,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null},{"id":48412402842,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null}]。全画面統合、実機検証、正式デプロイは未完了。本番・実KV変更なし。再開地点第258節。
