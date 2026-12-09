@@ -13,6 +13,24 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 15
     steps:
+      - name: Diagnose live saved list response
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
+          for(const suffix of ['','&memberCompact=1']){
+            const started=Date.now();
+            try{
+              const r=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/morning/snapshot?date=20261209'+suffix,{headers,redirect:'manual',signal:AbortSignal.timeout(60000)});
+              const json=(r.headers.get('content-type')||'').includes('application/json');
+              const d=json?await r.json():null;
+              console.log('AXIS_LIVE_LIST_CHECK '+JSON.stringify({compact:!!suffix,http:r.status,ms:Date.now()-started,json,status:d?.status,counts:Object.fromEntries(Object.entries(d?.verifiedCategories||{}).map(([k,v])=>[k,Array.isArray(v)?v.length:null])),research:d?.researchSelection?.rows?.length,coverage:d?.unifiedCoverage?.totals,fukuoka:d?.raceStatuses?.['22:1']?{status:d.raceStatuses['22:1'].status,actual:d.raceStatuses['22:1'].actual}:null}));
+              if(!json)await r.body?.cancel();
+            }catch(e){console.log('AXIS_LIVE_LIST_CHECK '+JSON.stringify({compact:!!suffix,ms:Date.now()-started,error:e?.name}));}
+          }
+          NODE
       - name: Read existing authenticated durable archive coverage for Gamagori
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
