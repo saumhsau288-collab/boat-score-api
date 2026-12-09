@@ -445,7 +445,15 @@ console.log('Boat-one G display: independent hit/miss, payout, missing and late 
  const reviewRow={date:reviewDate,venue:1,race:1,ready:true,deadlineAt:'2026-11-26T01:00:00Z',raceCard:{racers:reviewRacers,statsByBoat:reviewStats}};
  const reviewCalls=[],reviewReads=[];let liveCard=null,releaseBefore=null,releaseResult=null,holdOptional=false,buildInput;
  const reviewPicks={ready:true,main:chosenTickets.slice(0,10),upset:chosenTickets.slice(10)};
- const review=vm.runInNewContext(src.slice(reviewStart,reviewEnd)+'\naxisOfficialReview;',{
+ const weatherStart=src.indexOf('function axisMemberWeatherValues('),weatherEnd=src.indexOf('\nfunction axisMemberSavedWeather(',weatherStart);
+ assert.ok(weatherStart>=0&&weatherEnd>weatherStart);
+ const weatherValues=vm.runInNewContext(src.slice(weatherStart,weatherEnd)+'\naxisMemberWeatherValues;');
+ assert.equal(weatherValues({verified:false,windSpeed:2,waveHeight:1}),null);
+ assert.equal(weatherValues({verified:true,windSpeed:61,waveHeight:1}),null);
+ assert.equal(weatherValues({verified:true,windSpeed:2,waveHeight:501}),null);
+ assert.equal(weatherValues({verified:true,windSpeed:0,waveHeight:0,windDirection:'未検証'}).windDirection,null);
+ assert.equal(weatherValues({verified:true,windSpeed:2,waveHeight:1,windDirectionVerified:true,windDirection:'向い風'}).windDirection,'向い風');
+ const review=vm.runInNewContext(src.slice(weatherStart,weatherEnd)+'\n'+src.slice(reviewStart,reviewEnd)+'\naxisOfficialReview;',{
   URL,AbortSignal,Date,jstDateFromUtc:()=>reviewDate,
   fetchOfficialRacers:async (d,v,r,o)=>{reviewCalls.push(['card',o.shortInteractive]);return liveCard||{verified:false,reason:'official_timeout'};},
   validSavedMorningRecord:()=>true,buildMorningRaceInputs:(d,v,r,official)=>{buildInput=official;return official?.verified?{ready:true,date:d,venue:v,race:r,deadlineAt:official.deadlineAt,rankedScores:reviewScores,localMorning:{rankedScores:reviewScores}}:{ready:false};},
