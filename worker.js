@@ -1592,7 +1592,7 @@ const yellowInternalEnvironments = new WeakSet();
 const axisAccessInternal = Symbol('axis-access-internal');
 // Stage 1: legacy administrator UI and its narrowly scoped core read endpoints.
 // This list does not grant access: the public worker must first verify role=admin.
-export const AXIS_PUBLIC_LEGACY_ADMIN_GET = Object.freeze(['/','/index.html','/api/official/active-venues','/api/official/racers-only','/api/official/race-data','/api/official/beforeinfo','/api/official/result','/api/predict/selected-race','/api/predict/independent-methods','/api/morning/venues','/api/morning/snapshot','/api/daily/verified-venue-screen','/api/research/race-review','/api/research/archive-inventory','/api/research/morning-recovery','/api/research/before-archive','/api/research/morning-boat-one-audit','/api/research/rank-audit','/api/research/rank-audit-windows','/api/research/result-archive','/api/research/yellow-daily-summary','/api/makulabo/heatmap']);
+export const AXIS_PUBLIC_LEGACY_ADMIN_GET = Object.freeze(['/','/index.html','/api/official/active-venues','/api/official/racers-only','/api/official/race-data','/api/official/beforeinfo','/api/official/result','/api/predict/selected-race','/api/predict/independent-methods','/api/morning/venues','/api/morning/snapshot','/api/daily/verified-venue-screen','/api/research/race-review','/api/research/archive-inventory','/api/research/morning-recovery','/api/research/before-archive','/api/research/morning-boat-one-audit','/api/research/rank-audit','/api/research/rank-audit-windows','/api/research/result-archive','/api/research/yellow-daily-summary','/api/makulabo/heatmap','/api/morning/race-predictions']);
 const AXIS_TERMS_VERSION='2026-12-05-draft-3';
 const AXIS_PLANS=Object.freeze({day:{days:1},week:{days:7},month:{days:30}});
 function axisTermsPage(expired=false,trial=false){
@@ -2462,9 +2462,11 @@ if(u.pathname==='/api/research/race-review'){
  }catch{return officialFallback();}
 }
 if(u.pathname==='/api/morning/race-predictions'){
+ // Official administrator GET reads existing KV snapshots only; no Durable Object or shared writes.
+ const officialReadOnly=env?.AXIS_PUBLIC_HOST_ONLY==='1'&&request.method==='GET';
  // Reject cross-origin writes before opening a Durable Object or reading KV.
  if(request.method==='POST'&&request.headers.get('Origin')!==u.origin)return reply(request,{error:'同一サイトから操作してください'},403);
- if(!yellowInternal){
+ if(!yellowInternal&&!officialReadOnly){
   const d=u.searchParams.get('date')||'',v=Number(u.searchParams.get('venue')),r=Number(u.searchParams.get('race'));
   if(!['GET','POST'].includes(request.method)||!/^20[0-9]{6}$/.test(d)||!Number.isInteger(v)||v<1||v>24||!Number.isInteger(r)||r<1||r>12)return reply(request,{error:'Invalid request'},400);
   if(!env?.YELLOW_RACE_LOCK)return reply(request,{error:'黄色欄の安全な保存先が未設定です'},503);
@@ -2495,7 +2497,7 @@ if(u.pathname==='/api/morning/race-predictions'){
  const cutoff=Date.parse(before?.deadlineAt||'');
  const validFrozen=frozen?.date===date&&frozen.venue===venue&&frozen.race===race&&frozen.morningCapturedAt===row?.capturedAt&&Date.parse(frozen.savedAt)<Date.parse(frozen.deadlineAt)&&frozen.deadlineAt===before?.deadlineAt&&frozen.average?.makulaboApplied===true&&frozen.local?.makulaboApplied===true;
  if(validFrozen){beforeAverage=frozen.average;beforeLocal=frozen.local;finalStatus='saved';}
- else if(!frozen&&beforeAverage?.makulaboApplied&&beforeLocal?.makulaboApplied&&Number.isFinite(cutoff)&&Date.now()<cutoff){
+ else if(!officialReadOnly&&!frozen&&beforeAverage?.makulaboApplied&&beforeLocal?.makulaboApplied&&Number.isFinite(cutoff)&&Date.now()<cutoff){
  const savedAt=new Date().toISOString();
  if(Date.parse(savedAt)<cutoff){
  try{await env.MORNING_KV.put(finalKey,JSON.stringify({date,venue,race,savedAt,deadlineAt:before.deadlineAt,morningCapturedAt:row.capturedAt,average:beforeAverage,local:beforeLocal}),{expirationTtl:31536000});finalStatus='saved';}catch{finalStatus='save_failed';}
@@ -2521,7 +2523,7 @@ if(u.pathname==='/api/morning/race-predictions'){
  const storedPair=JSON.parse(await env.MORNING_KV.get(pairKey)||'null');
  const fallback=storedPair?.base?.baseSource==='official_fallback'&&storedPair.base.venue===venue&&storedPair.base.race===race&&validSavedMorningRecord(storedPair.base,date)?storedPair.base:null;
  let yellowRow=fallback||row;
- if(!yellowRow&&request.method==='GET')yellowRow=await yellowFallbackBase(date,venue,race);
+ if(!officialReadOnly&&!yellowRow&&request.method==='GET')yellowRow=await yellowFallbackBase(date,venue,race);
  const yellowDeadline=validBefore?before.deadlineAt:yellowRow?.deadlineAt||null;
  const yellowCutoff=Date.parse(yellowDeadline);
  const valid=(p,mode)=>p?.date===date&&p.venue===venue&&p.race===race&&p.mode===mode&&p.deadlineAt===yellowDeadline&&p.morningCapturedAt===yellowRow?.capturedAt&&Date.parse(p.savedAt)>=Date.parse(yellowRow?.capturedAt)&&Date.parse(p.savedAt)<yellowCutoff&&['yellow_10_4_kado_proxy_v2','yellow_10_4_kado_follow_v3','yellow_10_4_kado_follow_v4','yellow_10_4_kado_follow_v5','yellow_10_4_kado_follow_v6','yellow_10_4_kado_follow_v7','yellow_10_4_kado_follow_v8','yellow_10_4_kado_follow_v9'].includes(p.picks?.predictionVersion)&&p.picks.main?.length===10&&p.picks.upset?.length===4;
@@ -2543,7 +2545,7 @@ if(u.pathname==='/api/morning/race-predictions'){
   manual={date,venue,race,boats:input.boats,styles:input.styles,deadlineAt:yellowDeadline,morningCapturedAt:yellowRow.capturedAt,savedAt,revision:crypto.randomUUID()};
  }
  const yellowSaveStatuses=['not_saved','not_saved'];let yellowDrafts=[null,null],yellowEvidence=pairValid?storedPair.evidence??null:null;
- if(yellowRow&&Number.isFinite(yellowCutoff)&&Date.now()<yellowCutoff){
+ if(!officialReadOnly&&yellowRow&&Number.isFinite(yellowCutoff)&&Date.now()<yellowCutoff){
   const shared=await readSharedVerifiedBeforeinfo(env,date,venue,race);
   yellowEvidence=yellowCollectEvidence(yellowRow,yellowDeadline,pairValid?storedPair.evidence:null,validBefore?before:null,beforeArchive?.partialRecords?.[venue+':'+race],env.YELLOW_LIVE_EVIDENCE||[],evidence,shared);
   // Fetch directly only inside the same 15-minute evidence acceptance window. Outside it, a response would be discarded. No KV write or recursive Durable Object call.
@@ -2625,7 +2627,7 @@ if(u.pathname==='/api/morning/race-predictions'){
  const useNewMorning=validMorningNewPrediction(row);
  const morningHits=[savedMorningHit(row,useNewMorning?row.morningNew:row?.averageMorning,resultRow,Date.now(),useNewMorning),savedMorningHit(row,row?.localMorning,resultRow)];
  const g2Data=axisSharedG2Data(state,date,venue,race,resultArchive,beforeArchive);
- return reply(request,{date,venue,race,...g2Data,localRates,deadlineAt:yellowDeadline,morningDeadlineAt:row?.deadlineAt??null,morningHits,average:row?.averageMorning||null,morningNew:useNewMorning?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowResearchG,whiteG,yellowGPlus,yellowFamily,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
+ return reply(request,{date,venue,race,officialReadOnly,...g2Data,localRates,deadlineAt:yellowDeadline,morningDeadlineAt:row?.deadlineAt??null,morningHits,average:row?.averageMorning||null,morningNew:useNewMorning?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowResearchG,whiteG,yellowGPlus,yellowFamily,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
 }
 if(u.pathname==='/api/research/bonus-weather'){
  if(request.method!=='GET')return reply(request,{error:'Method not allowed'},405);
