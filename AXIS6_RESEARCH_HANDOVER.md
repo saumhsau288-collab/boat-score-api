@@ -1331,3 +1331,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 232. 2026-12-09：公式ゲートウェイ権限別・読取専用fixture追加
 - ca192ac9a9aee0c2e57c619edb7a0bec84a62c0bでscripts/test-partial-beforeinfo-chain.mjsに実際の公式ゲートウェイとRSA署名fixtureを追加。管理者以外の許可リストAPI拒否、管理者POST/refresh拒否、空のKVで黄色欄GET応答とKV書込・DO接続0をassertする。合成試験で実環境ではない。push run48307062183の結果は確認途中。fixture実行成功は未確認。
 - 公式版・worker.js・既存G方式・係数・実KV変更なし。共通画面・利用者別手動進入接続は未完了。次回はCIログから専用fixtureが実際に実行されたか確認し、必要ならCI接続を修正する。再開地点第232節。
+
+## 233. 2026-12-09：公式ゲートウェイ専用CI合格確認
+- ca192ac9のpush専用run48307062249、job148314115019はsuccess。実ログで AXIS_OFFICIAL_ROLE_AND_READONLY_FIXTURE passed を確認。別の孤立検証run48307062183に専用fixtureがないことはCI接続不備ではない。
+- 署名付き模擬環境で一般・期限切れ・サービス・未認証の管理API拒否、管理者POST/refresh拒否、管理者GET 200、KV書込0・DO接続0を確認。実環境試験ではない。
+- 公式デプロイ・worker.js・G方式・係数・実KV変更なし。次は旧管理用画面を基準に共通UIの権限別接続と手動進入の分離を精査。再開地点第233節。
