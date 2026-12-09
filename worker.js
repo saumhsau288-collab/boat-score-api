@@ -285,6 +285,32 @@ function summarizeMorningCollectionGaps(state,date){
  }
  return {expectedSlots:venues.length*12,verifiedSlots:venues.length*12-missing.length,missing,counts};
 }
+// Fail closed at the final serialization boundary; no timestamps are synthesized.
+function assertMorningArchiveIntegrity(state,key){
+  if(!state||!/^20[0-9]{6}$/.test(state.date)||key!=='morning:'+state.date)
+    throw Error('Morning archive identity mismatch');
+  const rows=state.records??[];
+  if(!Array.isArray(rows)||!Array.isArray(state.venues)||!Array.isArray(state.completedVenues))
+    throw Error('Morning archive structure mismatch');
+  const venues=new Set(state.venues);
+  if(venues.size!==state.venues.length||state.venues.some(v=>!Number.isInteger(v)||v<1||v>24))
+    throw Error('Morning archive venue mismatch');
+  const slots=new Map();
+  for(const row of rows){
+    if(!validSavedMorningRecord(row,state.date)||!venues.has(row.venue))
+      throw Error('Morning archive invalid record: '+String(row?.venue)+':'+String(row?.race));
+    const id=row.venue+':'+row.race;
+    if(slots.has(id))throw Error('Morning archive duplicate record: '+id);
+    slots.set(id,row);
+  }
+  const expected=state.venues.filter(v=>Array.from({length:12},(_,i)=>slots.has(v+':'+(i+1))).every(Boolean));
+  const marked=new Set(state.completedVenues);
+  if(marked.size!==state.completedVenues.length||marked.size!==expected.length||expected.some(v=>!marked.has(v)))
+    throw Error('Morning archive completion mismatch');
+  if(state.status==='completed'&&expected.length!==venues.size)
+    throw Error('Morning archive premature completion');
+  return {recordCount:slots.size,completeVenues:expected.length};
+}
 async function persistMorningState(env,key,state){
   // Audit the serialized payload before writing; never manufacture missing evidence.
   if(state.categoryEvidenceVersion===2){
@@ -298,6 +324,7 @@ async function persistMorningState(env,key,state){
     state.persistenceAudit={version:1,checkedAt:new Date().toISOString(),counts,recordCount:state.records.length,collectionFailureCount:Object.keys(state.collectionFailures||{}).length,status:Object.values(counts).every(x=>x.shortfall===0)?'complete':'shortfall'};
   }
   const payload=JSON.stringify(state);
+  assertMorningArchiveIntegrity(JSON.parse(payload),key);
   await env.MORNING_KV.put(key,payload,{expirationTtl:31536000});
   // KV reads may be eventually consistent: report a mismatch without rewriting the archive.
   const readback=await env.MORNING_KV.get(key);
