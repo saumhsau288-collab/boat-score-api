@@ -1389,3 +1389,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 249. 2026-12-10：朝イチ共通表示の回帰検証修正
 - 第248節のpush CIは3件成功・2件失敗（48406213615、48406213522）。両原ログでtest-morning-ranking-persistence.mjsの隔離VMに新規共通関数が読み込まれていないReferenceErrorを確認。3b94036d870d6e140c6dbd882194869a9349310dで共通関数を同じVMに読み込むよう修正し、正常/重複順位、実着順、不正払戻、結果ラベルの検証を追加。既存assertは保持。
 - 修正コミットCI確認時点：[{"id":48406459253,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48406459641,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null}]。全成功確認まではレイアウト統合・公式デプロイを進めない。今回はテストコードのみ変更。実機・全画面統合は未完了。既存予想方式・係数・本番・実KV変更なし。再開地点第249節。
+
+
+## 250. 2026-12-10：朝イチ一覧のレース選択配置共通化
+- 第249節修正CIは2件とも成功（48406459253、48406459641）。6e25fcc48b1647dd874d87c71a97a0c9de8c022fで旧管理用の全幅・左寄せ・複数行レース選択ボタンをaxisSharedMorningRaceButtonへ抽出し、管理用・member双方に適用。memberの締切・結果等の既存詳細をボタン内に移し、艇色付き評価点順は別行で維持。管理用の更新・遷移処理、memberの認証・独立取得経路は維持。
+- 新規CI確認時点：[{"id":48406638680,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null},{"id":48406638472,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null},{"id":48406638906,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null},{"id":48406638510,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48406638448,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null}]。実機・通常予想画面全体・データ経路統合は未完了。公式デプロイ・実KV・本番・既存方式・係数変更なし。再開地点第250節。
