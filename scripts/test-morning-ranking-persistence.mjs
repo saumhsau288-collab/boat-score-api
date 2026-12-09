@@ -710,3 +710,37 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  store.delete('morning-recovery:v1:'+date);assert.equal((await read(date,approved)).status,'not_saved');
  console.log('Shared recovery reader: approval, separate cohort, duplicates, cutoff, refund, result and payout validation passed.');
 }
+
+ // Shared formation display: exercise the production sanitizer and actual client renderer.
+{
+ const i=src.indexOf('function axisMemberEntryDetails('),j=src.indexOf('async function axisOfficialReview(',i);
+ assert.ok(i>=0&&j>i);
+ const details=vm.runInNewContext(src.slice(i,j)+'\naxisMemberEntryDetails;');
+ const input={entryOrder:[1,2,3,5,4,6],entrySource:'manual',entryStyles:['S','S','S','D','D','D'],kado:5,kadoFollower:4,kadoBasis:'confirmed'};
+ assert.equal(details(input).kado,5);assert.equal(details(input).kadoFollower,4);
+ assert.equal(details({...input,kadoBasis:'provisional_course4'}).kadoBasis,'provisional_course4');
+ for(const bad of [{entryOrder:[1,2,3,5,5,6]},{entrySource:'unverified'},{kadoFollower:6},{kadoBasis:'unknown'},{kado:6},{kado:1,kadoFollower:2}]){
+  const d=details({...input,...bad});assert.equal(d.kado,null);assert.equal(d.kadoFollower,null);
+ }
+ assert.equal(details({...input,entryStyles:['S','S','S','X','D','D']}).entryStyles,null);
+ assert.equal(details(null).entryOrder,null);
+ const a=src.indexOf('function renderMemberMethods(d)'),b=src.indexOf('function stopMember(',a);
+ assert.ok(a>=0&&b>a);
+ const node=()=>({children:[],style:{},textContent:'',append(...items){this.children.push(...items)},replaceChildren(){this.children=[]}});
+ const host=node(),document={getElementById(){return host},createElement(){return node()}};
+ const render=vm.runInNewContext(src.slice(a,b)+'\nrenderMemberMethods;',{document,axisSharedG2Cards(){}});
+ const method={main:[[1,2,3]],upset:[[2,1,3]],...details(input)};
+ const flatten=n=>typeof n==='string'?n:[n.textContent,...n.children.map(flatten)].join('\n');
+ render({plus:method});let output=flatten(host);
+ assert.ok(output.includes('保存時の進入：1-2-3-5-4-6（手動）'));
+ assert.ok(output.includes('角艇補正：5号艇（確認）'));
+ assert.ok(output.includes('連動艇：4号艇'));
+ render({plus:{...method,referenceRecalculation:true}});output=flatten(host);
+ assert.ok(output.includes('参考再計算の進入：'));assert.ok(output.includes('未保存の参考再計算'));
+ render({plus:{...method,kadoFollower:6}});output=flatten(host);
+ assert.ok(output.includes('連動艇：なし・未確認'));
+ assert.ok(!output.includes('5号艇の攻めに6号艇'));
+ assert.ok(src.includes('Object.assign(plus,axisMemberEntryDetails(g))'));
+ assert.ok(src.includes('referenceRecalculation:true,...axisMemberEntryDetails(plus)'));
+ console.log('Shared formation display: archived and reference routes, invalid metadata and client labels passed.');
+}
