@@ -120,8 +120,8 @@ jobs:
           const scriptEnd=page.indexOf('</script>',scriptStart);
           assert.ok(htmlStart>=0&&scriptStart>htmlStart&&scriptEnd>scriptStart,'Member script not found');
           const html=page.slice(htmlStart,scriptStart);
-          const sharedStart=source.indexOf('function axisSharedG2Cards(');
-          assert.ok(sharedStart>=0&&sharedStart<start,'Shared G2 renderer missing');
+          const sharedStart=source.indexOf('function axisSharedRacerCell(');
+          assert.ok(sharedStart>=0&&sharedStart<start,'Shared renderer helpers missing');
           const render=new vm.Script(source.slice(sharedStart,start)+page+'\naxisMemberPage').runInNewContext({Response});
           let script='';
           for(const [admin,publicMode] of [[false,false],[true,false],[true,true]]){
@@ -130,11 +130,11 @@ jobs:
             assert.ok(match,'Rendered member script missing');
             new vm.Script(match[1],{filename:'axis-member-inline.js'});
             if(!admin)script=match[1];
+            for(const id of ['memberFormationRows','memberApplyFormation','memberScenarioRows','memberScenarioRun','memberMorningRows','memberMorningRefresh','memberVenueRates','memberMethods']){
+              assert.ok(rendered.includes('id="'+id+'"'),'Missing member element '+id);
+            }
             assert.equal(rendered.includes('<h2>管理者モード</h2>'),admin&&publicMode);
             if(admin&&publicMode)assert.ok(rendered.includes('href="/admin/access"'));
-          }
-          for(const id of ['memberFormationRows','memberApplyFormation','memberScenarioRows','memberScenarioRun','memberMorningRows','memberMorningRefresh','memberVenueRates','memberMethods']){
-            assert.ok(html.includes('id="'+id+'"'),'Missing member element '+id);
           }
           const gateway=fs.readFileSync('axis6-public.js','utf8');
           for(const endpoint of ['/api/member/morning','/api/member/venue-rates','/api/member/saved']){
