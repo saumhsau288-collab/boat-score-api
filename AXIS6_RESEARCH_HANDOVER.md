@@ -1446,3 +1446,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 265. 2026-12-10：補完予想の共通画面接続
 - 9bf479a085c127fa86781b238822713d89733c4fでworker.jsの実変更・書き込み成功。既存member朝予想承認条件を維持し、独立保存morning-recovery:v1の日付・時刻・6艇・方式・重複を検証。朝8時保存と重複するRを除外。結果は締切後かつ返還なし・公式照合済みのみ集計、事故等は分母除外、払戻は公式組合せ一致を条件。共通画面の別details欄に取得・締切・評価点順・保存予想・確定着順・払戻・独立的中率を表示。既存研究API公開範囲変更なし。
 - CI確認時点：[{"id":48415778217,"name":"Validate Boat Score 2 preview syntax","status":"completed","conclusion":"success"},{"id":48415778156,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48415778164,"name":"Boat Score 2 isolated validation","status":"completed","conclusion":"success"},{"id":48415778151,"name":"AXIS 6 access plans offline test","status":"completed","conclusion":"success"},{"id":48415778178,"name":"Partial beforeinfo chain test","status":"completed","conclusion":"success"}]。新規コードの実機確認・正式デプロイは未実施。既存G計算・認証・本番・実KV変更なし。再開地点第265節。次はCI確認と補完予想専用回帰テスト、旧管理画面の機能差解消。
+
+
+## 266. 2026-12-10：補完予想専用回帰テスト追加
+- 第265節実装CI全5件成功（48415778217、48415778156、48415778164、48415778151、48415778178）。d78cf7209f42bb063e8a5b8e29e10b83b5ec0671で実際のaxisMemberRecoveryReadを分離VM・合成KVで検証するテストを追加。公開承認、重複、時刻、返還、未確定結果、払戻組合せ一致、読み取り専用、アーカイブ日付不一致・欠落を検証対象とした。worker.js・既存G方式・認証・本番・実KV変更なし。
+- 新規CI確認時点：[{"id":48416540519,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48416540518,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null}]。実機確認・正式デプロイ未実施。次は新規CI確定確認、旧管理画面との配置・機能差解消。再開地点第266節。
