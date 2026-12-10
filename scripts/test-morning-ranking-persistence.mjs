@@ -789,3 +789,34 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  }
  console.log('G2 scenario: fixed positions, revised precedence, malformed and duplicate orders passed.');
 }
+
+// G2 before-info venue aggregation: isolate actual production reducer and KV reads.
+{
+ const a=src.indexOf('async function axisMemberG2BeforeVenueDay('),b=src.indexOf('async function axisMemberVenueRates(',a);
+ assert.ok(a>=0&&b>a);
+ const date='20261208',capturedAt='2026-12-08T00:00:00Z',deadlineAt='2026-12-08T01:00:00Z';
+ const rows=[1,2,3,4,5,6].map(race=>({date,venue:race===6?2:1,race,capturedAt,deadlineAt}));
+ const orders=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)orders.push([a,b,c]);
+ const main=orders.slice(0,10),upset=orders.slice(10,20);
+ const predictions=rows.map(row=>({...row,status:'different',order:[2,1,3],actual:'1-2-3',hit:{main:false,upset:false},payout:1200}));
+ const before={date,records:{'1:1':{capturedAt:'2026-12-08T00:50:00Z'},'1:3':{capturedAt:'2026-12-07T23:59:00Z'},'1:4':{capturedAt:'2026-12-08T00:50:00Z'},'1:5':{capturedAt:deadlineAt},'2:6':{capturedAt:'2026-12-08T00:50:00Z'}}};
+ let reads=0,archiveReads=0;
+ const env={MORNING_KV:{async get(key){assert.equal(key,'before-archive:v1:'+date);reads++;return JSON.stringify(before)},async put(){throw Error('Read-only aggregation must not write')}}};
+ const readArchive=async()=>{archiveReads++;return {morning:{records:rows},archive:{}}};
+ const aggregate=vm.runInNewContext(src.slice(a,b)+'\naxisMemberG2BeforeVenueDay;',{
+  axisG2MorningRows:()=>predictions,
+  axisG2Projection:row=>row.race===4?null:{referenceRecalculation:true,order:[1,2,3],main,upset:row.race===6?main:upset}
+ });
+ assert.equal(await aggregate(date,env,readArchive),null);
+ assert.equal(await aggregate(date,{...env,AXIS_MEMBER_MORNING_APPROVED:'1'},readArchive),null);
+ assert.equal(reads,0);assert.equal(archiveReads,0);
+ const result=await aggregate(date,{...env,AXIS_MEMBER_MORNING_APPROVED:'1',AXIS_MEMBER_OFFICIAL_CARD_APPROVED:'1'},readArchive);
+ assert.equal(reads,1);assert.equal(archiveReads,1);
+ for(const [key,value] of Object.entries({eligible:6,missingBefore:1,invalidTime:2,rejectedProjection:1,accepted:2,duplicateRaces:0}))assert.equal(result.audit[key],value,key);
+ for(const [key,value] of Object.entries({matched:2,exact:2,morningExact:0,firstCorrect:2,morningFirstCorrect:0,thirdCorrect:2,morningThirdCorrect:2,topThreeCorrect:2,morningTopThreeCorrect:2,ticketMatched:1,mainHits:1,upsetHits:0,eitherHits:1,payoutMatched:1,mainReturn:1200,upsetReturn:0,morningMainReturn:0,morningUpsetReturn:0}))assert.equal(result.nation[key],value,key);
+ assert.equal(result.venues[1].matched,1);assert.equal(result.venues[2].matched,1);
+ assert.equal(result.venues[2].ticketMatched,0);
+ assert.equal(result.auditVenues[1].invalidTime,2);
+ assert.equal(result.auditVenues[2].accepted,1);
+ console.log('G2 before venue: matched cohort, approval, cutoff, missing data, invalid orders and payout passed.');
+}
