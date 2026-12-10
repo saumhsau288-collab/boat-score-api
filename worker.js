@@ -1709,7 +1709,7 @@ async function loadMemberMorning(){
    host.append(section);
   }
   host.append(axisSharedMorningG2Section(d,names));renderMemberRecovery(host,d.recovery);note.textContent+=' ／ 初期描画 '+((performance.now()-renderStarted)/1000).toFixed(2)+'秒';
- }catch(e){if(token===memberMorningGeneration&&!stopped&&!controller.signal.aborted)note.textContent=e?.name==='TimeoutError'?'朝予想取得がタイムアウトしました':'保存データを取得できません';}finally{if(memberMorningController===controller)memberMorningController=null;}
+ }catch(e){if(token===memberMorningGeneration&&!stopped&&!controller.signal.aborted)note.textContent=e?.name==='TimeoutError'?'朝予想取得がタイムアウトしました':/^HTTP [1-5][0-9]{2}$/.test(e?.message||'')?'朝予想API応答エラー（'+e.message+'）':e?.message==='invalid_response'||e?.name==='SyntaxError'?'朝予想の応答形式が不正です':'保存データを取得できません。再試行してください';}finally{if(memberMorningController===controller)memberMorningController=null;}
 }
 document.getElementById('memberMorningRefresh').onclick=loadMemberMorning;
 let memberVenueData=null,memberVenueGeneration=0,memberVenueRequestedDate=null;
@@ -1724,7 +1724,7 @@ async function loadMemberVenueRates(){
  memberVenueRequestedDate=day.value.replaceAll('-','');
  memberVenueController?.abort();const controller=new AbortController();memberVenueController=controller;
  const token=++memberVenueGeneration,date=day.value.replaceAll('-','');memberVenueData=null;renderMemberVenueRates();
- try{const r=await fetch('/api/member/venue-rates?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)])});if(token!==memberVenueGeneration||stopped||!authorized)return;if(r.status===401||r.status===403){stopMember('利用権限を確認できません。再読み込みしてください。');return;}if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(token!==memberVenueGeneration||stopped||!authorized)return;if(!d||typeof d!=='object'||Array.isArray(d)||d.date!==date)throw Error('invalid_response');memberVenueData=d;renderMemberVenueRates();}catch(e){if(token===memberVenueGeneration&&!stopped&&!controller.signal.aborted){memberVenueData={status:e?.name==='TimeoutError'?'timeout':'unavailable'};renderMemberVenueRates();}}finally{if(memberVenueController===controller)memberVenueController=null;}
+ try{const r=await fetch('/api/member/venue-rates?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)])});if(token!==memberVenueGeneration||stopped||!authorized)return;if(r.status===401||r.status===403){stopMember('利用権限を確認できません。再読み込みしてください。');return;}if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(token!==memberVenueGeneration||stopped||!authorized)return;if(!d||typeof d!=='object'||Array.isArray(d)||d.date!==date)throw Error('invalid_response');memberVenueData=d;renderMemberVenueRates();}catch(e){if(token===memberVenueGeneration&&!stopped&&!controller.signal.aborted){memberVenueData={status:e?.name==='TimeoutError'?'timeout':'unavailable'};renderMemberVenueRates();const detail=/^HTTP [1-5][0-9]{2}$/.test(e?.message||'')?'（'+e.message+'）':e?.message==='invalid_response'||e?.name==='SyntaxError'?'（応答形式または開催日不一致）':'';if(detail)document.getElementById('memberVenueRates').append(document.createTextNode(detail));}}finally{if(memberVenueController===controller)memberVenueController=null;}
 }
 document.getElementById('memberVenueRefresh').onclick=()=>{if(authorized&&!stopped&&venue.value)void loadMemberVenueRates();};
 let memberManual=null,memberCutoff=null,memberBoats=[1,2,3,4,5,6],memberSD=Array(6).fill(null),memberSelected=-1;
