@@ -1784,3 +1784,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - worker a6509a6565f9b5f2ac8396d7be328dec576d4967（blob eb3529aa262069b7895c837cbb42088ee774a6e3）：共通/従来管理用のブラウザscriptにkeepNames用の局所__name関数を定義。共通画面を従来の左右2列・余白・枠配置に近づけ、見出し・朝一覧の説明・公開版自己リンクを修正。従来管理者rootと権限制限は保持。全5CI成功。
 - 27131fb49a843ffffc002aea28c3fdd1367dadb9でkeepNames再現fixture追加、2CI成功。e9e70e8997105602d3a0438bcdc72a8cd159ea63で実esbuild --keep-names バンドル検証、48562466795/job149208236508、48562466161とも成功。source/fixture/actual bundleの各admin/member×3通信状態を確認。実機そのものの復旧は未確認。
 - daa5b6990e6dfd1a9098a2fb4b1bbb345b31f9c2：認証Preview・配備前準備・公開版の3配備ゲートに実bundle検証を必須化。権限・本番・正式係数・過去保存は変更なし。画面全体の完全一致は未達。次は1・2でPreview再配備、検証済み新version登録後1・5で公開版準備、1・2・5で公開版配備。今回の修正版はまだ配備していない。
+
+
+## 338. 2026-12-10：keepNames修正版の管理用Preview再配備
+- run 48563019840/job149210156785 success。checkout 8c4368bb3731782343ad7ce7fc018ba2a31ccd78。実esbuild keepNames bundleによる生成共通UIテスト、G2 gate、trial deadline/duplicate、Access lifecycle 成功。rollback target 96759f51-9151-459e-8c91-f4a56fff0e89 確認。23:02:57 JST 新Preview version d248d141-2d47-49bd-894d-ef75fc07f1b5 bindings verified、AXIS_AUTH_DEPLOY_PROBE passed。
+- 911227fe258caeff8438cc5ba22e48252ae5edb1：検証済みPreview versionだけを公開版準備allowlistへ追加。既存認証、正式係数、保存データ、本番変更なし。
+- 次：同一workflow・ブランチ、1・5番目のみONで公開版準備/dry-run、成功後1・2・5で公開版再配備。公開版は今回の修正未反映。実機での__name解消と画面全体の完全一致は未確認。従来管理用を基準にする方針は継続。
