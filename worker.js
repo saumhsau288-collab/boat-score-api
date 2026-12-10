@@ -3120,7 +3120,9 @@ if(u.pathname==='/api/morning/race-predictions'){
  const yellowFamily=savedFamilyPrediction(yellowSnapshots,date,venue,race,yellowDeadline,actual);
  const useNewMorning=validMorningNewPrediction(row);
  const morningHits=[savedMorningHit(row,useNewMorning?row.morningNew:row?.averageMorning,resultRow,Date.now(),useNewMorning),savedMorningHit(row,row?.localMorning,resultRow)];
- const g2Data=axisSharedG2Data(state,date,venue,race,resultArchive,beforeArchive);
+ // Legacy administrator must prefer the same independently frozen G2 revised record as the shared page.
+ const g2Frozen=date>='20261210'&&row?.morningG2?await readAxisG2FrozenBefore(env.MORNING_KV,date,venue,race):null;
+ const g2Data=axisSharedG2Data(state,date,venue,race,resultArchive,beforeArchive,null,g2Frozen);
  return reply(request,{date,venue,race,officialReadOnly,...g2Data,localRates,deadlineAt:yellowDeadline,morningDeadlineAt:row?.deadlineAt??null,morningHits,average:row?.averageMorning||null,morningNew:useNewMorning?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowResearchG,whiteG,yellowGPlus,yellowFamily,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
 }
 if(u.pathname==='/api/research/bonus-weather'){
