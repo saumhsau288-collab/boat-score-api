@@ -1620,3 +1620,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 307. 2026-12-10：G2改の直前情報時刻条件統一
 - 第306節CI全5件成功（48485907347、48485907357、48485907367、48485908055、48485907373）。axisG2Projectionの共通直前入力検証に朝保存時刻の有効性と直前取得が朝保存以降である条件を追加。個別参考計算と場別参考照合の時刻条件を統一。コードコミット 681884c75bd4b35865093256e818917b6dcbd23c、再取得完全一致。CI確認時点：[{"id":48486100507,"status":"completed","conclusion":"success"},{"id":48486100406,"status":"completed","conclusion":"success"},{"id":48486100415,"status":"completed","conclusion":"success"},{"id":48486100327,"status":"in_progress","conclusion":null},{"id":48486100300,"status":"completed","conclusion":"success"}]。公開fallbackのG2改は承認済み朝G2とは別の承認境界があり、未接続。公開承認・既存係数・認証・本番・実KV変更なし。実集計、公開反映、実機未確認。次回は専用回帰と承認済み直前入力経路の確認。
+
+
+## 308. 2026-12-10：公開版G2改と集計の派生結果接続
+- 第307節CI全5件成功。ユーザー承認方針：管理・公開の予想機能を共通化し、認証・24時間試用・管理操作・元データ直接公開の制限は維持。既存朝予想と公式カード承認の両方が有効な場合、保存直前情報の共通検証を経たG2改参考結果と場別参考集計を公開経路に接続。手動進入時は保存済み直前参考計算を混同しないよう当該fallbackで返さない。コードコミット d2874bc5a7db32236f22ce5ab51ce734ec8cfe35、再取得完全一致。CI確認時点：[{"id":48486639382,"status":"in_progress","conclusion":null},{"id":48486639406,"status":"in_progress","conclusion":null},{"id":48486639290,"status":"completed","conclusion":"success"},{"id":48486639372,"status":"in_progress","conclusion":null},{"id":48486639320,"status":"completed","conclusion":"success"}]。本番・実KV・認証条件・係数変更なし。実機、公開再反映、専用承認境界試験、実集計未確認。次はCIと権限別回帰、手動進入G2改接続検討。
