@@ -1612,3 +1612,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 305. 2026-12-10：共通通常予想のG2・G2改表示修正
 - worker.js コミット f2a702d02a9a735b96a1e5468bce7547d69e80e1、再取得完全一致。個別予想の通常テキスト表示を旧GからG2/G2改へ変更。各10+10点、艇番・組内重複・20組重複を検査し、未取得時は旧Gで代替しない。旧G比較欄は維持し旧Gの的中判定を通常表示に流用しない。既存計算・認証・本番・実KV変更なし。CI、独立G2取得時の通常表示経路、公開再反映、スマホ実機、集計実測は未確認。次はCI確認と独立取得経路の統合。
+
+
+## 306. 2026-12-10：朝G2独立取得の異常時表示
+- 第305節CI全5件成功（48485744577、48485744619、48485744596、48485744622、48485744603）。worker.js コミット 89b8604f41e995980b59f8bfa44df49db37a4c10、再取得完全一致。公式レビュー例外で承認済み朝G2まで失われる経路をPromise.allSettledで分離し、日付・場・Rの一致を検査した上でready=falseでも朝G2の10+10を通常表示。G2改未取得を明示。既存認証・承認境界・計算・本番・実KV変更なし。新規CI確認時点：[{"id":48485907367,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null},{"id":48485908055,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null},{"id":48485907373,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48485907347,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48485907357,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null}]。公開再反映、実機、専用回帰、実集計は未確認。
