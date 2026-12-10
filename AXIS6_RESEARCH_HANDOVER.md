@@ -1750,3 +1750,12 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - run 48554500298/48555069406は全16ジョブskipped、選択内容は取得不可。f3bb6509236aea7c61cd241d9912a079d601ad11でdispatch入力診断と日本語説明を追加。公開版準備は1・5番目、公開版配備は1・2・5番目（6番目ではない）。
 - 公開版準備run 48555426884/job149183240290 success。G2 gate、共有directory bd41a680-d2b1-4d6a-8fd3-2132798ede6e、公開版設定確認、dry-run success。診断job149183240696で正しい2入力確認。
 - 公開版実配備run 48555873685/job149184824056 success。診断job149184823319で正しい3入力確認。2026-12-10 22:24:55 JST、AXIS_PUBLIC_DEPLOY verified cbff3ec0-bf00-48c7-b513-61075ab507ab。G2 gate/dry-run/共有directory照合成功。既存applicant policy維持。管理用Preview版bd41a680と公開版cbff3ec0に統合コード配備済み。スマホの実操作、12/11朝G2保存、直前G2改独立保存、結果照合、実データによる補正比較は未確認。正式本番・正式係数・既存保存データ変更なし。
+
+
+## 333. 2026-12-10：実機報告の朝一覧と個別予想の修正
+- 画面報告：朝一覧に20/20RだがG2の20点保存未確認・評価順未確認、着順のみG2 74R、9時以降補完24R、個別共通画面ReferenceError（0.0秒）および公開版情報取得失敗。画面の対象日・実KV件数は未確定。
+- worker 2e06a20ffbe3d82d33d26a79ca9acdc16c70f7fd：朝G2 20点保存済みだけを選定一覧の件数に含め、着順のみと別計数。旧14/12点集計ラベルをG2 10+10へ訂正。公式カードは原本・9時以降補完から承認済み同一date/venue/raceの6艇のみ読取、未承認の評価点を公開せず、補完を朝G2実績に混入しない。個別の公式取得失敗時にもカードを維持。ReferenceError識別子の限定表示を追加。旧予想値や過去保存を捏造しない。
+- 79638898131cec0d91a367c1420b5932dcdd9ca0：朝G2未保存除外・着順のみ件数・公式カード補完の回帰テスト更新。2CI success。初回worker CIの朝一覧旧期待値と認証API空応答契約の失敗を確認。
+- 418524fb4ff47e0ca989958c824eb6beff0e4582（worker blob d4778ee72f0e4b7641949c338ad5e3a31b1b05c8）：保存データなしの旧API応答契約を維持し、通信失敗時にも独立カード読取を完了させる。CI全5 success（48558820014、48558819897、48558819808、48558820359、48558820037）。
+- 7b99e4a8690c47e5e4ae8615d3d8e6aaf26dc11a：実生成共通画面のスクリプトを模擬DOM・通信で実行する回帰テスト追加。admin/member×正常・公式失敗・通信失敗の6ケースは直接実行で6艇表示・ボタン再利用を確認。CI照会時 [{"id":48558952599,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"failure"},{"id":48558952292,"name":"Boat Score 2 isolated validation","status":"completed","conclusion":"failure"}]。実機ReferenceErrorは再現できず根本原因未確定、実機再確認が必要。
+- 次：専用CI完了後、認証Preview配備（1・2番目ON）、新しいPreview directory versionの検証後に公開版準備・配備（1・5、次に1・2・5）。12/11朝保存と締切前更新の実績は未確認。正式係数・認証・本番・既存KVは変更なし。
