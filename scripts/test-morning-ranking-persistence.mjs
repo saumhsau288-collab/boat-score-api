@@ -55,6 +55,9 @@ const scheduler=vm.runInNewContext('({'+schedulerSource+'}).scheduled',{
  jstDateFromUtc:d=>new Date(d.getTime()+9*3600000).toISOString().slice(0,10).replace(/-/g,''),
  runScheduledMorning:run('morning'),runScheduledBeforeArchive:run('before'),runScheduledResultArchive:run('result'),
  runScheduledMorningRecovery:run('recovery'),
+ // Historical scheduler fixtures do not run the new current-day selection writer.
+ axisG2MorningFreezeWindow:()=>false,
+ freezeAxisG2MorningSelection:async()=>{throw Error('unexpected freeze in historical scheduler fixture');},
  console:{error(){}}
 });
 const env={MORNING_KV:{async put(key,value){saved.set(key,JSON.parse(value));}}};
