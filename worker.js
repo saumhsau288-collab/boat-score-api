@@ -1859,7 +1859,13 @@ async function axisOfficialReview(date,venue,race,manual=null,env=null){
  const beforePending=manual?null:readBefore();
  try{official=await fetchOfficialRacers(date,venue,race,{interactive:true,shortInteractive:!!archivedCard});}catch(error){console.warn('member_official_racers_failed',date,venue,race,String(error?.name||'Error'));if(!archivedCard)return {ready:false,reason:'official_fetch_failed'};}
  if((official?.verified!==true||official?.statsVerified!==true)&&archivedCard){official=archivedCard;archivedOfficial=true;}
- const base=buildMorningRaceInputs(date,venue,race,official);
+ let base=buildMorningRaceInputs(date,venue,race,official);
+ // A structurally verified live card may still lack required numeric metrics.
+ // Retry the existing approved archive path, without mixing individual fields.
+ if((!base.ready||!yellowScoresValid(base.rankedScores))&&!archivedOfficial&&archivedCard){
+  const savedBase=buildMorningRaceInputs(date,venue,race,archivedCard);
+  if(savedBase.ready&&yellowScoresValid(savedBase.rankedScores)){official=archivedCard;archivedOfficial=true;base=savedBase;}
+ }
  if(!base.ready||!yellowScoresValid(base.rankedScores))return {ready:false,reason:official?.reason||base.reason||'official_scores_unverified'};
  const cutoff=Date.parse(base.deadlineAt||''),past=date<jstDateFromUtc(new Date());let closed=past||Number.isFinite(cutoff)&&Date.now()>=cutoff;
  let actual=null,payout=null,excluded=false,refundStatus='unknown';
