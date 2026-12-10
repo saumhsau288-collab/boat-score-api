@@ -104,8 +104,8 @@ jobs:
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
           const modulePath='./.axis-official-recheck-'+process.pid+'.mjs';
-          fs.writeFileSync(modulePath,fs.readFileSync('worker.js','utf8')+'\nexport {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord};\n');
-          const {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord}=await import(modulePath);
+          fs.writeFileSync(modulePath,fs.readFileSync('worker.js','utf8')+'\nexport {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord,AXIS_G2_MORNING_RATIO};\n');
+          const {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord,AXIS_G2_MORNING_RATIO}=await import(modulePath);
           fs.unlinkSync(modulePath);
           const {ACCOUNT,TOKEN,KV}=process.env;
           assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
@@ -799,7 +799,7 @@ jobs:
 
           // Joint motor/exhibition evidence, same retrospective sample and fixed temporal split.
           {
-            const joined=[], coverage={morning:0,valid:0,missingMotor:0,missingExhibition:0};
+            const joined=[], g2CorrectionRows=[], coverage={morning:0,valid:0,missingMotor:0,missingExhibition:0};
             const independentSchema={normal:0,missingMotor:0,missingExhibition:0,missingNationalOrAvg:0,eligible:0,byVenue:{},fieldCounts:{weather:0,tilt:0,numericST:0,localPositive:0,motorPositive:0}};
             const descriptiveByVenue={};
             const fieldCoverage={};
@@ -846,6 +846,27 @@ jobs:
                   return [...features[i],(.17-q.avg)/.03,validST?(.17-sr.startTiming)/.1:0,+special,+(!validST&&!special),tilt??0,+(tilt===null),wind===null?0:wind/5*+(q.course>=4),wave===null?0:wave/5*+(q.course>=4),+(wind===null||wave===null)*+(q.course>=4),+(q.local===null||q.local<=0),+(q.motor===0),+(q.course!==q.boat)];
                 });
                 assert.ok(integrated.every(v=>v.every(Number.isFinite)));
+                // Exact G2 revised baseline features; keep older research cohorts unchanged.
+                if(boats.every(q=>q.motor>0)&&yellowStartValid(y.start)&&x.raceCard?.racers?.length===6&&e.rows.every(q=>typeof q.name==='string'&&x.raceCard.racers.some(v=>v.boat===q.boat&&typeof v.name==='string'&&v.name.replace(/\s/g,'')===q.name.replace(/\s/g,'')))&&bt<=inventoryNow){
+                  const top=new Set(boats.slice().sort((a,b)=>a.time-b.time||a.boat-b.boat).slice(0,3).map(q=>q.boat));
+                  const mean=boats.reduce((a,q)=>a+q.time,0)/6;
+                  const coef=[[1.385,.922,1.503],[1.264,.935,1.120],[1,1.043,.995]];
+                  const offsets=boats.map((q,i)=>AXIS_G2_MORNING_RATIO.map((r,j)=>{
+                    const v=[...features[i].slice(0,11),features[i][13]],eh=+top.has(q.boat);
+                    assert.equal(v.length,r.length);
+                    return r.reduce((sum,x,k)=>sum+Math.log(x)*v[k],0)+Math.log(coef[j][0])*eh+Math.log(coef[j][1])*eh*+(q.motor>=40)+Math.log(coef[j][2])*(mean-q.time)/.1;
+                  }));
+                  const extras=boats.map((q,i)=>{
+                    const st=y.start.rows.find(v=>v.boat===q.boat),eRow=e.rows.find(v=>v.boat===q.boat);
+                    const numeric=typeof st.startTiming==='number'&&Number.isFinite(st.startTiming)&&st.startTiming>=0&&st.startTiming<=.5;
+                    const styleOK=y.start.rows.every(v=>v.startStyleVerified===true&&['S','D'].includes(v.startStyle));
+                    const kado=styleOK&&st.startStyle==='D'&&q.course>1&&y.start.rows.some(v=>v.course===q.course-1&&v.startStyle==='S');
+                    const follower=styleOK&&st.startStyle==='D'&&q.course>2&&y.start.rows.some(v=>v.course===q.course-1&&v.startStyle==='D')&&y.start.rows.some(v=>v.course===q.course-2&&v.startStyle==='S');
+                    const wind=integrated[i][21],wave=integrated[i][22],tilt=integrated[i][19];
+                    return [numeric?(q.avg-st.startTiming)/.1:0,wind,wave,tilt,+(q.course!==q.boat),+kado,+follower,...Array.from({length:24},(_,v)=>+(x.venue===v+1&&q.course===1)),...Array.from({length:24},(_,v)=>+(x.venue===v+1&&q.course>=4))];
+                  });
+                  g2CorrectionRows.push({date,venue:x.venue,offsets,extras,boats:boats.map(q=>q.boat),y:z.finishOrder.slice(0,3).map(boat=>boats.findIndex(q=>q.boat===boat)),numericST:boats.every(q=>{const t=y.start.rows.find(v=>v.boat===q.boat)?.startTiming;return typeof t==='number'&&Number.isFinite(t)&&t>=0&&t<=.5;}),style:y.start.rows.every(v=>v.startStyleVerified===true&&['S','D'].includes(v.startStyle)),weather:y.weather?.verified===true&&metric(y.weather.windSpeed,60)!==null&&metric(y.weather.waveHeight,500)!==null,tilt:e.rows.every(v=>typeof v.tilt==='number'&&Number.isFinite(v.tilt)&&v.tilt>=-2&&v.tilt<=3)});
+                }
                 if(independent){
                   independentSchema.eligible++;
                   independentSchema.byVenue[x.venue]=(independentSchema.byVenue[x.venue]||0)+1;
@@ -905,6 +926,44 @@ jobs:
                   row.allFields+=+Object.values(flags).every(Boolean);
                 }
               }
+            }
+            // Fit incremental groups on the fixed early interval only; evaluate unchanged G2
+            // and each separate group on exactly the same later/independent cohorts.
+            {
+              const early=g2CorrectionRows.filter(q=>q.date<='20261204'),late=g2CorrectionRows.filter(q=>q.date>'20261204'&&q.date<'20261209'),independent=g2CorrectionRows.filter(q=>q.date==='20261209');
+              const groups={ST:[0],wind:[1],wave:[2],tilt:[3],entryChange:[4],kadoFollower:[5,6],venue:Array.from({length:48},(_,i)=>i+7)};
+              console.log('AXIS_G2_CORRECTION_COVERAGE '+JSON.stringify(Object.fromEntries([['early',early],['late',late],['independent',independent]].map(([k,v])=>[k,{n:v.length,numericST:v.filter(q=>q.numericST).length,style:v.filter(q=>q.style).length,weather:v.filter(q=>q.weather).length,tilt:v.filter(q=>q.tilt).length,venues:Object.fromEntries([...new Set(v.map(q=>q.venue))].map(id=>[id,v.filter(q=>q.venue===id).length]))}]))));
+              if(early.length>=50&&late.length>=30){
+                const variants={baseline:[],...groups,allObserved:[0,1,2,3,4,5,6]};
+                for(const [name,cols] of Object.entries(variants)){
+                  const coeff=[];
+                  for(let j=0;j<3;j++){
+                    let beta=cols.map(()=>0);
+                    const logits=q=>q.offsets.map((v,k)=>v[j]+cols.reduce((a,c,i)=>a+q.extras[k][c]*beta[i],0));
+                    for(let it=0;it<300&&cols.length;it++){
+                      const grad=beta.map(v=>-.1*v);
+                      for(const q of early){
+                        const z=logits(q),m=Math.max(...z),p=z.map(v=>Math.exp(v-m)),sum=p.reduce((a,b)=>a+b,0);
+                        for(let k=0;k<6;k++)for(let i=0;i<cols.length;i++)grad[i]+=(+(k===q.y[j])-p[k]/sum)*q.extras[k][cols[i]]/early.length;
+                      }
+                      beta=beta.map((v,i)=>v+.15*grad[i]);
+                    }
+                    assert.ok(beta.every(Number.isFinite));coeff.push(beta);
+                  }
+                  const evaluate=ds=>{
+                    const sums=[0,0,0],correct=[0,0,0];let exact=0;
+                    for(const q of ds){
+                      const z=coeff.map((beta,j)=>q.offsets.map((v,k)=>v[j]+cols.reduce((a,c,i)=>a+q.extras[k][c]*beta[i],0)));
+                      for(let j=0;j<3;j++){const m=Math.max(...z[j]);sums[j]+=m+Math.log(z[j].reduce((a,v)=>a+Math.exp(v-m),0))-z[j][q.y[j]];correct[j]+=+(z[j].indexOf(m)===q.y[j]);}
+                      const orders=[];for(let a=0;a<6;a++)for(let b=0;b<6;b++)for(let c=0;c<6;c++)if(a!==b&&a!==c&&b!==c)orders.push({order:[a,b,c],s:z[0][a]+z[1][b]+z[2][c]});
+                      orders.sort((a,b)=>b.s-a.s||a.order.map(k=>q.boats[k]).join('').localeCompare(b.order.map(k=>q.boats[k]).join('')));
+                      exact+=+(orders[0].order.join(',')===q.y.join(','));
+                    }
+                    return {n:ds.length,loss:ds.length?sums.map(v=>v/ds.length):null,correct,exact};
+                  };
+                  console.log('AXIS_G2_CORRECTION_GROUP '+JSON.stringify({name,cols,coeff,late:evaluate(late),independent:evaluate(independent),independentByVenue:Object.fromEntries([...new Set(independent.map(q=>q.venue))].map(v=>[v,evaluate(independent.filter(q=>q.venue===v))])),limitations:'offset experiment only; early fitted, late previously explored, Dec 9 out of fit but previously observed; no live promotion'}));
+                }
+              }else console.log('AXIS_G2_CORRECTION_GROUP insufficient_sample');
             }
             assert.equal(coverage.valid,joined.length);
             assert.equal(independentSchema.normal,independentSchema.missingMotor+independentSchema.missingExhibition+independentSchema.missingNationalOrAvg+independentSchema.eligible);
