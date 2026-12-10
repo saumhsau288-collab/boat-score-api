@@ -1823,7 +1823,7 @@ async function axisOfficialReview(date,venue,race,manual=null,env=null){
    const row=state?.records?.find(x=>x.date===date&&x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));
    const card=row?.raceCard,racers=card?.racers,stats=card?.statsByBoat;
    if(Array.isArray(racers)&&racers.length===6&&Array.isArray(stats)&&stats.length===6&&new Set(racers.map(x=>x.boat)).size===6&&new Set(stats.map(x=>x.boat)).size===6&&racers.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&/^\d{4}$/.test(String(x.racerId))&&typeof x.name==='string'&&x.name.trim())&&stats.every(x=>racers.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)))){
-    archivedCard={verified:true,statsVerified:true,racers:racers.map(x=>({boat:x.boat,racerId:x.racerId,name:x.name})),statsByBoat:stats.map(x=>({boat:x.boat,racerId:x.racerId,nationwide:{winRate:x.nationwide?.winRate,secondPlaceRate:x.nationwide?.secondPlaceRate,thirdPlaceRate:x.nationwide?.thirdPlaceRate},local:{winRate:x.local?.winRate},motor:{secondPlaceRate:x.motor?.secondPlaceRate},averageST:x.averageST})),deadlineAt:row.deadlineAt};
+    archivedCard={verified:true,statsVerified:true,racers:racers.map(x=>({boat:x.boat,racerId:x.racerId,name:x.name})),statsByBoat:stats.map(x=>({boat:x.boat,racerId:x.racerId,nationwide:{winRate:x.nationwide?.winRate,secondPlaceRate:x.nationwide?.secondPlaceRate,thirdPlaceRate:x.nationwide?.thirdPlaceRate},local:{winRate:x.local?.winRate,secondPlaceRate:x.local?.secondPlaceRate,thirdPlaceRate:x.local?.thirdPlaceRate},motor:{secondPlaceRate:x.motor?.secondPlaceRate,thirdPlaceRate:x.motor?.thirdPlaceRate},averageST:x.averageST})),deadlineAt:row.deadlineAt};
    }
   }catch{}
  }
