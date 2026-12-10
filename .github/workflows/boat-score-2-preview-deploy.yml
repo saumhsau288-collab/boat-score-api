@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       authenticated_deploy_enable:
-        description: 'Diagnostic deploy; BOTH first two ON = guarded AXIS auth rollout'
+        description: '① Preview配備・公開版準備：公開版準備は①と⑤だけON'
         type: boolean
         required: false
         default: false
 
       authenticated_deploy_prepare_only:
-        description: 'Read-only rollback check; BOTH first two ON = guarded AXIS auth rollout'
+        description: '② Preview準備は②のみ／Preview配備は①②／公開版配備は①②⑤'
         type: boolean
         required: false
         default: false
@@ -28,7 +28,7 @@ on:
         default: false
 
       access_idp_audit_only:
-        description: 'Read-only Cloudflare identity provider and AXIS application audit'
+        description: '⑤ 公開版準備は①⑤だけON（配備なし）／公開版配備は①②⑤'
         type: boolean
         required: false
         default: false
@@ -71,6 +71,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  dispatch-input-diagnostic:
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Report selected workflow inputs (read-only, no secrets)
+        env:
+          AXIS_DISPATCH_INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          node -e 'const x=JSON.parse(process.env.AXIS_DISPATCH_INPUTS);const selected=Object.keys(x).filter(k=>x[k]===true);console.log("AXIS_SELECTED_INPUTS "+JSON.stringify(selected));console.log("AXIS_DISPATCH_BRANCH "+process.env.GITHUB_REF);if(selected.length===2&&x.authenticated_deploy_enable&&x.access_idp_audit_only)console.log("AXIS_PUBLIC_PREPARE_SELECTED");else if(selected.length===3&&x.authenticated_deploy_enable&&x.authenticated_deploy_prepare_only&&x.access_idp_audit_only)console.log("AXIS_PUBLIC_DEPLOY_SELECTED");'
   axis6-mobile-readonly-audit:
     if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && inputs.yellow_audit_only && inputs.research_only && !inputs.authenticated_deploy_enable && !inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.course_data_only }}
     uses: ./.github/workflows/axis6-saved-main-ten-audit.yml
