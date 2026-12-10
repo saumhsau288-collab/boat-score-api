@@ -899,3 +899,16 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(result.venues[2].payoutMatched,0);
  console.log('Frozen G2 venue: approval, bulk reads, exclusions, paired counts and payouts passed.');
 }
+
+
+// Automatic G2 refresh: the actual production gate must reject stale selection,
+// hidden page, manual formation and post-deadline requests.
+{
+ const a=src.indexOf('function memberG2RefreshEligible('),b=src.indexOf('let memberG2RefreshBusy=',a);
+ assert.ok(a>=0&&b>a);
+ const eligible=vm.runInNewContext(src.slice(a,b)+'\nmemberG2RefreshEligible;');
+ const now=Date.parse('2026-12-10T01:00:00Z'),state={authorized:true,stopped:false,loading:false,hidden:false,manual:false,frozen:false,today:'20261210',date:'20261210',venue:'1',race:'2',loadedDate:'20261210',loadedVenue:1,loadedRace:2,cutoff:now+900000};
+ assert.equal(eligible(state,now),true);
+ for(const bad of [{authorized:false},{stopped:true},{loading:true},{hidden:true},{manual:true},{frozen:true},{today:'20261211'},{loadedDate:'20261209'},{loadedVenue:2},{loadedRace:3},{cutoff:now},{cutoff:now-1},{cutoff:now+900001},{cutoff:NaN}])assert.equal(eligible({...state,...bad},now),false,JSON.stringify(bad));
+ console.log('G2 automatic refresh: predeadline window, identity, authorization and manual isolation passed.');
+}
