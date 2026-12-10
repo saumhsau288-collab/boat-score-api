@@ -1827,7 +1827,7 @@ async function axisOfficialReview(date,venue,race,manual=null,env=null){
    }
   }catch{}
  }
- official=await fetchOfficialRacers(date,venue,race,{interactive:true,shortInteractive:!!archivedCard});
+ try{official=await fetchOfficialRacers(date,venue,race,{interactive:true,shortInteractive:!!archivedCard});}catch(error){console.warn('member_official_racers_failed',date,venue,race,String(error?.name||'Error'));if(!archivedCard)return {ready:false,reason:'official_fetch_failed'};}
  if((official?.verified!==true||official?.statsVerified!==true)&&archivedCard){official=archivedCard;archivedOfficial=true;}
  const base=buildMorningRaceInputs(date,venue,race,official);
  if(!base.ready||!yellowScoresValid(base.rankedScores))return {ready:false,reason:official?.reason||base.reason||'official_scores_unverified'};
