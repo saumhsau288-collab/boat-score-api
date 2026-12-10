@@ -992,7 +992,17 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  class FixedDate extends Date{static now(){return now;}}
  const boats=[1,2,3,4,5,6],row={date,venue:7,race:2,capturedAt,deadlineAt,collectionPhase:'morning_08',rankedScores:boats.map(boat=>({boat,score:45})),raceCard:{racers:boats.map(boat=>({boat,name:'fixture'+boat})),statsByBoat:boats.map(boat=>({boat,nationwide:{winRate:5},local:{winRate:5},motor:{secondPlaceRate:35},averageST:.17}))}};
  const before={date,venue:7,race:2,deadlineAt,capturedAt:beforeCapturedAt,exhibition:{verified:true,rows:boats.map(boat=>({boat,name:'fixture'+boat,exhibitionTime:6.7}))},start:{verified:true,rows:boats.map(boat=>({boat,course:boat,startTiming:.15}))},weather:{verified:true,windSpeed:6,waveHeight:5}};
- const {project,save,read}=vm.runInNewContext(src.slice(a,b)+'\n({project:axisG2Projection,save:saveAxisG2BeforeSnapshot,read:axisG2FrozenBefore});',{Date:FixedDate,validSavedMorningRecord:()=>true,yellowStartValid:()=>true,last50RacerNamesMatch:(a,b)=>a===b});
+ const {project,save,read}=vm.runInNewContext(src.slice(a,b)+'\n({project:axisG2Projection,save:saveAxisG2BeforeSnapshot,read:axisG2FrozenBefore});',{Date:FixedDate,validSavedMorningRecord:()=>true,yellowStartValid:()=>true,last50RacerNamesMatch:(a,b)=>a===b,jstDateFromUtc:()=>date});
+ const interactive={...row,capturedAt:beforeCapturedAt,collectionPhase:'interactive_reference'};
+ assert.equal(project(interactive,date,null),null);
+ const live=project(interactive,date,null,null,true,false,false,true);
+ assert.equal(live.main.length,10);assert.equal(live.upset.length,10);assert.equal(live.predictedOrder.length,6);
+ assert.equal(project(interactive,date,before,null,true,false,false,true).order.length,3);
+ assert.equal(project(interactive,date,before,null,true,true,false,true),null);
+ assert.equal(project({...interactive,deadlineAt:beforeCapturedAt},date,null,null,true,false,false,true),null);
+ assert.equal(project({...interactive,capturedAt:deadlineAt},date,null,null,true,false,false,true),null);
+ assert.equal(project(interactive,'20261210',null,null,true,false,false,true),null);
+ console.log('Interactive G2: explicit unsaved path, verified deadline and trial exclusion passed.');
  row.morningG2=project(row,date,null);
  assert.equal(row.morningG2.main.length,10);
  const baseline=project(row,date,before,null,true);
