@@ -1652,3 +1652,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 313. 2026-12-10：公式レビュー未取得時のG2展開指定復旧
 - 第312節CI全5件成功（48506062637、48506062765、48506062670、48506062704、48506062617）。共通画面のready=falseかつ朝G2取得済みの経路でも日付・場・R一致確認後に展開用データを接続。展開参考照合は選択されたG2/G2改の公式結果・払戻・除外状態を使用。コードコミット 0de4091d35c8877b043e7f03777419de4c6dc967、再取得完全一致。新規CI確認時点：[{"id":48507184612,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48507184531,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48507184811,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null},{"id":48507184550,"name":"AXIS 6 access plans offline test","status":"in_progress","conclusion":null},{"id":48507184728,"name":"Validate Boat Score 2 preview syntax","status":"in_progress","conclusion":null}]。正式本番・認証・係数・実KV変更なし。専用回帰、実集計、公開反映、スマホ実機は未確認。
+
+
+## 314. 2026-12-10：展開指定・場別G2改集計の分離検証
+- 第313節CI全5件成功（48507184550、48507184811、48507184531、48507184612、48507184728）。worker blob 3fde718a445c50b97d04d33e8896a050bb207e06。実コードの展開指定抽出部分を合成120通りで検証：1着固定20、複数艇指定16、完全指定1、G2改優先、重複拒否、欠損拒否の6件成功。場別G2改集計関数を合成4R・依存関数スタブで分離検証し10条件成功（照合1、改完全一致1、朝一致0、場別照合1、対象4、欠損1、時刻不備1、投影拒否1、採用1、承認拒否）。実データの成績ではない。worker.js・本番・実KV・認証変更なし。次は専用テストの永続化、実データ照合と公開再反映・スマホ操作確認。
