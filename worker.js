@@ -1659,7 +1659,7 @@ async function loadMemberMorning(){
  host.replaceChildren();note.textContent='保存済み朝予想を確認中';
  try{
   const r=await fetch('/api/member/morning?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.timeout(60000)});
-  const d=await r.json();if(!r.ok&&!d.status)throw Error('HTTP '+r.status);if(token!==memberMorningGeneration||stopped||!authorized||d.date!==date)return;
+  if(token!==memberMorningGeneration||stopped||!authorized)return;if(r.status===401||r.status===403){stopMember('利用権限を確認できません。再読み込みしてください。');return;}const d=await r.json();if(token!==memberMorningGeneration||stopped||!authorized)return;if(!d||typeof d!=='object'||Array.isArray(d))throw Error('invalid_response');if(!r.ok&&!d.status)throw Error('HTTP '+r.status);if(d.date!==date){note.textContent='選択日と取得情報が一致しません。一覧を更新してください。';return;}
   if(d.status!=='ok'){note.textContent=d.status==='approval_pending'?'この接続先では朝予想を公開していません。公開版URL（axis6.saumh-sau-288.workers.dev）から開き直してください。':d.status==='not_saved'?'保存済み朝予想なし':'保存データ取得不可（'+(d.reason||'再試行してください')+'）';renderMemberRecovery(host,d.recovery);return;}
   note.textContent='保存済み予想：本命 '+(d.categories?.main?.length||0)+'/20R ／ 穴 '+(d.categories?.upset?.length||0)+'/20R ／ 荒れ '+(d.categories?.chaos?.length||0)+'/20R ／ 1号艇1着期待度 '+(d.boatOneRanking?.length||0)+'/20R';if(!d.boatOneRanking?.length&&!['main','upset','chaos'].some(k=>d.categories?.[k]?.length))note.textContent='照合可能な朝予想がありません（未保存・検証不足）';
   for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ'],['boatOne','1号艇1着期待度']]){
@@ -1699,7 +1699,7 @@ function renderMemberVenueRates(){
 async function loadMemberVenueRates(){
  if(stopped||!authorized)return;
  const token=++memberVenueGeneration,date=day.value.replaceAll('-','');memberVenueData=null;renderMemberVenueRates();
- try{const r=await fetch('/api/member/venue-rates?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.timeout(60000)});if(!r.ok)throw Error('unavailable');const d=await r.json();if(token!==memberVenueGeneration||stopped||!authorized||d.date!==date)return;memberVenueData=d;renderMemberVenueRates();}catch{if(token===memberVenueGeneration&&!stopped){memberVenueData={status:'unavailable'};renderMemberVenueRates();}}
+ try{const r=await fetch('/api/member/venue-rates?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.timeout(60000)});if(token!==memberVenueGeneration||stopped||!authorized)return;if(r.status===401||r.status===403){stopMember('利用権限を確認できません。再読み込みしてください。');return;}if(!r.ok)throw Error('unavailable');const d=await r.json();if(token!==memberVenueGeneration||stopped||!authorized)return;if(!d||typeof d!=='object'||Array.isArray(d)||d.date!==date)throw Error('invalid_response');memberVenueData=d;renderMemberVenueRates();}catch{if(token===memberVenueGeneration&&!stopped){memberVenueData={status:'unavailable'};renderMemberVenueRates();}}
 }
 document.getElementById('memberVenueRefresh').onclick=()=>{if(authorized&&!stopped&&venue.value)void loadMemberVenueRates();};
 let memberManual=null,memberCutoff=null,memberBoats=[1,2,3,4,5,6],memberSD=Array(6).fill(null),memberSelected=-1;
