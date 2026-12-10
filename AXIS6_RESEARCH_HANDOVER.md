@@ -1737,3 +1737,10 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - d4b547062b0ca8728f0d45011693cdeb836dada1：実ルート断片の回帰テスト追加。模擬KV4読取、ロック呼出0、書込禁止、範囲外Rの拒否、試験カード返却。CI 48552662710/48552662728 両方success。
 - 1da070697bdca9faf6bdf8a3a77e76cc1384b74a（workflow再取得blob 18f09ceb14e5476ecf519ad3fd34ae610b0b80b5）：配備workflowの公開prepare、認証Preview deploy、認証Preview preparationの3ジョブへ、ブランチ・起動SHA一致、worker/公開gateway構文、朝G2保存・選定・G2改統合回帰を必須ゲートとして追加。配備条件・認証・cron・ロールバック条件は維持。CI 48552774201 は照会時実行中。workflow_dispatch新規起動手段は現ツールで確認できず、実配備は未実施。
 - 次：手動Run workflow、対象ブランチfix-boat-score-2-syntax-20261115、authenticated_deploy_prepare_onlyのみONで認証Previewの配備前検証とrollback対象確認（実配備なし）。成功後のみ1番目と2番目をONで認証Preview配備。公開版は別の保護された経路で検証し、実機・12/11の保存と照合を確認。正式本番、正式係数、認証設定、実KV変更なし。
+
+
+## 331. 2026-12-10：G2統合Preview配備成功・公開版準備
+- 配備前run 48553387575/job149176053441 success：G2統合、Access、設定、rollback target 73c957ba-c928-4f33-9ca5-87ff86a0f42f 検証成功。
+- 認証Preview配備run 48553740032/job149177265755 success。checkout 973b25d79ae724a3e6332fef2ebb2eabab41a336、2026-12-10 22:13 JST配備後bindings確認 bd41a680-d2b1-4d6a-8fd3-2132798ede6e、AXIS_AUTH_DEPLOY_PROBE passed。G2統合、直前情報、認証ライフサイクル、trial deadline/duplicate、隔離検証、配備後認証/保存binding確認成功、rollback不要。スマホ実機・翌日実データは未確認。
+- f0a55a344921b978de3b7b7e6052ffe7ec4b69bf：上記検証済みPreview directory versionのみ既存public prepare allowlistに追加、他の安全条件・認証設定変更なし。公開版配備は未実施。
+- 次は同じworkflow、同じブランチで1番目(authenticated_deploy_enable)と6番目(access_idp_audit_only)のみON：公開版のread-only準備/dry-run。成功後に限り1・2・6をONで公開版配備。Previewと公開版の実機確認・翌朝保存と直前情報の照合は残存。正式本番・正式係数・既存保存データ変更なし。
