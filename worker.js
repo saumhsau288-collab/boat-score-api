@@ -2010,11 +2010,11 @@ async function axisMemberOfficialVenueDay(date,env,readArchive=axisMemberVenueAr
 async function axisMemberG2VenueDay(date,env,readArchive=axisMemberVenueArchiveReader(env,date)){
  const shared=await readArchive();if(!shared)return null;
  const {morning,archive}=shared;
- const nation={matched:0,exact:0},venues={};
+ const empty=()=>({matched:0,exact:0,firstCorrect:0,ticketMatched:0,mainHits:0,upsetHits:0,eitherHits:0}),nation=empty(),venues={};
  for(const p of axisG2MorningRows(morning.records,date,archive)){
   if(!['match','different'].includes(p.status)||!Number.isInteger(p.venue)||p.venue<1||p.venue>24)continue;
-  const v=venues[p.venue]??={matched:0,exact:0};
-  for(const q of [nation,v]){q.matched++;q.exact+=+(p.status==='match');}
+  const v=venues[p.venue]??=empty();
+  for(const q of [nation,v]){q.matched++;q.exact+=+(p.status==='match');q.firstCorrect+=+(String(p.order[0])===p.actual.split('-')[0]);if(p.hit){q.ticketMatched++;q.mainHits+=+p.hit.main;q.upsetHits+=+p.hit.upset;q.eitherHits+=+(p.hit.main||p.hit.upset);}}
  }
  return {nation,venues};
 }
@@ -2065,13 +2065,13 @@ async function axisMemberVenueRates(request,env){
  if(env.AXIS_MEMBER_DATA_APPROVED!=='1'&&env.AXIS_MEMBER_MORNING_APPROVED!=='1')return reply(request,{date,status:'approval_pending',days:0,venues:{}});
  const keys=['matched','main6Hits','mainHits','upsetHits','eitherHits'],empty=()=>Object.fromEntries(keys.map(k=>[k,0])),nation=empty(),venues={};
  const valid=q=>q&&keys.every(k=>Number.isSafeInteger(q[k])&&q[k]>=0&&q[k]<=q.matched)&&q.main6Hits<=q.mainHits&&q.eitherHits===q.mainHits+q.upsetHits;
- let days=0,selectedDay=null;const g2={days:0,selectedDay:null,nation:{matched:0,exact:0},venues:{}};const morningG=env.AXIS_MEMBER_DATA_APPROVED==='1'?{days:0,selectedDay:null,nation:{matched:0,exact:0,firstCorrect:0},venues:{}}:null;const g2Before=(env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))?{days:0,selectedDay:null,nation:{matched:0,exact:0,morningExact:0},venues:{}}:null;
+ let days=0,selectedDay=null;const g2={days:0,selectedDay:null,nation:{matched:0,exact:0,firstCorrect:0,ticketMatched:0,mainHits:0,upsetHits:0,eitherHits:0},venues:{}};const morningG=env.AXIS_MEMBER_DATA_APPROVED==='1'?{days:0,selectedDay:null,nation:{matched:0,exact:0,firstCorrect:0},venues:{}}:null;const g2Before=(env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))?{days:0,selectedDay:null,nation:{matched:0,exact:0,morningExact:0},venues:{}}:null;
  await Promise.all([0,1,2,3].map(async n=>{
   const d=new Date(base-n*86400000).toISOString().slice(0,10).replaceAll('-','');
   const readArchive=axisMemberVenueArchiveReader(env,d);
   if(g2Before)try{const b=await axisMemberG2BeforeVenueDay(d,env,readArchive);if(b){if(n===0)g2Before.selectedDay=b;else{g2Before.days++;for(const k of ['matched','exact','morningExact'])g2Before.nation[k]+=b.nation[k];for(const [v,q] of Object.entries(b.venues)){const dst=g2Before.venues[v]??={matched:0,exact:0,morningExact:0};for(const k of ['matched','exact','morningExact'])dst[k]+=q[k];}}}}catch{}
   if(morningG)try{const b=await axisMemberMorningGVenueDay(d,env,readArchive);if(b){if(n===0)morningG.selectedDay=b;else{morningG.days++;for(const k of ['matched','exact','firstCorrect'])morningG.nation[k]+=b.nation[k];for(const [v,q] of Object.entries(b.venues)){const dst=morningG.venues[v]??={matched:0,exact:0,firstCorrect:0};for(const k of ['matched','exact','firstCorrect'])dst[k]+=q[k];}}}}catch{}
-  try{const b=await axisMemberG2VenueDay(d,env,readArchive);if(b){if(n===0)g2.selectedDay=b;else{g2.days++;for(const k of ['matched','exact'])g2.nation[k]+=b.nation[k];for(const [v,q] of Object.entries(b.venues)){const dst=g2.venues[v]??={matched:0,exact:0};for(const k of ['matched','exact'])dst[k]+=q[k];}}}}catch{}
+  try{const b=await axisMemberG2VenueDay(d,env,readArchive);if(b){if(n===0)g2.selectedDay=b;else{g2.days++;for(const k of Object.keys(g2.nation))g2.nation[k]+=b.nation[k];for(const [v,q] of Object.entries(b.venues)){const dst=g2.venues[v]??={matched:0,exact:0,firstCorrect:0,ticketMatched:0,mainHits:0,upsetHits:0,eitherHits:0};for(const k of Object.keys(dst))dst[k]+=q[k];}}}}catch{}
   try{
    const a=await axisMemberOfficialVenueDay(d,env,readArchive),entries=Object.entries(a?.venues||{});
    if(a?.version!=='official_only_gplus_v1'||!valid(a)||!entries.every(([v,b])=>/^([1-9]|1[0-9]|2[0-4])$/.test(v)&&valid(b))||!keys.every(k=>entries.reduce((sum,[,b])=>sum+b[k],0)===a[k]))return;
