@@ -1831,3 +1831,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 公開準備 run48660612241/job149560207415 success、directory fe052d65-5a44-4b49-a06e-131f8b7c12c2 verified、dry-run passed。
 - 公開実配備 run48661252214/job149562459795 success。診断job149562459179で1・2・5入力確認。source 4a83d42eada82ef6e1b4c07d76107674ab63f088、worker blob 1c8477be6103408635754af9a63bda2d04ebde22、個別G2/簡略表示/G2統合テスト成功。2026-12-11 07:20:52 JST AXIS_PUBLIC_DEPLOY verified b41a3c5b-4f8d-4da4-8bf6-7927fdfa3820、既存applicant policy変更なし。
 - 管理用Previewと公開版への配備完了。次はAndroid Chromeで当日の個別G2表示、簡略的中率、朝8時台の保存、9時固定選定、締切前G2改独立保存を実データで確認。実機動作と予測精度は未確認。本番・正式係数・既存保存データは変更なし。
+
+
+## 347. 2026-12-11：朝G2保存監査の専用化
+- 利用者から管理画面は大丈夫そうとの報告。権限変更なし。07:46 JST時点で朝収集前。既存cron・09:00〜09:14固定選定・締切前保存経路を確認。
+- 326ab43a4437f4dd3320c92e8607ef823a161a94 に読み取り専用workflow .github/workflows/axis6-g2-storage-audit.yml を追加。認証Previewの既存許可GETのみ使用、朝G2保存20点・6艇着順・重複・場別件数・固定選定・scheduler health・直前保存の最新実行件数を集約表示。データ書き込みや配備なし。push run未取得。08時以降・09時以降の実保存は未検証。
