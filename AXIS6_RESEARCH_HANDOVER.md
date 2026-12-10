@@ -1765,3 +1765,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 5e6283a5743831b794374e9ef1a2f9439d766f60で模擬DOMのselect optionsとcreateTextNodeを追加。実コードは418524fbのまま。前回の追加CI失敗はテストfixtureの不足（venue.options is not iterable）であり、実機ReferenceErrorの原因確定ではない。
 - 最終CI 48559174686（isolated validation）・48559174904（offline morning persistence）ともsuccess。後者job149196536660のログでGenerated common UI、Approved card fallback、Shared G2 morning selectionの成功を確認。既存5件も第333節の通り成功。
 - 修正版の認証Preview配備を実行できる状態。手動workflow_dispatch起動は現ツールにない。対象ブランチfix-boat-score-2-syntax-20261115、1・2のみONでPreview再配備（認証・ロールバック・G2ゲート付き）。配備後に新directory versionの検証・公開版の準備（1・5）と実配備（1・2・5）が必要。現環境の実機動作、実KV、実機ReferenceError原因は未確認。今回は配備未実施、本番・認証・正式係数・保存データ変更なし。
+
+
+## 335. 2026-12-10：スマホ不具合修正版Preview配備成功
+- run 48559588324/job149197998256 success。checkout a222bc95ff39d4e1a1db9ab4022ce7e6ec7fb4ff。共通画面実生成テスト、G2ゲート、直前情報、trial deadline/duplicate、Access lifecycle 成功。rollback target bd41a680-d2b1-4d6a-8fd3-2132798ede6e 確認。22:44:48 JST 新Preview version 96759f51-9151-459e-8c91-f4a56fff0e89 bindings verified、AXIS_AUTH_DEPLOY_PROBE passed。実機ReferenceErrorの根本原因は未確定、実機での再確認が必要。
+- d2943434119b813e05e72e4b2420af1769090d05：検証済み新Preview directory versionのみ既存公開版準備allowlistに追加。他の条件、認証、正式係数、既存保存データ変更なし。
+- 次：同じworkflow・同じブランチ、1・5番目のみONで公開版準備/dry-run、成功後に1・2・5で公開版再配備。公開版は現時点で未反映。
