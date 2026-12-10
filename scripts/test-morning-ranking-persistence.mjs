@@ -943,3 +943,39 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(JSON.stringify(select(rows)),JSON.stringify(select(rows.slice().reverse())));
  console.log('G2 morning screening: score weights, deterministic disjoint 60 slots and missing evidence passed.');
 }
+
+
+// Morning G2 selection freeze: fixed identity, no historical reconstruction, no expired races.
+{
+ const a=src.indexOf('function axisG2SelectionMetrics('),b=src.indexOf('function buildAxisG2Morning(',a);
+ assert.ok(a>=0&&b>a);
+ const date='20261211',at=Date.parse('2026-12-11T00:05:00Z');
+ const capturedAt='2026-12-10T23:30:00Z',deadlineAt='2026-12-11T01:30:00Z';
+ const orders=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)orders.push([a,b,c]);
+ const main=orders.slice(0,10),upset=orders.filter(a=>a[0]!==1).slice(0,10);
+ const rows=Array.from({length:65},(_,i)=>({venue:1+Math.floor(i/12),race:1+i%12,capturedAt,deadlineAt,order:[1,2,3],main,upset,extensionVersion:'g2_order_20_v1',selectionMetrics:{version:'g2_relative_weights_v1',main:.1+i/1000,upset:.2-i/1000,chaos:.5+i/1000,boatOne:.3+i/1000}}));
+ const store=new Map([['morning:'+date,JSON.stringify({date,records:rows})]]);
+ const key='g2-morning-selection:v1:'+date;
+ const env={MORNING_KV:{async get(k){return store.get(k)||null},async put(k,v){store.set(k,v)}}};
+ const {freeze,read}=vm.runInNewContext(src.slice(a,b)+'\n({freeze:freezeAxisG2MorningSelection,read:axisG2ReadMorningSelection});',{axisG2MorningRows:records=>records});
+ assert.equal(await freeze(env,date,()=>at-600000),'outside_window');
+ assert.equal(await freeze(env,date,()=>at+600000),'outside_window');
+ assert.equal(await freeze(env,date,()=>at),'saved');
+ const original=store.get(key),snapshot=JSON.parse(original);
+ assert.equal(snapshot.eligible,65);
+ const display=rows.map(p=>({...p,g2Saved:true,status:'different',actual:'2-1-3'}));
+ const fixed=read(snapshot,date,display,at+3600000);
+ assert.equal(fixed.method,'g2_relative_weights_frozen_v1');
+ assert.equal(fixed.categories.main.length,20);
+ assert.equal(fixed.categories.main[0].actual,'2-1-3');
+ assert.equal(read(snapshot,date,display,at-1),null);
+ assert.equal(read({...snapshot,eligible:64,boatOne:[]},date,display,at),null);
+ assert.equal(read(snapshot,date,display.filter(p=>!(p.venue===fixed.categories.main[0].venue&&p.race===fixed.categories.main[0].race)),at),null);
+ assert.equal(await freeze(env,date,()=>at+1000),'exists');
+ assert.equal(store.get(key),original);
+ store.delete(key);
+ store.set('morning:'+date,JSON.stringify({date,records:rows.map(p=>({...p,deadlineAt:capturedAt}))}));
+ assert.equal(await freeze(env,date,()=>at),'no_eligible');
+ assert.equal(store.has(key),false);
+ console.log('G2 fixed morning selection: freeze window, immutable retry, saved identity, settlement overlay and closed-race exclusion passed.');
+}
