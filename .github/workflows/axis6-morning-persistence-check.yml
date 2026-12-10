@@ -30,3 +30,11 @@ jobs:
           node --check worker.js
           node --check scripts/test-morning-ranking-persistence.mjs
           node scripts/test-morning-ranking-persistence.mjs
+      - name: Bundle actual Worker with esbuild keepNames and execute generated UI
+        run: |
+          set -euo pipefail
+          trap 'rm -f .axis-ui-bundle-entry.js "$RUNNER_TEMP/axis-ui-bundle.mjs"' EXIT
+          cp worker.js .axis-ui-bundle-entry.js
+          printf '\nexport {axisMemberPage};\n' >> .axis-ui-bundle-entry.js
+          npx --yes esbuild@0.25.12 .axis-ui-bundle-entry.js --bundle --format=esm --platform=browser --target=es2022 --keep-names --outfile="$RUNNER_TEMP/axis-ui-bundle.mjs"
+          AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
