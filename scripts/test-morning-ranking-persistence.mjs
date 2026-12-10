@@ -1189,3 +1189,26 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(await read(env,date,1,2),null,'Ambiguous original identity fails closed');
  console.log('Approved card fallback: recovery card identity, approval and score scope passed.');
 }
+
+
+// Execute the actual generated browser script, not just its syntax. Both roles
+// keep verified cards on HTTP and network failure and unlock the prediction button.
+{
+ const {axisMemberPage}=vm.runInNewContext(src.replace(/^import .*$/gm,'').replace(/^export default workerHandler;$/m,'').replace(/^export /gm,'')+'\n({axisMemberPage});',{Response,generateTwelveIndependentMethods:()=>{},matchOfficialCourseStats:()=>{},officialCourseData:{}});
+ for(const role of ['admin','member'])for(const mode of ['ready','unavailable','network']){
+  const html=await axisMemberPage(false,role==='admin',role==='admin').text(),script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const nodes=new Map();
+  function node(){return {style:{},dataset:{},children:[],value:'',textContent:'',append(...a){this.children.push(...a)},appendChild(x){this.append(x);return x},replaceChildren(...a){this.children=a},addEventListener(){},setAttribute(){},removeAttribute(){},querySelectorAll(){return []},scrollBy(){},scrollIntoView(){},click(){return this.onclick?.()},contains(){return true}}}
+  const document={getElementById(n){if(!nodes.has(n))nodes.set(n,node());return nodes.get(n)},createElement:node,createDocumentFragment:node,addEventListener(){},hidden:false};
+  const calls=[],racers=[1,2,3,4,5,6].map(boat=>({boat,name:'fixture'+boat,national:6,local:5,motor:35})),date=()=>document.getElementById('day').value.replaceAll('-','');
+  const fetch=async url=>{const u=String(url);calls.push(u);if(u.includes('/saved')&&!u.includes('cardOnly')&&mode==='network')throw new TypeError('fixture network');return {status:200,ok:true,json:async()=>u.includes('session')?{authenticated:true,role,expiresAt:null}:u.includes('cardOnly')?{ready:true,cardOnly:true,date:date(),venue:1,race:2,racers,cardSource:'recovery'}:u.includes('/saved')?mode==='unavailable'?{ready:false,reason:'official_fetch_failed'}:{ready:true,date:date(),venue:1,race:2,deadlineAt:new Date(Date.now()+100000).toISOString(),main:[[1,2,3]],upset:[[2,3,4]],racers}:u.includes('morning')?{status:'not_saved',date:date()}:{} }};
+  const api=vm.runInNewContext(script+'\n({load,venue,race,status,session});',{document,window:{addEventListener(){}},fetch,setInterval:()=>0,AbortController,AbortSignal,performance,URLSearchParams,Event});
+  await api.session();api.venue.value='1';api.race.value='2';await api.load.onclick();
+  assert.equal(document.getElementById('memberRacers').children.length,6,role+' '+mode+' verified rows');
+  assert.equal(api.load.disabled,false,role+' '+mode+' button');
+  assert.equal(calls.filter(x=>x.includes('/saved')).length,2);
+  assert.match(api.status.textContent,mode==='ready'?/保存済み情報/:mode==='unavailable'?/公式サイトとの通信に失敗/:/TypeError/);
+  assert.ok(!api.status.textContent.includes('ReferenceError'));
+ }
+ console.log('Generated common UI: admin/member prediction click, success, official failure, network failure and six verified rows passed.');
+}
