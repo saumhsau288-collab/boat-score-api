@@ -1512,3 +1512,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 286. 2026-12-10：公式出走表取得例外時の復旧
 - 1b49c055c19d67fdc44ee5af5d887bedc0ac6b9f でworker.js更新成功。axisOfficialReviewの公式出走表取得が例外となった場合も既存承認・6艇照合済み公式カードへのfallbackを維持。カードなしの場合はofficial_fetch_failedを明示。既存計算・認証・本番・実KV変更なし。CI・専用回帰試験・公開再デプロイ・実機確認未実施。実際の公開不具合の根本原因は未確定。
+
+
+## 287. 2026-12-10：第286節CIと例外復旧の分離確認
+- 第286節push CI全5件成功（48456909607、48456909586、48456909640、48456909569、48456909589）。公式取得部分を抽出し合成カードで分離検証：[{"label":"approved exception","pass":true},{"label":"unapproved exception","pass":true},{"label":"manual exception","pass":true},{"label":"live success","pass":true}]。実通信・全関数統合・公開再デプロイ・スマホ実機は未確認。worker.js・本番・実KV変更なし。
