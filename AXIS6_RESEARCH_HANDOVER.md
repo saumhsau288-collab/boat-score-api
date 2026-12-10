@@ -1805,3 +1805,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 341. 2026-12-11：簡略表示の回帰テスト修正と保存経路確認
 - c621a2feのCI 48656469623/48656469403 failure。job149545513007ログの最初の失敗は旧1号艇欄向けの全ソース禁止assert（予想着順（1〜3着））と新G2カードのラベルが衝突。62607ee83bf790c9891a8c89c8f7cba986b35611で旧1号艇ラベルの実出力だけに検査を限定。新G2回帰は維持。再CI未取得、成功未確認。
 - 朝収集のsavedRow→buildAxisG2Morning→morningG2保存、および直前アーカイブ→saveAxisG2BeforeSnapshotの接続を現行workerで確認。朝原本6艇・数値ST/全国勝率/モーター勝率などの検証条件があり、不足時にG2を捏造しない。12/11の実保存は未確認。今回はテストとログのみ変更、worker・認証・本番・過去保存・正式係数変更なし。再CI成功後にPreview配備前検証へ。
+
+
+## 342. 2026-12-11：簡略表示・G2参考着順の再CI成功
+- 62607ee83bf790c9891a8c89c8f7cba986b35611の再CI：offline morning persistence 48657663026/job149549762057 success、isolated validation 48657662934 success。実bundle keepNames含む生成UIとCompact venue rates and historical G2 reference display passedを確認。
+- 最新workerの再配備は未実施。認証Preview配備前検証は同一workflowの②のみON、成功後①②で配備。配備済versionの確認・許可リスト登録後に公開準備①⑤、公開配備①②⑤。実機・本日朝保存/直前保存は未確認。正式係数・本番・保存データ・認証変更なし。
