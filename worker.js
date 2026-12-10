@@ -223,7 +223,7 @@ const AXIS_G2_MORNING_RATIO=[
  [1.088947095662842,0.6353758084226261,1.2197540112225234,1.2326002947583612,1.1622165515147556,1.1062721286203219,1.2070208869549806,0.9981119148518697,1.0054663916589244,1,1.0084260137625323,1.050712104538094]
 ];
 function buildAxisG2Morning(row,date){return axisG2Projection(row,date,null);}
-function axisG2Projection(row,date,before){
+function axisG2Projection(row,date,before,manual=null){
  if(date<'20261210'||row?.collectionPhase!=='morning_08'||!validSavedMorningRecord(row,date))return null;
  const stats=row.raceCard?.statsByBoat;
  const metric=(v,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=max?Number(v):null;
@@ -231,11 +231,12 @@ function axisG2Projection(row,date,before){
  const boats=row.rankedScores.map(x=>{const t=stats.find(v=>v.boat===x.boat);return {boat:x.boat,score:x.score,national:metric(t?.nationwide?.winRate,10),local:metric(t?.local?.winRate,10),motor:metric(t?.motor?.secondPlaceRate,100),avg:metric(t?.averageST,.5)};});
  if(!boats.every(x=>x.national>0&&x.avg>0&&x.motor>0))return null;
  const revised=before!==null;
+ if(manual&&(!revised||date!==jstDateFromUtc(new Date())||!(Date.now()<Date.parse(row.deadlineAt))||!manualYellowFormation(manual.rows?.map(x=>x.boat),manual.rows?.map(x=>x.startStyle))))return null;
  let courses=null,exTimes=null,exTop=null,exMean=null;
  if(revised){
   const t=Date.parse(before?.capturedAt),end=Date.parse(row.deadlineAt),ex=before?.exhibition,st=before?.start,racers=row.raceCard?.racers;
   if(!Number.isFinite(t)||!Number.isFinite(Date.parse(row.capturedAt))||t<Date.parse(row.capturedAt)||t>=end||t>Date.now()||end-t>900000||before.deadlineAt!==row.deadlineAt||before.date!==date||before.venue!==row.venue||before.race!==row.race||!yellowStartValid(st)||ex?.verified!==true||!Array.isArray(ex.rows)||ex.rows.length!==6||new Set(ex.rows.map(v=>v.boat)).size!==6||!Array.isArray(racers)||racers.length!==6||!ex.rows.every(v=>Number.isInteger(v.boat)&&v.boat>=1&&v.boat<=6&&Number.isFinite(v.exhibitionTime)&&v.exhibitionTime>=5&&v.exhibitionTime<=9&&racers.some(a=>a.boat===v.boat&&typeof v.name==='string'&&last50RacerNamesMatch(a.name,v.name))))return null;
-  courses=new Map(st.rows.map(v=>[v.boat,v.course]));exTimes=new Map(ex.rows.map(v=>[v.boat,v.exhibitionTime]));exTop=new Set(ex.rows.slice().sort((a,b)=>a.exhibitionTime-b.exhibitionTime||a.boat-b.boat).slice(0,3).map(v=>v.boat));exMean=ex.rows.reduce((a,b)=>a+b.exhibitionTime,0)/6;
+  courses=new Map((manual||st).rows.map(v=>[v.boat,v.course]));exTimes=new Map(ex.rows.map(v=>[v.boat,v.exhibitionTime]));exTop=new Set(ex.rows.slice().sort((a,b)=>a.exhibitionTime-b.exhibitionTime||a.boat-b.boat).slice(0,3).map(v=>v.boat));exMean=ex.rows.reduce((a,b)=>a+b.exhibitionTime,0)/6;
  }
  const values=boats.map(q=>{const course=courses?.get(q.boat)??q.boat;const inner=boats.find(v=>(courses?.get(v.boat)??v.boat)===course-1);const x=[(q.score-35)/20,...[1,2,3,4,5].map(i=>+(course===i)),(q.national-5)/2,((q.local>0?q.local:q.national)-5)/2,inner?(q.score-inner.score)/10:0,inner?(inner.avg-q.avg)/.03:0,+(q.motor>=40),(q.motor-35)/10];return {boat:q.boat,z:AXIS_G2_MORNING_RATIO.map((r,j)=>{const base=r.reduce((sum,v,i)=>sum+Math.log(v)*x[i],0);if(!revised)return base;const top=+exTop.has(q.boat),coef=[[1.385,.922,1.503],[1.264,.935,1.120],[1.000,1.043,.995]][j];return base+Math.log(coef[0])*top+Math.log(coef[1])*top*+(q.motor>=40)+Math.log(coef[2])*(exMean-exTimes.get(q.boat))/.1;})};});
  const candidates=[];let best=null;
@@ -245,7 +246,7 @@ function axisG2Projection(row,date,before){
  const main=candidates.slice(0,10).map(x=>x.order),used=new Set(main.map(x=>x.join('-')));
  const upset=candidates.filter(x=>x.order[0]!==best.order[0]&&!used.has(x.order.join('-'))).slice(0,10).map(x=>x.order);
  const remaining=values.filter(x=>!best.order.includes(x.boat)).sort((a,b)=>b.z[2]-a.z[2]||a.boat-b.boat).map(x=>x.boat);
- return {method:revised?'axis_g2_before_m5_reference_v1':'axis_g2_morning_m5_projection_v1',extensionVersion:'g2_order_20_v1',capturedAt:row.capturedAt,...(revised?{beforeCapturedAt:before.capturedAt,referenceRecalculation:true}:{}),order:best.order,predictedOrder:[...best.order,...remaining],evaluationOrder:boats.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat),main,upset,courseAssumed:!revised,localFallbackBoats:boats.filter(q=>!(q.local>0)).map(q=>q.boat)};
+ return {method:revised?'axis_g2_before_m5_reference_v1':'axis_g2_morning_m5_projection_v1',extensionVersion:'g2_order_20_v1',capturedAt:row.capturedAt,...(revised?{beforeCapturedAt:before.capturedAt,referenceRecalculation:true,...(manual?{manualCourseApplied:true,manualStyleApplied:false}:{})}:{}),order:best.order,predictedOrder:[...best.order,...remaining],evaluationOrder:boats.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat),main,upset,courseAssumed:!revised,localFallbackBoats:boats.filter(q=>!(q.local>0)).map(q=>q.boat)};
 }
 function axisG2MorningRows(records,date,archive,now=Date.now()){
  const counts=new Map();for(const row of records){const id=row.venue+':'+row.race;counts.set(id,(counts.get(id)||0)+1);}
@@ -269,7 +270,7 @@ function axisG2MorningRows(records,date,archive,now=Date.now()){
 }
 
 // Shared read-only G2 response: does not expose raw inputs or alter archived predictions.
-function axisSharedG2Data(state,date,venue,race,archive,beforeArchive){
+function axisSharedG2Data(state,date,venue,race,archive,beforeArchive,manual=null){
  const empty={g2Comparison:null,g2BeforeReference:null};
  if(state?.date!==date||!Array.isArray(state.records))return empty;
  const records=state.records.filter(x=>x.venue===venue&&x.race===race);
@@ -278,7 +279,7 @@ function axisSharedG2Data(state,date,venue,race,archive,beforeArchive){
  const before=beforeArchive?.date===date?beforeArchive.records?.[venue+':'+race]:null;
  const row=records[0];
  let g2BeforeReference=null;
- if(before){const p=axisG2Projection(row,date,before);if(p){
+ if(before){const p=axisG2Projection(row,date,before,manual);if(p){
   const actual=g2Comparison.actual;
   g2BeforeReference={...p,actual,status:g2Comparison.status==='excluded'?'excluded':actual?'reference':g2Comparison.status,hit:actual?{main:p.main.some(x=>x.join('-')===actual),upset:p.upset.some(x=>x.join('-')===actual)}:null,payout:g2Comparison.payout??null};
  }}
@@ -1617,7 +1618,7 @@ function axisSharedG2Cards(host,data){
   const p=data?.[key],card=document.createElement('article'),h=document.createElement('h3');card.style.cssText='flex:0 0 78%;min-width:0;box-sizing:border-box;padding:10px;border:2px solid '+color+';border-radius:8px;scroll-snap-align:start;overflow-wrap:anywhere';h.textContent=name;card.append(h);
   const line=t=>{const el=document.createElement('p');el.style.cssText='margin:6px 0;white-space:pre-wrap';el.textContent=t;card.append(el);};
   if(!Array.isArray(p?.order)||p.order.length!==3){line(!data?'レース選択後に表示':key==='g2Comparison'?'朝イチG2保存なし':key==='g2BeforeReference'?'照合済み締切前展示・進入データ待ち':'方式未実装');host.append(card);continue;}
-  line(p.referenceRecalculation?'未保存の参考再計算・展示タイム／進入反映':'朝イチ保存済み（暫定）');
+  line(p.referenceRecalculation?'未保存の参考再計算・展示タイム／進入反映':'朝イチ保存済み（暫定）');if(p.manualCourseApplied)line('手動進入反映済み・S/D独立補正なし');
   line('評価点順：'+(p.evaluationOrder?.join(' → ')||'未保存'));
   line('予想着順（4〜6着は暫定）：'+(p.predictedOrder?.join(' → ')||p.order.join(' → ')));
   if(p.main?.length===10&&p.upset?.length===10){for(const [label,items] of [['本命',p.main],['穴',p.upset]]){line(label+' 10点');const grid=document.createElement('div');grid.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px';for(const item of items){const el=document.createElement('span');el.style.cssText='padding:3px;text-align:center;border:1px solid #64748b;border-radius:4px';el.textContent=item.join('-');grid.append(el);}card.append(grid);}}else line('10＋10：未保存');
@@ -2133,12 +2134,13 @@ async function axisMemberSaved(request,env){
    const [m,a]=await Promise.all([env.MORNING_KV.get('morning:'+date),env.MORNING_KV.get('result-archive:v1:'+date)]);
    const state=JSON.parse(m||'null'),archive=JSON.parse(a||'null');
    const morningData=axisSharedG2Data(state,date,venue,race,archive,null);
-   if(manual||!morningData.g2Comparison||env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED!=='1')return morningData;
-   try{const before=JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');return axisSharedG2Data(state,date,venue,race,archive,before);}catch{return morningData;}
+   if(!morningData.g2Comparison||env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED!=='1')return morningData;
+   try{const before=JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');return axisSharedG2Data(state,date,venue,race,archive,before,manual);}catch{return morningData;}
   }catch{return null;}})():Promise.resolve(null);
   const [reviewResult,g2Result]=await Promise.allSettled([axisOfficialReview(date,venue,race,manual,env),g2Pending]);
   const review=reviewResult.status==='fulfilled'?reviewResult.value:null,g2Data=g2Result.status==='fulfilled'?g2Result.value:null;
   const result=review||{ready:false,reason:'official_inputs_unavailable'};
+  if(manual&&(!result.ready||result.closed||!Number.isFinite(Date.parse(result.deadlineAt))||Date.now()>=Date.parse(result.deadlineAt)||result.manualApplied!==true)&&g2Data)g2Data.g2BeforeReference=null;
   return reply(request,g2Data?.g2Comparison?{...result,date,venue,race,...g2Data}:result);
  }catch(error){console.warn('member_official_review_failed',date,venue,race,String(error?.name||'Error'));return reply(request,{ready:false,reason:'official_inputs_unavailable'},503);}};
  if(manual||env.AXIS_MEMBER_DATA_APPROVED!=='1')return fallback();
