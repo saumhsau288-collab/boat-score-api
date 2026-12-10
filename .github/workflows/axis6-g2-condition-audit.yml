@@ -34,7 +34,7 @@ jobs:
           const guard="if(date<'20261210'||!validSavedMorningRecord(row,date))return null;";
           assert.equal(source.split(guard).length,2);
           const tmp='./.axis-g2-reference-'+process.pid+'.mjs';
-          fs.writeFileSync(tmp,source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;')+'\nexport {axisG2Projection,validSavedMorningRecord};\n');
+          fs.writeFileSync(tmp,source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;').replace('...(!revised?{selectionMetrics:axisG2SelectionMetrics(candidates,main,upset)}:{})','...{selectionMetrics:axisG2SelectionMetrics(candidates,main,upset)}')+'\nexport {axisG2Projection,validSavedMorningRecord};\n');
           const {axisG2Projection,validSavedMorningRecord}=await import(tmp);
           fs.unlinkSync(tmp);
           const {ACCOUNT,TOKEN,KV}=process.env;
@@ -85,6 +85,15 @@ jobs:
               }
             }
           }
+          // Three mutually exclusive observed outcome classes, independent of payout.
+          const classification=[];
+          const labels=['main','upset','chaos'];
+          function collect(method,p,actual,f,row){
+            const target=p.main.some(x=>x.join('-')===actual.join('-'))?'main':p.upset.some(x=>x.join('-')===actual.join('-'))?'upset':'chaos';
+            const metrics=p.selectionMetrics;
+            assert.ok(metrics&&Number.isFinite(metrics.main)&&Number.isFinite(metrics.upset)&&metrics.main+metrics.upset<=1+1e-12);
+            classification.push({method,date:row.date,venue:row.venue,race:row.race,deadlineAt:row.deadlineAt,target,f,metrics});
+          }
           for(const date of dates){
             const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
             const report={date,raw:0,duplicate:0,invalidMorning:0,normal:0,morningProjection:0,paired:0,missingBefore:0,phaseDerived:0};
@@ -104,10 +113,12 @@ jobs:
               const input=g2Inputs(row,before,now);
               const kai=before?axisG2Projection(row,date,before):null;
               const fm=fields(row,input.g2,null);
+              collect('G2',morning,actual,fm,row);
               for(const cohort of ['all',period(date),date])add('morning_all',cohort,'G2',morning,actual,fm);
               if(!complete(kai)||!input.g2kai?.quality?.courseOK||!input.g2kai.quality.exhibitionOK){report.missingBefore++;continue;}
               report.paired++;
               const fk=fields(row,input.g2,input.g2kai);
+              collect('G2kai',kai,actual,fk,row);
               for(const cohort of ['all',period(date),date]){
                 add('paired',cohort,'G2',morning,actual,fm);
                 add('paired',cohort,'G2kai',kai,actual,fk);
@@ -115,6 +126,59 @@ jobs:
             }
             assert.equal(report.morningProjection,report.paired+report.missingBefore);
             console.log('AXIS_G2_CONDITION_COVERAGE '+JSON.stringify(report));
+          }
+          // Fit only 11/30–12/4; feature bins and smoothing fixed before evaluating later dates.
+          // The historical G2 coefficients themselves are not independently trained in this audit.
+          const baseFeatures=['venue','raceBand','scoreGap','scoreGap23','scoreLeaderSide','boatOneScoreRank','scoreTop3Inner','avgGap','scoreAvgSame','scoreMotorSame','localScoreSame','scoreAvgCourse'];
+          const kaiFeatures=['exScoreSame','exMotorSame','motorExScore','exLeaderCourse','entryChanged','exSTScoreSame','wind','wave','venueWeather','kadoScoreST'];
+          function fit(rows,features){
+            const prior=Object.fromEntries(labels.map(k=>[k,rows.filter(x=>x.target===k).length])),cells={};
+            for(const feature of features){
+              const table=new Map();for(const x of rows){const key=x.f[feature]??'missing',c=table.get(key)||[0,0,0];c[labels.indexOf(x.target)]++;table.set(key,c);}cells[feature]=table;
+            }
+            return x=>{
+              // Shrunk marginal log-ratios, tempered to reduce double counting of correlated fields.
+              const p=labels.map(k=>(prior[k]+1)/(rows.length+3));
+              const logits=p.map(Math.log);
+              for(const feature of features){
+                const c=cells[feature].get(x.f[feature]??'missing');if(!c)continue;
+                const n=c.reduce((a,b)=>a+b,0);
+                for(let j=0;j<3;j++)logits[j]+=.25*Math.log(((c[j]+30*p[j])/(n+30))/p[j]);
+              }
+              const w=logits.map(z=>Math.exp(z-Math.max(...logits))),total=w.reduce((a,b)=>a+b,0);
+              return Object.fromEntries(labels.map((k,j)=>[k,w[j]/total]));
+            };
+          }
+          const metricScores=(x,entropy=false)=>({main:x.metrics.main,upset:x.metrics.upset,chaos:entropy?x.metrics.chaos:Math.max(0,1-x.metrics.main-x.metrics.upset)});
+          function assign(rows,score){
+            const ranked=Object.fromEntries(labels.map(k=>[k,rows.slice().sort((a,b)=>score(b)[k]-score(a)[k]||a.venue-b.venue||a.race-b.race)]));
+            const out=Object.fromEntries(labels.map(k=>[k,[]])),seen=new Set(),id=x=>x.venue+':'+x.race;
+            for(let i=0;i<20;i++)for(const k of labels){const x=ranked[k].find(y=>!seen.has(id(y)));if(x){seen.add(id(x));out[k].push(x);}}
+            assert.equal(seen.size,Math.min(60,rows.length));return out;
+          }
+          function summarize(rows,score){
+            const matrix=labels.map(()=>[0,0,0]),all=labels.map(k=>rows.filter(x=>x.target===k).length),day=[];
+            for(const date of [...new Set(rows.map(x=>x.date))].sort()){
+              const d=rows.filter(x=>x.date===date),a=assign(d,score),m=labels.map(k=>labels.map(t=>a[k].filter(x=>x.target===t).length));
+              for(let i=0;i<3;i++)for(let j=0;j<3;j++)matrix[i][j]+=m[i][j];
+              day.push({date,eligible:d.length,matrix:m});
+            }
+            return {n:rows.length,all,matrix,day};
+          }
+          const toy=Array.from({length:65},(_,i)=>({venue:1+Math.floor(i/12),race:1+i%12,target:labels[i%3],date:'20261205',metrics:{main:.5,upset:.1,chaos:.8},f:{}}));
+          assert.deepEqual(Object.values(assign(toy,x=>metricScores(x))).map(a=>a.length),[20,20,20]);
+          for(const method of ['G2','G2kai']){
+            // Compare the same eligible races for all alternatives. At 09:00 only races still open are eligible.
+            // G2kai day-wide ranking is retrospective, NOT a single-time pre-race list; individual before inputs arrive later.
+            const rows=classification.filter(x=>x.method===method&&Date.parse(x.deadlineAt)>Date.parse(x.date.slice(0,4)+'-'+x.date.slice(4,6)+'-'+x.date.slice(6,8)+'T09:00:00+09:00'));
+            const train=rows.filter(x=>period(x.date)==='early'),late=rows.filter(x=>period(x.date)==='late'),recent=rows.filter(x=>period(x.date)==='recent');
+            assert.ok(train.length>0);
+            const model=fit(train,method==='G2'?baseFeatures:[...baseFeatures,...kaiFeatures]);
+            for(const [name,score] of [['existing_entropy',x=>metricScores(x,true)],['outside_mass',x=>metricScores(x)],['condition_shrunk',model]]){
+              for(const [cohort,q] of [['late',late],['recent',recent],['evaluation',[...late,...recent]]]){
+                console.log('AXIS_G2_THREE_CLASS '+JSON.stringify({method,name,cohort,train:train.length,...summarize(q,score)}));
+              }
+            }
           }
           for(const [key,z] of groups){
             const [sample,cohort,method,group,dimension,value]=JSON.parse(key);
