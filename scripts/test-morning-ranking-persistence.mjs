@@ -1079,3 +1079,58 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(result.trials.venues[2].payoutMatched,0);
  console.log('G2 trials common cohort: independent denominators, exclusions and shared bulk read passed.');
 }
+
+
+// Shared morning selection must resolve exactly the same fixed snapshot for both UIs,
+// retain official settlement and never substitute old tickets for missing G2 evidence.
+{
+ const a=src.indexOf('function axisG2SelectionMetricsValid('),b=src.indexOf('function buildAxisG2Morning(',a);
+ const c=src.indexOf('async function axisG2MorningDisplaySelection('),d=src.indexOf('async function axisMemberMorning(',c);
+ assert.ok(a>=0&&b>a&&c>=0&&d>c);
+ const {view,identity}=vm.runInNewContext(src.slice(a,b)+src.slice(c,d)+'\n({view:axisG2MorningDisplaySelection,identity:axisG2SelectionIdentity});');
+ const date='20261211',savedAt='2026-12-11T00:05:00Z',capturedAt='2026-12-10T23:20:00Z',deadlineAt='2026-12-11T03:00:00Z';
+ const tickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
+ const rows=[1,2,3].map((race,i)=>({venue:1,race,capturedAt,deadlineAt,order:[1,2,3],evaluationOrder:[1,2,3,4,5,6],predictedOrder:[1,2,3,4,5,6],main:tickets.slice(0,10),upset:tickets.slice(20,30),extensionVersion:'g2_order_20_v1',status:'match',actual:'1-2-3',hit:{main:true,upset:false},payout:1200,selectionMetrics:{version:'g2_relative_weights_v1',main:.5-i*.05,upset:.2+i*.02,chaos:.7,boatOne:.6}}));
+ const old={main:[{venue:1,race:1,main:[[6,5,4]]},{venue:1,race:4,main:[[6,5,4]]}],upset:[],chaos:[]};
+ let raw=null,reads=0;
+ const kv={async get(key){assert.equal(key,'g2-morning-selection:v1:'+date);reads++;return raw;},async put(){throw Error('read only')}};
+ const tentative=await view(kv,date,rows,old,[]);
+ assert.equal(tentative.g2SelectionMethod,'g2_relative_weights_v1');
+ assert.equal(tentative.g2SelectionEligible,3);
+ assert.equal(new Set(Object.values(tentative.g2Categories).flat().map(p=>p.race)).size,3);
+ assert.equal(tentative.g2Categories.main[0].status,'hit');
+ const categories=Object.fromEntries(Object.entries(tentative.g2Categories).map(([k,v])=>[k,v.map(identity)]));
+ raw=JSON.stringify({version:1,date,savedAt,eligible:3,categories,boatOne:tentative.g2BoatOne.map(identity)});
+ // Evaluate the fixed historical snapshot on a clock after its timestamp.
+ const original=Date.now;
+ const fixedView=vm.runInNewContext(src.slice(a,b)+src.slice(c,d)+'\naxisG2MorningDisplaySelection;',{
+   Date:class extends Date{static now(){return Date.parse('2026-12-11T05:00:00Z');}}
+ });
+ const fixed=await fixedView(kv,date,rows,old,[]);
+ assert.equal(fixed.g2SelectionMethod,'g2_relative_weights_frozen_v1');
+ assert.equal(fixed.g2SelectionSavedAt,savedAt);
+ assert.equal(JSON.stringify(fixed.g2Categories),JSON.stringify(tentative.g2Categories));
+ raw=null;
+ const fallback=await view(kv,date,rows.map(p=>({...p,selectionMetrics:null})),old,[]);
+ assert.equal(fallback.g2SelectionMethod,'legacy_screening');
+ assert.equal(fallback.g2Categories.main[0].main.length,10);
+ assert.equal(fallback.g2Categories.main[1].g2Saved,false);
+ assert.equal(fallback.g2Categories.main[1].main.length,0);
+ assert.equal(reads,3);
+ console.log('Shared G2 morning selection: fixed identity, official result, no old-ticket substitution passed.');
+}
+// Legacy admin uses independent G2 snapshot, and the fast GET refresh returns before legacy writes.
+{
+ const a=src.indexOf("if(u.pathname==='/api/morning/race-predictions')"),b=src.indexOf("if(u.pathname==='/api/research/bonus-weather')",a);
+ assert.ok(a>=0&&b>a);
+ const route=src.slice(a,b);
+ assert.ok(route.includes('axisSharedG2Data(state,date,venue,race,resultArchive,beforeArchive,null,g2Frozen)'));
+ const start=route.indexOf("if(request.method==='GET'&&u.searchParams.get('g2Only')==='1')");
+ const end=route.indexOf(" const state=JSON.parse",start);
+ assert.ok(start>=0&&end>start);
+ const branch=route.slice(start,end);
+ assert.ok(branch.includes('readAxisG2FrozenBefore')&&branch.includes('axisSharedG2Data')&&!branch.includes('.put('));
+ const ui=src.slice(src.indexOf('let legacyG2RefreshBusy='),src.indexOf('async function renderSavedMorningBlueOnce('));
+ assert.ok(ui.includes("g2Only:'1'")&&ui.includes('p?.frozenBefore!==true')&&ui.includes('generation!==morningBlueGeneration')&&ui.includes('cutoff>Date.now()'));
+ console.log('Legacy admin G2 frozen route and guarded predeadline read-only refresh connected.');
+}
