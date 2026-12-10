@@ -1673,7 +1673,7 @@ function renderMemberRecovery(host,recovery){
  host.append(section);
 }
 let memberMorningController=null,memberVenueController=null,memberPredictionController=null;
-function cancelMemberRequests(){for(const controller of [memberMorningController,memberVenueController,memberPredictionController])controller?.abort();}
+function cancelMemberRequests(){for(const controller of [memberMorningController,memberVenueController,memberPredictionController])controller?.abort();memberPredictionController=null;loading=false;}
 async function loadMemberMorning(){
  if(stopped||!authorized)return;
  memberMorningController?.abort();const controller=new AbortController();memberMorningController=controller;
@@ -1724,7 +1724,7 @@ async function loadMemberVenueRates(){
  memberVenueRequestedDate=day.value.replaceAll('-','');
  memberVenueController?.abort();const controller=new AbortController();memberVenueController=controller;
  const token=++memberVenueGeneration,date=day.value.replaceAll('-','');memberVenueData=null;renderMemberVenueRates();
- try{const r=await fetch('/api/member/venue-rates?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)])});if(token!==memberVenueGeneration||stopped||!authorized)return;if(r.status===401||r.status===403){stopMember('利用権限を確認できません。再読み込みしてください。');return;}if(!r.ok)throw Error('unavailable');const d=await r.json();if(token!==memberVenueGeneration||stopped||!authorized)return;if(!d||typeof d!=='object'||Array.isArray(d)||d.date!==date)throw Error('invalid_response');memberVenueData=d;renderMemberVenueRates();}catch(e){if(token===memberVenueGeneration&&!stopped&&!controller.signal.aborted){memberVenueData={status:e?.name==='TimeoutError'?'timeout':'unavailable'};renderMemberVenueRates();}}finally{if(memberVenueController===controller)memberVenueController=null;}
+ try{const r=await fetch('/api/member/venue-rates?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)])});if(token!==memberVenueGeneration||stopped||!authorized)return;if(r.status===401||r.status===403){stopMember('利用権限を確認できません。再読み込みしてください。');return;}if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(token!==memberVenueGeneration||stopped||!authorized)return;if(!d||typeof d!=='object'||Array.isArray(d)||d.date!==date)throw Error('invalid_response');memberVenueData=d;renderMemberVenueRates();}catch(e){if(token===memberVenueGeneration&&!stopped&&!controller.signal.aborted){memberVenueData={status:e?.name==='TimeoutError'?'timeout':'unavailable'};renderMemberVenueRates();}}finally{if(memberVenueController===controller)memberVenueController=null;}
 }
 document.getElementById('memberVenueRefresh').onclick=()=>{if(authorized&&!stopped&&venue.value)void loadMemberVenueRates();};
 let memberManual=null,memberCutoff=null,memberBoats=[1,2,3,4,5,6],memberSD=Array(6).fill(null),memberSelected=-1;
