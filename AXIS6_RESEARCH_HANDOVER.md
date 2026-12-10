@@ -1516,3 +1516,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 287. 2026-12-10：第286節CIと例外復旧の分離確認
 - 第286節push CI全5件成功（48456909607、48456909586、48456909640、48456909569、48456909589）。公式取得部分を抽出し合成カードで分離検証：[{"label":"approved exception","pass":true},{"label":"unapproved exception","pass":true},{"label":"manual exception","pass":true},{"label":"live success","pass":true}]。実通信・全関数統合・公開再デプロイ・スマホ実機は未確認。worker.js・本番・実KV変更なし。
+
+
+## 288. 2026-12-10：公開経路の公式出走表比較項目補完
+- 公開gatewayおよびdeploy設定を照合。AXIS_MEMBER_DATA_APPROVED=0、公式カード・朝保存の個別承認=1を維持。公開個別予想は公式参考再計算経路。承認済み公式カードfallbackが当地2・3連対率とモーター3連対率を落としていたため、既存表示項目に対応する公式フィールドを保持する修正を実施。コミット ad44c465c04eca1a552ee8fa6dc0988b7c0e5a14。再取得blob一致=true。認証・公開承認範囲・係数・本番・実KV変更なし。CIと公開反映・実機未確認。workflow_dispatchの直接起動ツールなし。
