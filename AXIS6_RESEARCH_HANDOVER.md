@@ -1664,3 +1664,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 316. 2026-12-10：G2改開催場別集計の恒久回帰テスト
 - テストコミット 1b89a17b3d732cac03737d82cef568ea59a808e0、再取得blob一致=true。実際の場別集計関数を抽出し合成6R・依存関数スタブで同一母数、着順一致、欠損、朝以前・締切同時刻除外、投影拒否、重複組拒否、払戻、場別集計、承認条件を検証するCIを追加。CI確認時点：[{"id":48530216356,"status":"completed","conclusion":"success"},{"id":48530216369,"status":"completed","conclusion":"success"}]。実データ・公開配備・スマホ実機は未確認。worker.js・既存係数・認証・正式本番・実KV変更なし。
+
+
+## 317. 2026-12-10：G2改独立保存と朝G2表示の並行修正
+- worker.js 558b00b6901fe83000489d534f45fe7d65d003a4（再取得blob 4fead3927d9e474d58d11df52cd8dfd1ead3285a 一致）。直前収集schedulerに g2-before-frozen:v1:date:venue:race の独立保存経路を追加。朝G2保存検証、直前投影検証、重複朝レース除外、締切前時刻確認、既存キー上書き回避。保存時刻はput開始前の時刻であり、KV完了時刻・並行書込の原子性は未検証。旧記録の事後補完なし。朝一覧で評価点順と予想着順を区別し、公式レビュー未取得時もG2改20点を通常表示に接続。独立保存の読出・実績集計・自動更新・実機確認・Preview配備は未完了。
+- テスト 43dfa87afcf1caf251f75fb9beb1d93a80e088c0、再取得blob a0fd1807d51832387e282d3ab7d1957a7e8d6236。独立保存・再試行・不正証拠・締切超過をスタブで検証する恒久テストを追加。CI状況：[[{"id":48542111812,"status":"completed","conclusion":"success"},{"id":48542111613,"status":"completed","conclusion":"success"},{"id":48542111584,"status":"completed","conclusion":"success"},{"id":48542111637,"status":"completed","conclusion":"success"},{"id":48542111559,"status":"completed","conclusion":"success"}],[{"id":48542189684,"status":"completed","conclusion":"success"},{"id":48542189699,"status":"completed","conclusion":"success"}]]。既存M5に風波・展示ST等の追加を一括反映した過去比較では281R全着順で悪化（第210節前後）。未確定係数の直接投入なし。既存G、認証、本番、実KV変更なし。
