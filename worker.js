@@ -2960,7 +2960,9 @@ if(u.pathname==='/api/morning/race-predictions'){
  const officialReadOnly=env?.AXIS_PUBLIC_HOST_ONLY==='1'&&request.method==='GET';
  // Reject cross-origin writes before opening a Durable Object or reading KV.
  if(request.method==='POST'&&request.headers.get('Origin')!==u.origin)return reply(request,{error:'同一サイトから操作してください'},403);
- if(!yellowInternal&&!officialReadOnly){
+ // G2 refresh is authenticated by the existing outer route checks, but must never
+ // enter YellowRaceLock: its GET path can retry pending legacy storage mirrors.
+ if(!yellowInternal&&!officialReadOnly&&!(request.method==='GET'&&u.searchParams.get('g2Only')==='1')){
   const d=u.searchParams.get('date')||'',v=Number(u.searchParams.get('venue')),r=Number(u.searchParams.get('race'));
   if(!['GET','POST'].includes(request.method)||!/^20[0-9]{6}$/.test(d)||!Number.isInteger(v)||v<1||v>24||!Number.isInteger(r)||r<1||r>12)return reply(request,{error:'Invalid request'},400);
   if(!env?.YELLOW_RACE_LOCK)return reply(request,{error:'黄色欄の安全な保存先が未設定です'},503);
