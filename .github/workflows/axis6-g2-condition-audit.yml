@@ -1,0 +1,126 @@
+name: AXIS 6 G2 historical condition audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-condition-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4a83d42eada82ef6e1b4c07d76107674ab63f088
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare historical reference projections, never overwrite archived records
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {g2Inputs} from './scripts/axis6-g2-inputs.mjs';
+          const source=fs.readFileSync('worker.js','utf8');
+          const guard="if(date<'20261210'||!validSavedMorningRecord(row,date))return null;";
+          assert.equal(source.split(guard).length,2);
+          const tmp='./.axis-g2-reference-'+process.pid+'.mjs';
+          fs.writeFileSync(tmp,source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;')+'\nexport {axisG2Projection,validSavedMorningRecord};\n');
+          const {axisG2Projection,validSavedMorningRecord}=await import(tmp);
+          fs.unlinkSync(tmp);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const now=Date.now(),root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){
+            const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});
+            if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();
+          }
+          const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208','20261209','20261210'];
+          const period=d=>d<'20261205'?'early':d<'20261209'?'late':'recent';
+          const valid=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const complete=p=>p?.extensionVersion==='g2_order_20_v1'&&valid(p.order,3)&&valid(p.predictedOrder,6)&&['main','upset'].every(k=>p[k]?.length===10&&p[k].every(a=>valid(a,3)))&&new Set([...p.main,...p.upset].map(a=>a.join('-'))).size===20&&p.main[0].join('-')===p.order.join('-')&&p.upset.every(a=>a[0]!==p.order[0]);
+          const metric=(v,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=max?Number(v):null;
+          const gapBand=x=>x<5?'lt5':x<10?'5to10':x<20?'10to20':'ge20';
+          const stBand=x=>x<.01?'lt01':x<.03?'01to03':'ge03';
+          const side=x=>x<=3?'inner':'outer';
+          const orderBy=(a,k,desc=false)=>a.slice().sort((x,y)=>(desc?y[k]-x[k]:x[k]-y[k])||x.boat-y.boat);
+          const yesno=x=>x?'yes':'no';
+          function fields(m,g,b){
+            const s=m.rankedScores.slice().sort((x,y)=>y.score-x.score||x.boat-y.boat),lead=s[0].boat;
+            const st=m.raceCard.statsByBoat.map(x=>({boat:x.boat,avg:metric(x.averageST,.5),motor:metric(x.motor?.secondPlaceRate,100),national:metric(x.nationwide?.winRate,10),local:metric(x.local?.winRate,10)}));
+            const a=orderBy(st,'avg'),motor=orderBy(st,'motor',true),n=orderBy(st,'national',true),local=st.every(x=>x.local!==null)?orderBy(st,'local',true):null;
+            const f={venue:String(m.venue),race:String(m.race),raceBand:m.race<=4?'1to4':m.race<=8?'5to8':'9to12',scoreGap:gapBand(s[0].score-s[1].score),scoreGap23:gapBand(s[1].score-s[2].score),scoreSpread:gapBand(s[0].score-s[5].score),scoreLeader:String(lead),scoreLeaderSide:side(lead),scoreTop3Inner:String(s.slice(0,3).filter(x=>x.boat<=3).length),avgLeader:String(a[0].boat),avgLeaderSide:side(a[0].boat),avgGap:stBand(a[1].avg-a[0].avg),scoreAvgSame:yesno(a[0].boat===lead),motorLeader:String(motor[0].boat),scoreMotorSame:yesno(motor[0].boat===lead),nationalScoreSame:yesno(n[0].boat===lead),localScoreSame:local?yesno(local[0].boat===lead):'missing',localComplete:yesno(!!local),boatOneScoreRank:String(s.findIndex(x=>x.boat===1)+1)};
+            f.venueScoreGap=f.venue+'/'+f.scoreGap;
+            f.venueAvgGap=f.venue+'/'+f.avgGap;
+            f.scoreAvgSide=f.scoreLeaderSide+'/'+f.scoreAvgSame;
+            f.scoreAvgCourse=f.scoreGap+'/'+f.scoreAvgSame+'/'+f.scoreLeaderSide;
+            f.localCourseAvg=f.localScoreSame+'/'+f.scoreLeaderSide+'/'+f.scoreAvgSame;
+            if(b){
+              const ex=orderBy(b.boats,'exhibitionTime'),courses=new Map(b.boats.map(x=>[x.boat,x.course]));
+              const k=b.boats.find(x=>x.kado),est=b.quality.exhibitionSTComplete?orderBy(b.boats,'exhibitionSTEffective'):null;
+              f.exScoreSame=yesno(ex[0].boat===lead);f.exMotorSame=yesno(ex[0].boat===motor[0].boat);f.exLeaderCourse=String(courses.get(ex[0].boat));f.entryChanged=yesno(b.boats.some(x=>x.boat!==x.course));f.scoreCourse=String(courses.get(lead));f.exSTScoreSame=est?yesno(est[0].boat===lead):'missing';f.kadoScore=k?String(k.scoreRank):'missing';f.kadoST=k&&est?yesno(est[0].boat===k.boat):'missing';
+              f.wind=b.weather?(b.weather.windSpeed<3?'lt3':b.weather.windSpeed<5?'3to5':'ge5'):'missing';f.wave=b.weather?(b.weather.waveHeight<3?'lt3':b.weather.waveHeight<5?'3to5':'ge5'):'missing';
+              f.motorExScore=f.exMotorSame+'/'+f.exScoreSame;f.venueWeather=f.venue+'/'+f.wind+'/'+f.wave;f.kadoScoreST=f.kadoScore+'/'+f.kadoST;f.venueExScore=f.venue+'/'+f.exScoreSame;
+            }
+            return f;
+          }
+          function counts(){return {n:0,topExact:0,first:0,second:0,third:0,anyFirst:0,anySecond:0,anyThird:0};}
+          const groups=new Map();
+          function add(sample,cohort,method,p,actual,f){
+            for(const group of ['main','upset']){
+              const a=p[group],top=a[0],hit=a.some(x=>x.join('-')===actual.join('-'));
+              for(const [dimension,value] of [['all','all'],...Object.entries(f)]){
+                const key=JSON.stringify([sample,cohort,method,group,dimension,value]);let z=groups.get(key);if(!z){z={...counts(),hit:0};groups.set(key,z);}
+                z.n++;z.hit+=+hit;z.topExact+=+(top.join('-')===actual.join('-'));
+                for(const [i,k] of [[0,'first'],[1,'second'],[2,'third']]){z[k]+=+(top[i]===actual[i]);z['any'+k[0].toUpperCase()+k.slice(1)]+=+a.some(x=>x[i]===actual[i]);}
+              }
+            }
+          }
+          for(const date of dates){
+            const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+            const report={date,raw:0,duplicate:0,invalidMorning:0,normal:0,morningProjection:0,paired:0,missingBefore:0,phaseDerived:0};
+            const records=m?.date===date&&Array.isArray(m.records)?m.records:[];report.raw=records.length;
+            const ids=new Map();for(const x of records){const id=x.venue+':'+x.race;ids.set(id,(ids.get(id)||0)+1);}
+            for(const x of records){
+              const id=x.venue+':'+x.race;if(ids.get(id)!==1){report.duplicate++;continue;}
+              if(!validSavedMorningRecord(x,date)||x.collectionPhase==='outside_morning_window'||new Date(Date.parse(x.capturedAt)+32400000).getUTCHours()!==8||Date.parse(x.deadlineAt)>now){report.invalidMorning++;continue;}
+              if(x.collectionPhase&&x.collectionPhase!=='morning_08'){report.invalidMorning++;continue;}
+              const result=r?.date===date?r.records?.[id]:null;
+              if(r?.exclusions?.[id]||result?.date!==date||result.venue!==x.venue||result.race!==x.race||result.verified!==true||result.refundStatus!=='none'||!valid(result.finishOrder,6))continue;
+              report.normal++;
+              const row={...x,collectionPhase:'morning_08'};report.phaseDerived+=+(x.collectionPhase!=='morning_08');
+              const morning=axisG2Projection(row,date,null);if(!complete(morning))continue;
+              report.morningProjection++;
+              const actual=result.finishOrder.slice(0,3),before=b?.date===date?b.records?.[id]:null;
+              const input=g2Inputs(row,before,now);
+              const kai=before?axisG2Projection(row,date,before):null;
+              const fm=fields(row,input.g2,null);
+              for(const cohort of ['all',period(date),date])add('morning_all',cohort,'G2',morning,actual,fm);
+              if(!complete(kai)||!input.g2kai?.quality?.courseOK||!input.g2kai.quality.exhibitionOK){report.missingBefore++;continue;}
+              report.paired++;
+              const fk=fields(row,input.g2,input.g2kai);
+              for(const cohort of ['all',period(date),date]){
+                add('paired',cohort,'G2',morning,actual,fm);
+                add('paired',cohort,'G2kai',kai,actual,fk);
+              }
+            }
+            assert.equal(report.morningProjection,report.paired+report.missingBefore);
+            console.log('AXIS_G2_CONDITION_COVERAGE '+JSON.stringify(report));
+          }
+          for(const [key,z] of groups){
+            const [sample,cohort,method,group,dimension,value]=JSON.parse(key);
+            assert.ok(Object.values(z).every(x=>Number.isInteger(x)&&x>=0&&x<=z.n));
+            assert.ok(z.topExact<=z.hit);
+            console.log('AXIS_G2_CONDITION '+JSON.stringify({sample,cohort,method,group,dimension,value,...z,small:z.n<30}));
+          }
+          console.log('AXIS_G2_CONDITION_LIMITATIONS retrospective only; same current coefficients, date guard bypass in disposable copy; explored dates, no prospective claims; no result inputs to projection; no KV writes.');
+          NODE
