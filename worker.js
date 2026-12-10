@@ -1677,14 +1677,19 @@ async function loadMemberMorning(){
  if(stopped||!authorized)return;
  memberMorningController?.abort();const controller=new AbortController();memberMorningController=controller;
  const token=++memberMorningGeneration,date=day.value.replaceAll('-',''),host=document.getElementById('memberMorningRows'),note=document.getElementById('memberMorningStatus');
- host.replaceChildren();note.textContent='保存済み朝予想を確認中';
+ host.replaceChildren();note.textContent='保存済み朝予想を確認中';const started=performance.now();
  try{
   const r=await fetch('/api/member/morning?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)])});
   if(token!==memberMorningGeneration||stopped||!authorized)return;if(r.status===401||r.status===403){stopMember('利用権限を確認できません。再読み込みしてください。');return;}const d=await r.json();if(token!==memberMorningGeneration||stopped||!authorized)return;if(!d||typeof d!=='object'||Array.isArray(d))throw Error('invalid_response');if(!r.ok&&!d.status)throw Error('HTTP '+r.status);if(d.date!==date){note.textContent='選択日と取得情報が一致しません。一覧を更新してください。';return;}
   if(d.status!=='ok'){note.textContent=d.status==='approval_pending'?'この接続先では朝予想を公開していません。公開版URL（axis6.saumh-sau-288.workers.dev）から開き直してください。':d.status==='not_saved'?'保存済み朝予想なし':'保存データ取得不可（'+(d.reason||'再試行してください')+'）';renderMemberRecovery(host,d.recovery);return;}
   note.textContent='保存済み予想：本命 '+(d.categories?.main?.length||0)+'/20R ／ 穴 '+(d.categories?.upset?.length||0)+'/20R ／ 荒れ '+(d.categories?.chaos?.length||0)+'/20R ／ 1号艇1着期待度 '+(d.boatOneRanking?.length||0)+'/20R';if(!d.boatOneRanking?.length&&!['main','upset','chaos'].some(k=>d.categories?.[k]?.length))note.textContent='照合可能な朝予想がありません（未保存・検証不足）';
+  note.textContent+='（取得 '+((performance.now()-started)/1000).toFixed(1)+'秒）';
+  const renderStarted=performance.now();
   for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ'],['boatOne','1号艇1着期待度']]){
    const source=key==='boatOne'?d.boatOneRanking:d.categories?.[key],rows=Array.isArray(source)?source:[],section=document.createElement('details'),head=document.createElement('summary');head.textContent=(key==='chaos'&&d.researchSelection?'荒れて予想しにくいレース（研究10通り）':label)+' '+rows.length+'/20R';section.append(head);section.open=true;if(key!=='boatOne')section.append(axisSharedMorningCategorySummary(rows,item=>item.status,key==='chaos'&&!!d.researchSelection));if(!rows.length){const empty=document.createElement('p');empty.className='member-note';empty.textContent='締切前の保存・検証済み候補なし';section.append(empty);}
+   const renderRows=()=>{
+   if(token!==memberMorningGeneration||stopped||!authorized||controller.signal.aborted)return;
+   const fragment=document.createDocumentFragment();
    for(const [i,p] of rows.entries()){
     const article=document.createElement('article'),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),info=document.createElement('p');article.className='member-morning-card';const resultStatus=key==='boatOne'?p.ticketStatus:p.status;article.dataset.result=['hit','miss','excluded'].includes(resultStatus)?resultStatus:'pending';
     button.onclick=()=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();};
@@ -1692,11 +1697,15 @@ async function loadMemberMorning(){
      info.className='member-note';info.style.whiteSpace='pre-wrap';if(key==='boatOne'){const nl=String.fromCharCode(10);info.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ '+(p.status==='win'?'1号艇1着':p.status==='loss'?'1号艇以外1着':p.status==='excluded'?'集計対象外':'結果未確認')+nl+'G方式：'+axisSharedMorningVerdict(p.ticketStatus)+nl+'実着順：'+axisSharedMorningActual(p)+nl+'払戻金：'+axisSharedMorningPayout(p.payout)+nl+'G本命10点：'+(p.main?.map(x=>x.join('-')).join('、')||'保存なし')+nl+'G穴4点：'+(p.upset?.map(x=>x.join('-')).join('、')||'保存なし');}else info.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ '+axisSharedMorningVerdict(p.status)+String.fromCharCode(10)+'公式着順 '+axisSharedMorningActual(p)+' ／ 払戻金 '+axisSharedMorningPayout(p.payout)+String.fromCharCode(10)+(p.predictionMethod==='axis6_research_frozen_10_v1'?'研究10通り '+(p.main?.map(x=>x.join('-')).join('、')||'未確認'):'本命 '+(p.main?.map(x=>x.join('-')).join('、')||'未確認')+String.fromCharCode(10)+'穴 '+(p.upset?.map(x=>x.join('-')).join('、')||'未確認'));
     const rank=document.createElement('div');rank.style.cssText='display:flex;align-items:center;gap:3px;margin:4px 0;flex-wrap:nowrap';const researchOrder=p.predictionMethod==='axis6_research_frozen_10_v1';const label=document.createElement('small');label.textContent='評価点順';rank.append(label);
     const order=p.predictedOrder;if(Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)){for(const n of order){const b=document.createElement('span');b.textContent=String(n);b.style.cssText='display:inline-block;flex:1;max-width:32px;text-align:center;border:1px solid #888;border-radius:3px;font-weight:700;padding:2px 0';b.style.backgroundColor=['#fff','#222','#dc2626','#2563eb','#facc15','#15803d'][n-1];b.style.color=n===1||n===5?'#111':'#fff';rank.append(b);}}else{const missing=document.createElement('small');missing.textContent='保存順位未確認';rank.append(missing);}
-    info.className='member-note member-morning-result';article.append(button,rank,info);section.append(article);
+    info.className='member-note member-morning-result';article.append(button,rank,info);fragment.append(article);
    }
+   section.append(fragment);
+   };
+   // Keep the first category open; defer other card creation until expanded.
+   section.open=key==='main';if(section.open)renderRows();else{let rendered=false;section.addEventListener('toggle',()=>{if(section.open&&!rendered){rendered=true;renderRows();}});}
    host.append(section);
   }
-  host.append(axisSharedMorningG2Section(d,names));renderMemberRecovery(host,d.recovery);
+  host.append(axisSharedMorningG2Section(d,names));renderMemberRecovery(host,d.recovery);note.textContent+=' ／ 初期描画 '+((performance.now()-renderStarted)/1000).toFixed(2)+'秒';
  }catch(e){if(token===memberMorningGeneration&&!stopped&&!controller.signal.aborted)note.textContent=e?.name==='TimeoutError'?'朝予想取得がタイムアウトしました':'保存データを取得できません';}finally{if(memberMorningController===controller)memberMorningController=null;}
 }
 document.getElementById('memberMorningRefresh').onclick=loadMemberMorning;
@@ -1922,12 +1931,13 @@ async function axisMemberMorning(request,env){
   if(!res.ok)return reply(request,{date,status:res.status===404?'not_saved':'unavailable',reason:'snapshot_http_'+res.status,categories:{},recovery});
   const d=await res.json();if(d.date!==date||!d.verifiedCategories)return reply(request,{date,status:'unavailable',categories:{}});
   const validTickets=a=>Array.isArray(a)&&a.length<=10&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(n=>Number.isInteger(n)&&n>=1&&n<=6));
-  const categories={};
+  const categories={},candidateIndex=new Map();
+  for(const x of Array.isArray(d.candidateLinks)?d.candidateLinks:[]){if(x?.categoryVerified!==true||x.originalRowVerified!==true)continue;const key=x.venue+':'+x.race;const list=candidateIndex.get(key)||[];list.push(x);candidateIndex.set(key,list);}
   for(const key of ['main','upset','chaos']){
    categories[key]=[];
    for(const p of (Array.isArray(d.verifiedCategories[key])?d.verifiedCategories[key]:[]).slice(0,20)){
     if(!Number.isInteger(p.venue)||p.venue<1||p.venue>24||!Number.isInteger(p.race)||p.race<1||p.race>12)continue;
-    const q=d.raceStatuses?.[p.venue+':'+p.race],links=(Array.isArray(d.candidateLinks)?d.candidateLinks:[]).filter(x=>x.venue===p.venue&&x.race===p.race&&x.categoryVerified===true&&x.originalRowVerified===true&&x.linkedOriginal?.capturedAt===p.capturedAt&&x.linkedOriginal?.deadlineAt===p.deadlineAt),original=links[0]?.linkedOriginal,ticket=q?.predictionMethod==='morning_new_10_4'?original?.morningNew:original?.averageMorning;
+    const q=d.raceStatuses?.[p.venue+':'+p.race],original=(candidateIndex.get(p.venue+':'+p.race)||[]).find(x=>x.venue===p.venue&&x.race===p.race&&x.linkedOriginal?.capturedAt===p.capturedAt&&x.linkedOriginal?.deadlineAt===p.deadlineAt)?.linkedOriginal,ticket=q?.predictionMethod==='morning_new_10_4'?original?.morningNew:original?.averageMorning;
     const verifiedTicket=ticket?.ready===true&&ticket.capturedAt===p.capturedAt&&validTickets(ticket.main)&&validTickets(ticket.upset)&&ticket.main.length===(q?.predictionMethod==='morning_new_10_4'?10:6)&&ticket.upset.length===(q?.predictionMethod==='morning_new_10_4'?4:6);
     const order=p.predictedOrder,rankVerified=Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)&&!!original&&morningRankingEvidenceMatches(p,original);
     categories[key].push({venue:p.venue,race:p.race,predictedOrder:rankVerified?order:[],deadlineAt:q?.deadlineAt||null,status:['excluded','upcoming','pending'].includes(q?.status)||verifiedTicket&&['hit','miss'].includes(q?.status)?q.status:'pending',actual:typeof q?.actual==='string'&&/^[1-6]-[1-6]-[1-6]$/.test(q.actual)?q.actual:null,payout:Number.isSafeInteger(q?.payout)&&q.payout>0?q.payout:null,main:verifiedTicket?ticket.main:[],upset:verifiedTicket?ticket.upset:[]});
