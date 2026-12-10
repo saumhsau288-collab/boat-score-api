@@ -1049,3 +1049,33 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(await save(kv,date,row,before,()=>Date.parse(deadlineAt)),'ineligible');
  console.log('G2 weather trial: actual paired projection, immutable save, isolated method validation and unchanged baseline passed.');
 }
+
+
+// Three G2 revised variants: identical settled cohort, single bulk read, missing
+// variants excluded from all three denominators and no extra storage writes.
+{
+ const a=src.indexOf('function axisG2FrozenTotals('),b=src.indexOf('async function axisMemberVenueRates(',a);
+ assert.ok(a>=0&&b>a);
+ const date='20261211',rows=[1,2,3,4,5,6].map(race=>({date,venue:race>=5?2:1,race,actual:'1-2-3',order:[2,1,3],status:race===4?'excluded':'different',hit:{main:false,upset:false},payout:race===5?null:1200}));
+ const key=p=>'g2-before-frozen:v1:'+date+':'+p.venue+':'+p.race;
+ const baseline={order:[1,2,3],hit:{main:true,upset:false}},weather={order:[1,3,2],hit:{main:false,upset:true}},integrated={order:[2,1,3],hit:{main:false,upset:false}};
+ const triple={baseline,weather,integrated};
+ const store=new Map([[key(rows[0]),JSON.stringify(triple)],[key(rows[1]),JSON.stringify({baseline,weather})],[key(rows[2]),'{bad'],[key(rows[3]),JSON.stringify(triple)],[key(rows[4]),JSON.stringify(triple)],[key(rows[5]),JSON.stringify({baseline,integrated})]]);
+ let calls=0;
+ const env={AXIS_MEMBER_MORNING_APPROVED:'1',AXIS_MEMBER_OFFICIAL_CARD_APPROVED:'1',MORNING_KV:{async get(keys,type){calls++;assert.equal(type,'text');return new Map(keys.map(k=>[k,store.get(k)??null]));},async put(){throw Error('read only')}}};
+ const aggregate=vm.runInNewContext(src.slice(a,b)+'\naxisMemberG2FrozenVenueDay;',{
+  axisG2MorningRows:()=>rows,
+  axisG2FrozenBefore:(s,row,date,p,now,w,i)=>s?.[i?'integrated':w?'weather':'baseline']||null
+ });
+ const read=async()=>({morning:{records:rows},archive:{}});
+ const result=await aggregate(date,env,read),q=result.trials.nation;
+ assert.equal(calls,1);
+ assert.equal(result.nation.matched,4);
+ for(const [k,v] of Object.entries({eligible:5,matched:2,baselineUnavailable:1,weatherUnavailable:1,integratedUnavailable:1,payoutMatched:1}))assert.equal(q[k],v,k);
+ assert.equal(q.baseline.exact,2);assert.equal(q.weather.first,2);assert.equal(q.integrated.first,0);
+ assert.equal(q.baseline.mainHits,2);assert.equal(q.weather.upsetHits,2);assert.equal(q.integrated.eitherHits,0);
+ assert.equal(q.baseline.mainReturn,1200);assert.equal(q.weather.upsetReturn,1200);
+ assert.equal(result.trials.venues[1].matched,1);assert.equal(result.trials.venues[2].matched,1);
+ assert.equal(result.trials.venues[2].payoutMatched,0);
+ console.log('G2 trials common cohort: independent denominators, exclusions and shared bulk read passed.');
+}
