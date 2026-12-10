@@ -88,6 +88,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify exact AXIS source and G2 integration before rollout
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = 'refs/heads/fix-boat-score-2-syntax-20261115'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --check worker.js
+          node --check axis6-public.js
+          node scripts/test-morning-ranking-persistence.mjs
+          echo 'AXIS_G2_INTEGRATION_GATE passed'
       - name: Prepare public host and optionally deploy after explicit confirmation
         env:
           KV_NAMESPACE_ID: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
@@ -341,6 +350,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify exact AXIS source and G2 integration before rollout
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = 'refs/heads/fix-boat-score-2-syntax-20261115'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --check worker.js
+          node --check axis6-public.js
+          node scripts/test-morning-ranking-persistence.mjs
+          echo 'AXIS_G2_INTEGRATION_GATE passed'
       - name: Test yellow prediction and beforeinfo lifecycle offline
         run: node scripts/test-partial-beforeinfo-chain.mjs
       - name: Test actual Worker access lifecycle offline
@@ -868,6 +886,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify exact AXIS source and G2 integration before rollout
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = 'refs/heads/fix-boat-score-2-syntax-20261115'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --check worker.js
+          node --check axis6-public.js
+          node scripts/test-morning-ranking-persistence.mjs
+          echo 'AXIS_G2_INTEGRATION_GATE passed'
       - name: Test actual Worker access lifecycle offline
         run: |
           node --input-type=module <<'NODE'
