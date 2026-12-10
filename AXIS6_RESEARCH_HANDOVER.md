@@ -1528,3 +1528,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 290. 2026-12-10：共通画面の風速・波高欠損表示修正
 - 442b8b15c510d18f169019d0c7568a19983bb2c1 でworker.js更新成功・再取得blob一致確認済み。共通画面の風速・波高が欠損の場合に単位を付けず未確認と表示し、ゼロを有効値として維持する修正。CI確認時点：[{"id":48458364436,"name":"Validate Boat Score 2 preview syntax","status":"completed","conclusion":"success"},{"id":48458364396,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"success"},{"id":48458364425,"name":"AXIS 6 access plans offline test","status":"completed","conclusion":"success"},{"id":48458364455,"name":"Boat Score 2 isolated validation","status":"completed","conclusion":"success"},{"id":48458364386,"name":"Partial beforeinfo chain test","status":"completed","conclusion":"success"}]。公開再デプロイ・スマホ実機確認・旧管理用との完全統合は未実施。既存計算・認証・本番・実KV変更なし。
+
+
+## 291. 2026-12-10：認証確認中のレース変更競合修正
+- 共通画面の予想ボタン処理を確認。認証待機中に日付・場・R変更または認証停止でgenerationが変化しても、旧処理が新選択のAPI取得を開始して結果を破棄する競合を発見。認証確認直後にgeneration・利用権限・停止状態を再確認し、古い処理を終了する修正。コミット 66cb739194e68ef50124b6f02f64883af62d80fc、再取得blob一致=true。既存計算・認証条件・本番・実KV変更なし。CI・専用回帰・公開反映・実機確認未完了。公開版予想不具合の根本原因は未確定。
