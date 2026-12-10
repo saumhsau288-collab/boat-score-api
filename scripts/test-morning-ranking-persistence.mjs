@@ -1221,3 +1221,30 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Generated common UI: admin/member prediction click, success, official failure, network failure and six verified rows passed. Variants: '+sources.map(x=>x[0]).join(', '));
  assert.ok(src.includes('</details></main><script>\nfunction __name('),'Legacy admin browser helper missing');
 }
+
+ // Compact rates and historical G2 display must never promote reference to saved.
+ {
+  const a=src.indexOf('function axisRenderSharedVenueRates('),b=src.indexOf('\n}',a)+2;
+  const c=src.indexOf('function axisSharedG2Cards('),d=src.indexOf('\n}',c)+2;
+  function node(){return {style:{},textContent:'',children:[],append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x}};}
+  const document={createElement:node};
+  const read=n=>[n.textContent,...n.children.flatMap(x=>[read(x)])].join(' ');
+  const {rates,cards}=vm.runInNewContext(src.slice(a,b)+'\n'+src.slice(c,d)+'\n({rates:axisRenderSharedVenueRates,cards:axisSharedG2Cards})',{document});
+  const row={matched:10,morningEitherHits:6,eitherHits:7},nation={matched:20,morningEitherHits:11,eitherHits:12};
+  const box=node();rates(box,{g2Frozen:{selectedDay:{venues:{7:row},nation}}},'7');
+  const display=read(box);
+  assert.ok(display.includes('朝G2 20点 60.0%／55.0%'));
+  assert.ok(display.includes('G2改 20点 70.0%／60.0%'));
+  assert.ok(display.includes('—／—')&&!display.includes('回収率')&&!display.includes('データ監査'));
+  const host=node();cards(host,{g2Comparison:{order:[1,2,5],actual:'1-3-6',status:'different',referenceExtension:{order:[1,2,5],predictedOrder:[1,2,5,3,6,4],evaluationOrder:[5,1,6,2,3,4]}}});
+  const text=read(host.children[0]);
+  assert.ok(text.includes('予想着順（1〜3着）：1 → 2 → 5'));
+  assert.ok(text.includes('参考再計算（未保存）')&&text.includes('参考予想着順：1 → 2 → 5 → 3 → 6 → 4'));
+  assert.ok(text.includes('10＋10：未保存')&&text.includes('3着順不一致（20点未照合）'));
+  const p=src.indexOf('function axisSharedG2Data('),q=src.indexOf('\n}',p)+2;
+  const projection={order:[1,2,5],predictedOrder:[1,2,5,3,6,4],evaluationOrder:[5,1,6,2,3,4],main:[],upset:[]};
+  const shared=vm.runInNewContext(src.slice(p,q)+'\naxisSharedG2Data;',{axisG2MorningRows:()=>[{order:[1,2,5],actual:'1-3-6',status:'different'}],axisG2Projection:()=>projection,axisG2FrozenBefore:()=>null});
+  const g=shared({date:'20261210',records:[{venue:7,race:1}]},'20261210',7,1,null,null).g2Comparison;
+  assert.ok(g.referenceExtension&&!g.main&&!g.upset&&!g.hit);
+  console.log('Compact venue rates and historical G2 reference display passed.');
+ }
