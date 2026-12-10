@@ -1624,3 +1624,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 308. 2026-12-10：公開版G2改と集計の派生結果接続
 - 第307節CI全5件成功。ユーザー承認方針：管理・公開の予想機能を共通化し、認証・24時間試用・管理操作・元データ直接公開の制限は維持。既存朝予想と公式カード承認の両方が有効な場合、保存直前情報の共通検証を経たG2改参考結果と場別参考集計を公開経路に接続。手動進入時は保存済み直前参考計算を混同しないよう当該fallbackで返さない。コードコミット d2874bc5a7db32236f22ce5ab51ce734ec8cfe35、再取得完全一致。CI確認時点：[{"id":48486639382,"status":"in_progress","conclusion":null},{"id":48486639406,"status":"in_progress","conclusion":null},{"id":48486639290,"status":"completed","conclusion":"success"},{"id":48486639372,"status":"in_progress","conclusion":null},{"id":48486639320,"status":"completed","conclusion":"success"}]。本番・実KV・認証条件・係数変更なし。実機、公開再反映、専用承認境界試験、実集計未確認。次はCIと権限別回帰、手動進入G2改接続検討。
+
+
+## 309. 2026-12-10：共通G2改への手動進入接続
+- 第308節CI全5件成功。G2改共通参考計算に検証済み手動進入順を接続。朝保存と公式展示・進入検証を維持し、当日締切前限定、公式レビュー未成功・締切超過時は手動G2改を返さない。手動進入の参考結果は保存・場別実績に混入させない。S/D独立係数は未実装と明示。コードコミット 314d4cfe5d8ce79c27b2c71b1124bd318a78ab22、再取得完全一致。CI確認時点：[{"id":48486914199,"status":"completed","conclusion":"success"},{"id":48486914169,"status":"completed","conclusion":"success"},{"id":48486914214,"status":"completed","conclusion":"success"},{"id":48486914275,"status":"completed","conclusion":"success"},{"id":48486914217,"status":"in_progress","conclusion":null}]。既存認証・係数・本番・実KV変更なし。専用回帰・公開再反映・実機・実集計未確認。
