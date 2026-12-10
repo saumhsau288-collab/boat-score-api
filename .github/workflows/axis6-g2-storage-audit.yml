@@ -1,0 +1,52 @@
+name: AXIS 6 G2 storage audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-storage-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Verify G2 saved coverage and scheduler evidence
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const date=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
+          const root='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const headers={Accept:'application/json','CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
+          assert.ok(headers['CF-Access-Client-Id']&&headers['CF-Access-Client-Secret'],'Access credentials unavailable');
+          async function get(path,allowMissing=false){
+            const u=new URL(path,root);u.searchParams.set('date',date);
+            assert.equal(u.origin,root);
+            const r=await fetch(u,{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(45000)});
+            if(allowMissing&&r.status===404)return null;
+            assert.ok(r.ok,path+' HTTP '+r.status);
+            assert.ok((r.headers.get('content-type')||'').includes('application/json'),path+' response type');
+            const d=await r.json();assert.equal(d.date,date);return d;
+          }
+          const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const full=p=>p?.extensionVersion==='g2_order_20_v1'&&perm(p.order,3)&&perm(p.predictedOrder,6)&&perm(p.evaluationOrder,6)&&p.predictedOrder.slice(0,3).join('-')===p.order.join('-')&&p.main?.length===10&&p.upset?.length===10&&[...p.main,...p.upset].every(a=>perm(a,3))&&new Set([...p.main,...p.upset].map(a=>a.join('-'))).size===20&&p.main[0].join('-')===p.order.join('-')&&p.upset.every(a=>a[0]!==p.order[0]);
+          const ids=p=>p.venue+':'+p.race;
+          const [d,h]=await Promise.all([get('/api/morning/snapshot',true),get('/api/research/scheduler-health')]);
+          const rows=d?.morningG2||[],view=d?.g2MorningView||{};
+          assert.ok(Array.isArray(rows));
+          assert.equal(new Set(rows.map(ids)).size,rows.length);
+          const complete=rows.filter(full),byVenue={};
+          for(const row of rows){const q=byVenue[row.venue]??={total:0,complete:0,orderOnly:0};q.total++;if(full(row))q.complete++;else q.orderOnly++;}
+          if(d?.g2MorningView){assert.equal(view.g2SavedCount,complete.length);assert.equal(view.g2OrderOnlyCount,rows.length-complete.length);}
+          const groups=Object.fromEntries(['main','upset','chaos'].map(k=>[k,Array.isArray(view.g2Categories?.[k])?view.g2Categories[k].length:null]));
+          console.log('AXIS_G2_STORAGE_AUDIT '+JSON.stringify({date,checkedAt:new Date().toISOString(),archivePresent:!!d,verifiedBase:d?.evidence?.verifiedRecords??null,expectedVenues:d?.venues?.length??null,completedVenues:d?.completedVenues?.length??null,g2Rows:rows.length,complete:complete.length,orderOnly:rows.length-complete.length,missingFromVerifiedBase:d?Math.max(0,(d.evidence?.verifiedRecords??0)-rows.length):null,byVenue,groups,selectionSavedAt:view.g2SelectionSavedAt??null,selectionEligible:view.g2SelectionEligible??null}));
+          for(const mode of ['morning','before','result']){
+            const s=h.modes?.[mode];
+            console.log('AXIS_G2_SCHEDULER '+JSON.stringify({date,mode,present:!!s,status:s?.status??null,scheduledAt:s?.scheduledAt??null,finishedAt:s?.finishedAt??null,selection:s?.g2MorningSelection??null,g2SnapshotStats:s?.beforeArchive?.g2SnapshotStats??null,errorPresent:!!s?.error}));
+          }
+          NODE
