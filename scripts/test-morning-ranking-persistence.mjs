@@ -912,3 +912,34 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  for(const bad of [{authorized:false},{stopped:true},{loading:true},{hidden:true},{manual:true},{frozen:true},{today:'20261211'},{loadedDate:'20261209'},{loadedVenue:2},{loadedRace:3},{cutoff:now},{cutoff:now-1},{cutoff:now+900001},{cutoff:NaN}])assert.equal(eligible({...state,...bad},now),false,JSON.stringify(bad));
  console.log('G2 automatic refresh: predeadline window, identity, authorization and manual isolation passed.');
 }
+
+
+// Morning G2 screening: relative order mass and disjoint category selection.
+{
+ const a=src.indexOf('function axisG2SelectionMetrics('),b=src.indexOf('function buildAxisG2Morning(',a);
+ assert.ok(a>=0&&b>a);
+ const {metrics,select}=vm.runInNewContext(src.slice(a,b)+'\n({metrics:axisG2SelectionMetrics,select:axisG2SelectMorning});');
+ const orders=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)orders.push([a,b,c]);
+ const main=orders.slice(0,10),upset=orders.filter(a=>a[0]!==1).slice(0,10);
+ const uniform=metrics(orders.map(order=>({order,score:0})),main,upset);
+ assert.ok(Math.abs(uniform.main-1/12)<1e-12);
+ assert.ok(Math.abs(uniform.upset-1/12)<1e-12);
+ assert.ok(Math.abs(uniform.chaos-1)<1e-12);
+ assert.ok(Math.abs(uniform.boatOne-1/6)<1e-12);
+ const focused=metrics(orders.map((order,i)=>({order,score:i===0?10:0})),main,upset);
+ assert.ok(focused.main>uniform.main&&focused.chaos<uniform.chaos);
+ assert.equal(metrics(orders.slice(0,119).map(order=>({order,score:0})),main,upset),null);
+ const rows=Array.from({length:65},(_,i)=>({venue:1+Math.floor(i/12),race:1+i%12,g2Saved:true,selectionMetrics:{version:'g2_relative_weights_v1',main:.1+i/1000,upset:.2-i/1000,chaos:.5+i/1000,boatOne:.3+i/1000}}));
+ const result=select(rows),all=Object.values(result.categories).flat();
+ assert.equal(result.eligible,65);assert.equal(all.length,60);
+ assert.equal(new Set(all.map(p=>p.venue+':'+p.race)).size,60);
+ assert.ok(Object.values(result.categories).every(x=>x.length===20));
+ assert.equal(result.boatOne.length,20);
+ assert.equal(result.categories.main[0].venue,rows[64].venue);
+ assert.equal(result.categories.main[0].race,rows[64].race);
+ assert.equal(select([...rows,rows[0]]).eligible,64);
+ assert.equal(select([{...rows[0],selectionMetrics:null}]).eligible,0);
+ assert.equal(select(rows.slice(0,4)).categories.chaos.length,1);
+ assert.equal(JSON.stringify(select(rows)),JSON.stringify(select(rows.slice().reverse())));
+ console.log('G2 morning screening: score weights, deterministic disjoint 60 slots and missing evidence passed.');
+}
