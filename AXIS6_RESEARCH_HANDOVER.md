@@ -1520,3 +1520,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 288. 2026-12-10：公開経路の公式出走表比較項目補完
 - 公開gatewayおよびdeploy設定を照合。AXIS_MEMBER_DATA_APPROVED=0、公式カード・朝保存の個別承認=1を維持。公開個別予想は公式参考再計算経路。承認済み公式カードfallbackが当地2・3連対率とモーター3連対率を落としていたため、既存表示項目に対応する公式フィールドを保持する修正を実施。コミット ad44c465c04eca1a552ee8fa6dc0988b7c0e5a14。再取得blob一致=true。認証・公開承認範囲・係数・本番・実KV変更なし。CIと公開反映・実機未確認。workflow_dispatchの直接起動ツールなし。
+
+
+## 289. 2026-12-10：公式比較項目の回帰確認
+- 第288節push CI全5件成功（48457370677、48457370446、48457370565、48457370596、48457370503）。最新worker.jsの公式取得部分を合成6艇データで分離検証：{"allSixLocalSecond":true,"allSixLocalThird":true,"allSixMotorThird":true,"noPrivateField":true,"unapprovedRejected":true,"livePreferred":true}。公開承認・非公開項目除外を維持。今回worker.js変更なし。公開再デプロイ・全関数統合・実機未確認。
