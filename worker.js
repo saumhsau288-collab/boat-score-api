@@ -2045,17 +2045,20 @@ async function axisMemberG2BeforeVenueDay(date,env,readArchive=axisMemberVenueAr
  if(!shared||!b)return null;
  const {morning,archive}=shared,before=JSON.parse(b);
  if(before?.date!==date)return null;
- const empty=()=>({matched:0,exact:0,morningExact:0,morningFirstCorrect:0,firstCorrect:0,ticketMatched:0,mainHits:0,upsetHits:0,eitherHits:0,morningMainHits:0,morningUpsetHits:0,morningEitherHits:0}),nation=empty(),venues={},rows=new Map(morning.records.map(row=>[row.venue+':'+row.race,row]));
+ const empty=()=>({matched:0,exact:0,morningExact:0,morningFirstCorrect:0,firstCorrect:0,ticketMatched:0,mainHits:0,upsetHits:0,eitherHits:0,morningMainHits:0,morningUpsetHits:0,morningEitherHits:0}),nation=empty(),venues={},audit={eligible:0,missingBefore:0,invalidTime:0,rejectedProjection:0,accepted:0},rows=new Map(morning.records.map(row=>[row.venue+':'+row.race,row]));
  for(const p of axisG2MorningRows(morning.records,date,archive)){
   if(!['match','different'].includes(p.status)||!Number.isInteger(p.venue)||p.venue<1||p.venue>24||!Number.isInteger(p.race)||p.race<1||p.race>12)continue;
   const id=p.venue+':'+p.race,row=rows.get(id),e=before.records?.[id];
-  if(!e||!(Date.parse(e.capturedAt)>=Date.parse(row.capturedAt)))continue;
+  audit.eligible++;
+  if(!e){audit.missingBefore++;continue;}
+  if(!(Date.parse(e.capturedAt)>=Date.parse(row.capturedAt))||!(Date.parse(e.capturedAt)<Date.parse(row.deadlineAt))){audit.invalidTime++;continue;}
   const revised=axisG2Projection(row,date,e);
-  if(revised?.referenceRecalculation!==true||!Array.isArray(revised.order)||revised.order.length!==3)continue;
+  if(revised?.referenceRecalculation!==true||!Array.isArray(revised.order)||revised.order.length!==3){audit.rejectedProjection++;continue;}
+  audit.accepted++;
   const v=venues[p.venue]??=empty();
   for(const q of [nation,v]){q.matched++;q.exact+=+(revised.order.join('-')===p.actual);q.morningExact+=+(p.status==='match');q.morningFirstCorrect+=+(String(p.order[0])===p.actual.split('-')[0]);q.firstCorrect+=+(String(revised.order[0])===p.actual.split('-')[0]);if(p.hit&&Array.isArray(revised.main)&&Array.isArray(revised.upset)&&revised.main.length===10&&revised.upset.length===10&&[...revised.main,...revised.upset].every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(y=>Number.isInteger(y)&&y>=1&&y<=6))&&new Set([...revised.main,...revised.upset].map(x=>x.join('-'))).size===20){const m=revised.main.some(x=>x.join('-')===p.actual),u=revised.upset.some(x=>x.join('-')===p.actual);q.ticketMatched++;q.mainHits+=+m;q.upsetHits+=+u;q.eitherHits+=+(m||u);q.morningMainHits+=+p.hit.main;q.morningUpsetHits+=+p.hit.upset;q.morningEitherHits+=+(p.hit.main||p.hit.upset);}}
  }
- return {nation,venues};
+ return {nation,venues,audit};
 }
 async function axisMemberVenueRates(request,env){
  const date=new URL(request.url).searchParams.get('date')||'',today=jstDateFromUtc(new Date());
