@@ -1838,22 +1838,24 @@ async function axisOfficialReview(date,venue,race,manual=null,env=null){
    }
   }catch{}
  }
+ let exhibition=null,start=null,weather=null;
+ const readBefore=()=>(async()=>{try{
+   const url=new URL('https://www.boatrace.jp/owpc/pc/race/beforeinfo');
+   url.searchParams.set('rno',String(race));url.searchParams.set('jcd',String(venue).padStart(2,'0'));url.searchParams.set('hd',date);
+   const response=await fetch(url.toString(),{headers:{Accept:'text/html'},signal:AbortSignal.timeout(7000)});
+   if(response.ok){const html=await response.text();if(html.length<=1000000){exhibition=extractOfficialExhibition(html);start=extractOfficialStartExhibition(html);weather=extractOfficialWeather(html);start=await enrichGamagoriStart(date,venue,race,start);}}
+  }catch{}})();
+ const beforePending=manual?null:readBefore();
  try{official=await fetchOfficialRacers(date,venue,race,{interactive:true,shortInteractive:!!archivedCard});}catch(error){console.warn('member_official_racers_failed',date,venue,race,String(error?.name||'Error'));if(!archivedCard)return {ready:false,reason:'official_fetch_failed'};}
  if((official?.verified!==true||official?.statsVerified!==true)&&archivedCard){official=archivedCard;archivedOfficial=true;}
  const base=buildMorningRaceInputs(date,venue,race,official);
  if(!base.ready||!yellowScoresValid(base.rankedScores))return {ready:false,reason:official?.reason||base.reason||'official_scores_unverified'};
- let exhibition=null,start=null,weather=null;
  const cutoff=Date.parse(base.deadlineAt||''),past=date<jstDateFromUtc(new Date());let closed=past||Number.isFinite(cutoff)&&Date.now()>=cutoff;
  let actual=null,payout=null,excluded=false,refundStatus='unknown';
  if(manual&&(!Number.isFinite(cutoff)||closed||date!==jstDateFromUtc(new Date())))return {ready:false,reason:'manual_deadline_closed'};
  // Independent official requests run concurrently. An unavailable optional source never blocks base scoring.
  await Promise.all([
-  (async()=>{try{
-   const url=new URL('https://www.boatrace.jp/owpc/pc/race/beforeinfo');
-   url.searchParams.set('rno',String(race));url.searchParams.set('jcd',String(venue).padStart(2,'0'));url.searchParams.set('hd',date);
-   const response=await fetch(url.toString(),{headers:{Accept:'text/html'},signal:AbortSignal.timeout(7000)});
-   if(response.ok){const html=await response.text();if(html.length<=1000000){exhibition=extractOfficialExhibition(html);start=extractOfficialStartExhibition(html);weather=extractOfficialWeather(html);start=await enrichGamagoriStart(date,venue,race,start);}}
-  }catch{}})(),
+  beforePending||readBefore(),
   (async()=>{if(!closed&&Number.isFinite(cutoff))return;
    if(env?.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.MORNING_KV)try{
     const archive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null'),id=venue+':'+race,r=archive?.date===date?archive.records?.[id]:null,order=r?.finishOrder;
