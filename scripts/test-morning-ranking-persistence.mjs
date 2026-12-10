@@ -437,7 +437,7 @@ const excludedArchive={...archiveVerified,exclusions:{'1:2':true}};
 assert.equal((await displayOne('20261126',summarizeOne('20261126',oneMorning,excludedArchive),excludedArchive,readOnlyKv))[1].ticketStatus,'excluded');
 const unknownRefund={...archiveVerified,records:{...archiveVerified.records,'1:2':{...archiveVerified.records['1:2'],refundStatus:'unknown'}}};
 assert.equal((await displayOne('20261126',summarizeOne('20261126',oneMorning,unknownRefund),unknownRefund,readOnlyKv))[1].ticketStatus,'pending');
-assert.ok(!src.includes('予想着順（1〜3着）'));
+assert.ok(!labelHit.includes('予想着順（1〜3着）')); // Boat-one label only; G2 cards intentionally show predicted finish order.
 console.log('Boat-one G display: independent hit/miss, payout, missing and late tickets, exclusions and evaluation order passed.');
 
  // Public race review fallback uses only approved official race-card fields.
