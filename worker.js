@@ -2969,6 +2969,14 @@ if(u.pathname==='/api/morning/race-predictions'){
  const date=u.searchParams.get('date')||'',venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
  if(!['GET','POST'].includes(request.method)||!/^20[0-9]{6}$/.test(date)||!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12)return reply(request,{error:'Invalid request'},400);
  if(!env?.MORNING_KV)return reply(request,{error:'Storage unavailable'},503);
+ // Lightweight legacy administrator refresh: same validated route and G2 projection, no writes.
+ if(request.method==='GET'&&u.searchParams.get('g2Only')==='1'){
+  try{
+   const kv=env.MORNING_KV,[m,a,b,f]=await Promise.all([kv.get('morning:'+date),kv.get('result-archive:v1:'+date),kv.get('before-archive:v1:'+date),readAxisG2FrozenBefore(kv,date,venue,race)]);
+   const g2=axisSharedG2Data(JSON.parse(m||'null'),date,venue,race,JSON.parse(a||'null'),JSON.parse(b||'null'),null,f);
+   return reply(request,{date,venue,race,ready:!!g2.g2Comparison,...g2});
+  }catch{return reply(request,{date,venue,race,ready:false,reason:'g2_saved_unavailable'},503);}
+ }
  const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
  const row=(state?.records||[]).find(x=>x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));
  const beforeArchive=JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');
@@ -4309,6 +4317,22 @@ ${axisSharedMorningG2Section.toString()}
 ${axisSharedG2MorningSelection.toString()}
 ${axisSharedG2Cards.toString()}
 function renderAxisG2Comparison(data=null){const host=document.getElementById("axisG2ComparisonOutput");if(!host)return;host.replaceChildren();axisSharedG2Cards(host,data);}
+let legacyG2RefreshBusy=false;
+async function refreshLegacyG2(){
+ const current=selectedSavedRace,key=dateCode()+':'+venue.value+':'+race.value,date=dateCode(),v=venue.value,r=race.value,cutoff=Date.parse(current?.g2DeadlineAt||'');
+ const eligible=()=>current===selectedSavedRace&&key===dateCode()+':'+venue.value+':'+race.value&&!document.hidden&&document.getElementById('racePanel')?.hidden===false&&!!document.getElementById('axisG2ComparisonOutput')&&!morningBluePending&&!current?.g2Frozen&&current?.key===key&&date===new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','')&&Number.isFinite(cutoff)&&cutoff>Date.now()&&cutoff-Date.now()<=900000;
+ if(legacyG2RefreshBusy||!eligible())return;
+ const generation=morningBlueGeneration;legacyG2RefreshBusy=true;
+ try{
+  const response=await fetch('/api/morning/race-predictions?'+new URLSearchParams({date,venue:v,race:r,g2Only:'1'}),{cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!response.ok||generation!==morningBlueGeneration||!eligible())return;
+  const data=await response.json(),p=data?.g2BeforeReference;
+  if(generation!==morningBlueGeneration||!eligible()||data.date!==date||Number(data.venue)!==Number(v)||Number(data.race)!==Number(r)||data.g2Comparison?.deadlineAt!==current.g2DeadlineAt||p?.frozenBefore!==true)return;
+  renderAxisG2Comparison(data);current.g2Frozen=true;
+ }catch{}finally{legacyG2RefreshBusy=false;}
+}
+setInterval(refreshLegacyG2,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshLegacyG2();});
 async function renderSavedMorningBlueOnce(generation,key,signal){
  renderAxisG2Comparison();
  const gEl=document.getElementById('fixedResearchGOutput');if(gEl){gEl.style.color='#facc15';gEl.textContent='新研究方式の保存予想を確認中…';}
@@ -4324,7 +4348,7 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  const data=await res.json();
  if(generation!==morningBlueGeneration||key!==dateCode()+':'+venue.value+':'+race.value)return;
  renderAxisG2Comparison(data);
- selectedSavedRace={key,deadlineAt:data.deadlineAt||data.morningDeadlineAt||null};
+ selectedSavedRace={key,deadlineAt:data.deadlineAt||data.morningDeadlineAt||null,g2DeadlineAt:data.g2Comparison?.deadlineAt||null,g2Frozen:data.g2BeforeReference?.frozenBefore===true};
  window.dispatchEvent(new CustomEvent('boat-score-manual-state',{detail:data}));
  if(gEl){
   const g=data.yellowResearchG&&data.whiteG?.version===data.yellowResearchG.version&&JSON.stringify([data.whiteG.main,data.whiteG.upset])===JSON.stringify([data.yellowResearchG.main,data.yellowResearchG.upset])?{...data.yellowResearchG,predictedOrder:data.whiteG.predictedOrder}:data.yellowResearchG,closed=Number.isFinite(Date.parse(data.deadlineAt))&&Date.now()>=Date.parse(data.deadlineAt),nl=String.fromCharCode(10);
