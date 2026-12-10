@@ -874,3 +874,28 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(read(null,row,date,morning,now),null);
  console.log('G2 revised frozen read: identity, order integrity, settlement and deadline validation passed.');
 }
+
+
+// Frozen G2 venue cohort: bulk reads, missing/invalid isolation and paired payout.
+{
+ const a=src.indexOf('function axisG2FrozenTotals('),b=src.indexOf('async function axisMemberVenueRates(',a);
+ assert.ok(a>=0&&b>a);
+ const date='20261210',rows=[1,2,3,4,5].map(race=>({date,venue:race===5?2:1,race,actual:'1-2-3',order:[2,1,3],status:race===4?'excluded':'different',hit:{main:false,upset:race===5},payout:race===5?null:1200}));
+ const key=p=>'g2-before-frozen:v1:'+date+':'+p.venue+':'+p.race;
+ const store=new Map([[key(rows[0]),JSON.stringify({valid:true})],[key(rows[2]),'{bad'],[key(rows[4]),JSON.stringify({valid:true})]]);
+ let calls=0;
+ const env={AXIS_MEMBER_MORNING_APPROVED:'1',AXIS_MEMBER_OFFICIAL_CARD_APPROVED:'1',MORNING_KV:{async get(keys,type){calls++;assert.ok(Array.isArray(keys)&&keys.length<=100);assert.equal(type,'text');return new Map(keys.map(k=>[k,store.get(k)??null]));},async put(){throw Error('read only')}}};
+ const aggregate=vm.runInNewContext(src.slice(a,b)+'\naxisMemberG2FrozenVenueDay;',{
+  axisG2MorningRows:()=>rows,
+  axisG2FrozenBefore:s=>s.valid?{order:[1,2,3],hit:{main:true,upset:false}}:null
+ });
+ const read=async()=>({morning:{records:rows},archive:{}});
+ assert.equal(await aggregate(date,{...env,AXIS_MEMBER_OFFICIAL_CARD_APPROVED:'0'},read),null);
+ assert.equal(calls,0);
+ const result=await aggregate(date,env,read);
+ assert.equal(calls,1);
+ for(const [k,v] of Object.entries({eligible:4,matched:2,missing:1,invalid:1,exact:2,morningExact:0,mainHits:2,morningUpsetHits:1,payoutMatched:1,mainReturn:1200,morningUpsetReturn:0}))assert.equal(result.nation[k],v,k);
+ assert.equal(result.venues[1].matched,1);assert.equal(result.venues[2].matched,1);
+ assert.equal(result.venues[2].payoutMatched,0);
+ console.log('Frozen G2 venue: approval, bulk reads, exclusions, paired counts and payouts passed.');
+}
