@@ -1540,3 +1540,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 293. 2026-12-10：共通予想取得エラーの識別と停止処理
 - コミット 434f69ef43ea6eba9f3d56bcf11ea74e57799932 でworker.js更新成功。予想API応答の401/403を既存stopMemberへ接続し、古い要求の応答は処理前に破棄。JSON不正・レース不一致・タイムアウトを区別して表示。再取得blob一致=true。認証判定条件・予想計算・本番・実KV変更なし。CI・専用回帰・公開反映・実機未確認。公開不具合の根本原因未確定。
+
+
+## 294. 2026-12-10：異常応答処理の分離検証
+- 第293節CI全5件成功（48458993835、48458993845、48458993800、48458993801、48458993877）。実コードから応答検査部分を抽出、合成応答で検証：[{"name":"normal","pass":true,"result":{"accepted":true,"stopped":false}},{"name":"401","pass":true,"result":{"accepted":false,"stopped":true}},{"name":"403","pass":true,"result":{"accepted":false,"stopped":true}},{"name":"invalid_json","pass":true,"result":{"error":"member_response_invalid"}},{"name":"null_json","pass":true,"result":{"error":"member_response_invalid"}},{"name":"array_json","pass":true,"result":{"error":"member_response_invalid"}},{"name":"server_error","pass":true,"result":{"error":"HTTP 500"}},{"name":"stale","pass":true,"result":{"accepted":false,"stopped":false}}]。実通信・全画面・公開再デプロイ・実機未確認。worker.js、既存計算、認証、本番、実KV変更なし。
