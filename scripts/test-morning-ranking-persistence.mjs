@@ -1114,9 +1114,13 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const fallback=await view(kv,date,rows.map(p=>({...p,selectionMetrics:null})),old,[]);
  assert.equal(fallback.g2SelectionMethod,'legacy_screening');
  assert.equal(fallback.g2Categories.main[0].main.length,10);
- assert.equal(fallback.g2Categories.main[1].g2Saved,false);
- assert.equal(fallback.g2Categories.main[1].main.length,0);
- assert.equal(reads,3);
+ assert.equal(fallback.g2Categories.main.length,1,'Do not count missing G2 rows as ranked candidates');
+ assert.equal(fallback.g2SavedCount,3);
+ const orderOnly=await view(kv,date,rows.map(({main,upset,extensionVersion,...p})=>p),old,[]);
+ assert.equal(orderOnly.g2SavedCount,0);
+ assert.equal(orderOnly.g2OrderOnlyCount,3);
+ assert.equal(orderOnly.g2Categories.main.length,0);
+ assert.equal(reads,4);
  console.log('Shared G2 morning selection: fixed identity, official result, no old-ticket substitution passed.');
 }
 // Legacy admin uses independent G2 snapshot, and the fast GET refresh returns before legacy writes.
@@ -1160,4 +1164,28 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal((await route(invalid,env,new URL(invalid.url),false)).status,400);
  assert.equal(reads.length,4);assert.equal(locks,0);
  console.log('Legacy G2-only GET: actual route avoids write-capable lock, four reads, invalid race rejected.');
+}
+
+
+// Approved six-boat card fallback: never count recovery as morning G2, never leak scores to unapproved users.
+{
+ const a=src.indexOf('async function axisMemberApprovedCard('),b=src.indexOf('async function axisMemberSaved(',a);
+ assert.ok(a>=0&&b>a);
+ const date='20261210',row={date,venue:1,race:2,capturedAt:'2026-12-10T00:30:00Z',deadlineAt:'2026-12-10T03:00:00Z',collectionPhase:'outside_morning_window'};
+ const racers=[1,2,3,4,5,6].map(boat=>({boat,score:60,beforeScore:70}));
+ const read=vm.runInNewContext(src.slice(a,b)+'\naxisMemberApprovedCard;',{
+  validSavedMorningRecord:(x,d)=>x.date===d,
+  axisMemberSavedRacers:()=>racers,
+  Date:class extends Date{static now(){return Date.parse('2026-12-10T04:00:00Z');}}
+ });
+ const state=new Map([['morning:'+date,JSON.stringify({date,records:[]})],['morning-recovery:v1:'+date,JSON.stringify({date,version:1,records:[row]})]]);
+ const env={AXIS_MEMBER_OFFICIAL_CARD_APPROVED:'1',AXIS_MEMBER_DATA_APPROVED:'0',MORNING_KV:{async get(k){return state.get(k)||null},async put(){throw Error('read only')}}};
+ const card=await read(env,date,1,2);
+ assert.equal(card.cardSource,'recovery');
+ assert.equal(card.racers.length,6);
+ assert.ok(card.racers.every(x=>x.score===null&&!('beforeScore' in x)));
+ assert.equal(await read({...env,AXIS_MEMBER_OFFICIAL_CARD_APPROVED:'0'},date,1,2),null);
+ state.set('morning:'+date,JSON.stringify({date,records:[row,row]}));
+ assert.equal(await read(env,date,1,2),null,'Ambiguous original identity fails closed');
+ console.log('Approved card fallback: recovery card identity, approval and score scope passed.');
 }
