@@ -1825,3 +1825,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 345. 2026-12-11：朝保存前の個別G2対応Preview配備
 - run48659813046/job149557395661 success。Interactive G2・Compact venue rates・G2 integration gate成功。07:12:52 JST Preview version fe052d65-5a44-4b49-a06e-131f8b7c12c2 bindings verified、認証probe成功。rollback target 699d7ad2-5f8f-4254-9895-f9ff9147bbaf。1f428bbdcbc3388da42ad0e9ffb89fdd9a957d81で検証済versionを公開準備allowlistに追加。
 - 次は同一workflowで1・5番目ONの公開準備、成功後1・2・5番目ONの公開配備。個別G2の実機表示・朝8時保存・締切前独立保存は未確認。公開版未更新。既存正式係数・本番・保存データ・認証権限は変更なし。
+
+
+## 346. 2026-12-11：個別G2・簡略的中率の公開版配備完了
+- 公開準備 run48660612241/job149560207415 success、directory fe052d65-5a44-4b49-a06e-131f8b7c12c2 verified、dry-run passed。
+- 公開実配備 run48661252214/job149562459795 success。診断job149562459179で1・2・5入力確認。source 4a83d42eada82ef6e1b4c07d76107674ab63f088、worker blob 1c8477be6103408635754af9a63bda2d04ebde22、個別G2/簡略表示/G2統合テスト成功。2026-12-11 07:20:52 JST AXIS_PUBLIC_DEPLOY verified b41a3c5b-4f8d-4da4-8bf6-7927fdfa3820、既存applicant policy変更なし。
+- 管理用Previewと公開版への配備完了。次はAndroid Chromeで当日の個別G2表示、簡略的中率、朝8時台の保存、9時固定選定、締切前G2改独立保存を実データで確認。実機動作と予測精度は未確認。本番・正式係数・既存保存データは変更なし。
