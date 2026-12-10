@@ -820,3 +820,36 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(result.auditVenues[2].accepted,1);
  console.log('G2 before venue: matched cohort, approval, cutoff, missing data, invalid orders and payout passed.');
 }
+
+
+// G2 revised snapshot: exercise actual writer with isolated KV and clock.
+{
+ const a=src.indexOf('async function saveAxisG2BeforeSnapshot('),b=src.indexOf('function axisG2MorningRows(',a);
+ assert.ok(a>=0&&b>a);
+ const date='20261210',end=Date.parse('2026-12-10T01:00:00Z'),at=end-600000;
+ const row={date,venue:1,race:2,deadlineAt:new Date(end).toISOString(),capturedAt:new Date(at-600000).toISOString()};
+ const before={capturedAt:new Date(at).toISOString()};
+ let time=at+1000,valid=true,projection=true,advance=false,puts=0;
+ const records=new Map(),key='g2-before-frozen:v1:'+date+':1:2';
+ const kv={async get(k){if(advance)time=end;return records.get(k)||null},async put(k,v){puts++;records.set(k,v)}};
+ const save=vm.runInNewContext(src.slice(a,b)+'\nsaveAxisG2BeforeSnapshot;',{
+  axisG2MorningRows:()=>valid?[{main:[[1,2,3]],upset:[[2,1,3]]}]:[],
+  axisG2Projection:()=>projection?{method:'axis_g2_before_m5_reference_v1',referenceRecalculation:true,order:[1,2,3]}:null
+ });
+ const clock=()=>time;
+ assert.equal(await save(kv,date,row,before,clock),'saved');
+ const frozen=JSON.parse(records.get(key));
+ assert.equal(frozen.savedAt,new Date(time).toISOString());
+ assert.equal(frozen.beforeCapturedAt,before.capturedAt);
+ assert.equal(frozen.prediction.referenceRecalculation,undefined);
+ assert.equal(await save(kv,date,row,before,clock),'exists');
+ assert.equal(puts,1);
+ records.clear();
+ valid=false;assert.equal(await save(kv,date,row,before,clock),'ineligible');valid=true;
+ projection=false;assert.equal(await save(kv,date,row,before,clock),'ineligible');projection=true;
+ time=at-1;assert.equal(await save(kv,date,row,before,clock),'ineligible');
+ time=at+1000;advance=true;assert.equal(await save(kv,date,row,before,clock),'ineligible');
+ assert.equal(await save(kv,date,row,before,clock),'ineligible');
+ assert.equal(puts,1);
+ console.log('G2 revised snapshot: separate key, immutable retry, invalid evidence and deadline crossing passed.');
+}
