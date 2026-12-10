@@ -104,8 +104,8 @@ jobs:
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
           const modulePath='./.axis-official-recheck-'+process.pid+'.mjs';
-          fs.writeFileSync(modulePath,fs.readFileSync('worker.js','utf8')+'\nexport {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord,AXIS_G2_MORNING_RATIO};\n');
-          const {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord,AXIS_G2_MORNING_RATIO}=await import(modulePath);
+          fs.writeFileSync(modulePath,fs.readFileSync('worker.js','utf8')+'\nexport {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord};\n');
+          const {buildMorningRaceInputs,yellowModels,rankServerYellowTrifectaCandidates,rankResearchGPlus,rankFrozenResearchG,yellowStartValid,validSavedMorningRecord}=await import(modulePath);
           fs.unlinkSync(modulePath);
           const {ACCOUNT,TOKEN,KV}=process.env;
           assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
@@ -799,6 +799,12 @@ jobs:
 
           // Joint motor/exhibition evidence, same retrospective sample and fixed temporal split.
           {
+            // Frozen G2 coefficient reference: worker blob d5ee6e604cbf43d74af2d1b4e795b4458167790f; historical parser checkout remains pinned.
+            const AXIS_G2_MORNING_RATIO=[
+             [1.183914705097941,5.064083582893143,1.1777514268096756,1.1661456881486736,1.0018881452670574,0.7947237778245451,1.5542507649121533,1.2050056166112064,1.0339759074686405,1.1233880262298146,1.0091208646667826,1.0442506677626129],
+             [0.9580856142216393,1.1370144425151363,1.8475293980312375,1.761110306825994,1.12129497273869,1.0614035209187842,1.4988634403966576,1.1577218144639645,1.0016564116703313,1,1.227954707899731,1.06181113107131],
+             [1.088947095662842,0.6353758084226261,1.2197540112225234,1.2326002947583612,1.1622165515147556,1.1062721286203219,1.2070208869549806,0.9981119148518697,1.0054663916589244,1,1.0084260137625323,1.050712104538094]
+            ];
             const joined=[], g2CorrectionRows=[], coverage={morning:0,valid:0,missingMotor:0,missingExhibition:0};
             const independentSchema={normal:0,missingMotor:0,missingExhibition:0,missingNationalOrAvg:0,eligible:0,byVenue:{},fieldCounts:{weather:0,tilt:0,numericST:0,localPositive:0,motorPositive:0}};
             const descriptiveByVenue={};
