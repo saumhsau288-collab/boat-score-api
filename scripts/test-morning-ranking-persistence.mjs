@@ -1134,3 +1134,30 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(ui.includes("g2Only:'1'")&&ui.includes('p?.frozenBefore!==true')&&ui.includes('generation!==morningBlueGeneration')&&ui.includes('cutoff>Date.now()'));
  console.log('Legacy admin G2 frozen route and guarded predeadline read-only refresh connected.');
 }
+
+
+// Execute the actual G2-only legacy route prefix: no YellowRaceLock or KV writes.
+{
+ const a=src.indexOf("if(u.pathname==='/api/morning/race-predictions')");
+ const b=src.indexOf(" const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');",a);
+ assert.ok(a>=0&&b>a);
+ const route=vm.runInNewContext('(async function(request,env,u,yellowInternal){'+src.slice(a,b)+'}})',{
+  Promise,JSON,Number,
+  reply:(request,body,status=200)=>({body,status}),
+  readAxisG2FrozenBefore:async(kv,date,v,r)=>JSON.parse(await kv.get('g2-before-frozen:v1:'+date+':'+v+':'+r)),
+  axisSharedG2Data:(m,d,v,r,a,b,manual,f)=>({g2Comparison:m,g2BeforeReference:f,g2WeatherTrial:f?.weather||null,g2IntegratedTrial:f?.integrated||null})
+ });
+ const date='20261211',reads=[];
+ let locks=0;
+ const env={MORNING_KV:{async get(key){reads.push(key);return key.startsWith('g2-before')?JSON.stringify({frozenBefore:true,weather:{method:'weather'},integrated:{method:'integrated'}}):JSON.stringify({date});},async put(){throw Error('unexpected KV write');}},YELLOW_RACE_LOCK:{idFromName(){locks++;throw Error('unexpected lock');}}};
+ const req=new Request('https://fixture.invalid/api/morning/race-predictions?date='+date+'&venue=1&race=2&g2Only=1');
+ const result=await route(req,env,new URL(req.url),false);
+ assert.equal(result.status,200);assert.equal(result.body.g2BeforeReference.frozenBefore,true);
+ assert.equal(result.body.g2WeatherTrial.method,'weather');assert.equal(result.body.g2IntegratedTrial.method,'integrated');
+ assert.equal(locks,0);assert.equal(reads.length,4);
+ assert.ok(reads.includes('g2-before-frozen:v1:'+date+':1:2'));
+ const invalid=new Request(req.url.replace('race=2','race=13'));
+ assert.equal((await route(invalid,env,new URL(invalid.url),false)).status,400);
+ assert.equal(reads.length,4);assert.equal(locks,0);
+ console.log('Legacy G2-only GET: actual route avoids write-capable lock, four reads, invalid race rejected.');
+}
