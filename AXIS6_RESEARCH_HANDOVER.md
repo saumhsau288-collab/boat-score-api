@@ -1759,3 +1759,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 418524fb4ff47e0ca989958c824eb6beff0e4582（worker blob d4778ee72f0e4b7641949c338ad5e3a31b1b05c8）：保存データなしの旧API応答契約を維持し、通信失敗時にも独立カード読取を完了させる。CI全5 success（48558820014、48558819897、48558819808、48558820359、48558820037）。
 - 7b99e4a8690c47e5e4ae8615d3d8e6aaf26dc11a：実生成共通画面のスクリプトを模擬DOM・通信で実行する回帰テスト追加。admin/member×正常・公式失敗・通信失敗の6ケースは直接実行で6艇表示・ボタン再利用を確認。CI照会時 [{"id":48558952599,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"failure"},{"id":48558952292,"name":"Boat Score 2 isolated validation","status":"completed","conclusion":"failure"}]。実機ReferenceErrorは再現できず根本原因未確定、実機再確認が必要。
 - 次：専用CI完了後、認証Preview配備（1・2番目ON）、新しいPreview directory versionの検証後に公開版準備・配備（1・5、次に1・2・5）。12/11朝保存と締切前更新の実績は未確認。正式係数・認証・本番・既存KVは変更なし。
+
+
+## 334. 2026-12-10：スマホ不具合修正版の最終CI完了
+- 5e6283a5743831b794374e9ef1a2f9439d766f60で模擬DOMのselect optionsとcreateTextNodeを追加。実コードは418524fbのまま。前回の追加CI失敗はテストfixtureの不足（venue.options is not iterable）であり、実機ReferenceErrorの原因確定ではない。
+- 最終CI 48559174686（isolated validation）・48559174904（offline morning persistence）ともsuccess。後者job149196536660のログでGenerated common UI、Approved card fallback、Shared G2 morning selectionの成功を確認。既存5件も第333節の通り成功。
+- 修正版の認証Preview配備を実行できる状態。手動workflow_dispatch起動は現ツールにない。対象ブランチfix-boat-score-2-syntax-20261115、1・2のみONでPreview再配備（認証・ロールバック・G2ゲート付き）。配備後に新directory versionの検証・公開版の準備（1・5）と実配備（1・2・5）が必要。現環境の実機動作、実KV、実機ReferenceError原因は未確認。今回は配備未実施、本番・認証・正式係数・保存データ変更なし。
