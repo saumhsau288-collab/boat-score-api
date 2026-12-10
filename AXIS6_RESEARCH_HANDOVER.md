@@ -1544,3 +1544,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 294. 2026-12-10：異常応答処理の分離検証
 - 第293節CI全5件成功（48458993835、48458993845、48458993800、48458993801、48458993877）。実コードから応答検査部分を抽出、合成応答で検証：[{"name":"normal","pass":true,"result":{"accepted":true,"stopped":false}},{"name":"401","pass":true,"result":{"accepted":false,"stopped":true}},{"name":"403","pass":true,"result":{"accepted":false,"stopped":true}},{"name":"invalid_json","pass":true,"result":{"error":"member_response_invalid"}},{"name":"null_json","pass":true,"result":{"error":"member_response_invalid"}},{"name":"array_json","pass":true,"result":{"error":"member_response_invalid"}},{"name":"server_error","pass":true,"result":{"error":"HTTP 500"}},{"name":"stale","pass":true,"result":{"accepted":false,"stopped":false}}]。実通信・全画面・公開再デプロイ・実機未確認。worker.js、既存計算、認証、本番、実KV変更なし。
+
+
+## 295. 2026-12-10：共通比較欄のスマホ操作追加
+- 旧管理用・共通画面HTMLを照合。共通画面のG/G＋直前欄と独立G2系欄に左右移動ボタンを追加し既存スワイプを維持。カード実幅と間隔を使って移動。コミット 30229ea2de43c1b49333e6a43eb1349afc84ab5e、再取得blob一致=true。既存計算・認証・本番・実KV変更なし。CI・スマホ実機・公開反映・完全配置統合は未確認。公開版予想不具合の根本原因未確定。
