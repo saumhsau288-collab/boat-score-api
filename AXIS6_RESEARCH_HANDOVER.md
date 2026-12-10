@@ -1744,3 +1744,9 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - 認証Preview配備run 48553740032/job149177265755 success。checkout 973b25d79ae724a3e6332fef2ebb2eabab41a336、2026-12-10 22:13 JST配備後bindings確認 bd41a680-d2b1-4d6a-8fd3-2132798ede6e、AXIS_AUTH_DEPLOY_PROBE passed。G2統合、直前情報、認証ライフサイクル、trial deadline/duplicate、隔離検証、配備後認証/保存binding確認成功、rollback不要。スマホ実機・翌日実データは未確認。
 - f0a55a344921b978de3b7b7e6052ffe7ec4b69bf：上記検証済みPreview directory versionのみ既存public prepare allowlistに追加、他の安全条件・認証設定変更なし。公開版配備は未実施。
 - 次は同じworkflow、同じブランチで1番目(authenticated_deploy_enable)と6番目(access_idp_audit_only)のみON：公開版のread-only準備/dry-run。成功後に限り1・2・6をONで公開版配備。Previewと公開版の実機確認・翌朝保存と直前情報の照合は残存。正式本番・正式係数・既存保存データ変更なし。
+
+
+## 332. 2026-12-10：G2統合公開版配備成功
+- run 48554500298/48555069406は全16ジョブskipped、選択内容は取得不可。f3bb6509236aea7c61cd241d9912a079d601ad11でdispatch入力診断と日本語説明を追加。公開版準備は1・5番目、公開版配備は1・2・5番目（6番目ではない）。
+- 公開版準備run 48555426884/job149183240290 success。G2 gate、共有directory bd41a680-d2b1-4d6a-8fd3-2132798ede6e、公開版設定確認、dry-run success。診断job149183240696で正しい2入力確認。
+- 公開版実配備run 48555873685/job149184824056 success。診断job149184823319で正しい3入力確認。2026-12-10 22:24:55 JST、AXIS_PUBLIC_DEPLOY verified cbff3ec0-bf00-48c7-b513-61075ab507ab。G2 gate/dry-run/共有directory照合成功。既存applicant policy維持。管理用Preview版bd41a680と公開版cbff3ec0に統合コード配備済み。スマホの実操作、12/11朝G2保存、直前G2改独立保存、結果照合、実データによる補正比較は未確認。正式本番・正式係数・既存保存データ変更なし。
