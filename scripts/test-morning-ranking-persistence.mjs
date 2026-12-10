@@ -1194,9 +1194,17 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 // Execute the actual generated browser script, not just its syntax. Both roles
 // keep verified cards on HTTP and network failure and unlock the prediction button.
 {
- const {axisMemberPage}=vm.runInNewContext(src.replace(/^import .*$/gm,'').replace(/^export default workerHandler;$/m,'').replace(/^export /gm,'')+'\n({axisMemberPage});',{Response,generateTwelveIndependentMethods:()=>{},matchOfficialCourseStats:()=>{},officialCourseData:{}});
- for(const role of ['admin','member'])for(const mode of ['ready','unavailable','network']){
+ const plain=src.replace(/^import .*$/gm,'').replace(/^export default workerHandler;$/m,'').replace(/^export /gm,'');
+ // Simulate the exact runtime boundary: esbuild keepNames calls inside a server
+ // function survive Function.toString(), but the worker's outer helper does not.
+ const transformed=plain.replace("function axisSharedG2Cards(host,data){","function axisSharedG2Cards(host,data){ __name(()=>{},'line');").replace("function axisRenderSharedVenueRates(box,data,selected){","function axisRenderSharedVenueRates(box,data,selected){ __name(()=>{},'fmt');");
+ const sources=[['source',plain],['keepNames fixture',transformed]].map(([label,code])=>[label,vm.runInNewContext(code+'\n({axisMemberPage});',{Response,generateTwelveIndependentMethods:()=>{},matchOfficialCourseStats:()=>{},officialCourseData:{}}).axisMemberPage]);
+ if(process.env.AXIS_UI_BUNDLE){const bundled=await import(process.env.AXIS_UI_BUNDLE);sources.push(['actual esbuild keepNames bundle',bundled.axisMemberPage]);}
+ for(const [variant,axisMemberPage] of sources)for(const role of ['admin','member'])for(const mode of ['ready','unavailable','network']){
   const html=await axisMemberPage(false,role==='admin',role==='admin').text(),script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  assert.ok(script.includes('function __name('),variant+' browser helper');
+  assert.ok(html.includes('flex:0 0 calc((100% - 8px)/2)'),variant+' side-by-side layout');
+  if(variant==='actual esbuild keepNames bundle')assert.ok((script.match(/__name\(/g)||[]).length>1,'bundle must exercise keepNames');
   const nodes=new Map();
   function node(){return {style:{},dataset:{},children:[],options:[],value:'',textContent:'',append(...a){this.children.push(...a)},appendChild(x){this.append(x);return x},replaceChildren(...a){this.children=a},addEventListener(){},setAttribute(){},removeAttribute(){},querySelectorAll(){return []},scrollBy(){},scrollIntoView(){},click(){return this.onclick?.()},contains(){return true}}}
   const document={getElementById(n){if(!nodes.has(n))nodes.set(n,node());return nodes.get(n)},createElement:node,createTextNode:t=>t,createDocumentFragment:node,addEventListener(){},hidden:false};
@@ -1210,5 +1218,6 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.match(api.status.textContent,mode==='ready'?/保存済み情報/:mode==='unavailable'?/公式サイトとの通信に失敗/:/TypeError/);
   assert.ok(!api.status.textContent.includes('ReferenceError'));
  }
- console.log('Generated common UI: admin/member prediction click, success, official failure, network failure and six verified rows passed.');
+ console.log('Generated common UI: admin/member prediction click, success, official failure, network failure and six verified rows passed. Variants: '+sources.map(x=>x[0]).join(', '));
+ assert.ok(src.includes('</details></main><script>\nfunction __name('),'Legacy admin browser helper missing');
 }
