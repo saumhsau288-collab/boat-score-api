@@ -805,36 +805,37 @@ jobs:
              [0.9580856142216393,1.1370144425151363,1.8475293980312375,1.761110306825994,1.12129497273869,1.0614035209187842,1.4988634403966576,1.1577218144639645,1.0016564116703313,1,1.227954707899731,1.06181113107131],
              [1.088947095662842,0.6353758084226261,1.2197540112225234,1.2326002947583612,1.1622165515147556,1.1062721286203219,1.2070208869549806,0.9981119148518697,1.0054663916589244,1,1.0084260137625323,1.050712104538094]
             ];
-            const joined=[], g2CorrectionRows=[], coverage={morning:0,valid:0,missingMotor:0,missingExhibition:0};
+            const joined=[], g2CorrectionRows=[], holdoutCoverage={date:'20261210',archives:false,normal:0,missingMotor:0,missingExhibition:0,missingNationalOrAvg:0,eligible:0}, coverage={morning:0,valid:0,missingMotor:0,missingExhibition:0};
             const independentSchema={normal:0,missingMotor:0,missingExhibition:0,missingNationalOrAvg:0,eligible:0,byVenue:{},fieldCounts:{weather:0,tilt:0,numericST:0,localPositive:0,motorPositive:0}};
             const descriptiveByVenue={};
             const fieldCoverage={};
             const qualityByPeriod={};
             const metric=(v,max)=>v!==null&&v!==undefined&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=max?Number(v):null;
-            for(const date of [...dates.filter(d=>d>='20261130'&&d<='20261207'),'20261209']){
+            for(const date of [...dates.filter(d=>d>='20261130'&&d<='20261207'),'20261209','20261210']){
               const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
               if(m?.date!==date||b?.date!==date||r?.date!==date)continue;
+              if(date==='20261210')holdoutCoverage.archives=true;
               const counts=new Map();
               for(const x of m.records||[]){const id=x.venue+':'+x.race;counts.set(id,(counts.get(id)||0)+1);}
               for(const x of m.records||[]){
                 const id=x.venue+':'+x.race, y=b.records?.[id], z=r.records?.[id];
                 if(!validSavedMorningRecord(x,date)||counts.get(id)!==1||r.exclusions?.[id]||!identity(z,x)||z.verified!==true||z.refundStatus!=='none'||!six(z.finishOrder))continue;
-                const independent=date==='20261209';
-                if(independent&&(!Number.isFinite(Date.parse(x.deadlineAt))||Date.parse(x.deadlineAt)>inventoryNow))continue;
-                if(independent)independentSchema.normal++;else coverage.morning++;
+                const independent=date==='20261209',newHoldout=date==='20261210';
+                if((independent||newHoldout)&&(!Number.isFinite(Date.parse(x.deadlineAt))||Date.parse(x.deadlineAt)>inventoryNow))continue;
+                if(newHoldout){holdoutCoverage.normal++;if(x.collectionPhase!=='morning_08')continue;}else if(independent)independentSchema.normal++;else coverage.morning++;
                 const mt=Date.parse(x.capturedAt),dl=Date.parse(x.deadlineAt),bt=Date.parse(y?.capturedAt);
                 const st=x.raceCard?.statsByBoat,e=y?.exhibition;
                 const motorOK=Array.isArray(st)&&six(st.map(q=>q.boat))&&st.every(q=>metric(q.motor?.secondPlaceRate,100)!==null);
                 const exOK=identity(y,x)&&y.deadlineAt===x.deadlineAt&&Number.isFinite(bt)&&mt<=bt&&bt<dl&&dl-bt<=900000&&e?.verified===true&&Array.isArray(e.rows)&&six(e.rows.map(q=>q.boat))&&e.rows.every(q=>typeof q.exhibitionTime==='number'&&q.exhibitionTime>=5&&q.exhibitionTime<=9)&&y.start?.verified===true&&orderOK(y.start.rows);
-                if(!motorOK){if(independent)independentSchema.missingMotor++;else coverage.missingMotor++;continue;}
-                if(!exOK){if(independent)independentSchema.missingExhibition++;else coverage.missingExhibition++;continue;}
+                if(!motorOK){if(newHoldout)holdoutCoverage.missingMotor++;else if(independent)independentSchema.missingMotor++;else coverage.missingMotor++;continue;}
+                if(!exOK){if(newHoldout)holdoutCoverage.missingExhibition++;else if(independent)independentSchema.missingExhibition++;else coverage.missingExhibition++;continue;}
                 const boats=x.rankedScores.map(q=>{
                   const stats=st.find(v=>v.boat===q.boat), time=e.rows.find(v=>v.boat===q.boat).exhibitionTime;
                   const motor=metric(stats.motor.secondPlaceRate,100),course=y.start.rows.find(v=>v.boat===q.boat).course;
                   const national=metric(stats.nationwide?.winRate,10),local=metric(stats.local?.winRate,10);
                   return {boat:q.boat,score:q.score,course,motor,time,national,local,avg:metric(stats.averageST,.5)};
                 });
-                if(!boats.every(q=>q.national!==null&&q.national>0&&q.avg!==null&&q.avg>0)){if(independent)independentSchema.missingNationalOrAvg++;continue;}
+                if(!boats.every(q=>q.national!==null&&q.national>0&&q.avg!==null&&q.avg>0)){if(newHoldout)holdoutCoverage.missingNationalOrAvg++;else if(independent)independentSchema.missingNationalOrAvg++;continue;}
                 const features=boats.map(q=>{
                   const inner=boats.find(v=>v.course===q.course-1);
                   const mh=+(q.motor>=40),eh=+(boats.filter(v=>v.time<q.time).length<3);
@@ -873,6 +874,7 @@ jobs:
                   });
                   g2CorrectionRows.push({date,venue:x.venue,offsets,extras,boats:boats.map(q=>q.boat),y:z.finishOrder.slice(0,3).map(boat=>boats.findIndex(q=>q.boat===boat)),numericST:boats.every(q=>{const t=y.start.rows.find(v=>v.boat===q.boat)?.startTiming;return typeof t==='number'&&Number.isFinite(t)&&t>=0&&t<=.5;}),style:y.start.rows.every(v=>v.startStyleVerified===true&&['S','D'].includes(v.startStyle)),weather:y.weather?.verified===true&&metric(y.weather.windSpeed,60)!==null&&metric(y.weather.waveHeight,500)!==null,tilt:e.rows.every(v=>typeof v.tilt==='number'&&Number.isFinite(v.tilt)&&v.tilt>=-2&&v.tilt<=3)});
                 }
+                if(newHoldout)continue;
                 if(independent){
                   independentSchema.eligible++;
                   independentSchema.byVenue[x.venue]=(independentSchema.byVenue[x.venue]||0)+1;
@@ -970,6 +972,27 @@ jobs:
                   console.log('AXIS_G2_CORRECTION_GROUP '+JSON.stringify({name,cols,coeff,late:evaluate(late),independent:evaluate(independent),independentByVenue:Object.fromEntries([...new Set(independent.map(q=>q.venue))].map(v=>[v,evaluate(independent.filter(q=>q.venue===v))])),limitations:'offset experiment only; early fitted, late previously explored, Dec 9 out of fit but previously observed; no live promotion'}));
                 }
               }else console.log('AXIS_G2_CORRECTION_GROUP insufficient_sample');
+            }
+            // Prespecified coefficients from section 324. No fitting, no parameter search.
+            {
+              const models={baseline:[0,0],windFirst:[-.13485859173744177,0],waveFirst:[0,-.08843703277798194],windWaveFirst:[-.13485859173744177,-.08843703277798194]};
+              const cohorts={previous:g2CorrectionRows.filter(q=>q.date>'20261204'&&q.date<'20261209'&&q.weather),dec09:g2CorrectionRows.filter(q=>q.date==='20261209'&&q.weather),dec10:g2CorrectionRows.filter(q=>q.date==='20261210'&&q.weather)};
+              const evaluate=(ds,coef)=>{
+                let loss=0,first=0,exact=0;
+                for(const q of ds){
+                  const z=q.offsets.map((v,k)=>[v[0]+coef[0]*q.extras[k][1]+coef[1]*q.extras[k][2],v[1],v[2]]);
+                  const max=Math.max(...z.map(v=>v[0]));
+                  loss+=max+Math.log(z.reduce((sum,v)=>sum+Math.exp(v[0]-max),0))-z[q.y[0]][0];
+                  const orders=[];
+                  for(let a=0;a<6;a++)for(let b=0;b<6;b++)for(let c=0;c<6;c++)if(a!==b&&a!==c&&b!==c)orders.push({o:[a,b,c],s:z[a][0]+z[b][1]+z[c][2]});
+                  orders.sort((a,b)=>b.s-a.s||a.o.map(k=>q.boats[k]).join('').localeCompare(b.o.map(k=>q.boats[k]).join('')));
+                  first+=+(orders[0].o[0]===q.y[0]);exact+=+(orders[0].o.join(',')===q.y.join(','));
+                }
+                return {n:ds.length,firstLoss:ds.length?loss/ds.length:null,first,exact};
+              };
+              holdoutCoverage.eligible=cohorts.dec10.length;
+              console.log('AXIS_G2_FIRST_FIXED_COVERAGE '+JSON.stringify({...holdoutCoverage,asOf:new Date(inventoryNow).toISOString(),cohorts:Object.fromEntries(Object.entries(cohorts).map(([k,v])=>[k,v.length]))}));
+              for(const [name,coef] of Object.entries(models))console.log('AXIS_G2_FIRST_FIXED '+JSON.stringify({name,coef,results:Object.fromEntries(Object.entries(cohorts).map(([k,v])=>[k,evaluate(v,coef)])),dec10ByVenue:Object.fromEntries([...new Set(cohorts.dec10.map(q=>q.venue))].map(v=>[v,evaluate(cohorts.dec10.filter(q=>q.venue===v),coef)])),limitations:'read-only fixed coefficients; Dec 10 not used for fit, possibly partial day; no promotion'}));
             }
             assert.equal(coverage.valid,joined.length);
             assert.equal(independentSchema.normal,independentSchema.missingMotor+independentSchema.missingExhibition+independentSchema.missingNationalOrAvg+independentSchema.eligible);
