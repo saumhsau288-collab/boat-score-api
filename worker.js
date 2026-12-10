@@ -1687,6 +1687,7 @@ function renderMemberVenueRates(){
  if(!venue.value){box.textContent='開催場を選択してください';return;}
  if(data?.morningG){const g=data.morningG,section=document.createElement('div');section.style.cssText='border-top:1px solid #354760;margin-top:6px;padding-top:6px';const h=document.createElement('strong');h.textContent='朝G・保存順位の照合';section.append(h);for(const [label,row,nation,coverage] of [['選択日',g.selectedDay?.venues?.[venue.value],g.selectedDay?.nation,g.selectedDay?'取得済み':'未取得'],['前3日',g.venues?.[venue.value],g.nation,'取得 '+g.days+'/3日']]){const p=document.createElement('div');const fmt=(q,k)=>q?.matched?(100*q[k]/q.matched).toFixed(1)+'%（'+q[k]+'/'+q.matched+'R）':'照合なし';p.textContent=label+'：3着順完全一致 '+fmt(row,'exact')+' ／ 全国 '+fmt(nation,'exact')+' ／ 1着一致 '+fmt(row,'firstCorrect')+' ／ 全国 '+fmt(nation,'firstCorrect')+' ／ '+coverage;section.append(p);}box.append(section);}
  if(data?.g2){const g=data.g2,section=document.createElement('div');section.style.cssText='border-top:1px solid #354760;margin-top:6px;padding-top:6px';const h=document.createElement('strong');h.textContent='朝G2・上位3着順の完全一致';section.append(h);for(const [label,row,nation,coverage] of [['選択日',g.selectedDay?.venues?.[venue.value],g.selectedDay?.nation,g.selectedDay?'取得済み':'未取得'],['前3日',g.venues?.[venue.value],g.nation,'取得 '+g.days+'/3日']]){const p=document.createElement('div');const fmt=q=>q?.matched?(100*q.exact/q.matched).toFixed(1)+'%（'+q.exact+'/'+q.matched+'R）':'照合なし';p.textContent=label+'：'+fmt(row)+' ／ 全国 '+fmt(nation)+' ／ '+coverage;section.append(p);}box.append(section);}
+ if(data?.g2Before){const g=data.g2Before,section=document.createElement('div');section.style.cssText='border-top:1px solid #354760;margin-top:6px;padding-top:6px';const h=document.createElement('strong');h.textContent='G2改・参考照合（同一レース比較）';section.append(h);for(const [label,row,nation,coverage] of [['選択日',g.selectedDay?.venues?.[venue.value],g.selectedDay?.nation,g.selectedDay?'取得済み':'未取得'],['前3日',g.venues?.[venue.value],g.nation,'取得 '+g.days+'/3日']]){const p=document.createElement('div');const fmt=(q,k)=>q?.matched?(100*q[k]/q.matched).toFixed(1)+'%（'+q[k]+'/'+q.matched+'R）':'照合なし';p.textContent=label+'：G2改 '+fmt(row,'exact')+' ／ 朝G2 '+fmt(row,'morningExact')+' ／ 全国 G2改 '+fmt(nation,'exact')+' ／ 全国 朝G2 '+fmt(nation,'morningExact')+' ／ '+coverage;section.append(p);}const note=document.createElement('small');note.textContent='締切前保存情報を用いた事後参考再計算。保存予想実績とは別集計。';section.append(note);box.append(section);}
  if(!data||data.status!=='ok'){const note=document.createElement('div');note.textContent=!data?'集計確認中':data.status==='approval_pending'?'この接続先では未公開。公開版URLを使用してください。':'G＋直前集計データ取得不可';box.append(note);return;}
  const source=document.createElement("small");source.style.display="block";source.textContent="G方式＋直前（公式情報のみ）";box.append(source);const sections=[['選択日',data.selectedDay?.venues?.[venue.value],data.selectedDay?.nation,data.selectedDay?'取得済み':'取得不可'],['前3日',data.venues?.[venue.value],data.nation,'取得 '+data.days+'/3日']];
  for(const [label,row,nation,coverage] of sections){
@@ -1994,6 +1995,25 @@ async function axisMemberMorningGVenueDay(date,env){
  }));
  return {nation,venues};
 }
+// G2 before-info retrospective order comparison; keep separate from frozen predictions.
+async function axisMemberG2BeforeVenueDay(date,env){
+ if(env.AXIS_MEMBER_DATA_APPROVED!=='1')return null;
+ const [m,r,b]=await Promise.all(['morning:','result-archive:v1:','before-archive:v1:'].map(k=>env.MORNING_KV.get(k+date)));
+ if(!m||!r||!b)return null;
+ const morning=JSON.parse(m),archive=JSON.parse(r),before=JSON.parse(b);
+ if(morning?.date!==date||archive?.date!==date||before?.date!==date||!Array.isArray(morning.records))return null;
+ const empty=()=>({matched:0,exact:0,morningExact:0}),nation=empty(),venues={},rows=new Map(morning.records.map(row=>[row.venue+':'+row.race,row]));
+ for(const p of axisG2MorningRows(morning.records,date,archive)){
+  if(!['match','different'].includes(p.status)||!Number.isInteger(p.venue)||p.venue<1||p.venue>24||!Number.isInteger(p.race)||p.race<1||p.race>12)continue;
+  const id=p.venue+':'+p.race,row=rows.get(id),e=before.records?.[id];
+  if(!e||!(Date.parse(e.capturedAt)>=Date.parse(row.capturedAt)))continue;
+  const revised=axisG2Projection(row,date,e);
+  if(revised?.referenceRecalculation!==true||!Array.isArray(revised.order)||revised.order.length!==3)continue;
+  const v=venues[p.venue]??=empty();
+  for(const q of [nation,v]){q.matched++;q.exact+=+(revised.order.join('-')===p.actual);q.morningExact+=+(p.status==='match');}
+ }
+ return {nation,venues};
+}
 async function axisMemberVenueRates(request,env){
  const date=new URL(request.url).searchParams.get('date')||'',today=jstDateFromUtc(new Date());
  const base=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
@@ -2002,9 +2022,10 @@ async function axisMemberVenueRates(request,env){
  if(env.AXIS_MEMBER_DATA_APPROVED!=='1'&&env.AXIS_MEMBER_MORNING_APPROVED!=='1')return reply(request,{date,status:'approval_pending',days:0,venues:{}});
  const keys=['matched','main6Hits','mainHits','upsetHits','eitherHits'],empty=()=>Object.fromEntries(keys.map(k=>[k,0])),nation=empty(),venues={};
  const valid=q=>q&&keys.every(k=>Number.isSafeInteger(q[k])&&q[k]>=0&&q[k]<=q.matched)&&q.main6Hits<=q.mainHits&&q.eitherHits===q.mainHits+q.upsetHits;
- let days=0,selectedDay=null;const g2={days:0,selectedDay:null,nation:{matched:0,exact:0},venues:{}};const morningG=env.AXIS_MEMBER_DATA_APPROVED==='1'?{days:0,selectedDay:null,nation:{matched:0,exact:0,firstCorrect:0},venues:{}}:null;
+ let days=0,selectedDay=null;const g2={days:0,selectedDay:null,nation:{matched:0,exact:0},venues:{}};const morningG=env.AXIS_MEMBER_DATA_APPROVED==='1'?{days:0,selectedDay:null,nation:{matched:0,exact:0,firstCorrect:0},venues:{}}:null;const g2Before=env.AXIS_MEMBER_DATA_APPROVED==='1'?{days:0,selectedDay:null,nation:{matched:0,exact:0,morningExact:0},venues:{}}:null;
  await Promise.all([0,1,2,3].map(async n=>{
   const d=new Date(base-n*86400000).toISOString().slice(0,10).replaceAll('-','');
+  if(g2Before)try{const b=await axisMemberG2BeforeVenueDay(d,env);if(b){if(n===0)g2Before.selectedDay=b;else{g2Before.days++;for(const k of ['matched','exact','morningExact'])g2Before.nation[k]+=b.nation[k];for(const [v,q] of Object.entries(b.venues)){const dst=g2Before.venues[v]??={matched:0,exact:0,morningExact:0};for(const k of ['matched','exact','morningExact'])dst[k]+=q[k];}}}}catch{}
   if(morningG)try{const b=await axisMemberMorningGVenueDay(d,env);if(b){if(n===0)morningG.selectedDay=b;else{morningG.days++;for(const k of ['matched','exact','firstCorrect'])morningG.nation[k]+=b.nation[k];for(const [v,q] of Object.entries(b.venues)){const dst=morningG.venues[v]??={matched:0,exact:0,firstCorrect:0};for(const k of ['matched','exact','firstCorrect'])dst[k]+=q[k];}}}}catch{}
   try{const b=await axisMemberG2VenueDay(d,env);if(b){if(n===0)g2.selectedDay=b;else{g2.days++;for(const k of ['matched','exact'])g2.nation[k]+=b.nation[k];for(const [v,q] of Object.entries(b.venues)){const dst=g2.venues[v]??={matched:0,exact:0};for(const k of ['matched','exact'])dst[k]+=q[k];}}}}catch{}
   try{
@@ -2016,7 +2037,7 @@ async function axisMemberVenueRates(request,env){
    for(const [v,b] of entries){const dst=venues[v]??=empty();for(const k of keys)dst[k]+=b[k];}
   }catch{}
  }));
- return reply(request,{date,status:days||selectedDay?'ok':'unavailable',days,nation,venues,selectedDay,g2,morningG});
+ return reply(request,{date,status:days||selectedDay?'ok':'unavailable',days,nation,venues,selectedDay,g2,morningG,g2Before});
 }
 function axisMemberWeatherValues(w){
  if(w?.verified!==true||!Number.isFinite(w.windSpeed)||w.windSpeed<0||w.windSpeed>60||!Number.isFinite(w.waveHeight)||w.waveHeight<0||w.waveHeight>500)return null;
