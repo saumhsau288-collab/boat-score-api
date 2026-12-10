@@ -767,3 +767,25 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  }
  console.log('Shared page integration: both role HTML, client syntax, role menu and common elements passed.');
 }
+
+ // G2 scenario selection: actual shared client ranking block.
+{
+ const a=src.indexOf('const d2=memberScenarioData,source='),b=src.indexOf(" scenarioStatus.textContent='条件内",a);
+ assert.ok(a>=0&&b>a);
+ const run=vm.runInNewContext('(function(memberScenarioData,fixed,scenarioStatus){'+src.slice(a,b)+'\nreturn picks;})');
+ const orders=[];
+ for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)orders.push([a,b,c]);
+ const data={g2Comparison:{scenarioOrders:orders}};
+ for(const [fixed,n] of [[[[1],[],[]],20],[[[1,2],[3,4],[]],16],[[[1],[2],[3]],1]]){
+  const p=run(data,fixed,{});
+  assert.equal(p.total,n);assert.equal(p.main.length,Math.min(n,10));assert.equal(p.upset.length,Math.max(0,Math.min(n-10,10)));
+  assert.equal(new Set([...p.main,...p.upset].map(x=>x.join('-'))).size,n);
+  assert.ok([...p.main,...p.upset].every(x=>fixed.every((f,i)=>!f.length||f.includes(x[i]))));
+ }
+ const revised={...data,g2BeforeReference:{scenarioOrders:orders.slice().reverse()}};
+ assert.equal(run(revised,[[1],[],[]],{}).main[0].join('-'),'1-6-5');
+ for(const bad of [orders.slice(0,119),[...orders.slice(0,-1),orders[0]],[...orders.slice(0,-1),[1,1,2]]]){
+  assert.equal(run({g2Comparison:{scenarioOrders:bad}},[[1],[],[]],{}),undefined);
+ }
+ console.log('G2 scenario: fixed positions, revised precedence, malformed and duplicate orders passed.');
+}
