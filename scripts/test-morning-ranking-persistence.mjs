@@ -853,3 +853,24 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(puts,1);
  console.log('G2 revised snapshot: separate key, immutable retry, invalid evidence and deadline crossing passed.');
 }
+
+
+// Frozen G2 revised reader: reject malformed and late snapshots, preserve original orders.
+{
+ const a=src.indexOf('function axisG2FrozenBefore('),b=src.indexOf('async function readAxisG2FrozenBefore(',a);
+ assert.ok(a>=0&&b>a);
+ const read=vm.runInNewContext(src.slice(a,b)+'\naxisG2FrozenBefore;');
+ const date='20261210',row={venue:1,race:2,capturedAt:'2026-12-10T00:00:00Z',deadlineAt:'2026-12-10T01:00:00Z'},beforeCapturedAt='2026-12-10T00:50:00Z',savedAt='2026-12-10T00:51:00Z',now=Date.parse('2026-12-10T02:00:00Z');
+ const orders=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)orders.push([a,b,c]);
+ const main=orders.slice(0,10),upset=orders.filter(a=>a[0]!==1).slice(0,10);
+ const prediction={method:'axis_g2_before_m5_reference_v1',extensionVersion:'g2_order_20_v1',capturedAt:row.capturedAt,beforeCapturedAt,courseAssumed:false,order:[1,2,3],predictedOrder:[1,2,3,4,5,6],evaluationOrder:[1,2,3,4,5,6],main,upset};
+ const snapshot={version:1,date,venue:1,race:2,morningCapturedAt:row.capturedAt,deadlineAt:row.deadlineAt,beforeCapturedAt,savedAt,prediction};
+ const morning={main,upset,actual:'1-2-3',status:'match',payout:1200};
+ const saved=read(snapshot,row,date,morning,now);
+ assert.equal(saved.frozenBefore,true);assert.equal(saved.referenceRecalculation,false);assert.equal(saved.hit.main,true);assert.equal(saved.payout,1200);
+ assert.equal(read(snapshot,row,date,{...morning,status:'excluded',actual:null},now).hit,null);
+ for(const bad of [{...snapshot,race:3},{...snapshot,savedAt:row.deadlineAt},{...snapshot,savedAt:'2026-12-10T00:49:00Z'},{...snapshot,prediction:{...prediction,upset:main}},{...snapshot,prediction:{...prediction,manualCourseApplied:true}}])assert.equal(read(bad,row,date,morning,now),null);
+ assert.equal(read(snapshot,row,date,morning,Date.parse(beforeCapturedAt)),null);
+ assert.equal(read(null,row,date,morning,now),null);
+ console.log('G2 revised frozen read: identity, order integrity, settlement and deadline validation passed.');
+}
