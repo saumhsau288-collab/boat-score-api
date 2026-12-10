@@ -1961,6 +1961,9 @@ async function axisMemberOfficialVenueDay(date,env,readArchive=axisMemberVenueAr
   for(let i=0;i<pairs.length;i+=6)await Promise.all(pairs.slice(i,i+6).map(async k=>{
    const id=k.name.slice(prefix.length).slice(0,-5),base=rows.get(id),result=archive.records?.[id];
    if(seen.has(id)||!base||archive.exclusions?.[id]||result?.refundStatus==='yes')return;
+   const finish=result?.finishOrder;
+   // Reject records that cannot pass the existing final-result validator before reading the pair.
+   if(result?.verified!==true||result.date!==date||result.venue!==base.venue||result.race!==base.race||!Array.isArray(finish)||finish.length!==6||new Set(finish).size!==6||!finish.every(b=>Number.isInteger(b)&&b>=1&&b<=6))return;
    seen.add(id);
    const raw=await kv.get(k.name);if(!raw)return;
    let pair;try{pair=JSON.parse(raw);}catch{return;}
@@ -2096,7 +2099,15 @@ async function axisMemberSaved(request,env){
   if(!m)return fallback();
   const f=JSON.parse(await env.MORNING_KV.get('research-g:v1:'+date+':'+venue+':'+race)||'null');
   if(f?.date!==date||f.venue!==venue||f.race!==race||f.morningCapturedAt!==m.capturedAt||f.deadlineAt!==m.deadlineAt||!(Date.parse(f.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(f.savedAt)<Date.parse(m.deadlineAt)&&Date.parse(f.savedAt)<=Date.now())||!validFrozenResearchG(f.prediction))return fallback();
-  const archive=JSON.parse(await env.MORNING_KV.get('result-archive:v1:'+date)||'null'),id=venue+':'+race,r=archive?.date===date?archive.records?.[id]:null;
+  const id=venue+':'+race;
+  // Independent reads after frozen morning validation; optional read failures remain isolated.
+  const [resultRead,pairRead,beforeRead]=await Promise.allSettled([
+   env.MORNING_KV.get('result-archive:v1:'+date),
+   env.MORNING_KV.get('yellow-final:v2:'+date+':'+id+':pair'),
+   env.MORNING_KV.get('before-archive:v1:'+date)
+  ]);
+  if(resultRead.status!=='fulfilled')throw resultRead.reason;
+  const archive=JSON.parse(resultRead.value||'null'),r=archive?.date===date?archive.records?.[id]:null;
   const closed=Date.now()>=Date.parse(f.deadlineAt),excluded=closed&&archive?.date===date&&(Boolean(archive.exclusions?.[id])||r?.refundStatus==='yes');
   const valid=closed&&!excluded&&r?.verified===true&&r.date===date&&r.venue===venue&&r.race===race&&Array.isArray(r.finishOrder)&&r.finishOrder.length===6&&new Set(r.finishOrder).size===6&&r.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
   const actual=valid?r.finishOrder.slice(0,3).join('-'):null;
@@ -2110,7 +2121,8 @@ async function axisMemberSaved(request,env){
   const local=m.localMorning?.rankedScores;
   if(yellowScoresValid(local)){const p=rankServerYellowTrifectaCandidates(local,0,null);localBase=packMember(p,local);if(localBase)localBase.referenceRecalculation=true;}
   try{
-   const pair=JSON.parse(await env.MORNING_KV.get('yellow-final:v2:'+date+':'+venue+':'+race+':pair')||'null'),q=pair?.snapshots?.[1],saved=Date.parse(q?.savedAt);
+   if(pairRead.status!=='fulfilled')throw pairRead.reason;
+   const pair=JSON.parse(pairRead.value||'null'),q=pair?.snapshots?.[1],saved=Date.parse(q?.savedAt);
    if(pair?.date===date&&pair.venue===venue&&pair.race===race&&q?.mode===1&&q.date===date&&q.venue===venue&&q.race===race&&q.morningCapturedAt===m.capturedAt&&q.deadlineAt===m.deadlineAt&&saved>=Date.parse(m.capturedAt)&&saved<Date.parse(m.deadlineAt)&&saved<=Date.now()){
     const g=q.researchGOfficial;
     if(validResearchGPlus(g)&&g.comparisonVersion==='official_only_gplus_v1'&&g.externalRecentUsed===false&&g.recentCount===0){plus=packMember(g,g.rankedScores);if(plus)Object.assign(plus,axisMemberEntryDetails(g));}
@@ -2118,7 +2130,7 @@ async function axisMemberSaved(request,env){
    }
   }catch{}
   let g2Data=axisSharedG2Data(state,date,venue,race,archive,null),savedBefore=null;
-  try{const beforeArchive=JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');savedBefore=beforeArchive?.date===date?beforeArchive.records?.[id]:null;g2Data=axisSharedG2Data(state,date,venue,race,archive,beforeArchive);}catch{/* keep valid saved morning data */}
+  try{if(beforeRead.status!=='fulfilled')throw beforeRead.reason;const beforeArchive=JSON.parse(beforeRead.value||'null');savedBefore=beforeArchive?.date===date?beforeArchive.records?.[id]:null;g2Data=axisSharedG2Data(state,date,venue,race,archive,beforeArchive);}catch{/* keep valid saved morning data */}
   const savedRacers=axisMemberSavedRacers(m,env,savedBefore);
  const replay=rankFrozenResearchG(m.rankedScores,f.prediction.version),verifiedOrder=replay&&JSON.stringify([replay.main,replay.upset])===JSON.stringify([f.prediction.main,f.prediction.upset])?replay.predictedOrder:null;
   return reply(request,{ready:true,date,venue,race,...g2Data,racers:savedRacers,weatherValues:savedRacers.length===6?axisMemberSavedWeather(m,env,savedBefore):null,racerScoreSource:'morning_saved',deadlineAt:f.deadlineAt,main:f.prediction.main,upset:f.prediction.upset,closed,excluded,morning:{main:f.prediction.main,upset:f.prediction.upset,predictedOrder:verifiedOrder,hit:actual&&!excluded?{main:f.prediction.main.some(x=>x.join('-')===actual),upset:f.prediction.upset.some(x=>x.join('-')===actual)}:null},normal,plus,localBase,actual,outcome,payout,exclusionReason:excluded?(settlement.refundStatus==='yes'?'返還':(settlement.boats||[]).map(x=>x.status).join('、')||'集計対象外'):null,refundStatus:settlement?.refundStatus||'unknown'});
