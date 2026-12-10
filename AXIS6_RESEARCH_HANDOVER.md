@@ -1722,3 +1722,11 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 328. 2026-12-10：G2改追加補正の同一母数集計
 - worker.js 40c4bc654efe7d27313deecabdb5711436340761（再取得blob c16428680984138ae743d9a2339d0abec4b8f3d6）。既存の独立保存バルク読取に同一raceの現行/風波/統合3方式の検証を追加。12/11以降、公式正常結果・3方式有効保存済み共通母数のみ比較し、基準欠損・風波欠損・統合欠損は別計数。選択日/前3日×全国/場別で上位3着順完全一致・着順別・各方式10/10/20点的中率と払戻確認共通母数の回収率を表示。追加KV読取・書込なし、既存G2改集計は分離。画面は折り畳み。実データ未取得、実機・配備未確認。正式係数・認証・本番変更なし。
 - 専用テスト869656eefef8a43027e4e496120bbf3f82fb658c。CI確認時点 [[{"id":48550631830,"name":"Partial beforeinfo chain test","status":"completed","conclusion":"success"},{"id":48550631585,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"success"},{"id":48550631629,"name":"Validate Boat Score 2 preview syntax","status":"completed","conclusion":"success"},{"id":48550631730,"name":"AXIS 6 access plans offline test","status":"completed","conclusion":"success"},{"id":48550631626,"name":"Boat Score 2 isolated validation","status":"completed","conclusion":"success"}],[{"id":48550691043,"name":"AXIS 6 offline morning persistence check","status":"in_progress","conclusion":null},{"id":48550691032,"name":"Boat Score 2 isolated validation","status":"completed","conclusion":"success"}]]。第327節専用テストrun48550001901/48550001876もsuccess確認済み。
+
+
+## 329. 2026-12-10：旧管理用・共通画面のG2統合
+- 89c18acc2b507784688e0f1241c8b397995b5497：朝G2選定表示を共通の読取専用 axisG2MorningDisplaySelection に統合。snapshot側の選定結果をmember側も使用、固定保存を優先し、不足時は従来選定順のみ・G2保存のない20組は空欄。旧管理画面の朝一覧にもG2本命・穴・荒れ・1号艇の区分、予想着順・評価点順・公式結果・払戻、各レース選択を追加。従来ランキングは折り畳み比較用に維持。CI全5成功。
+- d28623e8e3b48c1f93cf959aab219cd415d98c38：旧管理用個別APIにG2改独立保存・風波・統合試験の読出接続（従来のG2改参考再計算優先を修正）。CI全5成功。
+- c88ca37fa411f28ceeaa0b961ee3172d84beb0d9（再取得worker blob 7f6a49d7a1f178f6adabbd19d1c5a9eb0f699f17）：既存旧管理用GETのg2Only経路を読取専用に追加。選択日・場・R・締切一致を確認し、当日の締切前15分以内、60秒ごとに独立保存済みG2改と試験カードを反映。旧方式・手動進入パネルへの自動上書きなし。既存認証経路を維持。CI全5成功（48551975244、48551974854、48551974946、48551974973、48551974848）。
+- 専用テスト3300b41ade134f9792f0687e71ae34afd1b9caaa：固定選定同一性・照合・旧方式代用防止、旧管理用凍結接続と読取専用自動更新の確認。照会時CI 48552055056／48552054837 は実行中。実KV・公式データ・Android実機・Preview配備未確認。既存G/G2正式係数・認証・本番・実KV変更なし。
+- 次は専用CI確定、Preview配備前検証、実環境で朝8時収集→9時固定選定→直前独立保存→結果照合を確認。12/11からの追加補正同一母数比較は実データ待ち。固定選定時刻（09:00–09:14）と朝収集（08時台）は区別する。
