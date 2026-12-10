@@ -982,3 +982,47 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(store.has(key),false);
  console.log('G2 fixed morning selection: freeze window, immutable retry, saved identity, settlement overlay and closed-race exclusion passed.');
 }
+
+
+// Fixed weather candidate uses the real projection, writer and reader.
+{
+ const a=src.indexOf('const AXIS_G2_MORNING_RATIO='),b=src.indexOf('async function readAxisG2FrozenBefore(',a);
+ assert.ok(a>=0&&b>a);
+ const date='20261211',capturedAt='2026-12-10T23:30:00Z',beforeCapturedAt='2026-12-11T00:50:00Z',deadlineAt='2026-12-11T01:00:00Z',now=Date.parse('2026-12-11T00:51:00Z');
+ class FixedDate extends Date{static now(){return now;}}
+ const boats=[1,2,3,4,5,6],row={date,venue:7,race:2,capturedAt,deadlineAt,collectionPhase:'morning_08',rankedScores:boats.map(boat=>({boat,score:45})),raceCard:{racers:boats.map(boat=>({boat,name:'fixture'+boat})),statsByBoat:boats.map(boat=>({boat,nationwide:{winRate:5},local:{winRate:5},motor:{secondPlaceRate:35},averageST:.17}))}};
+ const before={date,venue:7,race:2,deadlineAt,capturedAt:beforeCapturedAt,exhibition:{verified:true,rows:boats.map(boat=>({boat,name:'fixture'+boat,exhibitionTime:6.7}))},start:{verified:true,rows:boats.map(boat=>({boat,course:boat,startTiming:.15}))},weather:{verified:true,windSpeed:6,waveHeight:5}};
+ const {project,save,read}=vm.runInNewContext(src.slice(a,b)+'\n({project:axisG2Projection,save:saveAxisG2BeforeSnapshot,read:axisG2FrozenBefore});',{Date:FixedDate,validSavedMorningRecord:()=>true,yellowStartValid:()=>true,last50RacerNamesMatch:(a,b)=>a===b});
+ row.morningG2=project(row,date,null);
+ assert.equal(row.morningG2.main.length,10);
+ const baseline=project(row,date,before,null,true);
+ const trial=project(row,date,before,null,true,true);
+ assert.equal(baseline.method,'axis_g2_before_m5_reference_v1');
+ assert.equal(trial.method,'axis_g2_before_weather_trial_v1');
+ assert.equal(trial.weatherTrial,true);
+ const zero=project(row,date,{...before,weather:{verified:true,windSpeed:0,waveHeight:0}},null,true,true);
+ assert.equal(JSON.stringify(zero.scenarioOrders),JSON.stringify(baseline.scenarioOrders));
+ const dry=project(row,date,{...before,weather:{verified:false}},null,true);
+ assert.equal(JSON.stringify(dry.scenarioOrders),JSON.stringify(baseline.scenarioOrders));
+ for(const bad of [null,{verified:false,windSpeed:6,waveHeight:5},{verified:true,windSpeed:'6',waveHeight:5},{verified:true,windSpeed:-1,waveHeight:5},{verified:true,windSpeed:6,waveHeight:501}])assert.equal(project(row,date,{...before,weather:bad},null,false,true),null);
+ assert.equal(project(row,date,before,{},false,true),null);
+ assert.equal(project(row,date,null,null,false,true),null);
+ // The first-place-only offset cannot change the relative order of combinations sharing a first boat.
+ for(const boat of boats)assert.equal(JSON.stringify(trial.scenarioOrders.filter(x=>x[0]===boat)),JSON.stringify(baseline.scenarioOrders.filter(x=>x[0]===boat)));
+ assert.equal(trial.scenarioOrders.length,120);
+ const store=new Map(),kv={async get(k){return store.get(k)||null},async put(k,v){store.set(k,v)}};
+ assert.equal(await save(kv,date,row,before,()=>now),'saved');
+ const key='g2-before-frozen:v1:'+date+':7:2',snapshot=JSON.parse(store.get(key));
+ assert.equal(snapshot.prediction.method,baseline.method);
+ assert.equal(snapshot.weatherTrialPrediction.method,trial.method);
+ assert.equal(JSON.stringify(snapshot.prediction.main),JSON.stringify(baseline.main));
+ assert.equal(JSON.stringify(snapshot.weatherTrialPrediction.main),JSON.stringify(trial.main));
+ const morning={...row.morningG2,status:'upcoming',actual:null};
+ assert.ok(read(snapshot,row,date,morning,now));
+ assert.ok(read(snapshot,row,date,morning,now,true)?.weatherTrial);
+ assert.equal(read({...snapshot,weatherTrialPrediction:snapshot.prediction},row,date,morning,now,true),null);
+ assert.equal(read({...snapshot,prediction:snapshot.weatherTrialPrediction},row,date,morning,now),null);
+ assert.equal(await save(kv,date,row,before,()=>now),'exists');
+ assert.equal(await save(kv,date,row,before,()=>Date.parse(deadlineAt)),'ineligible');
+ console.log('G2 weather trial: actual paired projection, immutable save, isolated method validation and unchanged baseline passed.');
+}
