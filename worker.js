@@ -1685,7 +1685,8 @@ function renderMemberVenueRates(){
  for(const option of venue.options)if(option.value)option.textContent=names[Number(option.value)-1];
  box.replaceChildren();
  if(!venue.value){box.textContent='開催場を選択してください';return;}
- if(!data||data.status!=='ok'){box.textContent=!data?'集計確認中':data.status==='approval_pending'?'この接続先では未公開。公開版URLを使用してください。':'集計データ取得不可';return;}
+ if(data?.g2){const g=data.g2,section=document.createElement('div');section.style.cssText='border-top:1px solid #354760;margin-top:6px;padding-top:6px';const h=document.createElement('strong');h.textContent='朝G2・上位3着順の完全一致';section.append(h);for(const [label,row,nation,coverage] of [['選択日',g.selectedDay?.venues?.[venue.value],g.selectedDay?.nation,g.selectedDay?'取得済み':'未取得'],['前3日',g.venues?.[venue.value],g.nation,'取得 '+g.days+'/3日']]){const p=document.createElement('div');const fmt=q=>q?.matched?(100*q.exact/q.matched).toFixed(1)+'%（'+q.exact+'/'+q.matched+'R）':'照合なし';p.textContent=label+'：'+fmt(row)+' ／ 全国 '+fmt(nation)+' ／ '+coverage;section.append(p);}box.append(section);}
+ if(!data||data.status!=='ok'){const note=document.createElement('div');note.textContent=!data?'集計確認中':data.status==='approval_pending'?'この接続先では未公開。公開版URLを使用してください。':'G＋直前集計データ取得不可';box.append(note);return;}
  const source=document.createElement("small");source.style.display="block";source.textContent="G方式＋直前（公式情報のみ）";box.append(source);const sections=[['選択日',data.selectedDay?.venues?.[venue.value],data.selectedDay?.nation,data.selectedDay?'取得済み':'取得不可'],['前3日',data.venues?.[venue.value],data.nation,'取得 '+data.days+'/3日']];
  for(const [label,row,nation,coverage] of sections){
   const head=document.createElement('strong');head.style.display='block';head.style.marginTop='6px';head.textContent=label;box.append(head);
@@ -1956,6 +1957,20 @@ async function axisMemberOfficialVenueDay(date,env){
  }while(true);
  return {version:'official_only_gplus_v1',...total,venues};
 }
+// Separate descriptive G2 order verification; no prediction regeneration or writes.
+async function axisMemberG2VenueDay(date,env){
+ const [m,r]=await Promise.all([env.MORNING_KV.get('morning:'+date),env.MORNING_KV.get('result-archive:v1:'+date)]);
+ if(!m||!r)return null;
+ const morning=JSON.parse(m),archive=JSON.parse(r);
+ if(morning?.date!==date||archive?.date!==date||!Array.isArray(morning.records))return null;
+ const nation={matched:0,exact:0},venues={};
+ for(const p of axisG2MorningRows(morning.records,date,archive)){
+  if(!['match','different'].includes(p.status)||!Number.isInteger(p.venue)||p.venue<1||p.venue>24)continue;
+  const v=venues[p.venue]??={matched:0,exact:0};
+  for(const q of [nation,v]){q.matched++;q.exact+=+(p.status==='match');}
+ }
+ return {nation,venues};
+}
 async function axisMemberVenueRates(request,env){
  const date=new URL(request.url).searchParams.get('date')||'',today=jstDateFromUtc(new Date());
  const base=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
@@ -1964,9 +1979,10 @@ async function axisMemberVenueRates(request,env){
  if(env.AXIS_MEMBER_DATA_APPROVED!=='1'&&env.AXIS_MEMBER_MORNING_APPROVED!=='1')return reply(request,{date,status:'approval_pending',days:0,venues:{}});
  const keys=['matched','main6Hits','mainHits','upsetHits','eitherHits'],empty=()=>Object.fromEntries(keys.map(k=>[k,0])),nation=empty(),venues={};
  const valid=q=>q&&keys.every(k=>Number.isSafeInteger(q[k])&&q[k]>=0&&q[k]<=q.matched)&&q.main6Hits<=q.mainHits&&q.eitherHits===q.mainHits+q.upsetHits;
- let days=0,selectedDay=null;
+ let days=0,selectedDay=null;const g2={days:0,selectedDay:null,nation:{matched:0,exact:0},venues:{}};
  await Promise.all([0,1,2,3].map(async n=>{
   const d=new Date(base-n*86400000).toISOString().slice(0,10).replaceAll('-','');
+  try{const b=await axisMemberG2VenueDay(d,env);if(b){if(n===0)g2.selectedDay=b;else{g2.days++;for(const k of ['matched','exact'])g2.nation[k]+=b.nation[k];for(const [v,q] of Object.entries(b.venues)){const dst=g2.venues[v]??={matched:0,exact:0};for(const k of ['matched','exact'])dst[k]+=q[k];}}}}catch{}
   try{
    const a=await axisMemberOfficialVenueDay(d,env),entries=Object.entries(a?.venues||{});
    if(a?.version!=='official_only_gplus_v1'||!valid(a)||!entries.every(([v,b])=>/^([1-9]|1[0-9]|2[0-4])$/.test(v)&&valid(b))||!keys.every(k=>entries.reduce((sum,[,b])=>sum+b[k],0)===a[k]))return;
@@ -1976,7 +1992,7 @@ async function axisMemberVenueRates(request,env){
    for(const [v,b] of entries){const dst=venues[v]??=empty();for(const k of keys)dst[k]+=b[k];}
   }catch{}
  }));
- return reply(request,{date,status:days||selectedDay?'ok':'unavailable',days,nation,venues,selectedDay});
+ return reply(request,{date,status:days||selectedDay?'ok':'unavailable',days,nation,venues,selectedDay,g2});
 }
 function axisMemberWeatherValues(w){
  if(w?.verified!==true||!Number.isFinite(w.windSpeed)||w.windSpeed<0||w.windSpeed>60||!Number.isFinite(w.waveHeight)||w.waveHeight<0||w.waveHeight>500)return null;
