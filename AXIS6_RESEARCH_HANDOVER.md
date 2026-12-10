@@ -1810,3 +1810,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 342. 2026-12-11：簡略表示・G2参考着順の再CI成功
 - 62607ee83bf790c9891a8c89c8f7cba986b35611の再CI：offline morning persistence 48657663026/job149549762057 success、isolated validation 48657662934 success。実bundle keepNames含む生成UIとCompact venue rates and historical G2 reference display passedを確認。
 - 最新workerの再配備は未実施。認証Preview配備前検証は同一workflowの②のみON、成功後①②で配備。配備済versionの確認・許可リスト登録後に公開準備①⑤、公開配備①②⑤。実機・本日朝保存/直前保存は未確認。正式係数・本番・保存データ・認証変更なし。
+
+
+## 343. 2026-12-11：簡略表示の管理用Preview配備成功
+- run48658337399/job149552151839 success。2026-12-11 07:04:46 JST Preview version 699d7ad2-5f8f-4254-9895-f9ff9147bbaf bindings verified、AXIS_AUTH_DEPLOY_PROBE passed。rollback target d248d141-2d47-49bd-894d-ef75fc07f1b5。4e651ef6b5d118fbb7a7fb59b8c9ff6bcf360425でこの検証済みversionだけを公開準備allowlistへ追加。
+- 次は1・5番目のみONで公開版準備、成功後1・2・5で公開版再配備。公開版は簡略修正未反映。スマホ実機確認、12/11朝G2保存、直前G2改保存、着順精度の実証は未完了。正式係数・本番・認証権限・既存保存は変更なし。
