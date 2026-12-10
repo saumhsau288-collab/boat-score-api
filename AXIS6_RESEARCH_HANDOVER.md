@@ -1644,3 +1644,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - G2改は g2BeforeReference として扱われ、通常予想への自動切替と締切前の独立実績保存は未確認。完全統合済みと判断しない。
 - 次工程は朝イチ一斉G2の確認、直前取得後G2改への切替、締切前保存、朝G2/G2改別集計、管理用・公開版共通処理確認、Preview手動デプロイとAndroid Chrome実機確認。場別補正研究より優先。
 - 本番変更禁止。既存予想係数維持。Previewデプロイは未実施。
+
+
+## 312. 2026-12-10：共通展開指定のG2/G2改評価順接続
+- worker.js コミット 044d4b5764f8a60ea7f1e78b462a7d57a390bbda、再取得完全一致。共通G2投影の120通り順位を派生情報として個別応答に追加。朝G2は再計算の本命・穴が保存値と一致した場合のみ返す。展開指定はG2改優先、なければ朝G2、120通りの完全性を検証し条件内上位10・次点10を表示。従来の通常予想・係数・認証・本番・実KV変更なし。CI確認時点：[{"id":48506062637,"name":"Validate Boat Score 2 preview syntax","status":"completed","conclusion":"success"},{"id":48506062617,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null},{"id":48506062704,"name":"Partial beforeinfo chain test","status":"in_progress","conclusion":null},{"id":48506062765,"name":"AXIS 6 access plans offline test","status":"completed","conclusion":"success"},{"id":48506062670,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"success"}]。専用回帰、ready=falseの展開接続、実機、公開反映、実集計は未確認。
