@@ -1660,3 +1660,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 
 ## 315. 2026-12-10：G2展開指定の恒久回帰テスト追加
 - scripts/test-morning-ranking-persistence.mjs に実際の共通画面の展開指定抽出コードを使う回帰テストを追加。固定着順、複数指定、G2改優先、欠損、重複、不正組を検証。テストコミット c792b5cdf7433971fa87e1a7e9126741a80c2d67、再取得完全一致。CI確認時点：[{"id":48509011544,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"success"},{"id":48509011649,"name":"Boat Score 2 isolated validation","status":"in_progress","conclusion":null}]。worker.js・正式本番・認証・実KV変更なし。場別集計専用回帰の恒久化、実データ照合、公開反映、実機は未完了。
+
+
+## 316. 2026-12-10：G2改開催場別集計の恒久回帰テスト
+- テストコミット 1b89a17b3d732cac03737d82cef568ea59a808e0、再取得blob一致=true。実際の場別集計関数を抽出し合成6R・依存関数スタブで同一母数、着順一致、欠損、朝以前・締切同時刻除外、投影拒否、重複組拒否、払戻、場別集計、承認条件を検証するCIを追加。CI確認時点：[{"id":48530216356,"status":"completed","conclusion":"success"},{"id":48530216369,"status":"completed","conclusion":"success"}]。実データ・公開配備・スマホ実機は未確認。worker.js・既存係数・認証・正式本番・実KV変更なし。
