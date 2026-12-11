@@ -1,0 +1,49 @@
+name: AXIS 6 deployment provenance audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-deployment-provenance-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 98e937dd311b1eb5627f83d5c0fafeee6671c566
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read isolated worker deployment metadata
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/workers/scripts/';
+          async function get(path){const r=await fetch(root+path,{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});if(!r.ok)return {http:r.status};const d=await r.json();return d.success===true?{http:r.status,result:d.result}:{http:r.status};}
+          const known={'699d7ad2-5f8f-4254-9895-f9ff9147bbaf':'02c52975a9349ac3616a12a198a8ea1d1a9ae91d','b8db6515-a787-4962-8333-46a6fc2758d9':'43816c653c15dc09077639908fb812e2f67cd931'};
+          for(const script of ['boat-score-2-preview','axis6']){
+           const d=await get(script+'/deployments');
+           const history=Array.isArray(d.result?.deployments)?d.result.deployments:[];
+           const safeId=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/i.test(x)?x:null;
+           const time=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))?new Date(Date.parse(x)).toISOString():null;
+           const versions=x=>Array.isArray(x.versions)?x.versions.map(v=>({id:safeId(v.version_id),percentage:Number.isFinite(v.percentage)?v.percentage:null,knownCheckout:known[v.version_id]??null})):[];
+           console.log('AXIS_DEPLOY_HISTORY '+JSON.stringify({script,http:d.http,n:history.length,history:history.slice(0,20).map(x=>({createdOn:time(x.created_on),versions:versions(x)}))}));
+           for(const v of history.length?versions(history[0]):[]){if(!v.id)continue;const a=await get(script+'/versions/'+v.id);const b=a.result?.resources?.bindings;console.log('AXIS_DEPLOY_ACTIVE '+JSON.stringify({script,...v,http:a.http,bindingsAvailable:Array.isArray(b),kvMatches:Array.isArray(b)?b.some(x=>x.name==='MORNING_KV'&&x.namespace_id===KV):null}));}
+           const c=await get(script+'/schedules');const raw=Array.isArray(c.result)?c.result:Array.isArray(c.result?.schedules)?c.result.schedules:null;
+           const crons=raw?.map(x=>typeof x.cron==='string'&&/^[0-9* ,/\-]+$/.test(x.cron)?x.cron:null)??null;
+           console.log('AXIS_DEPLOY_CRON '+JSON.stringify({script,http:c.http,crons}));
+          }
+          console.log('AXIS_DEPLOY_PROVENANCE_LIMITATIONS deployment metadata and configured schedules, not proof of which invocation wrote any row; no changes to workers, triggers, access or KV; only GET requests.');
+          NODE
