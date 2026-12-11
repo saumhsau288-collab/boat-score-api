@@ -45,6 +45,48 @@ jobs:
           if(d?.g2MorningView){assert.equal(view.g2SavedCount,complete.length);assert.equal(view.g2OrderOnlyCount,rows.length-complete.length);}
           const groups=Object.fromEntries(['main','upset','chaos'].map(k=>[k,Array.isArray(view.g2Categories?.[k])?view.g2Categories[k].length:null]));
           console.log('AXIS_G2_STORAGE_AUDIT '+JSON.stringify({date,checkedAt:new Date().toISOString(),archivePresent:!!d,verifiedBase:d?.evidence?.verifiedRecords??null,expectedVenues:d?.venues?.length??null,completedVenues:d?.completedVenues?.length??null,g2Rows:rows.length,complete:complete.length,orderOnly:rows.length-complete.length,missingFromVerifiedBase:d?Math.max(0,(d.evidence?.verifiedRecords??0)-rows.length):null,byVenue,groups,selectionSavedAt:view.g2SelectionSavedAt??null,selectionEligible:view.g2SelectionEligible??null}));
+          // Diagnose missing G2 rows against the verified base, without recomputation.
+          const classify=(base,g2)=>{
+            if(g2)return full(g2)?'complete':'order_only';
+            if(base.collectionPhase!=='morning_08')return 'phase_not_morning_08';
+            if(!Array.isArray(base.ability)||base.ability.length!==6||!perm(base.ability.map(x=>x.boat),6))return 'ability_structure_unavailable';
+            if(base.ability.some(x=>!Number.isFinite(x.national)||x.national<=0||x.national>10))return 'national_metric_missing_or_invalid';
+            if(base.ability.some(x=>!Number.isFinite(x.averageST)||x.averageST<=0||x.averageST>.5))return 'average_st_missing_or_invalid';
+            return 'motor_or_projection_or_saved_evidence_unresolved';
+          };
+          const fixture={collectionPhase:'morning_08',ability:Array.from({length:6},(_,i)=>({boat:i+1,national:5,averageST:.16}))};
+          assert.equal(classify(fixture,null),'motor_or_projection_or_saved_evidence_unresolved');
+          assert.equal(classify({...fixture,collectionPhase:null},null),'phase_not_morning_08');
+          assert.equal(classify({...fixture,ability:null},null),'ability_structure_unavailable');
+          assert.equal(classify({...fixture,ability:fixture.ability.map((x,i)=>i?x:{...x,national:null})},null),'national_metric_missing_or_invalid');
+          assert.equal(classify({...fixture,ability:fixture.ability.map((x,i)=>i?x:{...x,averageST:0})},null),'average_st_missing_or_invalid');
+          assert.equal(classify(fixture,{}),'order_only');
+          if(d){
+            const raw=await get('/api/research/morning-records?ability=1',true);
+            const check=await get('/api/morning/snapshot',true);
+            const same=check&&d.updatedAt===check.updatedAt&&d.evidence?.verifiedRecords===check.evidence?.verifiedRecords&&JSON.stringify(rows.map(p=>[ids(p),p.capturedAt,p.extensionVersion]))===JSON.stringify((check.morningG2||[]).map(p=>[ids(p),p.capturedAt,p.extensionVersion]));
+            const day=t=>new Date(t+9*3600000).toISOString().slice(0,10).replaceAll('-','');
+            const valid=p=>{
+              const c=Date.parse(p.capturedAt),end=Date.parse(p.deadlineAt),s=p.rankedScores;
+              return p.date===date&&Number.isInteger(p.venue)&&p.venue>=1&&p.venue<=24&&Number.isInteger(p.race)&&p.race>=1&&p.race<=12&&Number.isFinite(c)&&Number.isFinite(end)&&c<end&&day(c)===date&&day(end)===date&&Array.isArray(s)&&s.length===6&&perm(s.map(x=>x.boat),6)&&s.every(x=>Number.isFinite(x.score))&&JSON.stringify(p.predictedOrder)===JSON.stringify(s.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat));
+            };
+            const all=Array.isArray(raw?.records)?raw.records:[];
+            const base=all.filter(p=>valid(p)&&p.collectionPhase!=='outside_morning_window');
+            const index=new Map(rows.map(p=>[ids(p),p])),baseIndex=new Map(base.map(p=>[ids(p),p]));
+            const consistent=!!same&&raw?.status==='recorded'&&base.length===d.evidence?.verifiedRecords&&baseIndex.size===base.length&&rows.every(p=>baseIndex.get(ids(p))?.capturedAt===p.capturedAt)&&Object.entries(d.verifiedRacesByVenue||{}).every(([v,n])=>base.filter(p=>String(p.venue)===v).length===n);
+            if(consistent){
+              const reasons={},venueReasons={},phaseCounts={},missing=[];
+              for(const p of base){
+                const reason=classify(p,index.get(ids(p))),v=venueReasons[p.venue]??={};
+                reasons[reason]=(reasons[reason]||0)+1;v[reason]=(v[reason]||0)+1;
+                const phase=p.collectionPhase||'missing';phaseCounts[phase]=(phaseCounts[phase]||0)+1;
+                if(reason!=='complete')missing.push({venue:p.venue,race:p.race,reason});
+              }
+              assert.equal(Object.values(reasons).reduce((a,b)=>a+b,0),base.length);
+              assert.equal(reasons.complete||0,complete.length);
+              console.log('AXIS_G2_BASE_GAP '+JSON.stringify({date,status:'matched_read_views',base:base.length,phaseCounts,reasons,venueReasons,missing,outsideMorningWindow:all.filter(p=>valid(p)&&p.collectionPhase==='outside_morning_window').length,officialCollectionGaps:d.collectionGaps?.counts??null,motorMetricExposed:false}));
+            }else console.log('AXIS_G2_BASE_GAP '+JSON.stringify({date,status:'inconsistent_or_changing_read_views',snapshotStable:!!same,recorded:raw?.status==='recorded',verifiedBase:d.evidence?.verifiedRecords??null,matchedBase:base.length}));
+          }
           for(const mode of ['morning','before','result']){
             const s=h.modes?.[mode];
             console.log('AXIS_G2_SCHEDULER '+JSON.stringify({date,mode,present:!!s,status:s?.status??null,scheduledAt:s?.scheduledAt??null,finishedAt:s?.finishedAt??null,selection:s?.g2MorningSelection??null,g2SnapshotStats:s?.beforeArchive?.g2SnapshotStats??null,errorPresent:!!s?.error}));
