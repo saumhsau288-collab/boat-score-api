@@ -1908,3 +1908,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 361. 2026-12-11：認証セッション設定の実測監査
 - e0da827cc54cf7398a38c63832bed7d8cc80037e に .github/workflows/axis6-access-session-audit.yml を追加。run48726736226/job149785949766 success、15:14 JST確認。Previewと公開版の正確なAccessアプリ各1件、いずれもsession_duration=24h。個別ポリシーのsession_duration値は全件null（上書き確認されず）。組織全体の設定GETは403のため未確認。管理者/利用者の実際のブラウザJWT・切断時HTTP・認証ログは未確認。設定変更なし。
 - 第359〜360節の認証対策はCI成功。既存配備workflow boat-score-2-preview-deploy.yml は手動workflow_dispatchのみ。Preview配備は①authenticated_deploy_enableと②authenticated_deploy_prepare_onlyのみON、公開版配備は①②⑤（今回は実行しない）。利用可能なGitHubツールに新規workflow_dispatch機能なし、既存の手動配備ゲートを変更しない。未配備・実機確認未実施。次はユーザーがPreview配備を起動し、結果と切断再現を検証。アプリ設定、本番、公開版、保存データ変更なし。
+
+## 362. 2026-12-11：認証切断対策を含むPreview配備成功
+- ユーザー実行run48726972826/job149786721810 success、head 43816c653c15dc09077639908fb812e2f67cd931、branch fix-boat-score-2-syntax-20261115。15:16 JST Preview配備・設定保持・サービス疎通確認完了。Cloudflare版 b8db6515-a787-4962-8333-46a6fc2758d9、旧復旧対象 fe052d65-5a44-4b49-a06e-131f8b7c12c2、ロールバック不要。匿名302、サービス200、サービスによる管理者専用/adminおよび利用者管理APIアクセス403（権限分離の正常な拒否）。人間の管理者ブラウザの長時間動作は未確認。
+- 第355〜360節のモーター/ST欠損対策、朝完了判定、認証503/401再確認処理を含む版。公開版配備ジョブはskip、本番は対象外。次はスマホChromeでPreview再読み込み・必要時再認証、5〜10分以上の継続利用で権限切れ再現有無確認。新規朝保存の改善実績は12/12以降に確認。時刻欠損の由来・G2改時点別分類の統合は未完。
