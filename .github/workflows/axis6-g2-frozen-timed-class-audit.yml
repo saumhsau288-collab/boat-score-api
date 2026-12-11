@@ -1,0 +1,103 @@
+name: AXIS 6 G2 frozen timed class audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-frozen-timed-class-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify saved class transitions without changing storage
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const labels=['main','upset','chaos','hold'];
+          const empty=()=>({slots:0,reasons:{},resultStatus:{},transitions:labels.map(()=>labels.map(()=>({n:0,matched:0,morningCorrect:0,beforeCorrect:0,beforeOnlyCorrect:0,morningOnlyCorrect:0}))),paired:{n:0,morningCorrect:0,beforeCorrect:0},classified:{morning:{n:0,matched:0,correct:0},before:{n:0,matched:0,correct:0}}});
+          const inc=(o,k)=>o[k]=(o[k]||0)+1;
+          function add(z,e){
+           z.slots++;inc(z.reasons,e.reason);
+           if(e.reason!=='verified_timed_class')return;
+           inc(z.resultStatus,e.status);
+           const a=e.morning.category??'hold',b=e.before.category??'hold';
+           assert.ok(labels.includes(a)&&labels.includes(b));
+           const known=e.status==='matched',m=known&&a!=='hold'&&a===e.morningTarget,v=known&&b!=='hold'&&b===e.beforeTarget;
+           const c=z.transitions[labels.indexOf(a)][labels.indexOf(b)];c.n++;c.matched+=+known;c.morningCorrect+=+m;c.beforeCorrect+=+v;c.beforeOnlyCorrect+=+(!m&&v);c.morningOnlyCorrect+=+(m&&!v);
+           for(const [key,k,correct] of [['morning',a,m],['before',b,v]])if(k!=='hold'){const q=z.classified[key];q.n++;q.matched+=+known;q.correct+=+correct;}
+           if(known&&a!=='hold'&&b!=='hold'){z.paired.n++;z.paired.morningCorrect+=+m;z.paired.beforeCorrect+=+v;}
+          }
+          function check(z){
+           assert.equal(Object.values(z.reasons).reduce((a,b)=>a+b,0),z.slots);
+           assert.equal(z.transitions.flat().reduce((n,c)=>n+c.n,0),z.reasons.verified_timed_class||0);
+           assert.equal(Object.values(z.resultStatus).reduce((a,b)=>a+b,0),z.reasons.verified_timed_class||0);
+           assert.equal(z.transitions.flat().reduce((n,c)=>n+c.matched,0),z.resultStatus.matched||0);
+           assert.equal(z.transitions.slice(0,3).flatMap(a=>a.slice(0,3)).reduce((n,c)=>n+c.matched,0),z.paired.n);
+          }
+          const toy=empty(),e={reason:'verified_timed_class',status:'matched',morning:{category:'main'},before:{category:'upset'},morningTarget:'chaos',beforeTarget:'upset'};
+          add(toy,e);add(toy,{...e,before:{category:null}});add(toy,{...e,status:'pending'});add(toy,{reason:'motor_omitted'});check(toy);
+          assert.equal(toy.paired.n,1);assert.equal(toy.paired.beforeCorrect,1);assert.equal(toy.classified.before.matched,1);assert.equal(toy.transitions[0][3].n,1);
+          console.log('AXIS_G2_FROZEN_TIMED_FIXTURE PASS');
+          const now=Date.now(),today=new Date(now+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const dates=Array.from({length:14},(_,i)=>new Date(now+32400000-i*86400000).toISOString().slice(0,10).replaceAll('-','')).filter(d=>d>='20261212').reverse();
+          if(!dates.length){console.log('AXIS_G2_FROZEN_TIMED_WAIT '+JSON.stringify({today,firstEligible:'20261212'}));process.exit(0);}
+          const source=fs.readFileSync('worker.js','utf8'),tmp='./.axis-timed-audit-'+process.pid+'.mjs';
+          fs.writeFileSync(tmp,source+'\nexport {axisG2MorningRows,axisG2FrozenBefore};\n');
+          const {axisG2MorningRows,axisG2FrozenBefore}=await import(tmp);fs.unlinkSync(tmp);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
+          const id=x=>x.venue+':'+x.race;
+          const target=(p,actual)=>p.main.some(x=>x.join('-')===actual)?'main':p.upset.some(x=>x.join('-')===actual)?'upset':'chaos';
+          const overall=empty(),byDay={},byVenue={},archives={};
+          for(const date of dates){
+           const [state,archive]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+           const day=byDay[date]=empty();
+           if(state?.date!==date||!Array.isArray(state.records)){archives[date]='morning_unavailable';continue;}
+           archives[date]=archive?.date===date?'present':'result_unavailable';
+           const counts=new Map(),slots=new Map();
+           for(const row of state.records){if(!Number.isInteger(row.venue)||row.venue<1||row.venue>24||!Number.isInteger(row.race)||row.race<1||row.race>12)continue;counts.set(id(row),(counts.get(id(row))||0)+1);slots.set(id(row),row);}
+           // Include scheduled venues where the morning archive has a verified venue list; missing slots are distinct.
+           for(const venue of Array.isArray(state.venues)?state.venues:[])if(Number.isInteger(venue)&&venue>=1&&venue<=24)for(let race=1;race<=12;race++){const k=venue+':'+race;if(!slots.has(k))slots.set(k,{venue,race});}
+           const morning=new Map(axisG2MorningRows(state.records,date,archive,now).map(x=>[id(x),x]));
+           const rows=[...slots.values()];
+           async function assess(row){
+            const k=id(row),m=morning.get(k);
+            if(!counts.has(k))return {reason:'morning_missing'};
+            if(counts.get(k)!==1)return {reason:'duplicate_morning'};
+            if(!m?.main||!m?.upset)return {reason:'morning_invalid_or_incomplete'};
+            const snap=await read('g2-before-frozen:v1:'+date+':'+row.venue+':'+row.race);
+            if(!snap)return {reason:'before_missing'};
+            const b=axisG2FrozenBefore(snap,row,date,m,now);
+            if(!b)return {reason:'before_invalid'};
+            if(m.motorPolicy||b.motorPolicy||m.stPolicy||b.stPolicy)return {reason:m.motorPolicy||b.motorPolicy?(m.stPolicy||b.stPolicy?'motor_and_st_omitted':'motor_omitted'):'st_omitted'};
+            if(!b.timedClass)return {reason:snap.timedClass?'timed_class_invalid':'timed_class_missing'};
+            const known=!!m.actual&&!!b.actual&&m.actual===b.actual&&m.status!=='excluded'&&b.status!=='excluded';
+            const status=known?'matched':m.status==='excluded'||b.status==='excluded'?'excluded':m.status==='upcoming'?'upcoming':'pending';
+            return {reason:'verified_timed_class',status,morning:b.timedClass.morning,before:b.timedClass.before,morningTarget:known?target(m,m.actual):null,beforeTarget:known?target(b,b.actual):null};
+           }
+           for(let i=0;i<rows.length;i+=8){const batch=rows.slice(i,i+8),events=await Promise.all(batch.map(assess));events.forEach((e,j)=>{add(overall,e);add(day,e);add(byVenue[batch[j].venue]??=empty(),e);});}
+           check(day);
+          }
+          check(overall);for(const z of Object.values(byVenue))check(z);
+          console.log('AXIS_G2_FROZEN_TIMED_OVERALL '+JSON.stringify({dates,archives,overall}));
+          for(const [date,value] of Object.entries(byDay))console.log('AXIS_G2_FROZEN_TIMED_DAY '+JSON.stringify({date,...value}));
+          for(const [venue,value] of Object.entries(byVenue))console.log('AXIS_G2_FROZEN_TIMED_VENUE '+JSON.stringify({venue,...value}));
+          console.log('AXIS_G2_FROZEN_TIMED_LIMITATIONS last 14 JST dates; actual verified saved records only; no recalculation or KV writes; classification agreement not exact-order hit rate; missing archive is not zero races.');
+          NODE
