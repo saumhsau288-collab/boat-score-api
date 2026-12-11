@@ -944,6 +944,8 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(select([{...rows[0],selectionMetrics:null}]).eligible,0);
  assert.equal(select(rows.slice(0,4)).categories.chaos.length,1);
  assert.equal(JSON.stringify(select(rows)),JSON.stringify(select(rows.slice().reverse())));
+ const three=rows.slice(0,4).map((p,i)=>({...p,selectionMetrics:{version:'g2_relative_weights_v1',main:[.8,.2,.35,.05][i],upset:[.05,.5,.15,.03][i],chaos:[.5,.5,.99,.1][i],boatOne:.2}}));
+ const fresh=select(three,true);assert.equal(fresh.method,'g2_outside_mass_v2');assert.equal(fresh.categories.main[0].race,three[0].race);assert.equal(fresh.categories.upset[0].race,three[1].race);assert.equal(fresh.categories.chaos[0].race,three[3].race);assert.equal(select(three).categories.chaos[0].race,three[2].race);
  console.log('G2 morning screening: score weights, deterministic disjoint 60 slots and missing evidence passed.');
 }
 
@@ -980,6 +982,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  store.set('morning:'+date,JSON.stringify({date,records:rows.map(p=>({...p,deadlineAt:capturedAt}))}));
  assert.equal(await freeze(env,date,()=>at),'no_eligible');
  assert.equal(store.has(key),false);
+ assert.equal(read({...snapshot,selectionMethod:'g2_outside_mass_v2'},date,display,at),null);
  console.log('G2 fixed morning selection: freeze window, immutable retry, saved identity, settlement overlay and closed-race exclusion passed.');
 }
 
@@ -1258,3 +1261,20 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.ok(g.referenceExtension&&!g.main&&!g.upset&&!g.hit);
   console.log('Compact venue rates and historical G2 reference display passed.');
  }
+
+// Three outcome categories must not conflate a 20-ticket hit with classification agreement.
+{
+ const a=src.indexOf('function axisSharedG2CategoryStatus('),b=src.indexOf('function axisSharedG2MorningSelection(',a);
+ assert.ok(a>=0&&b>a);
+ const {status,summary,label}=vm.runInNewContext(src.slice(a,b)+'\n({status:axisSharedG2CategoryStatus,summary:axisSharedG2CategorySummary,label:axisSharedG2SelectionLabel});',{document:{createElement:()=>({style:{}})}});
+ const all=[];for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)all.push([i,j,k]);
+ const p={g2Saved:true,main:all.slice(0,10),upset:all.slice(20,30),status:'hit',actual:all[0].join('-')};
+ const hole={...p,actual:all[20].join('-')},outside={...p,status:'miss',actual:all[119].join('-')};
+ assert.equal(status(p,'main'),'hit');assert.equal(status(p,'upset'),'miss');assert.equal(status(p,'chaos'),'miss');
+ assert.equal(status(hole,'upset'),'hit');assert.equal(status(hole,'main'),'miss');assert.equal(status(outside,'chaos'),'hit');assert.equal(status(outside,'main'),'miss');
+ for(const bad of [{g2Saved:false},{actual:'1-1-2'},{status:'miss'},{upset:p.main}])assert.equal(status({...p,...bad},'main'),'pending');
+ assert.equal(status({...p,status:'excluded'},'chaos'),'excluded');assert.equal(status({...p,status:'upcoming'},'chaos'),'upcoming');
+ assert.match(summary([p,hole,outside,{...p,status:'pending'}],'chaos').textContent,/分類一致 1 \/ 照合 3R/);
+ assert.match(label('g2_outside_mass_frozen_v2'),/固定保存済み/);
+ console.log('G2 three outcome categories: disjoint result classification and denominators passed.');
+}
