@@ -67,5 +67,23 @@ jobs:
            console.log('AXIS_G2_TODAY_GROUP '+JSON.stringify({category:k,...summary(list,k),venues:Object.fromEntries(Object.entries(venues).map(([v,l])=>[v,summary(l,k)]))}));
            if(k!=='unselected')for(const p of list)console.log('AXIS_G2_TODAY_RACE '+JSON.stringify({category:k,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt,status:p.status,hit:p.hit??null,exact:p.status==='match',features:features(p)}));
           }
+          // Paired comparison: only the same race with verified frozen revised prediction and official result.
+          for(const [category,list] of Object.entries(groups)){
+           const q={n:list.length,validBefore:0,paired:0,morning:{main:0,upset:0,exact:0},before:{main:0,upset:0,exact:0},beforeFirstOne:0,firstChanged:0,categoryMorning:0,categoryBefore:0};
+           for(let i=0;i<list.length;i+=8){
+            const batch=list.slice(i,i+8);
+            const snapshots=await Promise.all(batch.map(p=>read('g2-before-frozen:v1:'+date+':'+p.venue+':'+p.race)));
+            batch.forEach((p,j)=>{
+             const b=axisG2FrozenBefore(snapshots[j],sourceRows.get(id(p)),date,p,now);
+             if(!b)return;
+             q.validBefore++;q.beforeFirstOne+=+(b.order[0]===1);q.firstChanged+=+(p.order[0]!==b.order[0]);
+             if(!p.hit||!b.hit||!p.actual||p.actual!==b.actual||p.status==='excluded'||b.status==='excluded')return;
+             q.paired++;
+             for(const [key,x] of [['morning',p],['before',b]]){q[key].main+=+x.hit.main;q[key].upset+=+x.hit.upset;q[key].exact+=+(x.status==='match');}
+             if(category!=='unselected'){q.categoryMorning+=+(target(p)===category);q.categoryBefore+=+(target(b)===category);}
+            });
+           }
+           console.log('AXIS_G2_TODAY_PAIRED '+JSON.stringify({category,...q}));
+          }
           console.log('AXIS_G2_TODAY_LIMITATIONS frozen original morning selection only; no retrospective reconstruction or writes; incomplete outcomes separate; relative scores not probabilities; unselected pool reconstructed from available eligible morning rows and may differ from frozen pool.');
           NODE
