@@ -261,7 +261,7 @@ function axisG2SelectMorning(rows,outside=false){
 // or accepted replacement models. Never change baseline tickets or past saved records.
 const AXIS_G2_INVERSE_MORNING=[[-0.8863630555181358,-0.9005776049683941,-1.1094176213944047,-1.3537094246140942,-1.7151435887225022,0.35667079124249096,0.11297214868468404,0.10413633932352659,0.13180801780066043,0.014071822992300576],[0.051659495044659165,0.06317199846160056,-0.33967778783932834,-0.5415588557182134,-1.0071102695841971,0.45611456796665034,-0.03346065907194841,0.08009015204198329,0.250297204549497,0.04206557228768036],[0.13136726571572377,0.125037797875313,-0.16761346384976536,-0.16255296012072237,-0.47503257001571914,0.277698557378408,0.10341000704158819,0.054693318376165666,0.0741360534547898,-0.047263054567466524]];
 const AXIS_G2_INVERSE_BEFORE=[[-0.9128088115094994,-0.9014250254849887,-0.7986306324645652,-1.0178350758392376,-1.443692050615902,0.46689357496125583,0.018891139117565802,0.7316103527286527,-0.5300850701047307,-0.382080745238063],[0.06499694998947916,0.04995214014255939,-0.24936144690945597,-0.36607108560513846,-0.8868753984736562,0.40313127585451486,0.003255357288276304,0.4941681866754751,-0.3229411077124168,-0.19777209263779555],[0.067916768047724,0.08421865607825516,-0.04703173041437554,-0.12363214296622364,-0.4110636854718578,0.35930146883997627,0.03774528115176822,0.3201458663264553,-0.2483787209648547,-0.02226350280388317]];
-function axisG2InverseMass(boats,courses,exTimes,before,main,upset){
+function axisG2InverseMass(boats,courses,exTimes,before,main,upset,trace=null){
  const revised=before!==null,weather=before?.weather;
  if(!Array.isArray(boats)||boats.length!==6||new Set(boats.map(x=>x.boat)).size!==6||!boats.every(q=>q.boat>=1&&q.boat<=6&&Number.isInteger(q.boat)&&Number.isFinite(q.score)&&q.national>0&&q.national<=10&&q.avg>0&&q.avg<=.5&&q.motor>0&&q.motor<=100))return null;
  if(revised&&(!courses||!exTimes||new Set(boats.map(q=>courses.get(q.boat))).size!==6||!boats.every(q=>Number.isInteger(courses.get(q.boat))&&courses.get(q.boat)>=1&&courses.get(q.boat)<=6&&Number.isFinite(exTimes.get(q.boat))&&exTimes.get(q.boat)>=5&&exTimes.get(q.boat)<=9)||weather?.verified!==true||!Number.isFinite(weather.windSpeed)||weather.windSpeed<0||weather.windSpeed>60||!Number.isFinite(weather.waveHeight)||weather.waveHeight<0||weather.waveHeight>500))return null;
@@ -272,7 +272,7 @@ function axisG2InverseMass(boats,courses,exTimes,before,main,upset){
  const values=boats.map(q=>{
   const course=revised?courses.get(q.boat):q.boat,outer=course>=4;
   const v=[2,3,4,5,6].map(c=>+(course===c)).concat(revised?[q.national-mean('national'),(mean('avg')-q.avg)/.03,(exMean-exTimes.get(q.boat))/.1,outer?weather.windSpeed/5:0,outer?weather.waveHeight/5:0]:[q.national-mean('national'),(q.score-mean('score'))/10,(mean('avg')-q.avg)/.03,(q.motor-mean('motor'))/10,(q.local>0?q.local:q.national)-q.national]);
-  return {boat:q.boat,z:beta.map(b=>b.reduce((a,x,i)=>a+x*v[i],0))};
+  return {boat:q.boat,z:beta.map((b,j)=>b.reduce((a,x,i)=>a+x*v[i],0)+(trace?(revised?AXIS_G2_TRACE_COEF.inverseBefore:AXIS_G2_TRACE_COEF.inverseMorning)[j]*trace.features.get(q.boat)[j]:0))};
  });
  const probs=(a,j)=>{const max=Math.max(...a.map(x=>x.z[j])),w=a.map(x=>Math.exp(x.z[j]-max)),total=w.reduce((n,x)=>n+x,0);return a.map((x,i)=>({boat:x.boat,p:w[i]/total}));};
  const m=new Set(main.map(x=>x.join('-'))),u=new Set(upset.map(x=>x.join('-'))),out=[];
@@ -339,7 +339,31 @@ function axisG2IntegratedTrialOffset(q,course,j,before,venue){
  const v=AXIS_G2_INTEGRATED_TRIAL_VENUE[venue]?.[j];
  return AXIS_G2_INTEGRATED_TRIAL_COEF[j].reduce((a,c,i)=>a+c*x[i],0)+(v?(course===1?v[0]:course>=4?v[1]:0):0);
 }
-function axisG2Projection(row,date,before,manual=null,includeScenario=false,weatherTrial=false,integratedTrial=false,interactive=false){
+// Section 424: frozen TRACE rank offsets, comparison only. Do not infer missing rows.
+const AXIS_G2_TRACE_COEF={morning:[0.31604765194603346,0.5428271650470282,0.08370493543436743],before:[0.24722729571888502,0.5220966009857476,0.08034751479640094],inverseMorning:[0.5538557441299216,0.3602524296912347,0.06410317936420885],inverseBefore:[0.49326118863817625,0.364573432146358,0.11167197883361017]};
+function axisG2TraceEvidence(row,date){
+ if(date<'20261212'||!validSavedMorningRecord(row,date)||row.collectionPhase!=='morning_08'||row.morningRecent?.status!=='verified')return null;
+ const t=frozenMorningRecent(row),racers=row.raceCard?.racers;
+ if(!t||new Set(racers.map(x=>x.boat)).size!==6||new Set(racers.map(x=>normalizeLast50RacerName(x.name))).size!==6||!racers.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&normalizeLast50RacerName(x.name))||new Set(t.rows.map(x=>x.boat)).size!==6)return null;
+ const at=new Date(Date.parse(t.capturedAt)+32400000),capture=new Date(Date.parse(row.capturedAt)+32400000);
+ if(at.getUTCHours()!==8||capture.getUTCHours()!==8||at.toISOString().slice(0,10).replaceAll('-','')!==date)return null;
+ const mean=[0,1,2].map(j=>t.rows.reduce((s,r)=>s+(r.counts[j]+2)/(r.runs+12),0)/6);
+ return {capturedAt:t.capturedAt,features:new Map(t.rows.map(r=>[r.boat,[0,1,2].map(j=>Math.log(((r.counts[j]+2)/(r.runs+12))/mean[j]))]))};
+}
+function buildAxisG2Trace(row,date,before=null){
+ try{return axisG2Projection(row,date,before,null,false,false,false,false,true);}catch(e){console.warn('g2_trace_trial_unavailable',String(e?.name||'Error'));return null;}
+}
+function axisG2TracePredictionValid(p,row,date,before=null){
+ if(!p||p.traceTrial!==true||p.traceVersion!=='g2_trace_rank_v1'||p.method!==(before?'axis_g2_before_m5_reference_v1':'axis_g2_morning_m5_projection_v1')||p.capturedAt!==row?.capturedAt||p.traceCapturedAt!==row?.morningRecent?.capturedAt||!axisG2TraceEvidence(row,date))return false;
+ const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+ return !p.motorPolicy&&!p.stPolicy&&p.extensionVersion==='g2_order_20_v1'&&p.courseAssumed===!before&&perm(p.order,3)&&perm(p.predictedOrder,6)&&perm(p.evaluationOrder,6)&&p.predictedOrder.slice(0,3).join('-')===p.order.join('-')&&Array.isArray(p.main)&&Array.isArray(p.upset)&&p.main.length===10&&p.upset.length===10&&[...p.main,...p.upset].every(x=>perm(x,3))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===20&&p.main[0].join('-')===p.order.join('-')&&p.upset.every(x=>x[0]!==p.order[0])&&(!before||p.beforeCapturedAt===before.capturedAt)&&axisG2SelectionMetricsValid(p.selectionMetrics)&&(!p.traceInverseMetrics||axisG2InverseMetricsValid(p.traceInverseMetrics,!!before));
+}
+function axisG2TraceView(p,morning,extra={}){
+ const actual=morning.actual,excluded=morning.status==='excluded';
+ return {method:p.method,traceTrial:true,traceVersion:p.traceVersion,traceCapturedAt:p.traceCapturedAt,capturedAt:p.capturedAt,beforeCapturedAt:p.beforeCapturedAt,extensionVersion:p.extensionVersion,order:p.order,predictedOrder:p.predictedOrder,evaluationOrder:p.evaluationOrder,main:p.main,upset:p.upset,selectionMetrics:p.selectionMetrics,...(p.traceInverseMetrics?{traceInverseMetrics:p.traceInverseMetrics}:{}),actual,status:excluded?'excluded':actual?(p.order.join('-')===actual?'match':'different'):morning.status,hit:actual&&!excluded?{main:p.main.some(x=>x.join('-')===actual),upset:p.upset.some(x=>x.join('-')===actual)}:null,payout:morning.payout??null,...extra};
+}
+
+function axisG2Projection(row,date,before,manual=null,includeScenario=false,weatherTrial=false,integratedTrial=false,interactive=false,traceTrial=false){
  if(date<'20261210'||!validSavedMorningRecord(row,date))return null;
  if(interactive){if(row.collectionPhase!=='interactive_reference'||weatherTrial||integratedTrial||date!==jstDateFromUtc(new Date())||Date.now()>=Date.parse(row.deadlineAt)||Date.parse(row.capturedAt)>Date.now())return null;}
  else if(row.collectionPhase!=='morning_08')return null;
@@ -364,6 +388,8 @@ function axisG2Projection(row,date,before,manual=null,includeScenario=false,weat
   for(const q of boats)q.score=7*avg.get(q.boat)+10.5+(places?(r2.get(q.boat)+r3.get(q.boat))/100:0);
  }
  const revised=before!==null;
+ const trace=traceTrial?axisG2TraceEvidence(row,date):null;
+ if(traceTrial&&(!trace||interactive||manual||weatherTrial||integratedTrial||motorOmitted||stOmittedBoats.length))return null;
  // Section 325 fixed, first-place-only weather candidate; default G2 remains identical.
  const weather=weatherTrial||integratedTrial?before?.weather:null;
  if(weatherTrial&&integratedTrial)return null;
@@ -376,6 +402,7 @@ function axisG2Projection(row,date,before,manual=null,includeScenario=false,weat
   courses=new Map((manual||st).rows.map(v=>[v.boat,v.course]));exTimes=new Map(ex.rows.map(v=>[v.boat,v.exhibitionTime]));exTop=new Set(ex.rows.slice().sort((a,b)=>a.exhibitionTime-b.exhibitionTime||a.boat-b.boat).slice(0,3).map(v=>v.boat));exMean=ex.rows.reduce((a,b)=>a+b.exhibitionTime,0)/6;
  }
  const values=boats.map(q=>{const course=courses?.get(q.boat)??q.boat;const inner=boats.find(v=>(courses?.get(v.boat)??v.boat)===course-1);const x=[(q.score-35)/20,...[1,2,3,4,5].map(i=>+(course===i)),(q.national-5)/2,((q.local>0?q.local:q.national)-5)/2,inner?(q.score-inner.score)/10:0,inner&&inner.avg>0&&q.avg>0?(inner.avg-q.avg)/.03:0,motorOmitted?0:+(q.motor>=40),motorOmitted?0:(q.motor-35)/10];return {boat:q.boat,z:AXIS_G2_MORNING_RATIO.map((r,j)=>{const base=r.reduce((sum,v,i)=>sum+Math.log(v)*x[i],0);if(!revised)return base;const top=+exTop.has(q.boat),coef=[[1.385,.922,1.503],[1.264,.935,1.120],[1.000,1.043,.995]][j];return base+Math.log(coef[0])*top+Math.log(coef[1])*top*(motorOmitted?0:+(q.motor>=40))+Math.log(coef[2])*(exMean-exTimes.get(q.boat))/.1+(weatherTrial&&j===0&&course>=4?-.13485859173744177*weather.windSpeed/5-.08843703277798194*weather.waveHeight/5:0)+(integratedTrial?axisG2IntegratedTrialOffset(q,course,j,before,row.venue):0);})};});
+ if(trace){const coef=revised?AXIS_G2_TRACE_COEF.before:AXIS_G2_TRACE_COEF.morning;for(const x of values)x.z=x.z.map((z,j)=>z+coef[j]*trace.features.get(x.boat)[j]);}
  const candidates=[];let best=null;
  for(const a of values)for(const b of values)for(const c of values){if(a.boat===b.boat||a.boat===c.boat||b.boat===c.boat)continue;const order=[a.boat,b.boat,c.boat],score=a.z[0]+b.z[1]+c.z[2];candidates.push({order,score});if(!best||score>best.score||(score===best.score&&order.join('')<best.order.join('')))best={order,score};}
  if(!best||!Number.isFinite(best.score)||!candidates.every(x=>Number.isFinite(x.score)))return null;
@@ -383,8 +410,9 @@ function axisG2Projection(row,date,before,manual=null,includeScenario=false,weat
  const main=candidates.slice(0,10).map(x=>x.order),used=new Set(main.map(x=>x.join('-')));
  const upset=candidates.filter(x=>x.order[0]!==best.order[0]&&!used.has(x.order.join('-'))).slice(0,10).map(x=>x.order);
  const inverseSelectionMetrics=date>='20261212'&&!interactive&&!manual&&!weatherTrial&&!integratedTrial&&!motorOmitted&&!stOmittedBoats.length?axisG2InverseMass(boats,courses,exTimes,before,main,upset):null;
+ const traceInverseMetrics=trace?axisG2InverseMass(boats,courses,exTimes,before,main,upset,trace):null;
  const remaining=values.filter(x=>!best.order.includes(x.boat)).sort((a,b)=>b.z[2]-a.z[2]||a.boat-b.boat).map(x=>x.boat);
- return {method:integratedTrial?'axis_g2_before_integrated_trial_v1':weatherTrial?'axis_g2_before_weather_trial_v1':revised?'axis_g2_before_m5_reference_v1':'axis_g2_morning_m5_projection_v1',...(weatherTrial?{weatherTrial:true}:{}),...(integratedTrial?{integratedTrial:true,trialCoverage:{numericST:before.start.rows.filter(v=>typeof v.startTiming==='number'&&Number.isFinite(v.startTiming)&&v.startTiming>=0&&v.startTiming<=.5).length,tilt:before.exhibition.rows.filter(v=>typeof v.tilt==='number'&&Number.isFinite(v.tilt)&&v.tilt>=-2&&v.tilt<=3).length,verifiedStyles:before.start.rows.every(v=>v.startStyleVerified===true&&['S','D'].includes(v.startStyle)),venueApplied:!!AXIS_G2_INTEGRATED_TRIAL_VENUE[row.venue]}}:{}),extensionVersion:'g2_order_20_v1',capturedAt:row.capturedAt,...(inverseSelectionMetrics?{inverseSelectionMetrics}:{}),...(revised?{beforeCapturedAt:before.capturedAt,referenceRecalculation:true,...(manual?{manualCourseApplied:true,manualStyleApplied:false}:{})}:{}),order:best.order,predictedOrder:[...best.order,...remaining],evaluationOrder:boats.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat),main,upset,...(!revised||(!weatherTrial&&!integratedTrial)?{selectionMetrics:axisG2SelectionMetrics(candidates,main,upset)}:{}),...(includeScenario?{scenarioOrders:candidates.map(x=>x.order)}:{}),courseAssumed:!revised,...(stOmittedBoats.length?{stPolicy:'adjacent_st_omitted_v1',stOmittedBoats}:{}),...(motorOmitted?{motorPolicy:'race_motor_omitted_v1',motorOmittedBoats}:{}),localFallbackBoats:boats.filter(q=>!(q.local>0)).map(q=>q.boat)};
+ return {method:integratedTrial?'axis_g2_before_integrated_trial_v1':weatherTrial?'axis_g2_before_weather_trial_v1':revised?'axis_g2_before_m5_reference_v1':'axis_g2_morning_m5_projection_v1',...(weatherTrial?{weatherTrial:true}:{}),...(integratedTrial?{integratedTrial:true,trialCoverage:{numericST:before.start.rows.filter(v=>typeof v.startTiming==='number'&&Number.isFinite(v.startTiming)&&v.startTiming>=0&&v.startTiming<=.5).length,tilt:before.exhibition.rows.filter(v=>typeof v.tilt==='number'&&Number.isFinite(v.tilt)&&v.tilt>=-2&&v.tilt<=3).length,verifiedStyles:before.start.rows.every(v=>v.startStyleVerified===true&&['S','D'].includes(v.startStyle)),venueApplied:!!AXIS_G2_INTEGRATED_TRIAL_VENUE[row.venue]}}:{}),extensionVersion:'g2_order_20_v1',capturedAt:row.capturedAt,...(inverseSelectionMetrics&&!trace?{inverseSelectionMetrics}:{}),...(trace?{traceTrial:true,traceVersion:'g2_trace_rank_v1',traceCapturedAt:trace.capturedAt,...(traceInverseMetrics?{traceInverseMetrics}:{})}:{}),...(revised?{beforeCapturedAt:before.capturedAt,referenceRecalculation:true,...(manual?{manualCourseApplied:true,manualStyleApplied:false}:{})}:{}),order:best.order,predictedOrder:[...best.order,...remaining],evaluationOrder:boats.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat),main,upset,...(!revised||(!weatherTrial&&!integratedTrial)?{selectionMetrics:axisG2SelectionMetrics(candidates,main,upset)}:{}),...(includeScenario?{scenarioOrders:candidates.map(x=>x.order)}:{}),courseAssumed:!revised,...(stOmittedBoats.length?{stPolicy:'adjacent_st_omitted_v1',stOmittedBoats}:{}),...(motorOmitted?{motorPolicy:'race_motor_omitted_v1',motorOmittedBoats}:{}),localFallbackBoats:boats.filter(q=>!(q.local>0)).map(q=>q.boat)};
 }
 // Freeze a distinct G2 revised snapshot only from verified pre-deadline evidence.
 async function saveAxisG2BeforeSnapshot(kv,date,row,before,now=()=>Date.now()){
@@ -398,6 +426,7 @@ async function saveAxisG2BeforeSnapshot(kv,date,row,before,now=()=>Date.now()){
  if(await kv.get(key))return 'exists';
  const trial=date>='20261211'&&before?.weather?.verified===true?axisG2Projection(row,date,before,null,false,true):null;
  const integrated=trial?axisG2Projection(row,date,before,null,false,false,true):null;
+ const tracePrediction=axisG2TracePredictionValid(row.morningG2Trace,row,date)?buildAxisG2Trace(row,date,before):null;
  const saved=now();
  if(saved<captured||saved>=cutoff)return 'ineligible';
  const {referenceRecalculation,...frozen}=prediction;
@@ -405,7 +434,7 @@ async function saveAxisG2BeforeSnapshot(kv,date,row,before,now=()=>Date.now()){
  const trialFrozen=trial?.method==='axis_g2_before_weather_trial_v1'&&trial.weatherTrial===true?{...trial,referenceRecalculation:false}:null;
  const integratedFrozen=integrated?.method==='axis_g2_before_integrated_trial_v1'&&integrated.integratedTrial===true?{...integrated,referenceRecalculation:false}:null;
  // Single write keeps the baseline and trials paired at the same capture time.
- await kv.put(key,JSON.stringify({version:1,date,venue:row.venue,race:row.race,deadlineAt:row.deadlineAt,morningCapturedAt:row.capturedAt,beforeCapturedAt:before.capturedAt,savedAt:new Date(saved).toISOString(),prediction:frozen,...(timedClass?{timedClass}:{}),...(trialFrozen?{weatherTrialPrediction:trialFrozen}:{}),...(integratedFrozen?{integratedTrialPrediction:integratedFrozen}:{})}),{expirationTtl:31536000});
+ await kv.put(key,JSON.stringify({version:1,date,venue:row.venue,race:row.race,deadlineAt:row.deadlineAt,morningCapturedAt:row.capturedAt,beforeCapturedAt:before.capturedAt,savedAt:new Date(saved).toISOString(),prediction:frozen,...(timedClass?{timedClass}:{}),...(trialFrozen?{weatherTrialPrediction:trialFrozen}:{}),...(integratedFrozen?{integratedTrialPrediction:integratedFrozen}:{}),...(tracePrediction?{tracePrediction:{...tracePrediction,referenceRecalculation:false}}:{})}),{expirationTtl:31536000});
  return 'saved';
 }
 function axisG2MorningRows(records,date,archive,now=Date.now()){
@@ -446,7 +475,7 @@ async function readAxisG2FrozenBefore(kv,date,venue,race){
 }
 // Shared read-only G2 response: does not expose raw inputs or alter archived predictions.
 function axisSharedG2Data(state,date,venue,race,archive,beforeArchive,manual=null,frozen=null){
- const empty={g2Comparison:null,g2BeforeReference:null,g2WeatherTrial:null,g2IntegratedTrial:null};
+ const empty={g2Comparison:null,g2BeforeReference:null,g2WeatherTrial:null,g2IntegratedTrial:null,g2Trace:null,g2BeforeTrace:null};
  if(state?.date!==date||!Array.isArray(state.records))return empty;
  const records=state.records.filter(x=>x.venue===venue&&x.race===race);
  const g2Comparison=axisG2MorningRows(records,date,archive)[0]||null;
@@ -456,7 +485,8 @@ function axisSharedG2Data(state,date,venue,race,archive,beforeArchive,manual=nul
  const morningProjection=axisG2Projection(row,date,null,null,true);
  if(morningProjection&&g2Comparison.main&&g2Comparison.upset&&JSON.stringify([morningProjection.main,morningProjection.upset])===JSON.stringify([g2Comparison.main,g2Comparison.upset]))g2Comparison.scenarioOrders=morningProjection.scenarioOrders;
  if(morningProjection&&!g2Comparison.main&&!g2Comparison.upset)g2Comparison.referenceExtension={order:morningProjection.order,predictedOrder:morningProjection.predictedOrder,evaluationOrder:morningProjection.evaluationOrder};
- let g2BeforeReference=null,g2WeatherTrial=null,g2IntegratedTrial=null;
+ let g2BeforeReference=null,g2WeatherTrial=null,g2IntegratedTrial=null,g2Trace=null,g2BeforeTrace=null;
+ if(axisG2TracePredictionValid(row.morningG2Trace,row,date))g2Trace=axisG2TraceView(row.morningG2Trace,g2Comparison);
  if(before){const p=axisG2Projection(row,date,before,manual,true);if(p){
   const actual=g2Comparison.actual;
   g2BeforeReference={...p,actual,status:g2Comparison.status==='excluded'?'excluded':actual?'reference':g2Comparison.status,hit:actual?{main:p.main.some(x=>x.join('-')===actual),upset:p.upset.some(x=>x.join('-')===actual)}:null,payout:g2Comparison.payout??null};
@@ -466,8 +496,9 @@ function axisSharedG2Data(state,date,venue,race,archive,beforeArchive,manual=nul
   g2BeforeReference=saved;
   g2WeatherTrial=axisG2FrozenBefore(frozen,row,date,g2Comparison,Date.now(),true);
   g2IntegratedTrial=axisG2FrozenBefore(frozen,row,date,g2Comparison,Date.now(),false,true);
+  if(g2Trace&&axisG2TracePredictionValid(frozen?.tracePrediction,row,date,before)&&axisG2FrozenBefore({...frozen,prediction:frozen.tracePrediction},row,date,g2Comparison))g2BeforeTrace=axisG2TraceView(frozen.tracePrediction,g2Comparison,{frozenBefore:true,savedAt:frozen.savedAt});
  }}
- return {g2Comparison,g2BeforeReference,g2WeatherTrial,g2IntegratedTrial};
+ return {g2Comparison,g2BeforeReference,g2WeatherTrial,g2IntegratedTrial,g2Trace,g2BeforeTrace};
 }
 
 // Frozen AXIS6 research display: independent of existing G and archived categories.
@@ -846,7 +877,8 @@ async function runScheduledMorning(env,scheduledTime) {
         const averageMorning={...rankTrifectaCandidates(row.rankedScores),rankedScores:row.rankedScores,predictedOrder,method:row.method,capturedAt};
         const localMorning=row.localMorning?.ready?{...row.localMorning,capturedAt}:null;
         const savedRow={...row,morningCaptureSchema:'axis6-morning-frozen-20261205-v1',morningRecent,averageMorning,localMorning,capturedAt,collectionPhase:new Date(Date.parse(capturedAt)+9*3600000).getUTCHours()===8?'morning_08': 'outside_morning_window',predictedOrder,evidenceVersion:2,raceCard:{racers:official.racers,statsByBoat:official.statsByBoat},courseStats:matchOfficialCourseStats(officialCourseData,date,official,null)};
-        return {...savedRow,morningNew:buildMorningNewPrediction(savedRow,capturedAt),morningG2:buildAxisG2Morning(savedRow,date)};
+        const morningG2=buildAxisG2Morning(savedRow,date),morningG2Trace=morningG2?buildAxisG2Trace(savedRow,date):null;
+        return {...savedRow,morningNew:buildMorningNewPrediction(savedRow,capturedAt),morningG2,...(morningG2Trace?{morningG2Trace}:{})};
         } catch(e) { return {date,venue,race,ready:false,reason:'race_fetch_or_build_failed:'+String(e?.message||e).slice(0,160)}; }
       });
       const existing=new Set(state.records.map(x=>x.date+':'+x.venue+':'+x.race));
@@ -1866,9 +1898,10 @@ function axisSharedG2Cards(host,data){
  for(const [name,key,color] of methods){
   const p=data?.[key],card=document.createElement('article'),h=document.createElement('h3');card.style.cssText='flex:0 0 calc((100% - 8px)/2);min-width:0;box-sizing:border-box;padding:7px 5px;border:2px solid '+color+';border-radius:8px;scroll-snap-align:start;overflow-wrap:anywhere';h.textContent=name;card.append(h);
   const line=t=>{const el=document.createElement('p');el.style.cssText='margin:6px 0;white-space:pre-wrap';el.textContent=t;card.append(el);};
-  if(!Array.isArray(p?.order)||p.order.length!==3){line(!data?'レース選択後に表示':key==='g2Comparison'?'朝イチG2保存なし':key==='g2BeforeReference'?'照合済み締切前展示・進入データ待ち':key==='g2WeatherTrial'?'締切前の風波試験保存なし':key==='g2IntegratedTrial'?'締切前の統合試験保存なし':'方式未実装');host.append(card);continue;}
+  if(!Array.isArray(p?.order)||p.order.length!==3){line(!data?'レース選択後に表示':key==='g2Comparison'?'朝イチG2保存なし':key==='g2BeforeReference'?'照合済み締切前展示・進入データ待ち':key==='g2WeatherTrial'?'締切前の風波試験保存なし':key==='g2IntegratedTrial'?'締切前の統合試験保存なし':key==='g2Trace'||key==='g2BeforeTrace'?'朝の照合済み6艇TRACE・締切前保存なし':'方式未実装');host.append(card);continue;}
   line(p.interactiveReference?(key==='g2Comparison'?'個別予想・未保存（朝イチ実績対象外）':'個別予想・直前反映・未保存'):p.weatherTrial||p.integratedTrial?'研究比較用・締切前保存（現行G2改とは別、未採用）':p.frozenBefore?'G2改・締切前独立保存済み':p.referenceRecalculation?'未保存の参考再計算・展示タイム／進入反映':'朝イチ保存済み（暫定）');if(p.manualCourseApplied)line('手動進入反映済み・S/D独立補正なし');if(p.integratedTrial&&p.trialCoverage){const c=p.trialCoverage;line('数値展示ST '+c.numericST+'/6・チルト '+c.tilt+'/6・S/D '+(c.verifiedStyles?'確認済':'補正なし')+'・場別 '+(c.venueApplied?'試験補正あり':'補正なし')+'・風向補正なし');}
   if(['g2Comparison','g2BeforeReference'].includes(key)){const m=p.selectionMetrics;if(m?.version==='g2_relative_weights_v1'&&[m.main,m.upset].every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&m.main+m.upset<=1+1e-12){const fmt=v=>(100*v).toFixed(1);line('3分類相対指標（確率ではない）'+String.fromCharCode(10)+'本命 '+fmt(m.main)+' ／ 本命以外 '+fmt(m.upset)+' ／ 20点外 '+fmt(Math.max(0,1-m.main-m.upset)));}}
+  if(p.traceTrial){line('TRACE着順別補正・比較試験（未採用）');if(p.traceCapturedAt)line('朝TRACE取得 '+axisSharedMorningDeadline(p.traceCapturedAt));const m=p.traceInverseMetrics;if(m&&[m.main,m.upset].every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&m.main+m.upset<=1+1e-12)line('TRACE逆算適合度（相対重み） 本命 '+(100*m.main).toFixed(1)+' ／ 穴 '+(100*m.upset).toFixed(1)+' ／ 20点外 '+(100*Math.max(0,1-m.main-m.upset)).toFixed(1));}
   if(['g2Comparison','g2BeforeReference'].includes(key)&&p.inverseSelectionMetrics){const m=p.inverseSelectionMetrics;if(m.version==='g2_relative_weights_v1'&&[m.main,m.upset].every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&m.main+m.upset<=1+1e-12)line('逆算適合度・比較試験（未採用）'+String.fromCharCode(10)+'本命 '+(100*m.main).toFixed(1)+' ／ 穴 '+(100*m.upset).toFixed(1)+' ／ 20点外 '+(100*Math.max(0,1-m.main-m.upset)).toFixed(1));}
   if(p.motorPolicy==='race_motor_omitted_v1'&&Array.isArray(p.motorOmittedBoats))line('モーター情報不足（'+p.motorOmittedBoats.join('・')+'号艇）：6艇ともモーター評価除外・試験方式');
   if(p.stPolicy==='adjacent_st_omitted_v1'&&Array.isArray(p.stOmittedBoats))line('平均ST不明（'+p.stOmittedBoats.join('・')+'号艇）：関連ST差補正除外・試験方式');
