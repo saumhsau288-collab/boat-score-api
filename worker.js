@@ -172,23 +172,39 @@ function savedMorningHit(row,p,result,now=Date.now(),isNew=false){
 function frozenMorningRecent(row){
  const e=row?.morningRecent;
  const t=Date.parse(e?.capturedAt),c=Date.parse(row?.capturedAt);
- if(e?.version!==1||!Number.isFinite(t)||!Number.isFinite(c)||t>c||c-t>3600000||row?.raceCard?.racers?.length!==6)return null;
+ if(e?.version!==1||e.status!=='verified'||!Number.isFinite(t)||!Number.isFinite(c)||t>c||c-t>3600000||row?.raceCard?.racers?.length!==6)return null;
  const rows=yellowRecentRows(e.rows,row);
  return rows.length===6?{capturedAt:e.capturedAt,deadlineAt:row.deadlineAt,rows}:null;
 }
-async function collectFrozenMorningRecent(date,venue,race,official){
- if(new Date(Date.now()+9*3600000).getUTCHours()!==8||official?.racers?.length!==6)return {version:1,status:'outside_window_or_unverified',rows:[]};
+// Scheduled TRACE collection requires explicit permission for the data source.
+// Do not retry, disguise requests, follow redirects, or substitute unverified data.
+async function collectFrozenMorningRecent(date,venue,race,official,env){
+ const fail=(status,reason)=>({version:1,status,reason,rows:[]});
+ const now=Date.now();
+ if(jstDateFromUtc(new Date(now))!==date||new Date(now+9*3600000).getUTCHours()!==8||official?.racers?.length!==6)return fail('outside_window_or_unverified','capture_window_or_official_identity');
+ if(env?.TRACE_SOURCE_AUTHORIZED!=='1')return fail('source_not_authorized','permission_not_configured');
+ let stage='request';
  try{
   const url='https://makulabo-jp.com/data/'+String(venue).padStart(2,'0')+'/'+race+'/heatmap?hd='+date;
   const res=await fetch(url,{headers:{Accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(9000)});
-  if(!res.ok)return {version:1,status:'http_'+res.status,rows:[]};
+  if(!res.ok)return fail('http_'+res.status,'http_response');
+  stage='body';
   const html=await res.text();
-  if(html.length>1000000)return {version:1,status:'oversize',rows:[]};
+  if(html.length>1000000)return fail('oversize','response_too_large');
+  stage='parse';
   const parsed=parseLast50Heatmap(html);
-  const rows=parsed.verified?yellowRecentRows(parsed.rows,{raceCard:{racers:official.racers}}):[];
-  if(rows.length!==6)return {version:1,status:'unverified',rows:[]};
-  return {version:1,status:'verified',capturedAt:new Date().toISOString(),rows};
- }catch{return {version:1,status:'unavailable',rows:[]};}
+  if(!parsed.verified)return fail('unverified',parsed.reason||'invalid_heatmap');
+  const rows=yellowRecentRows(parsed.rows,{raceCard:{racers:official.racers}});
+  if(rows.length!==6)return fail('unverified','official_identity_or_counts_mismatch');
+  const at=Date.now();
+  if(jstDateFromUtc(new Date(at))!==date||new Date(at+9*3600000).getUTCHours()!==8)return fail('outside_window_or_unverified','response_after_morning_window');
+  return {version:1,status:'verified',capturedAt:new Date(at).toISOString(),rows};
+ }catch(error){
+  const name=String(error?.name||'Error');
+  const reason=name==='TimeoutError'||name==='AbortError'?'timeout':name==='TypeError'?'fetch_or_response_type_error':name==='SyntaxError'?'parse_error':'other_error';
+  console.warn('morning_trace_failed',JSON.stringify({date,venue,race,stage,reason}));
+  return fail('unavailable',stage+':'+reason);
+ }
 }
 function buildMorningNewPrediction(row,capturedAt){
  if(!yellowScoresValid(row?.rankedScores)||!Number.isFinite(Date.parse(capturedAt))||!(Date.parse(capturedAt)<Date.parse(row.deadlineAt)))return null;
@@ -430,10 +446,10 @@ async function saveAxisG2BeforeSnapshot(kv,date,row,before,now=()=>Date.now()){
  if(!kv||!Number.isFinite(cutoff)||!Number.isFinite(captured)||now()>=cutoff||captured>now())return 'ineligible';
  const morning=axisG2MorningRows([row],date,null,now())[0];
  if(!morning?.main||!morning?.upset)return 'ineligible';
- const prediction=axisG2Projection(row,date,before);
- if(!prediction||prediction.referenceRecalculation!==true)return 'ineligible';
  const key='g2-before-frozen:v1:'+date+':'+row.venue+':'+row.race;
  if(await kv.get(key))return 'exists';
+ const prediction=axisG2Projection(row,date,before);
+ if(!prediction||prediction.referenceRecalculation!==true)return 'ineligible';
  const trial=date>='20261211'&&before?.weather?.verified===true?axisG2Projection(row,date,before,null,false,true):null;
  const integrated=trial?axisG2Projection(row,date,before,null,false,false,true):null;
  const tracePrediction=row.morningG2Trace&&axisG2TracePredictionValid(row.morningG2Trace,row,date)?buildAxisG2Trace(row,date,before):null;
@@ -881,7 +897,7 @@ async function runScheduledMorning(env,scheduledTime) {
         // Preserve time to finalize the verified base near the race or morning cutoff.
         const morningEnd=Math.floor(now/3600000)*3600000+3600000;
         const optionalBudget=Math.min(deadline,morningEnd)-now;
-        const morningRecent=optionalBudget<=12000?{version:1,status:'skipped_time_budget',rows:[]}:await collectFrozenMorningRecent(date,venue,race,official);
+        const morningRecent=optionalBudget<=12000?{version:1,status:'skipped_time_budget',rows:[]}:await collectFrozenMorningRecent(date,venue,race,official,env);
         const capturedAt=new Date().toISOString();
         const predictedOrder=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat);
         if(!Number.isFinite(deadline)||Date.parse(capturedAt)>=deadline||predictedOrder.length!==6||new Set(predictedOrder).size!==6||!predictedOrder.every(x=>Number.isInteger(x)&&x>=1&&x<=6))
@@ -1397,7 +1413,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
    const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});
    const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev';
    const evidenceKey='recent50-evidence:v1:'+date+':'+id;
-   if(!morningByRace.get(id)?.morningRecent&&!await env.MORNING_KV.get(evidenceKey)){
+   if(env.TRACE_SOURCE_AUTHORIZED==='1'&&!morningByRace.get(id)?.morningRecent&&!await env.MORNING_KV.get(evidenceKey)){
     const response=await workerFetchForArchive(new Request(origin+'/api/makulabo/heatmap?'+params),env);
     if(!response.ok)console.warn('automatic_makulabo_unavailable',id,response.status);
    }
