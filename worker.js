@@ -2029,6 +2029,19 @@ function axisRenderSharedVenueRates(box,data,selected){
     line(el,name,true);for(const [label,k] of [['1着','first'],['2着','second'],['3着','third'],['3着順一致','exact'],['本命10点','mainHits'],['穴10点','upsetHits'],['20点','eitherHits']])line(el,label+' '+rate(a,k)+'／'+rate(b,k));
    }
    line(el,'逆算最大区分変化 '+rate(row,'transitionChanged','transitionMatched')+'／'+rate(nation,'transitionChanged','transitionMatched'));
+   if(row?.selectedTen||nation?.selectedTen){
+    line(el,'適合10点・同一レース比較（組ごとに対象が異なる）',true);
+    const pct=(q,side)=>q?.matched?(100*q[side].hits/q.matched).toFixed(1)+'%':'—';
+    const roi=(q,side)=>q?.payoutMatched?(100*q[side].returnYen/(1000*q.payoutMatched)).toFixed(1)+'%':'—';
+    for(const [k,label] of [['morningBefore','朝G2 → G2改'],['morningTrace','朝G2 → 朝TRACE'],['beforeTrace','G2改 → G2改TRACE'],['traceBefore','朝TRACE → G2改TRACE']]){
+     const a=row?.selectedTen?.[k],b=nation?.selectedTen?.[k];line(el,label,true);
+     line(el,'比較 '+(a?.matched??'—')+'/'+(a?.eligible??'—')+'R ／ '+(b?.matched??'—')+'/'+(b?.eligible??'—')+'R');
+     line(el,'一致率 '+pct(a,'left')+' → '+pct(a,'right')+' ／ '+pct(b,'left')+' → '+pct(b,'right'));
+     line(el,'払戻確認済み '+(a?.payoutMatched??'—')+'／'+(b?.payoutMatched??'—')+'R');
+     line(el,'仮想回収率（各10点100円） '+roi(a,'left')+' → '+roi(a,'right')+' ／ '+roi(b,'left')+' → '+roi(b,'right'));
+     line(el,'分類変更 '+(a?.changed??'—')+'／'+(b?.changed??'—')+'R');
+    }
+   }
    line(el,'※最大相対重みの変化。全国20R固定区分とは別。');
   }
   box.append(el);
@@ -2545,12 +2558,31 @@ function axisG2TrialComparison(snapshot,row,date,p,baseline){
  return q;
 }
 // TRACE four-way comparison: identical settled races, frozen evidence only.
+function axisG2TenPairTotals(){
+ const model=()=>({hits:0,returnYen:0,main:0,upset:0,chaos:0});
+ return {eligible:0,matched:0,payoutMatched:0,changed:0,left:model(),right:model()};
+}
+function axisG2TenPairCompare(a,b){
+ const q=axisG2TenPairTotals();q.eligible=1;
+ const av=axisSharedG2TenVerdict(a),bv=axisSharedG2TenVerdict(b);
+ if(!['hit','miss'].includes(av)||!['hit','miss'].includes(bv)||a.actual!==b.actual)return q;
+ q.matched=1;q.changed=+(a.tenTrial.category!==b.tenTrial.category);
+ const pay=Number.isSafeInteger(a.payout)&&a.payout>0&&a.payout===b.payout?a.payout:null;
+ q.payoutMatched=+(pay!==null);
+ for(const [key,p,v] of [['left',a,av],['right',b,bv]]){q[key][p.tenTrial.category]=1;q[key].hits=+(v==='hit');if(pay!==null&&v==='hit')q[key].returnYen=pay;}
+ return q;
+}
+function axisG2TenPairAdd(dst,src){
+ for(const k of ['eligible','matched','payoutMatched','changed'])dst[k]+=src[k];
+ for(const k of ['left','right'])for(const n of Object.keys(dst[k]))dst[k][n]+=src[k][n];
+}
 function axisG2TraceTotals(){
  const model=()=>({exact:0,first:0,second:0,third:0,mainHits:0,upsetHits:0,eitherHits:0,mainReturn:0,upsetReturn:0});
  const labels=['main','upset','chaos'];
- return {eligible:0,missingMorningTrace:0,missingBefore:0,missingBeforeTrace:0,matched:0,payoutMatched:0,transitionMatched:0,transitionChanged:0,transition:Object.fromEntries(labels.map(a=>[a,Object.fromEntries(labels.map(b=>[b,0]))])),morning:model(),before:model(),morningTrace:model(),beforeTrace:model()};
+ return {selectedTen:{morningBefore:axisG2TenPairTotals(),morningTrace:axisG2TenPairTotals(),beforeTrace:axisG2TenPairTotals(),traceBefore:axisG2TenPairTotals()},eligible:0,missingMorningTrace:0,missingBefore:0,missingBeforeTrace:0,matched:0,payoutMatched:0,transitionMatched:0,transitionChanged:0,transition:Object.fromEntries(labels.map(a=>[a,Object.fromEntries(labels.map(b=>[b,0]))])),morning:model(),before:model(),morningTrace:model(),beforeTrace:model()};
 }
 function axisG2TraceAddTotals(dst,src){
+ for(const k of Object.keys(dst.selectedTen))axisG2TenPairAdd(dst.selectedTen[k],src.selectedTen[k]);
  for(const k of ['eligible','missingMorningTrace','missingBefore','missingBeforeTrace','matched','payoutMatched','transitionMatched','transitionChanged'])dst[k]+=src[k];
  for(const k of ['morning','before','morningTrace','beforeTrace'])axisG2AddTotals(dst[k],src[k]);
  for(const k of ['main','upset','chaos'])axisG2AddTotals(dst.transition[k],src.transition[k]);
@@ -2558,12 +2590,17 @@ function axisG2TraceAddTotals(dst,src){
 function axisG2TraceComparison(snapshot,row,date,p,baseline,now=Date.now()){
  const q=axisG2TraceTotals();q.eligible=1;
  const mt=p.traceComparison;
+ q.selectedTen.morningBefore=axisG2TenPairCompare(p,baseline);
+ q.selectedTen.morningTrace=axisG2TenPairCompare(p,mt);
+ q.selectedTen.beforeTrace.eligible=1;q.selectedTen.traceBefore.eligible=1;
  if(!mt?.hit||mt.traceTrial!==true||!axisG2TracePredictionValid(row?.morningG2Trace,row,date)){q.missingMorningTrace=1;return q;}
  if(!baseline?.hit){q.missingBefore=1;return q;}
  const t=snapshot?.tracePrediction;
  // The paired snapshot includes the same official before capture and morning TRACE.
  const bt=t&&axisG2TracePredictionValid(t,row,date,{capturedAt:snapshot.beforeCapturedAt})&&axisG2FrozenBefore({...snapshot,prediction:t},row,date,p,now,false,false,true);
  if(!bt?.hit){q.missingBeforeTrace=1;return q;}
+ q.selectedTen.beforeTrace=axisG2TenPairCompare(baseline,bt);
+ q.selectedTen.traceBefore=axisG2TenPairCompare(mt,bt);
  q.matched=1;
  const actual=p.actual.split('-'),pay=Number.isSafeInteger(p.payout)&&p.payout>0?p.payout:null;
  q.payoutMatched=+(pay!==null);
