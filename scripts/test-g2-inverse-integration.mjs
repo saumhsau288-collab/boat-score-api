@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import path from 'node:path';
 const source=fs.readFileSync('worker.js','utf8'),file='./.axis-inverse-test-'+process.pid+'.mjs',old='./.axis-inverse-baseline-'+process.pid+'.mjs';
-const exports='\nexport {axisG2Projection,axisG2MorningRows,freezeAxisG2MorningSelection,axisG2ReadMorningSelection,axisG2MorningDisplaySelection,saveAxisG2BeforeSnapshot,axisG2FrozenBefore,axisG2InverseMass,axisG2InverseSelectionRows,axisSharedG2InverseSection,axisSharedG2Cards,axisSharedG2Data,buildAxisG2Trace,axisG2TraceEvidence,axisG2TraceTotals,axisG2TraceAddTotals,axisG2TraceComparison,axisMemberG2FrozenVenueDay,axisRenderSharedVenueRates,AXIS_G2_TRACE_COEF,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n';
+const exports='\nexport {buildAxisG2Morning,axisG2TenTrial,axisG2TenTrialValid,axisSharedG2MorningSelection,axisG2Projection,axisG2MorningRows,freezeAxisG2MorningSelection,axisG2ReadMorningSelection,axisG2MorningDisplaySelection,saveAxisG2BeforeSnapshot,axisG2FrozenBefore,axisG2InverseMass,axisG2InverseSelectionRows,axisSharedG2InverseSection,axisSharedG2Cards,axisSharedG2Data,buildAxisG2Trace,axisG2TraceEvidence,axisG2TraceTotals,axisG2TraceAddTotals,axisG2TraceComparison,axisMemberG2FrozenVenueDay,axisRenderSharedVenueRates,AXIS_G2_TRACE_COEF,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n';
 fs.writeFileSync(file,source+exports);
 const m=await import(pathToFileURL(path.resolve(file)).href);fs.unlinkSync(file);
 const day='20261212',capture='2026-12-11T23:30:00.000Z',deadline='2026-12-12T01:00:00.000Z',freeze=Date.parse('2026-12-12T00:05:00.000Z'),beforeAt='2026-12-12T00:50:00.000Z',save=Date.parse('2026-12-12T00:51:00.000Z');
@@ -168,3 +168,31 @@ try{
  }finally{globalThis.document=formerDocument;}
 }finally{Date.now=realNow;}
 console.log('AXIS_INVERSE_INTEGRATION passed: independent mass calculation, unchanged baseline, omission, 09:00 freeze/read/display, deadline snapshot, no duplicate writes; mock KV only');
+
+ // Separate three-way selection: real runtime, synthetic inputs and mock KV only.
+ {
+ const sample=structuredClone(row),built=m.buildAxisG2Morning(sample,day),t=built.tenTrial;
+ assert.ok(t);assert.deepEqual(built.main,p.main);assert.deepEqual(built.upset,p.upset);
+ assert.equal(new Set([...built.main,...built.upset,...t.chaos].map(x=>x.join('-'))).size,30);
+ assert.ok(m.axisG2TenTrialValid(t,built,'morning',capture));near(t.mass[0],q[0]);near(t.mass[1],q[1]);
+ assert.equal(m.axisG2TenTrialValid({...t,chaos:built.main},built,'morning',capture),false);
+ assert.equal(m.axisG2TenTrialValid({...t,capturedAt:deadline},built,'morning',capture),false);
+ assert.equal(m.axisG2TenTrial(sample,'20261211',null,built),null);
+ assert.equal(m.axisG2TenTrial(sample,day,null,{...built,motorPolicy:'omitted'}),null);
+ sample.morningG2=built;
+ const morning=m.axisG2MorningRows([sample],day,null,freeze)[0];assert.deepEqual(morning.tenTrial,t);
+ const duplicate=m.axisG2MorningRows([sample,sample],day,null,freeze);assert.equal(duplicate.length,0);
+ const store=new Map([['morning:'+day,JSON.stringify({date:day,records:[sample]})]]),mock={get:async k=>store.get(k)??null,put:async(k,v)=>store.set(k,v)};
+ const view=await m.axisG2MorningDisplaySelection(mock,day,[morning],{},[]);assert.equal(view.g2TenTrialRows.length,1);
+ const info={date:day,venue:1,race:1,capturedAt:beforeAt,deadlineAt:deadline,weather:{verified:true,windSpeed:4,waveHeight:3},start:{verified:true,rows:boats.map(boat=>({boat,course:boat,startTiming:.1+boat*.01}))},exhibition:{verified:true,rows:boats.map(boat=>({boat,name:'試験選手'+boat,exhibitionTime:6.6+boat*.03}))}};
+ assert.equal(await m.saveAxisG2BeforeSnapshot(mock,day,sample,info,()=>save),'saved');
+ const snapshot=JSON.parse(store.get('g2-before-frozen:v1:'+day+':1:1')),revised=m.axisG2FrozenBefore(snapshot,sample,day,morning,save);assert.ok(revised.tenTrial);assert.equal(revised.tenTrial.phase,'before');
+ assert.equal(m.axisG2TenTrial(sample,day,{...info,capturedAt:deadline},snapshot.prediction),null);
+ globalThis.document={createElement:tag=>new Element(tag)};
+ try{
+ const all=node=>[node,...node.children.flatMap(x=>x instanceof Element?all(x):[])];
+ const cards=new Element('div');m.axisSharedG2Cards(cards,{g2Comparison:morning,g2BeforeReference:revised});assert.ok(all(cards).some(x=>x.textContent.includes('荒れ専用 10点')));
+ const rendered=m.axisSharedG2MorningSelection(view,['桐生'],()=>{});assert.ok(all(rendered).some(x=>x.textContent.includes('3方式・各10点')));
+ }finally{globalThis.document=formerDocument;}
+ console.log('AXIS_TEN_OFFLINE_OK mock morning and before persistence, baseline unchanged, no duplicates, invalid input rejection and DOM');
+ }
