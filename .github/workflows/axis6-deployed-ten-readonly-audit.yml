@@ -1,0 +1,45 @@
+name: AXIS 6 deployed ten-order read-only audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-deployed-ten-readonly-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check deployed authenticated GET responses and saved morning selection
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
+          assert.ok(headers['CF-Access-Client-Id']&&headers['CF-Access-Client-Secret']);
+          async function get(path){const r=await fetch(base+path,{method:'GET',headers,redirect:'manual',signal:AbortSignal.timeout(45000)});const json=(r.headers.get('content-type')||'').includes('application/json');let d=null;if(json)d=await r.json();else await r.body?.cancel();return {http:r.status,json,d};}
+          const now=new Date(),local=new Date(now.getTime()+32400000),date=local.toISOString().slice(0,10).replaceAll('-','');
+          const v=await get('/api/version');console.log('AXIS_LIVE_VERSION '+JSON.stringify({http:v.http,json:v.json,version:v.d?.version??null,date,timeJst:local.toISOString().slice(0,19)}));assert.equal(v.http,200);assert.ok(v.json);
+          const dateBefore=new Date(local.getTime()-86400000).toISOString().slice(0,10).replaceAll('-','');
+          const id=x=>x.venue+':'+x.race,perm=a=>Array.isArray(a)&&a.length===3&&new Set(a).size===3&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+          for(const day of [dateBefore,date]){
+            const r=await get('/api/morning/snapshot?date='+day+'&memberCompact=1');
+            const d=r.d;console.log('AXIS_LIVE_SNAPSHOT '+JSON.stringify({date:day,http:r.http,json:r.json,status:d?.status??null,eligible:d?.eligible??null,verified:d?.evidence?.verifiedRecords??null}));
+            if(r.http===404&&d?.status==='not_available'){console.log('AXIS_LIVE_NO_MORNING '+day);continue;}
+            assert.equal(r.http,200);assert.equal(d?.date,day);
+            const view=d.g2MorningView,rows=Array.isArray(d.morningG2)?d.morningG2:[];assert.ok(view);
+            const summary=arr=>{const seen=new Set(),bad=[],categories={main:0,upset:0,chaos:0,none:0};for(const p of arr){const t=p.tenTrial,k=id(p);if(seen.has(k)||!t||p.main?.length!==10||p.upset?.length!==10||t.chaos?.length!==10||![...p.main,...p.upset,...t.chaos].every(perm)||new Set([...p.main,...p.upset,...t.chaos].map(a=>a.join('-'))).size!==30||!Number.isFinite(Date.parse(p.capturedAt))||Date.parse(p.capturedAt)>=Date.parse(p.deadlineAt)||!(t.category===null||['main','upset','chaos'].includes(t.category)))bad.push(k);seen.add(k);categories[t?.category??'none']=(categories[t?.category??'none']||0)+1;}return {n:arr.length,categories,bad};};
+            const normal=summary(view.g2TenTrialRows||[]),trace=summary(view.g2TenTraceTrialRows||[]),batch=Object.values(view.g2Categories||{}).flat();
+            console.log('AXIS_LIVE_TEN '+JSON.stringify({date:day,g2:rows.length,normal,trace,legacyBatch:batch.length,legacyDuplicates:batch.length-new Set(batch.map(id)).size,selectionMethod:view.g2SelectionMethod,savedAt:view.g2SelectionSavedAt??null}));
+            assert.equal(normal.bad.length+trace.bad.length,0);
+          }
+          console.log('AXIS_LIVE_AUDIT_LIMIT no refresh, no upstream TRACE, no writes, no deployment; no settled or morning data is not evidence of live prediction success');
+          NODE
