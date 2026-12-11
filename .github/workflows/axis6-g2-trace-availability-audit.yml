@@ -1,0 +1,95 @@
+name: AXIS 6 TRACE historical sensitivity audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-trace-availability-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8b43359bf9bd69ae1a2b6b087939651d273fb84d
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit verified pre-deadline TRACE and compare G2 rank sensitivity
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV;
+          async function get(path){const r=await fetch(root+path,{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});return {status:r.status,data:r.ok?await r.json():null};}
+          async function read(k){const r=await get('/values/'+encodeURIComponent(k));if(r.status===404)return null;assert.equal(r.status,200,'KV read HTTP');return r.data;}
+          const source=fs.readFileSync('worker.js','utf8'),guard="if(date<'20261210'||!validSavedMorningRecord(row,date))return null;",anchor=' const candidates=[];let best=null;';
+          assert.equal(source.split(guard).length,2);assert.equal(source.split(anchor).length,2);
+          const file='./.axis-trace-audit-'+process.pid+'.mjs';
+          const trial=source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;').replace(anchor,` if(row.__traceTrial){const {rows,weight}=row.__traceTrial;for(const x of values){const t=rows.find(r=>r.boat===x.boat);for(let j=0;j<3;j++){const rate=(t.counts[j]+2)/(t.runs+12),mean=rows.reduce((n,r)=>n+(r.counts[j]+2)/(r.runs+12),0)/6;x.z[j]+=weight*Math.log(rate/mean);}}}\n`+anchor);
+          fs.writeFileSync(file,trial+'\nexport {validSavedMorningRecord,axisG2Projection,last50RacerNamesMatch};\n');const m=await import(file);fs.unlinkSync(file);
+          const dates=['20261130',...Array.from({length:11},(_,i)=>'202612'+String(i+1).padStart(2,'0'))],now=Date.now(),prefix='recent50-evidence:v1:',keys=[];
+          let cursor='',listStatus=0,complete=false;
+          for(let page=0;page<20;page++){
+           const q=new URLSearchParams({prefix,limit:'1000'});if(cursor)q.set('cursor',cursor);
+           const r=await get('/keys?'+q);listStatus=r.status;if(r.status!==200||r.data?.success!==true)break;
+           for(const x of r.data.result||[])if(typeof x.name==='string'&&/^recent50-evidence:v1:20[0-9]{6}:[0-9]+:[0-9]+$/.test(x.name)&&dates.includes(x.name.split(':')[2]))keys.push(x.name);
+           const next=r.data.result_info?.cursor||'';if(!next){complete=true;break;}if(next===cursor)break;cursor=next;
+          }
+          const fallback=listStatus!==200||!complete;
+          const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const chosen=fallback?dates.slice(-2):dates;
+          console.log('AXIS_TRACE_DISCOVERY '+JSON.stringify({listStatus,complete,listedKeys:new Set(keys).size,fallback,dates:chosen}));
+          const totals={morning:{},before:{}},quality={found:0,valid:0,eligibleMorning:0,eligibleBefore:0,invalid:0,lateForMorning:0,lateForBefore:0,invalidResult:0,baseMissing:0};
+          function compare(phase,row,before,trace,actual){
+           const base=m.axisG2Projection(row,row.date,before);if(!base?.main||!base?.upset)return false;
+           for(const weight of [0,.25,.5,1]){
+            const p=weight===0?base:m.axisG2Projection({...row,__traceTrial:{rows:trace.rows,weight}},row.date,before);if(!p)continue;
+            const q=totals[phase][weight]??={n:0,orderChanged:0,exact:0,main10:0,either20:0,positions:[0,0,0]};
+            q.n++;q.orderChanged+=+(p.order.join('-')!==base.order.join('-'));q.exact+=+(p.order.join('-')===actual);
+            q.main10+=+p.main.some(x=>x.join('-')===actual);q.either20+=+[...p.main,...p.upset].some(x=>x.join('-')===actual);
+            const a=actual.split('-').map(Number);for(let j=0;j<3;j++)q.positions[j]+=+(p.order[j]===a[j]);
+           }
+           return true;
+          }
+          for(const date of chosen){
+           const [a,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+           const rows=a?.date===date&&Array.isArray(a.records)?a.records:[],counts=new Map();
+           for(const row of rows){const id=row.venue+':'+row.race;counts.set(id,(counts.get(id)||0)+1);}
+           const map=new Map(rows.map(x=>[x.venue+':'+x.race,x]));
+           const dayKeys=fallback?[...map.keys()].map(id=>prefix+date+':'+id):[...new Set(keys.filter(k=>k.startsWith(prefix+date+':')))];
+           let found=0,valid=0,am=0,ab=0;
+           for(let i=0;i<dayKeys.length;i+=8){
+            await Promise.all(dayKeys.slice(i,i+8).map(async key=>{
+             const t=await read(key);if(!t)return;found++;quality.found++;
+             const id=key.slice((prefix+date+':').length),x=map.get(id);
+             if(!x||counts.get(id)!==1||!m.validSavedMorningRecord(x,date)){quality.baseMissing++;return;}
+             const cap=Date.parse(t.capturedAt),end=Date.parse(x.deadlineAt),start=Date.parse(x.capturedAt),racers=x.raceCard?.racers;
+             if(t.date!==date||t.venue!==x.venue||t.race!==x.race||t.morningCapturedAt!==x.capturedAt||Date.parse(t.deadlineAt)!==end||!Number.isFinite(cap)||cap<start||cap>=end||!Array.isArray(t.rows)||!perm(t.rows.map(y=>y.boat),6)||!Array.isArray(racers)||!perm(racers.map(y=>y.boat),6)||!t.rows.every(y=>racers.some(z=>z.boat===y.boat&&m.last50RacerNamesMatch(z.name,y.name))&&Number.isInteger(y.runs)&&y.runs>=1&&y.runs<=50&&Array.isArray(y.counts)&&y.counts.length===6&&y.counts.every(n=>Number.isInteger(n)&&n>=0)&&y.counts.reduce((a,b)=>a+b,0)===y.runs)){quality.invalid++;return;}
+             valid++;quality.valid++;
+             const f=r?.date===date?r.records?.[id]:null;
+             if(r?.exclusions?.[id]||f?.date!==date||f.venue!==x.venue||f.race!==x.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder,6)||end>now){quality.invalidResult++;return;}
+             const actual=f.finishOrder.slice(0,3).join('-'),row={...x,collectionPhase:'morning_08'};
+             // The stored morning capture is earlier than TRACE. Do not claim TRACE was available at original capture.
+             const local=new Date(cap+32400000),morningOK=local.toISOString().slice(0,10).replaceAll('-','')===date&&local.getUTCHours()===8;
+             if(morningOK){if(compare('morning',row,null,t,actual)){am++;quality.eligibleMorning++;}}else quality.lateForMorning++;
+             const before=b?.date===date?b.records?.[id]:null;
+             if(before&&Number.isFinite(Date.parse(before.capturedAt))&&cap<=Date.parse(before.capturedAt)){if(compare('before',row,before,t,actual)){ab++;quality.eligibleBefore++;}}else quality.lateForBefore++;
+            }));
+           }
+           console.log('AXIS_TRACE_DAY '+JSON.stringify({date,keysChecked:dayKeys.length,found,valid,morning:am,before:ab}));
+          }
+          console.log('AXIS_TRACE_TOTAL '+JSON.stringify({quality,totals}));
+          console.log('AXIS_TRACE_LIMITATIONS stored six-boat finish counts only, not course-specific history; smoothing two pseudo-counts per finish, weights 0/.25/.5/1 fixed sensitivity only, not trained or adopted; no post-race TRACE retrieval; no live selection claims; no KV writes, no deployment.');
+          NODE
