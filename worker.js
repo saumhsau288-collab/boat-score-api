@@ -1824,6 +1824,20 @@ function axisSharedG2CategoryLabel(key){return ({main:'本命予想レース',up
 function axisSharedG2CategoryVerdict(p,key){const status=axisSharedG2CategoryStatus(p,key);return ({hit:'分類一致',miss:'分類不一致',excluded:'集計対象外',upcoming:'締切前',pending:'照合前'}[status]);}
 function axisSharedG2CategorySummary(rows,key){const counts={hit:0,miss:0};for(const p of rows){const status=axisSharedG2CategoryStatus(p,key);if(status==='hit'||status==='miss')counts[status]++;}const n=counts.hit+counts.miss,el=document.createElement('small');el.style.display='block';el.textContent=({main:'本命10点内',upset:'穴10点内',chaos:'20点全不一致'}[key])+'：分類一致 '+counts.hit+' / 照合 '+n+'R ／ 一致率 '+(n?(100*counts.hit/n).toFixed(1)+'%':'未確認');return el;}
 function axisSharedG2SelectionLabel(method){return ({g2_outside_mass_frozen_v2:'3分類試験・固定保存済み',g2_outside_mass_v2:'3分類試験・未固定',g2_relative_weights_frozen_v1:'旧選定・固定保存済み',g2_relative_weights_v1:'旧相対評価・未固定'}[method]||'従来選定順');}
+function axisSharedG2InverseSection(view,names,onSelect){
+ if(!view?.g2InverseSelection?.categories)return null;
+  const section=document.createElement('details'),summary=document.createElement('summary');summary.textContent='逆算選定・比較試験（朝固定）';section.append(summary);
+  const note=document.createElement('p');note.textContent='既存G2の着順・区分は変更なし。逆算重みで別に分類した比較用（未採用・確率保証なし）。対象 '+view.g2InverseSelection.eligible+'R';section.append(note);
+  for(const key of ['main','upset','chaos']){
+   const rows=view.g2InverseSelection.categories[key]||[],group=document.createElement('details'),title=document.createElement('summary');title.textContent=axisSharedG2CategoryLabel(key)+' '+rows.length+'/20R';group.append(title,axisSharedG2CategorySummary(rows,key));
+   for(const [i,p] of rows.entries()){
+    const button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),detail=document.createElement('p');button.onclick=()=>onSelect(p,button);const m=p.selectionMetrics;
+    detail.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ G2着順 '+axisSharedMorningOrderText(p.order,3)+' ／ 逆算重み 本命 '+(100*m.main).toFixed(1)+' / 穴 '+(100*m.upset).toFixed(1)+' / 20点外 '+(100*Math.max(0,1-m.main-m.upset)).toFixed(1)+' ／ '+axisSharedG2CategoryVerdict(p,key)+' ／ 公式着順 '+axisSharedMorningActual(p);group.append(button,detail);
+   }
+   section.append(group);
+  }
+ return section;
+}
 function axisSharedG2MorningSelection(data,names,onSelect){
  const root=document.createElement('section'),view=data?.g2MorningView||data,head=document.createElement('h3'),note=document.createElement('p');
  head.textContent='朝イチ G2 保存予想';root.append(head,note);
@@ -1843,19 +1857,7 @@ function axisSharedG2MorningSelection(data,names,onSelect){
   }
   root.append(section);
  }
- if(view.g2InverseSelection?.categories){
-  const section=document.createElement('details'),summary=document.createElement('summary');summary.textContent='逆算選定・比較試験（朝固定）';section.append(summary);
-  const note=document.createElement('p');note.textContent='既存G2の着順・区分は変更なし。逆算重みで別に分類した比較用（未採用・確率保証なし）。対象 '+view.g2InverseSelection.eligible+'R';section.append(note);
-  for(const key of ['main','upset','chaos']){
-   const rows=view.g2InverseSelection.categories[key]||[],group=document.createElement('details'),title=document.createElement('summary');title.textContent=axisSharedG2CategoryLabel(key)+' '+rows.length+'/20R';group.append(title,axisSharedG2CategorySummary(rows,key));
-   for(const [i,p] of rows.entries()){
-    const button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),detail=document.createElement('p');button.onclick=()=>onSelect(p,button);const m=p.selectionMetrics;
-    detail.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ G2着順 '+axisSharedMorningOrderText(p.order,3)+' ／ 逆算重み 本命 '+(100*m.main).toFixed(1)+' / 穴 '+(100*m.upset).toFixed(1)+' / 20点外 '+(100*Math.max(0,1-m.main-m.upset)).toFixed(1)+' ／ '+axisSharedG2CategoryVerdict(p,key)+' ／ 公式着順 '+axisSharedMorningActual(p);group.append(button,detail);
-   }
-   section.append(group);
-  }
-  root.append(section);
- }
+ const inverse=axisSharedG2InverseSection(view,names,onSelect);if(inverse)root.append(inverse);
  return root;
 }
 function axisSharedG2Cards(host,data){
@@ -1961,6 +1963,7 @@ async function loadMemberMorning(){
    section.open=key==='main';if(section.open)renderRows();else{let rendered=false;section.addEventListener('toggle',()=>{if(section.open&&!rendered){rendered=true;renderRows();}});}
    host.append(section);
   }
+  const inverse=axisSharedG2InverseSection(d,names,p=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();});if(inverse)host.append(inverse);
   host.append(axisSharedMorningG2Section(d,names));renderMemberRecovery(host,d.recovery);note.textContent+=' ／ 初期描画 '+((performance.now()-renderStarted)/1000).toFixed(2)+'秒';
  }catch(e){if(token===memberMorningGeneration&&!stopped&&!controller.signal.aborted)note.textContent=e?.name==='TimeoutError'?'朝予想取得がタイムアウトしました':/^HTTP [1-5][0-9]{2}$/.test(e?.message||'')?'朝予想API応答エラー（'+e.message+'）':e?.message==='invalid_response'||e?.name==='SyntaxError'?'朝予想の応答形式が不正です':'保存データを取得できません。再試行してください';}finally{if(memberMorningController===controller)memberMorningController=null;}
 }
@@ -2068,6 +2071,7 @@ ${axisSharedG2CategoryStatus.toString()}
 ${axisSharedG2CategoryLabel.toString()}
 ${axisSharedG2CategoryVerdict.toString()}
 ${axisSharedG2CategorySummary.toString()}
+${axisSharedG2InverseSection.toString()}
 ${axisSharedG2SelectionLabel.toString()}
 ${axisSharedMorningG2Section.toString()}
 ${axisSharedG2Cards.toString()}
@@ -4467,6 +4471,7 @@ ${axisSharedG2CategoryStatus.toString()}
 ${axisSharedG2CategoryLabel.toString()}
 ${axisSharedG2CategoryVerdict.toString()}
 ${axisSharedG2CategorySummary.toString()}
+${axisSharedG2InverseSection.toString()}
 ${axisSharedG2SelectionLabel.toString()}
 ${axisSharedMorningG2Section.toString()}
 ${axisSharedG2MorningSelection.toString()}
