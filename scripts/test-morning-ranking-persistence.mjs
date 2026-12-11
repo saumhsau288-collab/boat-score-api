@@ -1279,3 +1279,40 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.match(label('g2_outside_mass_frozen_v2'),/固定保存済み/);
  console.log('G2 three outcome categories: disjoint result classification and denominators passed.');
 }
+
+// Section 355: motor omission starts only on new Dec 12 captures.
+{
+ const a=src.indexOf('const AXIS_G2_MORNING_RATIO='),b=src.indexOf('async function readAxisG2FrozenBefore(',a);
+ assert.ok(a>=0&&b>a);
+ const date='20261212',capturedAt='2026-12-11T23:30:00Z',beforeCapturedAt='2026-12-12T00:50:00Z',deadlineAt='2026-12-12T01:00:00Z',now=Date.parse('2026-12-12T00:51:00Z');
+ class FixedDate extends Date{static now(){return now;}}
+ const boats=[1,2,3,4,5,6],row={date,venue:7,race:2,capturedAt,deadlineAt,collectionPhase:'morning_08',rankedScores:boats.map(boat=>({boat,score:50-boat})),raceCard:{racers:boats.map(boat=>({boat,name:'fixture'+boat})),statsByBoat:boats.map(boat=>({boat,nationwide:{winRate:7-boat*.5},local:{winRate:5},motor:{secondPlaceRate:30+boat},averageST:.17}))}};
+ const before={date,venue:7,race:2,deadlineAt,capturedAt:beforeCapturedAt,exhibition:{verified:true,rows:boats.map(boat=>({boat,name:'fixture'+boat,exhibitionTime:6.7}))},start:{verified:true,rows:boats.map(boat=>({boat,course:boat,startTiming:.15}))},weather:{verified:true,windSpeed:6,waveHeight:5}};
+ const {project,save,read,rows}=vm.runInNewContext(src.slice(a,b)+'\n({project:axisG2Projection,save:saveAxisG2BeforeSnapshot,read:axisG2FrozenBefore,rows:axisG2MorningRows});',{Date:FixedDate,validSavedMorningRecord:()=>true,yellowStartValid:()=>true,last50RacerNamesMatch:(a,b)=>a===b,jstDateFromUtc:()=>date});
+ const mask=v=>({...row,raceCard:{...row.raceCard,statsByBoat:row.raceCard.statsByBoat.map(t=>t.boat===2?{...t,motor:{secondPlaceRate:v}}:t)}});
+ const normal=project(row,date,null);
+ assert.ok(normal&&!normal.motorPolicy);
+ const p=project(mask(0),date,null);
+ assert.equal(p.motorPolicy,'race_motor_omitted_v1');
+ assert.equal(JSON.stringify(p.motorOmittedBoats),'[2]');
+ assert.equal(new Set([...p.main,...p.upset].map(x=>x.join('-'))).size,20);
+ for(const v of [null,undefined,'',-1,101])assert.equal(JSON.stringify(project(mask(v),date,null)),JSON.stringify(p));
+ assert.equal(project(mask(0),'20261211',null),null);
+ const changed=mask(0);changed.raceCard.statsByBoat=changed.raceCard.statsByBoat.map(t=>t.boat===2?t:{...t,motor:{secondPlaceRate:95}});
+ assert.equal(JSON.stringify(project(changed,date,null)),JSON.stringify(p));
+ const noST=mask(0);noST.raceCard.statsByBoat=noST.raceCard.statsByBoat.map(t=>t.boat===3?{...t,averageST:0}:t);
+ assert.equal(project(noST,date,null),null);
+ const m=mask(0);m.morningG2=p;
+ const display=rows([m],date,null,now)[0];
+ assert.equal(display.motorPolicy,p.motorPolicy);
+ const revised=project(m,date,before);
+ assert.equal(revised.motorPolicy,p.motorPolicy);
+ assert.equal(JSON.stringify(project(changed,date,before)),JSON.stringify(revised));
+ const store=new Map(),kv={async get(k){return store.get(k)||null},async put(k,v){store.set(k,v)}};
+ assert.equal(await save(kv,date,m,before,()=>now),'saved');
+ const key='g2-before-frozen:v1:'+date+':7:2',snapshot=JSON.parse(store.get(key));
+ assert.equal(snapshot.prediction.motorPolicy,p.motorPolicy);
+ assert.equal(read(snapshot,m,date,display,now).motorPolicy,p.motorPolicy);
+ assert.equal(await save(kv,date,m,before,()=>now),'exists');
+ console.log('G2 motor omission: new-date gate, zero/null/invalid equivalence, whole-race neutralization, ST guard and frozen evidence passed.');
+}
