@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import path from 'node:path';
 const source=fs.readFileSync('worker.js','utf8'),file='./.axis-inverse-test-'+process.pid+'.mjs',old='./.axis-inverse-baseline-'+process.pid+'.mjs';
-const exports='\nexport {axisG2Projection,axisG2MorningRows,freezeAxisG2MorningSelection,axisG2ReadMorningSelection,axisG2MorningDisplaySelection,saveAxisG2BeforeSnapshot,axisG2FrozenBefore,axisG2InverseMass,axisG2InverseSelectionRows,axisSharedG2InverseSection,axisSharedG2Cards,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n';
+const exports='\nexport {axisG2Projection,axisG2MorningRows,freezeAxisG2MorningSelection,axisG2ReadMorningSelection,axisG2MorningDisplaySelection,saveAxisG2BeforeSnapshot,axisG2FrozenBefore,axisG2InverseMass,axisG2InverseSelectionRows,axisSharedG2InverseSection,axisSharedG2Cards,axisSharedG2Data,buildAxisG2Trace,axisG2TraceEvidence,AXIS_G2_TRACE_COEF,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n';
 fs.writeFileSync(file,source+exports);
 const m=await import(pathToFileURL(path.resolve(file)).href);fs.unlinkSync(file);
 const day='20261212',capture='2026-12-11T23:30:00.000Z',deadline='2026-12-12T01:00:00.000Z',freeze=Date.parse('2026-12-12T00:05:00.000Z'),beforeAt='2026-12-12T00:50:00.000Z',save=Date.parse('2026-12-12T00:51:00.000Z');
@@ -64,6 +64,19 @@ try{
  assert.ok(source.includes('const inverse=axisSharedG2InverseSection(d,names,p=>'));
  assert.equal(source.split('${axisSharedG2InverseSection.toString()}').length,3);
 }finally{globalThis.document=formerDocument;}
+// TRACE uses only six verified rows captured during the original morning window.
+const traceRow=structuredClone(row);traceRow.morningRecent={version:1,status:'verified',capturedAt:'2026-12-11T23:29:00.000Z',rows:boats.map(boat=>({boat,name:'試験選手'+boat,runs:50,counts:[boat*2,10,8,8,8,16-boat*2]}))};
+const trace=m.buildAxisG2Trace(traceRow,day);assert.ok(trace?.traceTrial);assert.ok(trace.traceInverseMetrics);assert.deepEqual(m.axisG2Projection(traceRow,day,null),p);traceRow.morningG2Trace=trace;
+const feature=m.axisG2TraceEvidence(traceRow,day);assert.ok(feature);const ta=av.map(x=>({...x,v:x.v.slice()}));
+const adjusted=m.AXIS_G2_INVERSE_MORNING.map((b,j)=>[...b,m.AXIS_G2_TRACE_COEF.inverseMorning[j]]);
+// Independent three-stage normalized weights with rank-specific TRACE offset.
+const tl=ta.map(x=>({boat:x.boat,z:adjusted.map((b,j)=>b.slice(0,-1).reduce((s,v,i)=>s+v*x.v[i],0)+b.at(-1)*feature.features.get(x.boat)[j])}));
+const tw=independently(tl.map(x=>({boat:x.boat,v:x.z})),[[1,0,0],[0,1,0],[0,0,1]],trace.main,trace.upset);
+near(tw[0],trace.traceInverseMetrics.main);near(tw[1],trace.traceInverseMetrics.upset);
+for(const bad of [x=>x.morningRecent.rows.pop(),x=>x.morningRecent.rows[0].name='別人',x=>x.morningRecent.capturedAt='2026-12-12T00:00:00.000Z',x=>x.morningRecent.rows[0].counts[0]++,x=>x.raceCard.statsByBoat[0].motor.secondPlaceRate=0]){
+ const x=structuredClone(traceRow);bad(x);assert.equal(m.buildAxisG2Trace(x,day),null);
+}
+assert.equal(m.buildAxisG2Trace(row,day),null);
 const realNow=Date.now;
 try{
  Date.now=()=>save;
@@ -79,5 +92,12 @@ try{
  const frozen=m.axisG2FrozenBefore(snap,row,day,rows[0],save);assert.deepEqual(frozen.inverseSelectionMetrics,revised.inverseSelectionMetrics);
  assert.equal(await m.saveAxisG2BeforeSnapshot(kv,day,row,before,()=>save),'exists');
  assert.equal(writes.length,2);
+ const traceData=new Map(),traceKV={get:async k=>traceData.get(k)??null,put:async(k,v)=>traceData.set(k,v)};
+ assert.equal(await m.saveAxisG2BeforeSnapshot(traceKV,day,traceRow,before,()=>save),'saved');
+ const traceSnap=JSON.parse(traceData.get(key));assert.ok(traceSnap.tracePrediction?.traceTrial);assert.deepEqual(traceSnap.prediction,snap.prediction);
+ const shared=m.axisSharedG2Data({date:day,records:[traceRow]},day,1,1,null,{date:day,records:{'1:1':before}},null,traceSnap);
+ assert.ok(shared.g2Trace?.traceTrial);assert.ok(shared.g2BeforeTrace?.frozenBefore);assert.ok(shared.g2BeforeTrace?.traceInverseMetrics);assert.deepEqual(shared.g2Comparison.order,p.order);assert.deepEqual(shared.g2BeforeReference.order,revised.order);
+ assert.equal(m.axisSharedG2Data({date:day,records:[row]},day,1,1,null,{date:day,records:{'1:1':before}},null,traceSnap).g2Trace,null);
+ const untrusted=structuredClone(traceSnap);untrusted.tracePrediction.traceCapturedAt=beforeAt;assert.equal(m.axisSharedG2Data({date:day,records:[traceRow]},day,1,1,null,{date:day,records:{'1:1':before}},null,untrusted).g2BeforeTrace,null);
 }finally{Date.now=realNow;}
 console.log('AXIS_INVERSE_INTEGRATION passed: independent mass calculation, unchanged baseline, omission, 09:00 freeze/read/display, deadline snapshot, no duplicate writes; mock KV only');
