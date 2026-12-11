@@ -76,7 +76,7 @@ jobs:
             console.log('AXIS_G2_RAW_GAP '+JSON.stringify({date:dateNow,checkedAt:new Date().toISOString(),reasons:reason,byVenue:venue,detail}));
           }else console.log('AXIS_G2_RAW_GAP '+JSON.stringify({date:dateNow,status:'no_archive'}));
           const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208','20261209','20261210'];
-          const events=[];
+          const events=[],morningEvents=[];
           for(const date of dates){
             const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
             const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],c=counts(rows);
@@ -84,16 +84,19 @@ jobs:
             for(const x of rows){
               const mt=Date.parse(x.capturedAt),end=Date.parse(x.deadlineAt),before=b?.date===date?b.records?.[id(x)]:null,at=Date.parse(before?.capturedAt);
               if(c.get(id(x))!==1||!validSavedMorningRecord(x,date)||hour(mt)!==8||(x.collectionPhase&&x.collectionPhase!=='morning_08')||!Number.isFinite(at)||!(mt<=at&&at<end&&end-at<=900000&&end<=now))continue;
-              const p=axisG2Projection({...x,collectionPhase:'morning_08'},date,before),s=metrics(p);
+              const mrow={...x,collectionPhase:'morning_08'},morning=axisG2Projection(mrow,date,null),ms=metrics(morning);
+              if(full(morning)&&ms)morningEvents.push({date,venue:x.venue,race:x.race,s:ms});
+              const p=axisG2Projection(mrow,date,before),s=metrics(p);
               if(!full(p)||!s)continue;
               // Eligibility never depends on whether a result was archived.
               const f=r?.date===date?r.records?.[id(x)]:null;
-              let target=null;
+              let target=null,morningTarget=null;
               if(!r?.exclusions?.[id(x)]&&f?.date===date&&f.venue===x.venue&&f.race===x.race&&f.verified===true&&f.refundStatus==='none'&&valid(f.finishOrder,6)){
                 const actual=f.finishOrder.slice(0,3).join('-');
                 target=p.main.some(a=>a.join('-')===actual)?'main':p.upset.some(a=>a.join('-')===actual)?'upset':'chaos';matched++;
+                if(full(morning)&&ms)morningTarget=morning.main.some(a=>a.join('-')===actual)?'main':morning.upset.some(a=>a.join('-')===actual)?'upset':'chaos';
               }
-              events.push({date,venue:x.venue,race:x.race,at,end,s,target});eligible++;
+              events.push({date,venue:x.venue,race:x.race,at,end,s,target,ms,morningTarget});eligible++;
             }
             console.log('AXIS_G2_TIMED_COVERAGE '+JSON.stringify({date,eligible,matched}));
           }
@@ -124,6 +127,32 @@ jobs:
             }
             const matrix=labels.map((k,i)=>labels.map((t,j)=>days.reduce((n,d)=>n+d.matrix[i][j],0)));
             console.log('AXIS_G2_TIMED_CLASS '+JSON.stringify({name,train:train.length,test:test.length,threshold,cap:Number.isFinite(cap)?cap:null,matrix,days}));
+          }
+          // A fixed input distribution per method, using the same matched early cohort.
+          // 101 quantile boundaries (0..100); use grid percentile rather than true probability.
+          const pairedTrain=train.filter(x=>x.ms),pairedTest=test.filter(x=>x.ms);
+          const quantiles=(rows,key)=>Object.fromEntries(labels.map(k=>{const a=rows.map(x=>x[key][k]).sort((a,b)=>a-b);assert.ok(a.length);return [k,Array.from({length:101},(_,i)=>a[Math.floor(i*(a.length-1)/100)])];}));
+          const scales={version:'g2_timed_reference_grid_v1',trainingThrough:'20261204',n:pairedTrain.length,morning:quantiles(pairedTrain,'ms'),before:quantiles(pairedTrain,'s')};
+          const gridRank=(q,v)=>{let i=0;while(i<q.length&&q[i]<=v)i++;return i===0?0:(i-1)/100;};
+          function classify(s,q,threshold=.6){const ranks=Object.fromEntries(labels.map(k=>[k,gridRank(q[k],s[k])]));const k=labels.slice().sort((a,b)=>ranks[b]-ranks[a]||labels.indexOf(a)-labels.indexOf(b))[0];return ranks[k]>=threshold?k:null;}
+          const empty=()=>({eligible:0,matched:0,classifiedBoth:0,classifiedMatched:0,morningOnly:0,beforeOnly:0,neither:0,transitions:labels.map(()=>labels.map(()=>({n:0,matched:0,morningCorrect:0,beforeCorrect:0,bothCorrect:0,beforeOnlyCorrect:0,morningOnlyCorrect:0}))),morning:labels.map(()=>[0,0,0]),before:labels.map(()=>[0,0,0])});
+          function add(z,x,threshold){
+            const a=classify(x.ms,scales.morning,threshold),b=classify(x.s,scales.before,threshold);
+            z.eligible++;const known=x.target!==null&&x.morningTarget!==null;z.matched+=+known;
+            if(a&&known)z.morning[labels.indexOf(a)][labels.indexOf(x.morningTarget)]++;
+            if(b&&known)z.before[labels.indexOf(b)][labels.indexOf(x.target)]++;
+            if(!a||!b){z[a?'morningOnly':b?'beforeOnly':'neither']++;return;}
+            z.classifiedBoth++;const c=z.transitions[labels.indexOf(a)][labels.indexOf(b)];c.n++;
+            if(known){z.classifiedMatched++;c.matched++;const m=a===x.morningTarget,v=b===x.target;c.morningCorrect+=+m;c.beforeCorrect+=+v;c.bothCorrect+=+(m&&v);c.beforeOnlyCorrect+=+(!m&&v);c.morningOnlyCorrect+=+(m&&!v);}
+          }
+          assert.ok(pairedTrain.length>=100);
+          console.log('AXIS_G2_TIMED_REFERENCE_GRID '+JSON.stringify(scales));
+          for(const threshold of [.6,.8]){
+            const overall=empty(),days={},venues={};
+            for(const x of pairedTest){add(overall,x,threshold);add(days[x.date]??=empty(),x,threshold);add(venues[x.venue]??=empty(),x,threshold);}
+            assert.equal(overall.classifiedBoth+overall.morningOnly+overall.beforeOnly+overall.neither,overall.eligible);
+            assert.equal(overall.transitions.flat().reduce((n,x)=>n+x.n,0),overall.classifiedBoth);
+            console.log('AXIS_G2_TIMED_TRANSITIONS '+JSON.stringify({threshold,overall,days,venues,referenceN:pairedTrain.length,mode:'individual_no_daily_cap'}));
           }
           console.log('AXIS_G2_TIMED_LIMITATIONS retrospective reference capture-time replay, not actual frozen-save timestamps; evaluated dates explored; no result input to assignment, no KV writes, no deployment.');
           NODE
