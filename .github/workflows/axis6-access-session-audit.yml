@@ -1,0 +1,55 @@
+name: AXIS 6 Access session duration audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-access-session-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Read exact AXIS Access applications and session durations without modification
+        env:
+          TOKEN: ${{ secrets.CF_ACCESS_ADMIN_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {TOKEN,ACCOUNT}=process.env;
+          assert.ok(TOKEN);assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          const base='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/';
+          async function get(path,label){
+            const r=await fetch(base+path,{method:'GET',headers:{Authorization:'Bearer '+TOKEN,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(20000)});
+            const j=await r.json().catch(()=>({}));
+            console.log('AXIS_SESSION_READ '+JSON.stringify({label,status:r.status,success:j.success===true,errorCodes:(j.errors||[]).map(e=>e.code)}));
+            return r.ok&&j.success===true?j:null;
+          }
+          const duration=v=>typeof v==='string'&&/^(?:\d+[hms])+$/i.test(v)?v:null;
+          const normalize=v=>String(v??'').toLowerCase().replace(/^https?:\/\//,'').replace(/\/+$/,'');
+          const apps=[];
+          let complete=false;
+          for(let page=1;page<=10;page++){
+            const j=await get('access/apps?per_page=100&page='+page,'applications');
+            if(!Array.isArray(j?.result))break;
+            apps.push(...j.result);
+            if(j.result.length<100||page>=(j.result_info?.total_pages??Infinity)){complete=true;break;}
+          }
+          assert.ok(complete,'Complete application inventory required');
+          const org=await get('access/organizations','organization');
+          console.log('AXIS_SESSION_ORG '+JSON.stringify({readable:!!org,sessionDuration:duration(org?.result?.session_duration)}));
+          for(const worker of ['boat-score-2-preview','axis6']){
+            const host=worker+'.saumh-sau-288.workers.dev';
+            const matches=apps.filter(a=>normalize(a.domain)===host||(a.destinations||[]).some(d=>normalize(d.uri)===host||(d.type==='worker'&&d.worker_name===worker)));
+            if(matches.length!==1){console.log('AXIS_SESSION_APP '+JSON.stringify({worker,matches:matches.length}));continue;}
+            const a=matches[0];
+            const policies=await get('access/apps/'+encodeURIComponent(a.id)+'/policies',worker+'_policies');
+            const rows=Array.isArray(policies?.result)?policies.result:null;
+            console.log('AXIS_SESSION_APP '+JSON.stringify({worker,matches:1,sessionDuration:duration(a.session_duration),policyReadable:!!rows,policies:rows?.map(p=>({role:p.name==='AXIS6-Admin'?'admin':p.name==='AXIS6-GitHub'?'service':p.name==='AXIS6-Trial'?'trial':'other',decision:['allow','deny','non_identity','bypass'].includes(p.decision)?p.decision:null,sessionDuration:duration(p.session_duration)}))??null,autoRedirect:a.auto_redirect_to_identity??null}));
+          }
+          console.log('AXIS_SESSION_LIMITATIONS settings only; no browser token, cookie, email, policy ID, auth log, or secret printed; no writes or deployment.');
+          NODE
