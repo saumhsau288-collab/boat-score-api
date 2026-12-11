@@ -426,7 +426,7 @@ async function saveAxisG2BeforeSnapshot(kv,date,row,before,now=()=>Date.now()){
  if(await kv.get(key))return 'exists';
  const trial=date>='20261211'&&before?.weather?.verified===true?axisG2Projection(row,date,before,null,false,true):null;
  const integrated=trial?axisG2Projection(row,date,before,null,false,false,true):null;
- const tracePrediction=axisG2TracePredictionValid(row.morningG2Trace,row,date)?buildAxisG2Trace(row,date,before):null;
+ const tracePrediction=row.morningG2Trace&&axisG2TracePredictionValid(row.morningG2Trace,row,date)?buildAxisG2Trace(row,date,before):null;
  const saved=now();
  if(saved<captured||saved>=cutoff)return 'ineligible';
  const {referenceRecalculation,...frozen}=prediction;
@@ -459,10 +459,11 @@ function axisG2MorningRows(records,date,archive,now=Date.now()){
 }
 
 // Validate and expose only the frozen derived prediction, never the original inputs.
-function axisG2FrozenBefore(snapshot,row,date,morning,now=Date.now(),weatherTrial=false,integratedTrial=false){
- if(weatherTrial&&integratedTrial)return null;
+function axisG2FrozenBefore(snapshot,row,date,morning,now=Date.now(),weatherTrial=false,integratedTrial=false,traceMode=false){
+ if((weatherTrial&&integratedTrial)||(traceMode&&(weatherTrial||integratedTrial)))return null;
  const p=integratedTrial?snapshot?.integratedTrialPrediction:weatherTrial?snapshot?.weatherTrialPrediction:snapshot?.prediction,mt=Date.parse(row?.capturedAt),bt=Date.parse(snapshot?.beforeCapturedAt),st=Date.parse(snapshot?.savedAt),end=Date.parse(row?.deadlineAt);
  if(!row||!morning?.main||!morning?.upset||snapshot?.version!==1||snapshot.date!==date||snapshot.venue!==row.venue||snapshot.race!==row.race||snapshot.morningCapturedAt!==row.capturedAt||snapshot.deadlineAt!==row.deadlineAt||![mt,bt,st,end,now].every(Number.isFinite)||!(mt<=bt&&bt<=st&&st<end&&st<=now&&end-bt<=900000))return null;
+ if(traceMode?p?.traceTrial!==true:p?.traceTrial===true)return null;
  const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
  if(p?.method!==(integratedTrial?'axis_g2_before_integrated_trial_v1':weatherTrial?'axis_g2_before_weather_trial_v1':'axis_g2_before_m5_reference_v1')||((weatherTrial||integratedTrial)&&date<'20261211')||(weatherTrial?p.weatherTrial!==true:p.weatherTrial===true)||(integratedTrial?p.integratedTrial!==true:p.integratedTrial===true)||p.extensionVersion!=='g2_order_20_v1'||p.capturedAt!==row.capturedAt||p.beforeCapturedAt!==snapshot.beforeCapturedAt||p.referenceRecalculation===true||p.manualCourseApplied||p.courseAssumed!==false||!perm(p.order,3)||!perm(p.predictedOrder,6)||!perm(p.evaluationOrder,6)||p.predictedOrder.slice(0,3).join('-')!==p.order.join('-')||!Array.isArray(p.main)||p.main.length!==10||!Array.isArray(p.upset)||p.upset.length!==10||![...p.main,...p.upset].every(a=>perm(a,3))||new Set([...p.main,...p.upset].map(a=>a.join('-'))).size!==20||p.main[0].join('-')!==p.order.join('-')||!p.upset.every(a=>a[0]!==p.order[0]))return null;
  const actual=morning.actual,excluded=morning.status==='excluded';
@@ -486,7 +487,7 @@ function axisSharedG2Data(state,date,venue,race,archive,beforeArchive,manual=nul
  if(morningProjection&&g2Comparison.main&&g2Comparison.upset&&JSON.stringify([morningProjection.main,morningProjection.upset])===JSON.stringify([g2Comparison.main,g2Comparison.upset]))g2Comparison.scenarioOrders=morningProjection.scenarioOrders;
  if(morningProjection&&!g2Comparison.main&&!g2Comparison.upset)g2Comparison.referenceExtension={order:morningProjection.order,predictedOrder:morningProjection.predictedOrder,evaluationOrder:morningProjection.evaluationOrder};
  let g2BeforeReference=null,g2WeatherTrial=null,g2IntegratedTrial=null,g2Trace=null,g2BeforeTrace=null;
- if(axisG2TracePredictionValid(row.morningG2Trace,row,date))g2Trace=axisG2TraceView(row.morningG2Trace,g2Comparison);
+ if(row.morningG2Trace&&axisG2TracePredictionValid(row.morningG2Trace,row,date))g2Trace=axisG2TraceView(row.morningG2Trace,g2Comparison);
  if(before){const p=axisG2Projection(row,date,before,manual,true);if(p){
   const actual=g2Comparison.actual;
   g2BeforeReference={...p,actual,status:g2Comparison.status==='excluded'?'excluded':actual?'reference':g2Comparison.status,hit:actual?{main:p.main.some(x=>x.join('-')===actual),upset:p.upset.some(x=>x.join('-')===actual)}:null,payout:g2Comparison.payout??null};
@@ -496,7 +497,7 @@ function axisSharedG2Data(state,date,venue,race,archive,beforeArchive,manual=nul
   g2BeforeReference=saved;
   g2WeatherTrial=axisG2FrozenBefore(frozen,row,date,g2Comparison,Date.now(),true);
   g2IntegratedTrial=axisG2FrozenBefore(frozen,row,date,g2Comparison,Date.now(),false,true);
-  if(g2Trace&&axisG2TracePredictionValid(frozen?.tracePrediction,row,date,before)&&axisG2FrozenBefore({...frozen,prediction:frozen.tracePrediction},row,date,g2Comparison))g2BeforeTrace=axisG2TraceView(frozen.tracePrediction,g2Comparison,{frozenBefore:true,savedAt:frozen.savedAt});
+  if(g2Trace&&before&&frozen?.tracePrediction&&axisG2TracePredictionValid(frozen.tracePrediction,row,date,before)&&axisG2FrozenBefore({...frozen,prediction:frozen.tracePrediction},row,date,g2Comparison,Date.now(),false,false,true))g2BeforeTrace=axisG2TraceView(frozen.tracePrediction,g2Comparison,{frozenBefore:true,savedAt:frozen.savedAt});
  }}
  return {g2Comparison,g2BeforeReference,g2WeatherTrial,g2IntegratedTrial,g2Trace,g2BeforeTrace};
 }
