@@ -20,10 +20,12 @@ jobs:
           const assert = require('node:assert/strict');
           const vm = require('node:vm');
           const src = require('node:fs').readFileSync('worker.js','utf8');
-          const start = src.indexOf('function axisSharedG2TenTrialSections(');
+          const start = src.indexOf('function axisSharedG2TenVerdict(');
           const end = src.indexOf('function axisSharedG2MorningSelection(',start);
           assert(start>=0 && end>start);
           assert.equal(src.split('${axisSharedG2TenTrialSections.toString()}').length-1,2);
+          assert.equal(src.split('${axisSharedG2TenVerdict.toString()}').length-1,2);
+          assert(src.includes('適合10点の結果：'));
           assert(src.includes('root.append(axisSharedG2TenTrialSections(view,names,onSelect))'));
           assert(src.includes('if(g2View)host.append(axisSharedG2TenTrialSections(d,names,'));
           class Element {
@@ -35,6 +37,7 @@ jobs:
           vm.createContext(context);
           vm.runInContext(src.slice(start,end),context);
           const render=context.axisSharedG2TenTrialSections;
+          const verdict=context.axisSharedG2TenVerdict;
           const flat=e=>[e,...e.children.flatMap(flat)];
           const txt=e=>flat(e).map(x=>x.textContent).join('\n');
           const tickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
@@ -44,6 +47,16 @@ jobs:
           const chaos=row('chaos',3,tickets[20].join('-'));
           const excluded=row('main',4,tickets[0].join('-'),'excluded');
           const pending=row('main',5,null,'pending');
+          assert.equal(verdict(main),'hit');
+          assert.equal(verdict(upset),'miss');
+          assert.equal(verdict(chaos),'hit');
+          assert.equal(verdict(excluded),'excluded');
+          assert.equal(verdict(pending),'pending');
+          assert.equal(verdict({...main,status:'upcoming'}),'pending');
+          assert.equal(verdict({...main,actual:'1-1-2'}),'pending');
+          assert.equal(verdict({...main,main:[...main.main.slice(0,9),main.main[0]]}),'pending');
+          assert.equal(verdict({...chaos,status:'miss'}),'hit');
+          assert.equal(verdict({...main,tenTrial:{...main.tenTrial,category:null}}),'unselected');
           let picked=null;
           const normal=render({g2TenTrialRows:[main,upset,chaos,excluded,pending]},['桐生'],p=>picked=p);
           const t=txt(normal);
