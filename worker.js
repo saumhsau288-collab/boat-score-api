@@ -1945,6 +1945,19 @@ function axisRenderSharedVenueRates(box,data,selected){
  section('G2 朝・3着順一致',data.g2,[['一致','exact','matched']]);
  section('G2／G2改 保存的中率',data.g2Frozen,[['朝G2 20点','morningEitherHits','matched'],['G2改 20点','eitherHits','matched']]);
  section('G2改 参考・3着順一致',data.g2Before,[['朝G2','morningExact','matched'],['G2改','exact','matched']]);
+ if(data.g2TraceRates){
+  const el=document.createElement('details'),head=document.createElement('summary');head.textContent='TRACE 4方式・同一対象比較';el.append(head);
+  for(const [label,row,nation] of [['当日',data.g2TraceRates.selectedDay?.venues?.[selected],data.g2TraceRates.selectedDay?.nation],['前3日',data.g2TraceRates.venues?.[selected],data.g2TraceRates.nation]]){
+   line(el,label+'（場／全国）',true);line(el,'照合 '+(row?.matched??'—')+'／'+(nation?.matched??'—')+'R');
+   for(const [name,key] of [['G2','morning'],['G2改','before'],['G2＋TRACE','morningTrace'],['G2改＋TRACE','beforeTrace']]){
+    const pack=q=>q?{...q[key],matched:q.matched}:null,a=pack(row),b=pack(nation);
+    line(el,name,true);for(const [label,k] of [['1着','first'],['2着','second'],['3着','third'],['3着順一致','exact'],['本命10点','mainHits'],['穴10点','upsetHits'],['20点','eitherHits']])line(el,label+' '+rate(a,k)+'／'+rate(b,k));
+   }
+   line(el,'逆算最大区分変化 '+rate(row,'transitionChanged','transitionMatched')+'／'+rate(nation,'transitionChanged','transitionMatched'));
+   line(el,'※最大相対重みの変化。全国20R固定区分とは別。');
+  }
+  box.append(el);
+ }
  if(data.status==='ok'&&data.legacyAvailable!==false)section('従来G＋直前・的中率',data,[['14点','eitherHits','matched']]);
  if(!data.g2&&!data.g2Frozen&&!data.g2Before&&(data.status!=='ok'||data.legacyAvailable===false))line(box,'未取得');
  line(box,'—：照合なし');
@@ -2453,12 +2466,50 @@ function axisG2TrialComparison(snapshot,row,date,p,baseline){
  }
  return q;
 }
+// TRACE four-way comparison: identical settled races, frozen evidence only.
+function axisG2TraceTotals(){
+ const model=()=>({exact:0,first:0,second:0,third:0,mainHits:0,upsetHits:0,eitherHits:0,mainReturn:0,upsetReturn:0});
+ const labels=['main','upset','chaos'];
+ return {eligible:0,missingMorningTrace:0,missingBefore:0,missingBeforeTrace:0,matched:0,payoutMatched:0,transitionMatched:0,transitionChanged:0,transition:Object.fromEntries(labels.map(a=>[a,Object.fromEntries(labels.map(b=>[b,0]))])),morning:model(),before:model(),morningTrace:model(),beforeTrace:model()};
+}
+function axisG2TraceAddTotals(dst,src){
+ for(const k of ['eligible','missingMorningTrace','missingBefore','missingBeforeTrace','matched','payoutMatched','transitionMatched','transitionChanged'])dst[k]+=src[k];
+ for(const k of ['morning','before','morningTrace','beforeTrace'])axisG2AddTotals(dst[k],src[k]);
+ for(const k of ['main','upset','chaos'])axisG2AddTotals(dst.transition[k],src.transition[k]);
+}
+function axisG2TraceComparison(snapshot,row,date,p,baseline,now=Date.now()){
+ const q=axisG2TraceTotals();q.eligible=1;
+ const mt=p.traceComparison;
+ if(!mt?.hit||mt.traceTrial!==true||!axisG2TracePredictionValid(row?.morningG2Trace,row,date)){q.missingMorningTrace=1;return q;}
+ if(!baseline?.hit){q.missingBefore=1;return q;}
+ const t=snapshot?.tracePrediction;
+ // The paired snapshot includes the same official before capture and morning TRACE.
+ const bt=t&&axisG2TracePredictionValid(t,row,date,{capturedAt:snapshot.beforeCapturedAt})&&axisG2FrozenBefore({...snapshot,prediction:t},row,date,p,now,false,false,true);
+ if(!bt?.hit){q.missingBeforeTrace=1;return q;}
+ q.matched=1;
+ const actual=p.actual.split('-'),pay=Number.isSafeInteger(p.payout)&&p.payout>0?p.payout:null;
+ q.payoutMatched=+(pay!==null);
+ for(const [key,x] of [['morning',p],['before',baseline],['morningTrace',mt],['beforeTrace',bt]]){
+  const m=q[key];m.exact=+(x.order.join('-')===p.actual);
+  for(const [j,k] of [[0,'first'],[1,'second'],[2,'third']])m[k]=+(String(x.order[j])===actual[j]);
+  m.mainHits=+x.hit.main;m.upsetHits=+x.hit.upset;m.eitherHits=+(x.hit.main||x.hit.upset);
+  if(pay!==null){m.mainReturn=m.mainHits*pay;m.upsetReturn=m.upsetHits*pay;}
+ }
+ // Descriptive relative-weight transition, not the nationwide fixed 20R category.
+ // Compare raw group mass, with explicit tie order. Outside contains 100 orders.
+ if(axisG2InverseMetricsValid(mt.traceInverseMetrics)&&axisG2InverseMetricsValid(t.traceInverseMetrics,true)){
+  const cls=m=>[['main',m.main],['upset',m.upset],['chaos',Math.max(0,1-m.main-m.upset)]].sort((a,b)=>b[1]-a[1])[0][0];
+  const a=cls(mt.traceInverseMetrics),b=cls(t.traceInverseMetrics);q.transitionMatched=1;q.transitionChanged=+(a!==b);q.transition[a][b]=1;
+ }
+ return q;
+}
 async function axisMemberG2FrozenVenueDay(date,env,readArchive=axisMemberVenueArchiveReader(env,date)){
  if(env.AXIS_MEMBER_DATA_APPROVED!=='1'&&!(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))return null;
  if(date<'20261210')return null;
  const shared=await readArchive();if(!shared)return null;
  const {morning,archive}=shared,nation=axisG2FrozenTotals(),venues={},rows=new Map(morning.records.map(r=>[r.venue+':'+r.race,r]));
  const trials=date>='20261211'?{nation:axisG2TrialTotals(),venues:{}}:null;
+ const trace=date>='20261212'?{nation:axisG2TraceTotals(),venues:{}}:null;
  const candidates=axisG2MorningRows(morning.records,date,archive).filter(p=>['match','different'].includes(p.status)&&p.hit&&Number.isInteger(p.venue)&&p.venue>=1&&p.venue<=24&&Number.isInteger(p.race)&&p.race>=1&&p.race<=12);
  const keys=candidates.map(p=>'g2-before-frozen:v1:'+date+':'+p.venue+':'+p.race),saved=new Map();
  for(let i=0;i<keys.length;i+=100){const group=keys.slice(i,i+100),values=await env.MORNING_KV.get(group,'text');if(!values||typeof values.get!=='function')throw Error('G2 frozen bulk read unavailable');for(const k of group)saved.set(k,values.get(k));}
@@ -2467,6 +2518,7 @@ async function axisMemberG2FrozenVenueDay(date,env,readArchive=axisMemberVenueAr
   const raw=saved.get(keys[i]);let frozen=null,snapshot=null;const row=rows.get(p.venue+':'+p.race);
   if(raw==null)q.missing=1;else{try{snapshot=JSON.parse(raw);frozen=axisG2FrozenBefore(snapshot,row,date,p);}catch{}if(!frozen)q.invalid=1;}
   if(trials){const t=axisG2TrialComparison(snapshot,row,date,p,frozen);axisG2AddTrialTotals(trials.nation,t);axisG2AddTrialTotals(trials.venues[p.venue]??=axisG2TrialTotals(),t);}
+  if(trace){const t=axisG2TraceComparison(snapshot,row,date,p,frozen);axisG2TraceAddTotals(trace.nation,t);axisG2TraceAddTotals(trace.venues[p.venue]??=axisG2TraceTotals(),t);}
   if(frozen){
    const actual=p.actual.split('-');q.matched=1;q.exact=+(frozen.order.join('-')===p.actual);q.morningExact=+(p.order.join('-')===p.actual);
    for(const [j,k,m] of [[0,'first','morningFirst'],[1,'second','morningSecond'],[2,'third','morningThird']]){q[k]=+(String(frozen.order[j])===actual[j]);q[m]=+(String(p.order[j])===actual[j]);}
@@ -2475,7 +2527,7 @@ async function axisMemberG2FrozenVenueDay(date,env,readArchive=axisMemberVenueAr
   }
   axisG2AddTotals(nation,q);axisG2AddTotals(v,q);
  }
- return {nation,venues,...(trials?{trials}:{})};
+ return {nation,venues,...(trials?{trials}:{}),...(trace?{trace}:{})};
 }
 async function axisMemberVenueRates(request,env){
  const date=new URL(request.url).searchParams.get('date')||'',today=jstDateFromUtc(new Date());
@@ -2488,10 +2540,11 @@ async function axisMemberVenueRates(request,env){
  let days=0,selectedDay=null;const g2={days:0,selectedDay:null,nation:{matched:0,exact:0,firstCorrect:0,ticketMatched:0,mainHits:0,upsetHits:0,eitherHits:0},venues:{}};const morningG=env.AXIS_MEMBER_DATA_APPROVED==='1'?{days:0,selectedDay:null,nation:{matched:0,exact:0,firstCorrect:0},venues:{}}:null;const g2Before=(env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))?{days:0,selectedDay:null,nation:{matched:0,exact:0,morningExact:0,morningFirstCorrect:0,firstCorrect:0,morningSecondCorrect:0,secondCorrect:0,morningThirdCorrect:0,thirdCorrect:0,morningTopThreeCorrect:0,topThreeCorrect:0,ticketMatched:0,mainHits:0,upsetHits:0,eitherHits:0,morningMainHits:0,morningUpsetHits:0,morningEitherHits:0,payoutMatched:0,mainReturn:0,upsetReturn:0,morningMainReturn:0,morningUpsetReturn:0},venues:{}}:null;
  const g2Frozen=g2Before?{days:0,selectedDay:null,nation:axisG2FrozenTotals(),venues:{}}:null;
  const g2Trials=g2Before?{days:0,selectedDay:null,nation:axisG2TrialTotals(),venues:{}}:null;
+ const g2TraceRates=g2Before&&date>='20261212'?{days:0,selectedDay:null,nation:axisG2TraceTotals(),venues:{}}:null;
  await Promise.all([0,1,2,3].map(async n=>{
   const d=new Date(base-n*86400000).toISOString().slice(0,10).replaceAll('-','');
   const readArchive=axisMemberVenueArchiveReader(env,d);
-   if(g2Frozen)try{const b=await axisMemberG2FrozenVenueDay(d,env,readArchive);if(b){if(n===0)g2Frozen.selectedDay=b;else{g2Frozen.days++;axisG2AddTotals(g2Frozen.nation,b.nation);for(const [v,q] of Object.entries(b.venues))axisG2AddTotals(g2Frozen.venues[v]??=axisG2FrozenTotals(),q);}if(b.trials){if(n===0)g2Trials.selectedDay=b.trials;else{g2Trials.days++;axisG2AddTrialTotals(g2Trials.nation,b.trials.nation);for(const [v,q] of Object.entries(b.trials.venues))axisG2AddTrialTotals(g2Trials.venues[v]??=axisG2TrialTotals(),q);}}}}catch{}
+   if(g2Frozen)try{const b=await axisMemberG2FrozenVenueDay(d,env,readArchive);if(b){if(n===0)g2Frozen.selectedDay=b;else{g2Frozen.days++;axisG2AddTotals(g2Frozen.nation,b.nation);for(const [v,q] of Object.entries(b.venues))axisG2AddTotals(g2Frozen.venues[v]??=axisG2FrozenTotals(),q);}if(g2TraceRates&&b.trace){if(n===0)g2TraceRates.selectedDay=b.trace;else{g2TraceRates.days++;axisG2TraceAddTotals(g2TraceRates.nation,b.trace.nation);for(const [v,q] of Object.entries(b.trace.venues))axisG2TraceAddTotals(g2TraceRates.venues[v]??=axisG2TraceTotals(),q);}}if(b.trials){if(n===0)g2Trials.selectedDay=b.trials;else{g2Trials.days++;axisG2AddTrialTotals(g2Trials.nation,b.trials.nation);for(const [v,q] of Object.entries(b.trials.venues))axisG2AddTrialTotals(g2Trials.venues[v]??=axisG2TrialTotals(),q);}}}}catch{}
   if(g2Before)try{const b=await axisMemberG2BeforeVenueDay(d,env,readArchive);if(b){if(n===0)g2Before.selectedDay=b;else{g2Before.days++;g2Before.audit??={};g2Before.auditVenues??={};for(const [k,n] of Object.entries(b.audit||{}))g2Before.audit[k]=(g2Before.audit[k]||0)+n;for(const [v,q] of Object.entries(b.auditVenues||{})){const dst=g2Before.auditVenues[v]??={};for(const [k,n] of Object.entries(q))dst[k]=(dst[k]||0)+n;}for(const k of Object.keys(g2Before.nation))g2Before.nation[k]+=b.nation[k];for(const [v,q] of Object.entries(b.venues)){const dst=g2Before.venues[v]??={matched:0,exact:0,morningExact:0,morningFirstCorrect:0,firstCorrect:0,morningSecondCorrect:0,secondCorrect:0,morningThirdCorrect:0,thirdCorrect:0,morningTopThreeCorrect:0,topThreeCorrect:0,ticketMatched:0,mainHits:0,upsetHits:0,eitherHits:0,morningMainHits:0,morningUpsetHits:0,morningEitherHits:0,payoutMatched:0,mainReturn:0,upsetReturn:0,morningMainReturn:0,morningUpsetReturn:0};for(const k of Object.keys(dst))dst[k]+=q[k];}}}}catch{}
   if(morningG)try{const b=await axisMemberMorningGVenueDay(d,env,readArchive);if(b){if(n===0)morningG.selectedDay=b;else{morningG.days++;for(const k of ['matched','exact','firstCorrect'])morningG.nation[k]+=b.nation[k];for(const [v,q] of Object.entries(b.venues)){const dst=morningG.venues[v]??={matched:0,exact:0,firstCorrect:0};for(const k of ['matched','exact','firstCorrect'])dst[k]+=q[k];}}}}catch{}
   try{const b=await axisMemberG2VenueDay(d,env,readArchive);if(b){if(n===0)g2.selectedDay=b;else{g2.days++;for(const k of Object.keys(g2.nation))g2.nation[k]+=b.nation[k];for(const [v,q] of Object.entries(b.venues)){const dst=g2.venues[v]??={matched:0,exact:0,firstCorrect:0,ticketMatched:0,mainHits:0,upsetHits:0,eitherHits:0};for(const k of Object.keys(dst))dst[k]+=q[k];}}}}catch{}
@@ -2506,7 +2559,7 @@ async function axisMemberVenueRates(request,env){
  }));
  const legacyAvailable=!!(days||selectedDay);
  const available=legacyAvailable||[g2,morningG,g2Before,g2Frozen].some(q=>q&&(q.days||q.selectedDay));
- return reply(request,{date,status:available?'ok':'unavailable',legacyAvailable,days,nation,venues,selectedDay,g2,morningG,g2Before,g2Frozen,g2Trials});
+ return reply(request,{date,status:available?'ok':'unavailable',legacyAvailable,days,nation,venues,selectedDay,g2,morningG,g2Before,g2Frozen,g2Trials,...(g2TraceRates?{g2TraceRates}:{})});
 }
 function axisMemberWeatherValues(w){
  if(w?.verified!==true||!Number.isFinite(w.windSpeed)||w.windSpeed<0||w.windSpeed>60||!Number.isFinite(w.waveHeight)||w.waveHeight<0||w.waveHeight>500)return null;
