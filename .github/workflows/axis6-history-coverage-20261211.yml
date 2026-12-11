@@ -1,0 +1,71 @@
+name: AXIS 6 historical finish collection coverage (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-history-coverage-20261211.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Collect archived normal finishes strictly before target day
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.equal(r.status,200,'KV HTTP');return r.json();}
+          const target='20261211',dates=['20261130',...Array.from({length:10},(_,i)=>'202612'+String(i+1).padStart(2,'0'))];
+          const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+          const ids=a=>Array.isArray(a)&&six(a.map(x=>x.boat))&&new Set(a.map(x=>String(x.racerId))).size===6&&a.every(x=>/^\d{4}$/.test(String(x.racerId)));
+          const map=new Map(),all=[],daily=[];
+          for(const date of dates){
+           assert.ok(date<target);
+           const [m,r]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+           const z={date,resultArchive:!!r,normal:0,identityMissing:0,identityConflict:0,excluded:0,accepted:0};
+           const saved=new Map(),dup=new Set();
+           for(const x of m?.date===date&&Array.isArray(m.records)?m.records:[]){const id=x.venue+':'+x.race;if(saved.has(id))dup.add(id);saved.set(id,x);}
+           for(const [key,f] of Object.entries(r?.date===date?r.records??{}:{})){
+            if(f.date!==date||key!==f.venue+':'+f.race||!Number.isInteger(f.venue)||f.venue<1||f.venue>24||!Number.isInteger(f.race)||f.race<1||f.race>12||r.exclusions?.[key]||f.verified!==true||f.refundStatus!=='none'||!six(f.finishOrder)){z.excluded++;continue;}
+            z.normal++;
+            const old=saved.get(key),a=f.racerIdentities,b=old?.raceCard?.racers;
+            const pre=old&&!dup.has(key)&&old.date===date&&Number.isFinite(Date.parse(old.capturedAt))&&Date.parse(old.capturedAt)<Date.parse(old.deadlineAt)&&ids(b);
+            if(ids(a)&&pre&&!a.every(x=>b.some(y=>x.boat===y.boat&&String(x.racerId)===String(y.racerId)))){z.identityConflict++;continue;}
+            const use=ids(a)?a:pre?b:null;
+            if(!use){z.identityMissing++;continue;}
+            for(const x of use){const racer=String(x.racerId),row={date,venue:f.venue,race:f.race,boat:x.boat,racer,finish:f.finishOrder.indexOf(x.boat)+1,identity:ids(a)?'official_result':'saved_predeadline_card'};all.push(row);const k=racer+':'+x.boat;const h=map.get(k)||[];h.push(row);map.set(k,h);}
+            z.accepted++;
+           }
+           daily.push(z);console.log('AXIS_HISTORY_DAY '+JSON.stringify(z));
+          }
+          const today=await read('morning:'+target),targets=today?.date===target&&Array.isArray(today.records)?today.records:[],seen=new Set(),dups=new Set(),out=[];
+          for(const x of targets){const key=x.venue+':'+x.race;if(seen.has(key))dups.add(key);seen.add(key);}
+          for(const x of targets){const key=x.venue+':'+x.race,a=x.raceCard?.racers;if(dups.has(key)||x.date!==target||!ids(a)||!Number.isFinite(Date.parse(x.capturedAt))||!(Date.parse(x.capturedAt)<Date.parse(x.deadlineAt)))continue;
+           const rows=a.map(t=>{const racer=String(t.racerId),h=map.get(racer+':'+t.boat)||[],counts=Array(6).fill(0);for(const r of h)counts[r.finish-1]++;return {boat:t.boat,racer,n:h.length,counts};});
+           out.push({venue:x.venue,race:x.race,rows});
+          }
+          const boats=out.flatMap(x=>x.rows),summary={target,historyDates:dates,historyRaces:daily.reduce((s,x)=>s+x.accepted,0),historyBoatRows:all.length,targetRaceCards:out.length,targetBoatRows:boats.length,nonzero:boats.filter(x=>x.n>0).length,atLeast5:boats.filter(x=>x.n>=5).length,atLeast50:boats.filter(x=>x.n>=50).length,allSixNonzero:out.filter(x=>x.rows.every(y=>y.n>0)).length,allSix50:out.filter(x=>x.rows.every(y=>y.n>=50)).length};
+          assert.equal(summary.historyBoatRows,summary.historyRaces*6);
+          console.log('AXIS_HISTORY_TOTAL '+JSON.stringify(summary));
+          fs.writeFileSync('history-coverage.json',JSON.stringify({summary,daily,targetHistograms:out},null,2));
+          console.log('AXIS_HISTORY_LIMITATIONS partial archived history, boat number not actual course, prior calendar days only, no claim of consecutive last 50; no use as TRACE evidence, no KV writes or deployment');
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-history-coverage-20261211
+          path: history-coverage.json
+          retention-days: 7
