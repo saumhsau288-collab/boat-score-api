@@ -47,7 +47,7 @@ class Element {
  append(...nodes){this.children.push(...nodes);}
  appendChild(node){this.children.push(node);return node;}
 }
-globalThis.document={createElement:tag=>new Element(tag)};
+globalThis.document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('#document-fragment')};
 try{
  const fixed=m.axisG2ReadMorningSelection(snapshot.inverseSelection,day,m.axisG2InverseSelectionRows(rows),freeze);
  const p={...fixed.categories.main[0],status:'upcoming',g2Saved:true};
@@ -94,7 +94,7 @@ assert.equal(await m.freezeAxisG2MorningSelection({MORNING_KV:{get:async k=>larg
 const largeTrace=JSON.parse(largeKV.get(k)).traceSelection;
 assert.equal(largeTrace.eligible,65);
 const selected=Object.values(largeTrace.categories).flat();assert.equal(selected.length,60);assert.equal(new Set(selected.map(x=>x.venue+':'+x.race)).size,60);assert.ok(Object.values(largeTrace.categories).every(x=>x.length===20));
-globalThis.document={createElement:tag=>new Element(tag)};
+globalThis.document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('#document-fragment')};
 try{
  const node=m.axisSharedG2InverseSection({g2TraceSelection:{eligible:1,categories:{main:[{...traceChosen,g2Saved:true,status:'upcoming'}],upset:[],chaos:[]}}},['桐生'],x=>clickCalls.push(x),true);
  const all=n=>[n,...n.children.flatMap(x=>x instanceof Element?all(x):[])];
@@ -156,7 +156,7 @@ try{
  assert.equal(aggregated.trace.nation.eligible,2);assert.equal(aggregated.trace.nation.matched,1);assert.equal(aggregated.trace.nation.missingMorningTrace,1);
  assert.deepEqual(aggregated.trace.nation,aggregated.trace.venues['1']);
  assert.equal(aggregated.nation.eligible,2);assert.equal(aggregated.nation.matched,1);
- globalThis.document={createElement:tag=>new Element(tag)};
+ globalThis.document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('#document-fragment')};
  try{
   const host=new Element('div');host.replaceChildren=function(){this.children=[];};
   m.axisRenderSharedVenueRates(host,{status:'ok',g2TraceRates:{selectedDay:aggregated.trace,nation:extra,venues:{1:extra}}},'1');
@@ -189,7 +189,7 @@ console.log('AXIS_INVERSE_INTEGRATION passed: independent mass calculation, unch
  assert.equal(await m.saveAxisG2BeforeSnapshot(mock,day,sample,info,()=>save),'saved');
  const snapshot=JSON.parse(store.get('g2-before-frozen:v1:'+day+':1:1')),revised=m.axisG2FrozenBefore(snapshot,sample,day,morning,save);assert.ok(revised.tenTrial);assert.equal(revised.tenTrial.phase,'before');
  assert.equal(m.axisG2TenTrial(sample,day,{...info,capturedAt:deadline},snapshot.prediction),null);
- globalThis.document={createElement:tag=>new Element(tag)};
+ globalThis.document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('#document-fragment')};
  try{
  const all=node=>[node,...node.children.flatMap(x=>x instanceof Element?all(x):[])];
  const cards=new Element('div');m.axisSharedG2Cards(cards,{g2Comparison:morning,g2BeforeReference:revised});assert.ok(all(cards).some(x=>x.textContent.includes('荒れ専用 10点')));
@@ -211,7 +211,7 @@ console.log('AXIS_INVERSE_INTEGRATION passed: independent mass calculation, unch
  const frozenTrace=JSON.parse(traceStore2.get('g2-before-frozen:v1:'+day+':1:1'));assert.ok(frozenTrace.tracePrediction.tenTrial);
  const traceRevised=m.axisSharedG2Data({date:day,records:[withTrace]},day,1,1,null,{date:day,records:{'1:1':info}},null,frozenTrace).g2BeforeTrace;
  assert.ok(traceRevised?.tenTrial);assert.equal(traceRevised.tenTrial.phase,'before');near(traceRevised.tenTrial.mass[0],traceRevised.traceInverseMetrics.main);near(traceRevised.tenTrial.mass[1],traceRevised.traceInverseMetrics.upset);
- globalThis.document={createElement:tag=>new Element(tag)};
+ globalThis.document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('#document-fragment')};
  try{const all=node=>[node,...node.children.flatMap(x=>x instanceof Element?all(x):[])];const rendered=m.axisSharedG2MorningSelection(traceView2,['桐生'],()=>{});assert.ok(all(rendered).some(x=>x.textContent.includes('TRACE＋3方式')));const cards=new Element('div');m.axisSharedG2Cards(cards,{g2Trace:traceMorning.traceComparison,g2BeforeTrace:traceRevised});assert.ok(all(cards).some(x=>x.textContent.includes('TRACE感度試験')));}finally{globalThis.document=formerDocument;}
  console.log('AXIS_TEN_TRACE_OFFLINE_OK distinct TRACE sensitivity, mass parity, provenance, persistence, DOM and baseline invariance');
  console.log('AXIS_TEN_OFFLINE_OK mock morning and before persistence, baseline unchanged, no duplicates, invalid input rejection and DOM');

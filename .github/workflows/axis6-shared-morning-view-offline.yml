@@ -1,0 +1,267 @@
+name: AXIS6 shared morning view offline audit
+on:
+  push:
+    branches: [axis6-audit-431-shared-morning-view]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify worker syntax and shared renderer
+        run: |
+          cp worker.js /tmp/axis6-worker.mjs
+          node --check /tmp/axis6-worker.mjs
+          node --input-type=commonjs <<'NODE'
+          const assert = require('node:assert/strict');
+          const vm = require('node:vm');
+          const src = require('node:fs').readFileSync('worker.js','utf8');
+          const start = src.indexOf('function axisSharedG2TenVerdict(');
+          const end = src.indexOf('function axisSharedG2MorningSelection(',start);
+          assert(start>=0 && end>start);
+          assert.equal(src.split('${axisSharedG2TenTrialSections.toString()}').length-1,2);
+          assert.equal(src.split('${axisSharedG2TenVerdict.toString()}').length-1,2);
+          assert(src.includes('適合10点の結果：'));
+          assert(src.includes('root.append(axisSharedG2TenTrialSections(view,names,onSelect),axisSharedG2BeforeTenSection(view,names,onSelect))'));
+          assert.equal(src.split('${axisSharedG2BeforeTenSection.toString()}').length-1,2);
+          assert(src.includes('if(g2View)host.append(axisSharedG2BeforeTenSection(d,names,'));
+          assert(src.includes('if(g2View)host.append(axisSharedG2TenTrialSections(d,names,'));
+          class Element {
+            constructor(tag){this.tag=tag;this.children=[];this.style={};this.textContent='';}
+            append(...children){this.children.push(...children);}
+          }
+          const document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment')};
+          const context={document,axisSharedMorningRaceButton:()=>new Element('button'),axisSharedMorningDeadline:x=>x,axisSharedMorningActual:p=>p.actual||'—',axisSharedMorningPayout:p=>p==null?'—':String(p)};
+          vm.createContext(context);
+          vm.runInContext(src.slice(start,end),context);
+          const render=context.axisSharedG2TenTrialSections;
+          const verdict=context.axisSharedG2TenVerdict;
+          const flat=e=>[e,...e.children.flatMap(flat)];
+          const txt=e=>flat(e).map(x=>x.textContent).join('\n');
+          const tickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
+          const row=(category,race,actual,status='hit')=>({venue:1,race,deadlineAt:'10:00',actual,status,payout:1000,main:tickets.slice(0,10),upset:tickets.slice(10,20),tenTrial:{category,chaos:tickets.slice(20,30)}});
+          const main=row('main',1,tickets[0].join('-'));
+          const upset=row('upset',2,tickets[0].join('-'),'miss');
+          const chaos=row('chaos',3,tickets[20].join('-'));
+          const excluded=row('main',4,tickets[0].join('-'),'excluded');
+          const pending=row('main',5,null,'pending');
+          assert.equal(verdict(main),'hit');
+          assert.equal(verdict(upset),'miss');
+          assert.equal(verdict(chaos),'hit');
+          assert.equal(verdict(excluded),'excluded');
+          assert.equal(verdict(pending),'pending');
+          assert.equal(verdict({...main,status:'upcoming'}),'pending');
+          assert.equal(verdict({...main,actual:'1-1-2'}),'pending');
+          assert.equal(verdict({...main,main:[...main.main.slice(0,9),main.main[0]]}),'pending');
+          assert.equal(verdict({...chaos,status:'miss'}),'hit');
+          assert.equal(verdict({...main,tenTrial:{...main.tenTrial,category:null}}),'unselected');
+          let picked=null;
+          const normal=render({g2TenTrialRows:[main,upset,chaos,excluded,pending]},['桐生'],p=>picked=p);
+          const t=txt(normal);
+          assert(t.includes('本命 3R ／ 10点一致 1/1 100.0%'));
+          assert(t.includes('穴 1R ／ 10点一致 0/1 0.0%'));
+          assert(t.includes('荒れ専用 1R ／ 10点一致 1/1 100.0%'));
+          assert(t.includes('従来9時固定60R'));
+          assert(t.includes('払戻金 1000'));
+          assert(t.includes('検証済み朝保存なし'));
+          flat(normal).find(x=>x.tag==='button').onclick();
+          assert.equal(picked,main);
+          const both=render({g2TenTrialRows:[main],g2TenTraceTrialRows:[chaos]},['桐生'],()=>{});
+          assert(txt(both).includes('TRACE＋3方式'));
+          assert(!txt(both).includes('検証済み朝保存なし'));
+          assert.equal(render({},[],()=>{}).children.length,0);
+          const ps=src.indexOf('function axisG2TenCategoryTotals('),pe=src.indexOf('function axisG2TraceTotals(',ps);
+          assert(ps>=0 && pe>ps);
+          vm.runInContext(src.slice(ps,pe),context);
+          const pair=context.axisG2TenPairCompare,add=context.axisG2TenPairAdd,tot=context.axisG2TenPairTotals;
+          const sameResult={...upset,actual:main.actual,payout:main.payout};
+          const q=pair(main,sameResult);
+          assert.equal(q.matched,1);assert.equal(q.changed,1);
+          assert.equal(q.left.hits,1);assert.equal(q.right.hits,0);
+          assert.equal(q.left.returnYen,1000);assert.equal(q.right.returnYen,0);
+          assert.equal(q.payoutMatched,1);
+          const missingPay=pair(main,{...sameResult,payout:null});
+          assert.equal(missingPay.matched,1);assert.equal(missingPay.payoutMatched,0);
+          assert.equal(missingPay.left.returnYen,0);
+          assert.equal(pair(main,chaos).matched,0);
+          assert.equal(pair(main,excluded).matched,0);
+          assert.equal(pair(main,null).matched,0);
+          const merged=tot();add(merged,q);add(merged,missingPay);
+          assert.equal(merged.matched,2);assert.equal(merged.payoutMatched,1);
+          assert.equal(merged.left.hits,2);assert.equal(merged.left.returnYen,1000);
+          assert.equal(merged.left.main,2);assert.equal(merged.right.upset,2);
+          const category=context.axisG2TenCategoryResult,categoryAdd=context.axisG2TenCategoryAdd,categoryTotals=context.axisG2TenCategoryTotals;
+          const agg=categoryTotals();
+          for(const p of [main,upset,chaos,{...chaos,payout:null},null,{...main,tenTrial:{...main.tenTrial,category:null}}])categoryAdd(agg,category(p));
+          assert.equal(agg.eligible,6);
+          assert.equal(agg.unavailable,1);assert.equal(agg.unselected,1);
+          assert.equal(agg.main.matched,1);assert.equal(agg.main.hits,1);
+          assert.equal(agg.upset.matched,1);assert.equal(agg.upset.hits,0);
+          assert.equal(agg.chaos.matched,2);assert.equal(agg.chaos.hits,2);
+          assert.equal(agg.chaos.payoutMatched,1);assert.equal(agg.chaos.returnYen,1000);
+          assert.equal(category(excluded).unavailable,1);
+          assert.equal(category({...main,actual:'1-1-2'}).unavailable,1);
+          assert.equal(q.transition.main.upset.matched,1);
+          assert.equal(q.transition.main.upset.leftHits,1);
+          assert.equal(q.transition.main.upset.rightHits,0);
+          assert.equal(merged.transition.main.upset.matched,2);
+          assert.equal(merged.transition.main.upset.leftHits,2);
+          assert.equal(merged.transition.main.upset.rightHits,0);
+          assert.equal(merged.transition.chaos.main.matched,0);
+          assert.equal(Object.values(merged.transition).flatMap(x=>Object.values(x)).reduce((sum,x)=>sum+x.matched,0),merged.matched);
+          const ts=src.indexOf('function axisG2TraceTotals('),te=src.indexOf('async function axisMemberG2FrozenVenueDay(',ts);
+          assert(ts>=0&&te>ts);
+          vm.runInContext(src.slice(ts,te),context);
+          context.axisG2TracePredictionValid=()=>true;
+          context.axisG2FrozenBefore=snapshot=>snapshot.prediction;
+          const mtrace={...main,traceTrial:true,hit:{main:true,upset:false}};
+          const btrace={...sameResult,traceTrial:true,hit:{main:false,upset:false}};
+          const independent=context.axisG2TraceComparison({tracePrediction:btrace},{morningG2Trace:mtrace},'20261212',{...main,traceComparison:mtrace},null,123);
+          assert.equal(independent.matched,0);
+          assert.equal(independent.missingBefore,1);
+          assert.equal(independent.categoryTen.beforeTrace.upset.matched,1);
+          assert.equal(independent.selectedTen.traceBefore.matched,1);
+          assert.equal(independent.selectedTen.beforeTrace.matched,0);
+          const labels=['main','upset','chaos'];
+          const allPairs=tot();
+          const actualFor={main:tickets[0].join('-'),upset:tickets[10].join('-'),chaos:tickets[20].join('-')};
+          for(const a of labels)for(const b of labels){
+            const left={...row(a,1,actualFor[a]),payout:2500};
+            const right={...row(b,1,actualFor[a]),payout:2500};
+            const p=pair(left,right);
+            assert.equal(p.matched,1);
+            assert.equal(p.changed,Number(a!==b));
+            assert.equal(p.transition[a][b].matched,1);
+            assert.equal(p.transition[a][b].leftHits,1);
+            assert.equal(p.transition[a][b].rightHits,Number(a===b));
+            assert.equal(p.left.returnYen,2500);
+            assert.equal(p.right.returnYen,a===b?2500:0);
+            add(allPairs,p);
+          }
+          assert.equal(allPairs.matched,9);
+          assert.equal(allPairs.changed,6);
+          assert.equal(allPairs.left.hits,9);
+          assert.equal(allPairs.right.hits,3);
+          for(const a of labels)for(const b of labels)assert.equal(allPairs.transition[a][b].matched,1);
+          assert.equal(pair(main,{...sameResult,payout:999}).payoutMatched,0);
+          assert.equal(pair(main,{...sameResult,payout:0}).payoutMatched,0);
+          const pWithTrace={...main,traceComparison:mtrace};
+          const snap={tracePrediction:btrace};
+          const morningRow={morningG2Trace:mtrace};
+          const noMorning=context.axisG2TraceComparison(snap,morningRow,'20261212',main,main,123);
+          assert.equal(noMorning.missingMorningTrace,1);
+          assert.equal(noMorning.categoryTen.beforeTrace.unavailable,1);
+          assert.equal(noMorning.selectedTen.traceBefore.matched,0);
+          const noBeforeTrace=context.axisG2TraceComparison({},morningRow,'20261212',pWithTrace,{...main,hit:{main:true,upset:false}},123);
+          assert.equal(noBeforeTrace.missingBeforeTrace,1);
+          assert.equal(noBeforeTrace.categoryTen.beforeTrace.unavailable,1);
+          context.axisG2TracePredictionValid=(p)=>p===mtrace;
+          const invalidBefore=context.axisG2TraceComparison(snap,morningRow,'20261212',pWithTrace,{...main,hit:{main:true,upset:false}},123);
+          assert.equal(invalidBefore.missingBeforeTrace,1);
+          assert.equal(invalidBefore.selectedTen.traceBefore.matched,0);
+          context.axisG2TracePredictionValid=()=>true;
+          const rs=src.indexOf('function axisRenderSharedVenueRates('),re=src.indexOf('function axisMemberPage(',rs);
+          assert(rs>=0&&re>rs);
+          vm.runInContext(src.slice(rs,re),context);
+          const box=new Element('div');box.replaceChildren=()=>{box.children=[];};
+          const sample=context.axisG2TraceTotals();
+          sample.categoryTen.morning=category({...main,payout:2500});
+          sample.categoryTen.before=category({...main,payout:null});
+          sample.selectedTen.morningBefore=allPairs;
+          context.axisRenderSharedVenueRates(box,{g2TraceRates:{selectedDay:{venues:{1:sample},nation:sample}}},1);
+          const rendered=txt(box);
+          assert(rendered.includes('仮想回収率 250.0%（1R） ／ 250.0%（1R）'));
+          assert(rendered.includes('仮想回収率 — ／ —'));
+          assert(rendered.includes('仮想回収率（各10点100円） 250.0% → 83.3%'));
+          assert(rendered.includes('分類変更 6／6R'));
+          assert(rendered.includes('本命→穴 1R・一致 1→0'));
+          assert(rendered.includes('荒れ専用→荒れ専用 1R・一致 1→1'));
+          console.log('AXIS_ALL_NINE_TRANSITIONS_OK');
+          console.log('AXIS_TRACE_MISSING_EVIDENCE_OK');
+          console.log('AXIS_CATEGORY_ROI_RENDER_OK');
+          console.log('AXIS_TRANSITION_MATRIX_OK');
+          console.log('AXIS_SELECTED_TEN_CATEGORY_OK');
+          console.log('AXIS_SELECTED_TEN_PAIR_OK');
+          const beforeView={g2BeforeTenCoverage:{status:'ok',eligible:2,saved:1,traceSaved:0,missing:1,invalid:0},g2BeforeTenRows:[{...main,savedAt:'09:50',morningCategory:'upset'}]};
+          const beforeText=txt(context.axisSharedG2BeforeTenSection(beforeView,['桐生'],()=>{}));
+          assert(beforeText.includes('G2改・直前全国一覧'));
+          assert(beforeText.includes('直前10点保存 1R'));
+          assert(beforeText.includes('朝分類 穴'));
+          assert(!beforeText.includes('検証済み朝保存なし'));
+          assert(txt(context.axisSharedG2BeforeTenSection({g2BeforeTenCoverage:{status:'approval_pending'}},[],()=>{})).includes('公開承認待ち'));
+          const bs=src.indexOf('async function axisG2BeforeTenDisplay('),be=src.indexOf('async function axisG2MorningDisplaySelection(',bs);
+          assert(bs>=0&&be>bs);
+          vm.runInContext(src.slice(bs,be),context);
+          context.axisG2FrozenBefore=(snap,row,date,p,now,w,i,trace)=>snap?.valid&&(trace||!snap.baselineInvalid)?snap.prediction:null;
+          context.axisG2TracePredictionValid=()=>true;
+          const read=context.axisG2BeforeTenDisplay;
+          const records=[{venue:1,race:1},{venue:1,race:2},{venue:1,race:3},{venue:1,race:4}];
+          const g2=records.map(r=>({...main,...r,extensionVersion:'g2_order_20_v1'}));
+          g2[3].status='excluded';
+          const saved={valid:true,prediction:{...main,savedAt:'09:50'},tracePrediction:{...main,tenTrial:{...main.tenTrial,version:'g2_ten_trace_sensitivity_v1'}}};
+          const kv={get:async(keys,type)=>{assert.equal(type,'text');assert.equal(keys.length,3);return new Map([[keys[0],JSON.stringify(saved)],[keys[2],'bad json']]);}};
+          (async()=>{
+            const v=await read(kv,'20261212',records,g2,123);
+            assert.equal(v.g2BeforeTenCoverage.eligible,3);
+            assert.equal(v.g2BeforeTenCoverage.saved,1);
+            assert.equal(v.g2BeforeTenCoverage.traceSaved,1);
+            assert.equal(v.g2BeforeTenCoverage.missing,1);
+            assert.equal(v.g2BeforeTenCoverage.invalid,1);
+            assert.equal(v.g2BeforeTenRows[0].morningCategory,'main');
+            assert.equal((await read(kv,'20261211',records,g2)).g2BeforeTenCoverage.status,'not_applicable');
+            assert.equal((await read({get:async()=>{throw Error('unavailable');}},'20261212',records,g2)).g2BeforeTenCoverage.status,'unavailable');
+            const traceOnly={...saved,baselineInvalid:true};
+            const oneKV={get:async keys=>new Map([[keys[0],JSON.stringify(traceOnly)]])};
+            const independentView=await read(oneKV,'20261212',records.slice(0,1),g2.slice(0,1),123);
+            assert.equal(independentView.g2BeforeTenCoverage.invalid,1);
+            assert.equal(independentView.g2BeforeTenCoverage.saved,0);
+            assert.equal(independentView.g2BeforeTenCoverage.traceSaved,1);
+            assert.equal(independentView.g2BeforeTenTraceRows.length,1);
+            context.axisG2TracePredictionValid=()=>false;
+            const rejected=await read(oneKV,'20261212',records.slice(0,1),g2.slice(0,1),123);
+            assert.equal(rejected.g2BeforeTenCoverage.traceSaved,0);
+            const ds=src.indexOf('function axisSharedG2Data('),de=src.indexOf('// Frozen AXIS6 research display:',ds);
+            assert(ds>=0&&de>ds);
+            vm.runInContext(src.slice(ds,de),context);
+            const date='20261212',sourceRow={venue:1,race:1,morningG2Trace:{traceTrial:true}};
+            const state={date,records:[sourceRow]},beforeArchive={date,records:{'1:1':{capturedAt:'09:50'}}};
+            context.axisG2MorningRows=()=>[main];
+            context.axisG2Projection=()=>null;
+            context.axisG2TraceView=(p,m,extra={})=>({...p,...extra});
+            context.axisG2TracePredictionValid=()=>true;
+            const detail=context.axisSharedG2Data(state,date,1,1,{},beforeArchive,null,traceOnly);
+            assert.equal(detail.g2BeforeReference,null);
+            assert.equal(detail.g2BeforeTrace.frozenBefore,true);
+            const manual=context.axisSharedG2Data(state,date,1,1,{},beforeArchive,{manual:true},traceOnly);
+            assert.equal(manual.g2BeforeTrace,null);
+            context.axisG2TracePredictionValid=()=>false;
+            assert.equal(context.axisSharedG2Data(state,date,1,1,{},beforeArchive,null,traceOnly).g2BeforeTrace,null);
+            console.log('AXIS_INDEPENDENT_TRACE_SHARED_VIEWS_OK');
+            console.log('AXIS_BEFORE_TEN_READONLY_OK');
+            console.log('AXIS_SHARED_MORNING_VIEW_OK');
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          NODE
+
+      - name: Full predeployment regression (offline)
+        run: |
+          set -euo pipefail
+          echo "AXIS_SOURCE_HEAD $(git rev-parse HEAD)"
+          echo "AXIS_WORKER_BLOB $(git hash-object worker.js)"
+          node --check worker.js
+          node --check axis6-public.js
+          node scripts/test-g2-inverse-integration.mjs
+          node scripts/test-morning-ranking-persistence.mjs
+          node six-boat-ranking-display.test.mjs
+          node --test test-beforeinfo-weather.mjs
+      - name: Verify bundled browser UI with actual esbuild
+        run: |
+          set -euo pipefail
+          trap 'rm -f .axis-ui-bundle-entry.js "$RUNNER_TEMP/axis-ui-bundle.mjs"' EXIT
+          cp worker.js .axis-ui-bundle-entry.js
+          printf '\nexport {axisMemberPage};\n' >> .axis-ui-bundle-entry.js
+          npx --yes esbuild@0.25.12 .axis-ui-bundle-entry.js --bundle --format=esm --platform=browser --target=es2022 --keep-names --outfile="$RUNNER_TEMP/axis-ui-bundle.mjs"
+          AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
