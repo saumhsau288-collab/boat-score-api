@@ -1,0 +1,80 @@
+name: AXIS 6 inverse integration offline test
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-inverse-integration-test.yml, worker.js]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline fixtures for inverse selection and frozen evidence
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const source=fs.readFileSync('worker.js','utf8'),file='./.axis-inverse-test-'+process.pid+'.mjs',old='./.axis-inverse-baseline-'+process.pid+'.mjs';
+          const exports='\nexport {axisG2Projection,axisG2MorningRows,freezeAxisG2MorningSelection,axisG2ReadMorningSelection,axisG2MorningDisplaySelection,saveAxisG2BeforeSnapshot,axisG2FrozenBefore,axisG2InverseMass,axisG2InverseSelectionRows,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n';
+          fs.writeFileSync(file,source+exports);
+          const m=await import(file);fs.unlinkSync(file);
+          const day='20261212',capture='2026-12-11T23:30:00.000Z',deadline='2026-12-12T01:00:00.000Z',freeze=Date.parse('2026-12-12T00:05:00.000Z'),beforeAt='2026-12-12T00:50:00.000Z',save=Date.parse('2026-12-12T00:51:00.000Z');
+          const boats=[1,2,3,4,5,6],scores=boats.map(boat=>({boat,score:62-boat*6})),stats=boats.map(boat=>({boat,nationwide:{winRate:7.8-boat*.6,secondPlaceRate:40,thirdPlaceRate:60},local:{winRate:7.6-boat*.5},motor:{secondPlaceRate:29+boat*4},averageST:.12+boat*.01})),racers=boats.map(boat=>({boat,name:'試験選手'+boat}));
+          const row={date:day,venue:1,race:1,ready:true,officialVerified:true,statsVerified:true,collectionPhase:'morning_08',capturedAt:capture,deadlineAt:deadline,rankedScores:scores,predictedOrder:boats,raceCard:{statsByBoat:stats,racers}};
+          const p=m.axisG2Projection(row,day,null);assert.ok(p?.inverseSelectionMetrics);row.morningG2=p;
+          const core=x=>{const {inverseSelectionMetrics,...rest}=x;return rest;};
+          const fixtureSource=source.replace("date>='20261212'&&!interactive&&!manual&&!weatherTrial&&!integratedTrial&&!motorOmitted&&!stOmittedBoats.length?axisG2InverseMass(boats,courses,exTimes,before,main,upset):null","false?axisG2InverseMass(boats,courses,exTimes,before,main,upset):null");
+          assert.notEqual(fixtureSource,source);
+          fs.writeFileSync(old,fixtureSource+exports);const base=await import(old);fs.unlinkSync(old);
+          assert.deepEqual(core(p),base.axisG2Projection(row,day,null));
+          const check=x=>{assert.ok(x&&x.main>=0&&x.upset>=0&&x.main+x.upset<=1+1e-12);assert.ok(x.boatOne>=0&&x.boatOne<=1);};
+          check(p.inverseSelectionMetrics);
+          const manualBoats=scores.map(x=>{const a=stats.find(z=>z.boat===x.boat);return {...x,national:a.nationwide.winRate,local:a.local.winRate,motor:a.motor.secondPlaceRate,avg:a.averageST};});
+          const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-12,'probability mismatch');
+          function independently(a,beta,main,upset){
+           const logits=a.map(x=>({boat:x.boat,z:beta.map(b=>b.reduce((s,v,i)=>s+v*x.v[i],0))}));
+           const sums=[0,0,0];const M=new Set(main.map(x=>x.join('-'))),U=new Set(upset.map(x=>x.join('-')));
+           for(const x of logits)for(const y of logits)for(const z of logits){if(new Set([x.boat,y.boat,z.boat]).size!==3)continue;const p=Math.exp(x.z[0])/logits.reduce((n,t)=>n+Math.exp(t.z[0]),0)*Math.exp(y.z[1])/logits.filter(t=>t.boat!==x.boat).reduce((n,t)=>n+Math.exp(t.z[1]),0)*Math.exp(z.z[2])/logits.filter(t=>t.boat!==x.boat&&t.boat!==y.boat).reduce((n,t)=>n+Math.exp(t.z[2]),0),k=[x.boat,y.boat,z.boat].join('-');sums[0]+=M.has(k)?p:0;sums[1]+=U.has(k)?p:0;sums[2]+=p;}
+           near(sums[2],1);return sums;
+          }
+          const mean=k=>manualBoats.reduce((n,x)=>n+x[k],0)/6;
+          const av=manualBoats.map(x=>({boat:x.boat,v:[2,3,4,5,6].map(c=>+(x.boat===c)).concat([x.national-mean('national'),(x.score-mean('score'))/10,(mean('avg')-x.avg)/.03,(x.motor-mean('motor'))/10,x.local-x.national])}));
+          const q=independently(av,m.AXIS_G2_INVERSE_MORNING,p.main,p.upset);near(q[0],p.inverseSelectionMetrics.main);near(q[1],p.inverseSelectionMetrics.upset);
+          const bad=structuredClone(row);bad.raceCard.statsByBoat[0].motor.secondPlaceRate=0;
+          const missing=m.axisG2Projection(bad,day,null);assert.ok(missing?.motorPolicy);assert.equal(missing.inverseSelectionMetrics,undefined);
+          const data=new Map([['morning:'+day,JSON.stringify({date:day,records:[row]})]]),writes=[];
+          const kv={get:async k=>data.get(k)??null,put:async(k,v)=>{writes.push(k);data.set(k,v);}};
+          assert.equal(await m.freezeAxisG2MorningSelection({MORNING_KV:kv},day,()=>freeze),'saved');
+          const k='g2-morning-selection:v1:'+day,snapshot=JSON.parse(data.get(k));assert.equal(writes.length,1);assert.equal(snapshot.inverseSelection.savedAt,snapshot.savedAt);
+          const rows=m.axisG2MorningRows([row],day,null,freeze).map(x=>({...x,g2Saved:true}));
+          assert.ok(m.axisG2ReadMorningSelection(snapshot,day,rows,freeze));
+          assert.ok(m.axisG2ReadMorningSelection(snapshot.inverseSelection,day,m.axisG2InverseSelectionRows(rows),freeze));
+          assert.equal(m.axisG2ReadMorningSelection(snapshot.inverseSelection,day,rows,freeze),null);
+          assert.equal(await m.freezeAxisG2MorningSelection({MORNING_KV:kv},day,()=>freeze),'exists');assert.equal(writes.length,1);
+          const realNow=Date.now;
+          try{
+           Date.now=()=>save;
+           const view=await m.axisG2MorningDisplaySelection(kv,day,rows,{},[]);assert.ok(view.g2InverseSelection);assert.equal(view.g2SelectionSavedAt,snapshot.savedAt);
+           const before={date:day,venue:1,race:1,capturedAt:beforeAt,deadlineAt:deadline,weather:{verified:true,windSpeed:4,waveHeight:3},start:{verified:true,rows:boats.map(boat=>({boat,course:boat,startTiming:.1+boat*.01}))},exhibition:{verified:true,rows:boats.map(boat=>({boat,name:'試験選手'+boat,exhibitionTime:6.6+boat*.03}))}};
+           const revised=m.axisG2Projection(row,day,before);assert.ok(revised?.inverseSelectionMetrics);check(revised.inverseSelectionMetrics);assert.deepEqual(core(revised),base.axisG2Projection(row,day,before));
+           const exMean=before.exhibition.rows.reduce((n,x)=>n+x.exhibitionTime,0)/6;
+           const bv=manualBoats.map(x=>({boat:x.boat,v:[2,3,4,5,6].map(c=>+(x.boat===c)).concat([x.national-mean('national'),(mean('avg')-x.avg)/.03,(exMean-before.exhibition.rows.find(y=>y.boat===x.boat).exhibitionTime)/.1,x.boat>=4?.8:0,x.boat>=4?.6:0])}));
+           const a=independently(bv,m.AXIS_G2_INVERSE_BEFORE,revised.main,revised.upset);near(a[0],revised.inverseSelectionMetrics.main);near(a[1],revised.inverseSelectionMetrics.upset);
+           assert.equal(m.axisG2Projection(row,day,{...before,weather:null})?.inverseSelectionMetrics,undefined);
+           assert.equal(await m.saveAxisG2BeforeSnapshot(kv,day,row,before,()=>save),'saved');
+           const key='g2-before-frozen:v1:'+day+':1:1',snap=JSON.parse(data.get(key));
+           const frozen=m.axisG2FrozenBefore(snap,row,day,rows[0],save);assert.deepEqual(frozen.inverseSelectionMetrics,revised.inverseSelectionMetrics);
+           assert.equal(await m.saveAxisG2BeforeSnapshot(kv,day,row,before,()=>save),'exists');
+           assert.equal(writes.length,2);
+          }finally{Date.now=realNow;}
+          console.log('AXIS_INVERSE_INTEGRATION passed: independent mass calculation, unchanged baseline, omission, 09:00 freeze/read/display, deadline snapshot, no duplicate writes; mock KV only');
+          NODE
