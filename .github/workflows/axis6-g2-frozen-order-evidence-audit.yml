@@ -1,0 +1,65 @@
+name: AXIS 6 saved order evidence audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-frozen-order-evidence-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 98e937dd311b1eb5627f83d5c0fafeee6671c566
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit saved race order evidence and completeness
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const now=Date.now(),today=new Date(now+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const dates=Array.from({length:14},(_,i)=>new Date(now+32400000-i*86400000).toISOString().slice(0,10).replaceAll('-','')).filter(d=>d>='20261211').reverse();
+          const source=fs.readFileSync('worker.js','utf8'),tmp='./.axis-order-evidence-'+process.pid+'.mjs';
+          fs.writeFileSync(tmp,source+'\nexport {axisG2MorningRows,axisG2FrozenBefore,validSavedMorningRecord};\n');
+          const {axisG2MorningRows,axisG2FrozenBefore,validSavedMorningRecord}=await import(tmp);fs.unlinkSync(tmp);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
+          const id=x=>x.venue+':'+x.race, inc=(o,k)=>o[k]=(o[k]||0)+1;
+          const valid=(v,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=max;
+          function group(row){const a=row.raceCard?.statsByBoat;if(!Array.isArray(a)||a.length!==6||new Set(a.map(x=>x.boat)).size!==6||!a.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6))return 'invalid_stats';const m=a.some(x=>!valid(x.motor?.secondPlaceRate,100)),s=a.some(x=>!valid(x.averageST,.5));return m?s?'both_missing':'motor_missing':s?'st_missing':'complete';}
+          const empty=()=>({slots:0,reasons:{},inputs:{},paired:0,pairedMatched:0,morningExact:0,beforeExact:0,morningPos:[0,0,0],beforePos:[0,0,0],both:0,morningOnly:0,beforeOnly:0,neither:0});
+          function add(z,e){z.slots++;inc(z.reasons,e.reason);inc(z.inputs,e.input);if(!e.m||!e.b)return;z.paired++;if(!e.m.actual||e.m.actual!==e.b.actual||e.m.status==='excluded'||e.b.status==='excluded')return;z.pairedMatched++;const a=e.m.actual.split('-').map(Number),m=e.m.order.join('-')===e.m.actual,b=e.b.order.join('-')===e.b.actual;z.morningExact+=+m;z.beforeExact+=+b;for(let i=0;i<3;i++){z.morningPos[i]+=+(e.m.order[i]===a[i]);z.beforePos[i]+=+(e.b.order[i]===a[i]);}z[m?b?'both':'morningOnly':b?'beforeOnly':'neither']++;}
+          function check(z){assert.equal(Object.values(z.reasons).reduce((a,b)=>a+b,0),z.slots);assert.equal(Object.values(z.inputs).reduce((a,b)=>a+b,0),z.slots);assert.equal(z.both+z.morningOnly+z.beforeOnly+z.neither,z.pairedMatched);assert.equal(z.both+z.morningOnly,z.morningExact);assert.equal(z.both+z.beforeOnly,z.beforeExact);assert.ok(z.pairedMatched<=z.paired&&z.paired<=z.slots);}
+          const toy=empty();add(toy,{reason:'pair_verified',input:'complete',m:{order:[1,2,3],actual:'1-3-2'},b:{order:[1,3,2],actual:'1-3-2'}});check(toy);assert.equal(toy.beforeOnly,1);assert.deepEqual(toy.morningPos,[1,0,0]);
+          for(const date of dates){
+           const [state,archive]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+           if(state?.date!==date||!Array.isArray(state.records)){console.log('AXIS_ORDER_EVIDENCE_ARCHIVE '+JSON.stringify({date,status:'morning_unavailable'}));continue;}
+           const slots=new Map(),counts=new Map();
+           for(const x of state.records){if(!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12)continue;slots.set(id(x),x);counts.set(id(x),(counts.get(id(x))||0)+1);}
+           for(const venue of Array.isArray(state.venues)?state.venues:[])if(Number.isInteger(venue)&&venue>=1&&venue<=24)for(let race=1;race<=12;race++){const x={venue,race};if(!slots.has(id(x)))slots.set(id(x),x);}
+           const morning=new Map(axisG2MorningRows(state.records,date,archive,now).map(x=>[id(x),x]));
+           const total=empty(),byVenue={},byInput={},rows=[...slots.values()];
+           async function assess(row){const k=id(row);if(!counts.has(k))return {reason:'morning_missing',input:'unknown'};if(counts.get(k)!==1)return {reason:'morning_duplicate',input:'unknown'};if(row.collectionPhase!=='morning_08'||!validSavedMorningRecord(row,date))return {reason:'morning_invalid',input:'unknown'};const input=group(row),m=morning.get(k);if(!m?.main||!m?.upset)return {reason:'morning_prediction_missing_or_invalid',input};const snap=await read('g2-before-frozen:v1:'+date+':'+row.venue+':'+row.race);if(!snap)return {reason:'before_missing',input};const b=axisG2FrozenBefore(snap,row,date,m,now);if(!b)return {reason:'before_invalid',input};return {reason:m.status==='excluded'?'pair_excluded':m.status==='upcoming'?'pair_upcoming':m.actual?'pair_verified_matched':'pair_pending',input,m,b};}
+           for(let i=0;i<rows.length;i+=8){const batch=rows.slice(i,i+8),events=await Promise.all(batch.map(assess));events.forEach((e,j)=>{add(total,e);add(byVenue[batch[j].venue]??=empty(),e);add(byInput[e.input]??=empty(),e);});}
+           for(const z of [total,...Object.values(byVenue),...Object.values(byInput)])check(z);
+           assert.equal(total.slots,slots.size);
+           console.log('AXIS_ORDER_EVIDENCE_DAY '+JSON.stringify({date,cohort:date==='20261211'?'legacy_observation':'new_policy_observation',venueListPresent:Array.isArray(state.venues),resultArchive:archive?.date===date,...total}));
+           for(const [venue,z] of Object.entries(byVenue))console.log('AXIS_ORDER_EVIDENCE_VENUE '+JSON.stringify({date,venue,...z}));
+           for(const [input,z] of Object.entries(byInput))console.log('AXIS_ORDER_EVIDENCE_INPUT '+JSON.stringify({date,input,...z}));
+          }
+          console.log('AXIS_ORDER_EVIDENCE_LIMITATIONS 12/11 legacy observational snapshot; 12/12+ new policy observational cohort, no refitting; read-only exact top-three order and per-position agreement, paired matched only; no reconstruction; absent venue list may undercount. '+JSON.stringify({today,firstNewPolicy:'20261212'}));
+          NODE
