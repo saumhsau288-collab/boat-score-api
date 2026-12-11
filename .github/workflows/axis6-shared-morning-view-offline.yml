@@ -245,3 +245,23 @@ jobs:
             console.log('AXIS_SHARED_MORNING_VIEW_OK');
           })().catch(e=>{console.error(e);process.exitCode=1;});
           NODE
+
+      - name: Full predeployment regression (offline)
+        run: |
+          set -euo pipefail
+          echo "AXIS_SOURCE_HEAD $(git rev-parse HEAD)"
+          echo "AXIS_WORKER_BLOB $(git hash-object worker.js)"
+          node --check worker.js
+          node --check axis6-public.js
+          node scripts/test-g2-inverse-integration.mjs
+          node scripts/test-morning-ranking-persistence.mjs
+          node six-boat-ranking-display.test.mjs
+          node --test test-beforeinfo-weather.mjs
+      - name: Verify bundled browser UI with actual esbuild
+        run: |
+          set -euo pipefail
+          trap 'rm -f .axis-ui-bundle-entry.js "$RUNNER_TEMP/axis-ui-bundle.mjs"' EXIT
+          cp worker.js .axis-ui-bundle-entry.js
+          printf '\nexport {axisMemberPage};\n' >> .axis-ui-bundle-entry.js
+          npx --yes esbuild@0.25.12 .axis-ui-bundle-entry.js --bundle --format=esm --platform=browser --target=es2022 --keep-names --outfile="$RUNNER_TEMP/axis-ui-bundle.mjs"
+          AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
