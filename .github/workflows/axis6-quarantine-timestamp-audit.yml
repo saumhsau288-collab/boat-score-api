@@ -1,0 +1,68 @@
+name: AXIS 6 quarantined timestamp field audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-quarantine-timestamp-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 98e937dd311b1eb5627f83d5c0fafeee6671c566
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Inspect quarantined timestamp field structure
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
+          const date='20261211',id=x=>x.venue+':'+x.race,arr=x=>Array.isArray(x)?x:[],inc=(o,k)=>o[k]=(o[k]||0)+1;
+          const [m,b,rec]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('morning-recovery:v1:'+date)]);
+          assert.equal(m?.date,date);assert.ok(!b||b.date===date);assert.ok(!rec||rec.date===date);
+          const rows=new Map(arr(m.records).map(x=>[id(x),x])),recovery=new Map(arr(rec?.records).map(x=>[id(x),x]));
+          const kind=(x,k)=>!Object.hasOwn(x,k)?'absent':x[k]===null?'null':typeof x[k]!=='string'?'type_'+typeof x[k]:!x[k].trim()?'empty':Number.isFinite(Date.parse(x[k]))?'parseable':/^\d{1,2}:\d{2}$/.test(x[k])?'clock_only':'unparseable';
+          const jst=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):null;
+          const totals={rows:0,missingCurrent:0,deadlineKinds:{},captureKinds:{},shapes:{},validationFailures:{},venue:{}};
+          for(const q of arr(m.invalidMorningRecords)){
+           if(!q||typeof q!=='object'||Array.isArray(q))continue;
+           const k=id(q),rr=recovery.get(k),d=Date.parse(q.deadlineAt||''),c=Date.parse(q.capturedAt||'');
+           const missing=!rows.has(k),dk=kind(q,'deadlineAt'),ck=kind(q,'capturedAt');
+           const fail=[];
+           if(q.date!==date)fail.push('date');
+           if(q.ready!==true)fail.push('ready');
+           if(q.officialVerified!==true)fail.push('officialVerified');
+           if(q.statsVerified!==true)fail.push('statsVerified');
+           if(!Number.isInteger(q.venue)||q.venue<1||q.venue>24)fail.push('venue');
+           if(!Number.isInteger(q.race)||q.race<1||q.race>12)fail.push('race');
+           if(!Number.isFinite(c))fail.push('capturedAt');
+           if(!Number.isFinite(d))fail.push('deadlineAt');
+           if(Number.isFinite(c)&&Number.isFinite(d)&&c>=d)fail.push('capture_after_deadline');
+           if(Number.isFinite(c)&&jst(c)!==date)fail.push('capture_day');
+           if(Number.isFinite(d)&&jst(d)!==date)fail.push('deadline_day');
+           const scores=arr(q.rankedScores);
+           if(scores.length!==6||new Set(scores.map(x=>x?.boat)).size!==6||!scores.every(x=>x&&Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score)))fail.push('scores');
+           else if(JSON.stringify(q.predictedOrder)!==JSON.stringify(scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat)))fail.push('predictedOrder');
+           const timeFields=Object.keys(q).filter(x=>/deadline|captur|time|phase/i.test(x)).filter(x=>/^[a-zA-Z0-9_]{1,80}$/.test(x)).sort().map(x=>[x,kind(q,x)]);
+           totals.rows++;totals.missingCurrent+=+missing;
+           if(missing){inc(totals.deadlineKinds,dk);inc(totals.captureKinds,ck);inc(totals.venue,q.venue);inc(totals.shapes,JSON.stringify(timeFields));for(const f of fail)inc(totals.validationFailures,f);}
+           console.log('AXIS_QUARANTINE_FIELDS '+JSON.stringify({venue:q.venue,race:q.race,missingCurrent:missing,deadlineKind:dk,captureKind:ck,fail,timeFields,recoveryDeadline:rr?kind(rr,'deadlineAt'):'no_record',recoveryCapture:rr?kind(rr,'capturedAt'):'no_record',recoveryPhase:rr?.collectionPhase==='outside_morning_window'?'outside_morning_window':'other',hasFullBefore:!!b?.records?.[k]}));
+          }
+          console.log('AXIS_QUARANTINE_TOTAL '+JSON.stringify(totals));
+          console.log('AXIS_QUARANTINE_LIMITATIONS retained quarantine shape only; no original network payload, no event history, no inference that recovered evidence existed at morning capture; no KV writes.');
+          NODE
