@@ -512,6 +512,17 @@ function unifiedMorningCoverage(state,recovery,date,now=Date.now()){
  }
  return {status:'verified',date,totals:{...totals,covered:totals.morning+totals.recovery},byVenue,records,note:'Separate cohorts; recovery never counts as morning evidence.'};
 }
+// Read-only original-morning completion. Never trust a persisted completion flag alone.
+function verifiedMorningCompletion(state,date,now=Date.now()){
+ const coverage=unifiedMorningCoverage(state,null,date,now);
+ const completedVenues=coverage.byVenue.filter(x=>x.morningComplete).map(x=>x.venue);
+ const stored=Array.isArray(state.completedVenues)?state.completedVenues:[];
+ const falselyCompleted=[...new Set(stored)].filter(v=>!completedVenues.includes(v));
+ const unmarkedCompleted=completedVenues.filter(v=>!stored.includes(v));
+ const complete=coverage.totals.expected>0&&coverage.totals.missing===0;
+ const status=complete?'completed':state.status==='completed'?'incomplete':state.status;
+ return {status,complete,completedVenues,storedStatus:state.status??null,storedCompletedVenues:stored,falselyCompleted,unmarkedCompleted,verifiedRacesByVenue:Object.fromEntries(coverage.byVenue.map(x=>[x.venue,x.morning])),verifiedRecords:coverage.totals.morning};
+}
 // Fail closed at the final serialization boundary; no timestamps are synthesized.
 function assertMorningArchiveIntegrity(state,key){
   if(!state||!/^20[0-9]{6}$/.test(state.date)||key!=='morning:'+state.date)
@@ -3710,6 +3721,7 @@ if (u.pathname === '/api/morning/snapshot') {
   if(!saved)return reply(request,{date,status:'not_available',message:'No saved morning snapshot'},404);
   const records=Array.isArray(state.records)?state.records:[];
   const evidenceValid=row=>row?.collectionPhase!=='outside_morning_window'&&validSavedMorningRecord(row,date);
+  const completion=verifiedMorningCompletion(state,date);
   const verifiedEvidence=records.filter(evidenceValid).length;
   // Use archived pre-deadline predictions for a read-only, independently verified view.
   // Retain legacy category lists unchanged in KV; never invent missing prediction evidence.
@@ -3823,10 +3835,10 @@ if (u.pathname === '/api/morning/snapshot') {
   const boatOneAudit=summarizeMorningBoatOne(date,state,resultArchive);
   const boatOneDisplay=refreshRequested?[]:await boatOneSavedDisplay(date,boatOneAudit,resultArchive,env.MORNING_KV);
   const g2MorningView=refreshRequested?null:await axisG2MorningDisplaySelection(env.MORNING_KV,date,morningG2,{...verifiedCategories,...(researchSelection?{chaos:researchSelection.rows}: {})},boatOneDisplay);
-  return reply(request,{date,status:state.status,unifiedCoverage,collectionGaps:summarizeMorningCollectionGaps(state,date),evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null,categoryViewSource:legacyNeedsVerification?'read_only_verified_archived_records':'saved_categories',legacyCandidateCount:legacyCandidates.length,categoryCandidateCounts:classifyDailyRaceCandidates(morningRankingRows(verifiedSourceRecords)).categoryCandidateCounts},updatedAt:state.updatedAt||null,venues:state.venues||[],
-    completedVenues:state.completedVenues||[],failedVenues:state.failedVenues||[],exhaustedVenues:state.exhaustedVenues||[],
+  return reply(request,{date,status:completion.status,completionAudit:completion,unifiedCoverage,collectionGaps:summarizeMorningCollectionGaps(state,date),evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null,categoryViewSource:legacyNeedsVerification?'read_only_verified_archived_records':'saved_categories',legacyCandidateCount:legacyCandidates.length,categoryCandidateCounts:classifyDailyRaceCandidates(morningRankingRows(verifiedSourceRecords)).categoryCandidateCounts},updatedAt:state.updatedAt||null,venues:state.venues||[],
+    completedVenues:completion.completedVenues,failedVenues:state.failedVenues||[],exhaustedVenues:state.exhaustedVenues||[],
     scheduleLastCheck:state.scheduleLastCheck||'unknown',
-    verifiedRacesByVenue:Object.fromEntries((state.venues||[]).map(v=>[v,(state.records||[]).filter(r=>r.venue===v&&evidenceValid(r)).length])),
+    verifiedRacesByVenue:completion.verifiedRacesByVenue,
     raceStatuses,researchSelection,morningG2,g2MorningView,candidateLinks,candidateLinkSummary:{total:candidateLinks.length,identityMatched:candidateLinks.filter(x=>x.identityMatched).length,originalTicketsPresent:candidateLinks.filter(x=>x.originalTicketsPresent).length,categoryVerified:candidateLinks.filter(x=>x.categoryVerified).length},categories:state.categories||{main:[],upset:[],chaos:[]},verifiedCategories,categoryCoverage:Object.fromEntries(Object.entries(verifiedCategories).map(([k,rows])=>[k,{verified:rows.length,target:20,shortfall:Math.max(0,20-rows.length)}])),boatOneRanking:Array.isArray(state.boatOneRanking)?state.boatOneRanking:[],boatOneRankedAt:state.boatOneRankedAt||null,boatOneAudit,boatOneDisplay,boatOneRankingMethod:'boat_one_score_margin_v1',boatOneRankingProbabilityVerified:false,eligible:(state.records||[]).length,
     provisional:true,method:'two_factor_morning_screening_unvalidated',modelVersion:'morning-rank-v1',retentionDays:365,calibrationStatus:'not_yet_calibrated',note:'Historical snapshots preserve baseline rankings; no automatic weight tuning until verified results are matched.'});
 }
