@@ -112,6 +112,7 @@ jobs:
             npx --yes esbuild@0.25.12 .axis-ui-bundle-entry.js --bundle --format=esm --platform=browser --target=es2022 --keep-names --outfile="$RUNNER_TEMP/axis-ui-bundle.mjs"
             AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
           )
+          node scripts/test-g2-inverse-integration.mjs
           echo 'AXIS_G2_INTEGRATION_GATE passed'
       - name: Prepare public host and optionally deploy after explicit confirmation
         env:
@@ -383,6 +384,7 @@ jobs:
             npx --yes esbuild@0.25.12 .axis-ui-bundle-entry.js --bundle --format=esm --platform=browser --target=es2022 --keep-names --outfile="$RUNNER_TEMP/axis-ui-bundle.mjs"
             AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
           )
+          node scripts/test-g2-inverse-integration.mjs
           echo 'AXIS_G2_INTEGRATION_GATE passed'
       - name: Test yellow prediction and beforeinfo lifecycle offline
         run: node scripts/test-partial-beforeinfo-chain.mjs
@@ -925,6 +927,7 @@ jobs:
             npx --yes esbuild@0.25.12 .axis-ui-bundle-entry.js --bundle --format=esm --platform=browser --target=es2022 --keep-names --outfile="$RUNNER_TEMP/axis-ui-bundle.mjs"
             AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
           )
+          node scripts/test-g2-inverse-integration.mjs
           echo 'AXIS_G2_INTEGRATION_GATE passed'
       - name: Test actual Worker access lifecycle offline
         run: |
