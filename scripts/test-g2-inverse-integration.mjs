@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {pathToFileURL} from 'node:url';
+import path from 'node:path';
 const source=fs.readFileSync('worker.js','utf8'),file='./.axis-inverse-test-'+process.pid+'.mjs',old='./.axis-inverse-baseline-'+process.pid+'.mjs';
 const exports='\nexport {axisG2Projection,axisG2MorningRows,freezeAxisG2MorningSelection,axisG2ReadMorningSelection,axisG2MorningDisplaySelection,saveAxisG2BeforeSnapshot,axisG2FrozenBefore,axisG2InverseMass,axisG2InverseSelectionRows,axisSharedG2InverseSection,axisSharedG2Cards,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n';
 fs.writeFileSync(file,source+exports);
-const m=await import(file);fs.unlinkSync(file);
+const m=await import(pathToFileURL(path.resolve(file)).href);fs.unlinkSync(file);
 const day='20261212',capture='2026-12-11T23:30:00.000Z',deadline='2026-12-12T01:00:00.000Z',freeze=Date.parse('2026-12-12T00:05:00.000Z'),beforeAt='2026-12-12T00:50:00.000Z',save=Date.parse('2026-12-12T00:51:00.000Z');
 const boats=[1,2,3,4,5,6],scores=boats.map(boat=>({boat,score:62-boat*6})),stats=boats.map(boat=>({boat,nationwide:{winRate:7.8-boat*.6,secondPlaceRate:40,thirdPlaceRate:60},local:{winRate:7.6-boat*.5},motor:{secondPlaceRate:29+boat*4},averageST:.12+boat*.01})),racers=boats.map(boat=>({boat,name:'試験選手'+boat}));
 const row={date:day,venue:1,race:1,ready:true,officialVerified:true,statsVerified:true,collectionPhase:'morning_08',capturedAt:capture,deadlineAt:deadline,rankedScores:scores,predictedOrder:boats,raceCard:{statsByBoat:stats,racers}};
@@ -11,7 +13,7 @@ const p=m.axisG2Projection(row,day,null);assert.ok(p?.inverseSelectionMetrics);r
 const core=x=>{const {inverseSelectionMetrics,...rest}=x;return rest;};
 const fixtureSource=source.replace("date>='20261212'&&!interactive&&!manual&&!weatherTrial&&!integratedTrial&&!motorOmitted&&!stOmittedBoats.length?axisG2InverseMass(boats,courses,exTimes,before,main,upset):null","false?axisG2InverseMass(boats,courses,exTimes,before,main,upset):null");
 assert.notEqual(fixtureSource,source);
-fs.writeFileSync(old,fixtureSource+exports);const base=await import(old);fs.unlinkSync(old);
+fs.writeFileSync(old,fixtureSource+exports);const base=await import(pathToFileURL(path.resolve(old)).href);fs.unlinkSync(old);
 assert.deepEqual(core(p),base.axisG2Projection(row,day,null));
 const check=x=>{assert.ok(x&&x.main>=0&&x.upset>=0&&x.main+x.upset<=1+1e-12);assert.ok(x.boatOne>=0&&x.boatOne<=1);};
 check(p.inverseSelectionMetrics);
