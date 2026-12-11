@@ -1,0 +1,55 @@
+name: AXIS 6 three-way runtime parity (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-three-way-runtime-parity.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parity:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 05f87f7ccf462d69557a28f32144aaa8eb618d4b
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact historical runtime parity without modifying historical records
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});assert.equal(r.status,200);return r.json();}
+          const source=fs.readFileSync('worker.js','utf8'),a="if(date<'20261212'||!p||p.motorPolicy",b="if(date<'20261210'||!validSavedMorningRecord(row,date))return null;";
+          assert.equal(source.split(a).length,2);assert.equal(source.split(b).length,2);
+          const file='./.axis-ten-parity-'+process.pid+'.mjs';
+          fs.writeFileSync(file,source.replace(a,'if(!p||p.motorPolicy').replace(b,'if(!validSavedMorningRecord(row,date))return null;')+'\nexport {axisG2TenTrial,axisG2TenTrialValid,axisG2Projection};\n');
+          const m=await import(file);fs.unlinkSync(file);
+          const fixtures=[{"name":"G2","date":"20261206","venue":7,"race":1,"mass":[0.2987355899563359,0.14268039539564867,0.1747326174604669],"p":[0.45655918159340253,0.09593386184492877,0.14543843160954376],"choice":1,"tickets":[["1-2-5","1-3-5","1-2-4","1-5-2","1-2-3","1-5-4","1-3-2","1-5-3","1-3-4","1-4-5"],["5-2-4","5-2-3","5-3-2","5-3-4","5-1-2","5-1-4","4-2-5","5-2-6","5-1-3","2-3-5"],["1-5-6","1-4-2","2-1-5","1-4-3","1-2-6","1-3-6","2-5-3","2-1-3","2-5-1","3-1-5"]]},{"name":"G2","date":"20261206","venue":7,"race":2,"mass":[0.28328340411413416,0.14672282314358714,0.17905578620809073],"p":[0.4967716317796357,0.0826197012209669,0.1625080188431545],"choice":-1,"tickets":[["1-3-2","1-3-5","1-2-3","1-2-5","1-3-4","1-2-4","1-3-6","1-2-6","1-5-2","1-4-2"],["2-3-5","2-3-4","2-3-6","5-3-2","4-3-2","2-1-3","2-3-1","2-5-3","2-4-3","2-1-5"],["1-4-5","1-4-3","2-1-4","1-5-3","1-5-4","2-4-5","2-4-1","3-1-2","2-1-6","3-2-5"]]},{"name":"G2","date":"20261206","venue":7,"race":3,"mass":[0.24970022000078287,0.1034116923588551,0.20778512070656335],"p":[0.4990512275346375,0.07887316325982122,0.16470140270437394],"choice":-1,"tickets":[["1-3-2","1-2-3","1-2-4","1-3-4","1-2-5","1-3-5","1-2-6","1-3-6","1-5-2","1-4-2"],["2-3-4","2-3-5","2-3-6","4-3-2","4-2-3","4-2-5","5-3-2","4-3-5","5-2-3","5-2-4"],["1-4-3","1-4-5","1-5-3","2-1-3","1-5-4","2-1-4","2-1-5","1-4-6","2-3-1","2-4-3"]]},{"name":"G2改","date":"20261206","venue":7,"race":1,"mass":[0.22375189744106563,0.14727901967688323,0.1866389063907622],"p":[0.4271196185045991,0.15191106080135333,0.15802559604432595],"choice":1,"tickets":[["1-2-5","1-5-2","1-4-5","1-3-5","1-5-4","1-5-3","1-2-4","1-2-3","1-4-2","1-3-2"],["5-1-2","4-1-5","4-2-5","5-1-4","4-5-2","5-2-4","5-1-3","5-2-3","5-4-2","5-3-2"],["1-3-4","1-4-3","1-5-6","1-4-6","4-5-1","4-3-5","4-5-3","4-1-3","4-1-2","5-4-1"]]},{"name":"G2改","date":"20261206","venue":7,"race":2,"mass":[0.34220268071721216,0.05616284757859298,0.24474095927429454],"p":[0.5163051406518744,0.10230196023348546,0.1635638260511239],"choice":-1,"tickets":[["1-2-3","1-3-2","1-6-2","1-2-5","1-2-4","1-2-6","1-6-3","1-5-2","1-3-5","1-3-4"],["5-2-3","5-3-2","2-1-3","2-6-3","5-1-2","5-6-2","2-3-5","5-2-4","2-3-4","5-2-6"],["1-4-2","1-6-5","1-6-4","1-3-6","1-4-3","1-4-5","1-4-6","2-1-5","2-1-4","2-1-6"]]},{"name":"G2改","date":"20261206","venue":7,"race":3,"mass":[0.25781831525839,0.159458975976377,0.20911209355738347],"p":[0.4959276906044546,0.10785268833954567,0.15925397687554266],"choice":-1,"tickets":[["1-2-3","1-2-4","1-2-5","1-2-6","1-3-2","1-3-4","1-3-5","1-4-2","1-4-3","1-3-6"],["2-3-4","4-2-3","2-3-5","4-2-5","2-4-3","2-3-6","2-4-5","4-2-6","2-1-3","2-1-4"],["2-1-5","1-4-5","2-3-1","2-4-1","1-5-2","4-2-1","4-1-2","1-5-4","4-3-2","2-5-4"]]}];
+          const date='20261206',[morning,before]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date)]);
+          for(const f of fixtures){
+           const matches=morning.records.filter(r=>r.venue===f.venue&&r.race===f.race);assert.equal(matches.length,1);const row={...matches[0],collectionPhase:'morning_08'},info=f.name==='G2'?null:before.records[f.venue+':'+f.race];
+           const p=m.axisG2Projection(row,date,info),t=m.axisG2TenTrial(row,date,info,p);assert.ok(t,'trial missing');
+           assert.deepEqual([p.main,p.upset,t.chaos].map(a=>a.map(x=>x.join('-'))),f.tickets);
+           assert.ok(t.mass.every((v,j)=>Math.abs(v-f.mass[j])<1e-10));assert.ok(t.scores.every((v,j)=>Math.abs(v-f.p[j])<1e-10));
+           assert.equal(t.category,['main','upset','chaos'][f.choice]||null);assert.ok(m.axisG2TenTrialValid(t,p,info?'before':'morning',info?.capturedAt||row.capturedAt));
+           assert.equal(m.axisG2TenTrialValid({...t,chaos:p.main},p,info?'before':'morning',t.capturedAt),false);
+           assert.equal(m.axisG2TenTrialValid({...t,category:t.category==='main'?'upset':'main'},p,info?'before':'morning',t.capturedAt),false);
+           assert.equal(m.axisG2TenTrial(row,date,info,{...p,motorPolicy:'omitted'}),null);
+           console.log('AXIS_TEN_PARITY_OK '+JSON.stringify({name:f.name,venue:f.venue,race:f.race,category:t.category}));
+          }
+          console.log('AXIS_TEN_PARITY_LIMITATION 6 historical fixture rows, date gates relaxed only in isolated copy, no production write or deployment, no new period validation');
+          NODE
