@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import path from 'node:path';
 const source=fs.readFileSync('worker.js','utf8'),file='./.axis-inverse-test-'+process.pid+'.mjs',old='./.axis-inverse-baseline-'+process.pid+'.mjs';
-const exports='\nexport {axisG2Projection,axisG2MorningRows,freezeAxisG2MorningSelection,axisG2ReadMorningSelection,axisG2MorningDisplaySelection,saveAxisG2BeforeSnapshot,axisG2FrozenBefore,axisG2InverseMass,axisG2InverseSelectionRows,axisSharedG2InverseSection,axisSharedG2Cards,axisSharedG2Data,buildAxisG2Trace,axisG2TraceEvidence,AXIS_G2_TRACE_COEF,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n';
+const exports='\nexport {axisG2Projection,axisG2MorningRows,freezeAxisG2MorningSelection,axisG2ReadMorningSelection,axisG2MorningDisplaySelection,saveAxisG2BeforeSnapshot,axisG2FrozenBefore,axisG2InverseMass,axisG2InverseSelectionRows,axisSharedG2InverseSection,axisSharedG2Cards,axisSharedG2Data,buildAxisG2Trace,axisG2TraceEvidence,axisG2TraceTotals,axisG2TraceAddTotals,axisG2TraceComparison,axisMemberG2FrozenVenueDay,axisRenderSharedVenueRates,AXIS_G2_TRACE_COEF,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n';
 fs.writeFileSync(file,source+exports);
 const m=await import(pathToFileURL(path.resolve(file)).href);fs.unlinkSync(file);
 const day='20261212',capture='2026-12-11T23:30:00.000Z',deadline='2026-12-12T01:00:00.000Z',freeze=Date.parse('2026-12-12T00:05:00.000Z'),beforeAt='2026-12-12T00:50:00.000Z',save=Date.parse('2026-12-12T00:51:00.000Z');
@@ -130,5 +130,41 @@ try{
  assert.ok(shared.g2Trace?.traceTrial);assert.ok(shared.g2BeforeTrace?.frozenBefore);assert.ok(shared.g2BeforeTrace?.traceInverseMetrics);assert.deepEqual(shared.g2Comparison.order,p.order);assert.deepEqual(shared.g2BeforeReference.order,revised.order);
  assert.equal(m.axisSharedG2Data({date:day,records:[row]},day,1,1,null,{date:day,records:{'1:1':before}},null,traceSnap).g2Trace,null);
  const untrusted=structuredClone(traceSnap);untrusted.tracePrediction.traceCapturedAt=beforeAt;assert.equal(m.axisSharedG2Data({date:day,records:[traceRow]},day,1,1,null,{date:day,records:{'1:1':before}},null,untrusted).g2BeforeTrace,null);
+ // Settled identical-cohort comparison: real saved rows and real result overlay, no fabricated hits.
+ Date.now=()=>Date.parse(deadline)+60000;
+ const result={date:day,venue:1,race:1,verified:true,refundStatus:'none',finishOrder:boats.slice(),payouts:[{combination:'1-2-3',yen:1500}]};
+ const archive={date:day,records:{'1:1':result}};
+ const settled=m.axisG2MorningRows([traceRow],day,archive)[0];
+ assert.ok(settled.hit&&settled.traceComparison.hit);
+ const paired=m.axisG2FrozenBefore(traceSnap,traceRow,day,settled);
+ const totals=m.axisG2TraceComparison(traceSnap,traceRow,day,settled,paired);
+ assert.equal(totals.eligible,1);assert.equal(totals.matched,1);assert.equal(totals.payoutMatched,1);assert.equal(totals.transitionMatched,1);
+ assert.equal(Object.values(totals.transition).flatMap(Object.values).reduce((a,b)=>a+b,0),1);
+ const verify=(z,p)=>{const actual=boats.slice(0,3);assert.equal(z.exact,Number(p.order.join('-')===actual.join('-')));for(const [j,k] of [[0,'first'],[1,'second'],[2,'third']])assert.equal(z[k],Number(p.order[j]===actual[j]));for(const [name,k] of [['main','mainHits'],['upset','upsetHits']])assert.equal(z[k],Number(p[name].some(x=>x.join('-')===actual.join('-'))));assert.equal(z.eitherHits,z.mainHits+z.upsetHits);assert.equal(z.mainReturn,1500*z.mainHits);assert.equal(z.upsetReturn,1500*z.upsetHits);};
+ for(const [k,p] of [['morning',traceRow.morningG2],['before',traceSnap.prediction],['morningTrace',traceRow.morningG2Trace],['beforeTrace',traceSnap.tracePrediction]])verify(totals[k],p);
+ const none=m.axisG2TraceComparison(traceSnap,row,day,m.axisG2MorningRows([row],day,archive)[0],paired);
+ assert.equal(none.matched,0);assert.equal(none.missingMorningTrace,1);
+ assert.equal(m.axisG2TraceComparison(null,traceRow,day,settled,null).missingBefore,1);
+ const invalid=m.axisG2TraceComparison(untrusted,traceRow,day,settled,paired);assert.equal(invalid.matched,0);assert.equal(invalid.missingBeforeTrace,1);
+ const extra=m.axisG2TraceTotals();m.axisG2TraceAddTotals(extra,totals);m.axisG2TraceAddTotals(extra,invalid);assert.equal(extra.eligible,2);assert.equal(extra.matched,1);assert.equal(extra.missingBeforeTrace,1);
+ const second={...row,race:2},third={...traceRow,race:3};
+ const result3={...result,race:3,refundStatus:'yes'};
+ const settledArchive={date:day,records:{'1:1':result,'1:2':{...result,race:2},'1:3':result3}};
+ const store=new Map([[key,JSON.stringify(traceSnap)]]);
+ const env={AXIS_MEMBER_DATA_APPROVED:'1',MORNING_KV:{get:async(keys,type)=>{assert.ok(Array.isArray(keys)&&type==='text');return new Map(keys.map(k=>[k,store.get(k)??null]));},put:async()=>{throw Error('read-only aggregate wrote KV');}}};
+ const aggregated=await m.axisMemberG2FrozenVenueDay(day,env,async()=>({morning:{records:[traceRow,second,third]},archive:settledArchive}));
+ assert.equal(aggregated.trace.nation.eligible,2);assert.equal(aggregated.trace.nation.matched,1);assert.equal(aggregated.trace.nation.missingMorningTrace,1);
+ assert.deepEqual(aggregated.trace.nation,aggregated.trace.venues['1']);
+ assert.equal(aggregated.nation.eligible,2);assert.equal(aggregated.nation.matched,1);
+ globalThis.document={createElement:tag=>new Element(tag)};
+ try{
+  const host=new Element('div');host.replaceChildren=function(){this.children=[];};
+  m.axisRenderSharedVenueRates(host,{status:'ok',g2TraceRates:{selectedDay:aggregated.trace,nation:extra,venues:{1:extra}}},'1');
+  const all=n=>[n,...n.children.flatMap(x=>x instanceof Element?all(x):[])];
+  assert.ok(all(host).some(x=>x.textContent.includes('TRACE 4方式')));
+  assert.ok(all(host).some(x=>x.textContent==='G2改＋TRACE'));
+  assert.ok(all(host).some(x=>x.textContent.includes('照合 1／1R')));
+  assert.ok(all(host).some(x=>x.textContent.includes('全国20R固定区分とは別')));
+ }finally{globalThis.document=formerDocument;}
 }finally{Date.now=realNow;}
 console.log('AXIS_INVERSE_INTEGRATION passed: independent mass calculation, unchanged baseline, omission, 09:00 freeze/read/display, deadline snapshot, no duplicate writes; mock KV only');
