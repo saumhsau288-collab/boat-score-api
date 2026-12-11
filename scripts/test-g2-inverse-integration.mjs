@@ -87,6 +87,21 @@ assert.equal(traceSelection.traceSelection.savedAt,snapshot.savedAt);assert.equa
 const traceChosen=traceSelection.traceSelection.categories.main[0];
 assert.deepEqual(traceChosen.main,trace.main);assert.deepEqual(traceChosen.selectionMetrics,trace.traceInverseMetrics);assert.equal(traceChosen.traceCapturedAt,trace.traceCapturedAt);
 assert.equal(await m.freezeAxisG2MorningSelection({MORNING_KV:traceFreezeKV},day,()=>freeze),'exists');assert.equal(traceWrites.length,1);
+// A full 65-race fixture verifies the 60-race cap and no overlap between three categories.
+const large=Array.from({length:65},(_,i)=>({...traceRow,venue:1+Math.floor(i/12),race:1+i%12}));
+const largeKV=new Map([['morning:'+day,JSON.stringify({date:day,records:large})]]);
+assert.equal(await m.freezeAxisG2MorningSelection({MORNING_KV:{get:async k=>largeKV.get(k)??null,put:async(k,v)=>largeKV.set(k,v)}},day,()=>freeze),'saved');
+const largeTrace=JSON.parse(largeKV.get(k)).traceSelection;
+assert.equal(largeTrace.eligible,65);
+const selected=Object.values(largeTrace.categories).flat();assert.equal(selected.length,60);assert.equal(new Set(selected.map(x=>x.venue+':'+x.race)).size,60);assert.ok(Object.values(largeTrace.categories).every(x=>x.length===20));
+globalThis.document={createElement:tag=>new Element(tag)};
+try{
+ const node=m.axisSharedG2InverseSection({g2TraceSelection:{eligible:1,categories:{main:[{...traceChosen,g2Saved:true,status:'upcoming'}],upset:[],chaos:[]}}},['桐生'],x=>clickCalls.push(x),true);
+ const all=n=>[n,...n.children.flatMap(x=>x instanceof Element?all(x):[])];
+ assert.ok(all(node).some(x=>x.textContent.includes('G2＋TRACE 逆算選定')));
+ assert.ok(all(node).some(x=>x.textContent.includes('払戻金')&&x.textContent.includes('本命')&&x.textContent.includes('穴')));
+ all(node).find(x=>typeof x.onclick==='function').onclick();assert.equal(clickCalls.at(-1).race,1);
+}finally{globalThis.document=formerDocument;}
 const realNow=Date.now;
 try{
  Date.now=()=>save;
