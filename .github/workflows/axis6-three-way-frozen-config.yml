@@ -1,0 +1,112 @@
+name: AXIS 6 three-way frozen experimental configuration (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-three-way-frozen-config.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8b43359bf9bd69ae1a2b6b087939651d273fb84d
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Export full predeclared training and calibration parameters
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV;
+          async function get(path){const r=await fetch(root+path,{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});return {status:r.status,data:r.ok?await r.json():null};}
+          async function read(k){const r=await get('/values/'+encodeURIComponent(k));if(r.status===404)return null;assert.equal(r.status,200,'KV read HTTP');return r.data;}
+          const source=fs.readFileSync('worker.js','utf8'),guard="if(date<'20261210'||!validSavedMorningRecord(row,date))return null;",anchor=' const candidates=[];let best=null;';
+          assert.equal(source.split(guard).length,2);assert.equal(source.split(anchor).length,2);
+          const file='./.axis-trace-audit-'+process.pid+'.mjs';
+          const trial=source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;').replace(anchor,` if(row.__traceTrial){const {rows,weight}=row.__traceTrial;for(const x of values){const t=rows.find(r=>r.boat===x.boat);for(let j=0;j<3;j++){const rate=(t.counts[j]+2)/(t.runs+12),mean=rows.reduce((n,r)=>n+(r.counts[j]+2)/(r.runs+12),0)/6;x.z[j]+=(Array.isArray(weight)?weight[j]:weight)*Math.log(rate/mean);}}} if(row.__captureLogits)return values;\n`+anchor);
+          fs.writeFileSync(file,trial+'\nexport {validSavedMorningRecord,axisG2Projection,last50RacerNamesMatch,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n');const m=await import(file);fs.unlinkSync(file);
+          const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const now=Date.now();
+          function inverseLogits(row,before){
+           const stats=row.raceCard.statsByBoat,boats=row.rankedScores.map(x=>{const t=stats.find(v=>v.boat===x.boat);return {boat:x.boat,score:x.score,n:Number(t.nationwide?.winRate),local:Number(t.local?.winRate),st:Number(t.averageST),motor:Number(t.motor?.secondPlaceRate)};});
+           if(!boats.every(q=>q.n>0&&q.n<=10&&q.st>0&&q.st<=.5&&q.motor>0&&q.motor<=100))return null;
+           const mean=k=>boats.reduce((s,x)=>s+x[k],0)/6,w=before?.weather,ex=before?.exhibition?.rows,start=before?.start?.rows;
+           if(before&&(!Array.isArray(ex)||!Array.isArray(start)||w?.verified!==true||!Number.isFinite(w.windSpeed)||w.windSpeed<0||w.windSpeed>60||!Number.isFinite(w.waveHeight)||w.waveHeight<0||w.waveHeight>500))return null;
+           const exMean=before?ex.reduce((s,x)=>s+x.exhibitionTime,0)/6:0,beta=before?m.AXIS_G2_INVERSE_BEFORE:m.AXIS_G2_INVERSE_MORNING;
+           return boats.map(q=>{const course=before?start.find(x=>x.boat===q.boat).course:q.boat,outer=course>=4;const v=[2,3,4,5,6].map(c=>+(course===c)).concat(before?[q.n-mean('n'),(mean('st')-q.st)/.03,(exMean-ex.find(x=>x.boat===q.boat).exhibitionTime)/.1,outer?w.windSpeed/5:0,outer?w.waveHeight/5:0]:[q.n-mean('n'),(q.score-mean('score'))/10,(mean('st')-q.st)/.03,(q.motor-mean('motor'))/10,(q.local>0&&q.local<=10?q.local:q.n)-q.n]);return {boat:q.boat,z:beta.map(b=>b.reduce((s,x,i)=>s+x*v[i],0))};});
+          }
+          function candidates(r,beta,inverse){
+           const v=r.v.map(x=>({boat:x.boat,z:x.z.map((z,j)=>z+beta[j]*x.h[j])})),out=[];
+           const probs=(a,j)=>{const max=Math.max(...a.map(x=>x.z[j])),w=a.map(x=>Math.exp(x.z[j]-max)),s=w.reduce((a,b)=>a+b,0);return a.map((x,i)=>({boat:x.boat,p:w[i]/s}));};
+           if(inverse){for(const a of probs(v,0))for(const b of probs(v.filter(x=>x.boat!==a.boat),1))for(const c of probs(v.filter(x=>x.boat!==a.boat&&x.boat!==b.boat),2))out.push({order:[a.boat,b.boat,c.boat],score:Math.log(a.p*b.p*c.p)});}
+           else for(const a of v)for(const b of v)for(const c of v){if(new Set([a.boat,b.boat,c.boat]).size===3)out.push({order:[a.boat,b.boat,c.boat],score:a.z[0]+b.z[1]+c.z[2]});}
+           return out.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join('')));
+          }
+          const names=['G2','G2改'],classes=['main','upset','chaos'],dates=['20261130',...Array.from({length:7},(_,i)=>'202612'+String(i+1).padStart(2,'0'))],sets={G2:[],G2改:[]};
+          const k=a=>a.join('-'),sum=a=>a.reduce((x,y)=>x+y,0),dot=(a,b)=>sum(a.map((x,i)=>x*b[i]));
+          function normalized(q){const mx=Math.max(...q.map(x=>x.score)),w=q.map(x=>Math.exp(x.score-mx)),t=sum(w);return q.map((x,i)=>({...x,p:w[i]/t}));}
+          for(const date of dates){
+           const [morn,bef,res]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+           const rows=morn?.date===date&&Array.isArray(morn.records)?morn.records:[],counts=new Map();
+           for(const x of rows){const id=x.venue+':'+x.race;counts.set(id,(counts.get(id)||0)+1);}
+           for(const x of rows){
+            const id=x.venue+':'+x.race,start=Date.parse(x.capturedAt),end=Date.parse(x.deadlineAt),f=res?.date===date?res.records?.[id]:null;
+            if(counts.get(id)!==1||!m.validSavedMorningRecord(x,date)||new Date(start+32400000).getUTCHours()!==8||(x.collectionPhase&&x.collectionPhase!=='morning_08')||end>now||res?.exclusions?.[id]||f?.date!==date||f.venue!==x.venue||f.race!==x.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder,6))continue;
+            const row={...x,collectionPhase:'morning_08'},actual=k(f.finishOrder.slice(0,3)),before=bef?.date===date?bef.records?.[id]:null;
+            for(const [name,info] of [['G2',null],['G2改',before]]){
+             if(name==='G2改'&&(!info||!Number.isFinite(Date.parse(info.capturedAt))||Date.parse(info.capturedAt)<start||Date.parse(info.capturedAt)>=end||end-Date.parse(info.capturedAt)>900000))continue;
+             const p=m.axisG2Projection(row,date,info);if(!p?.main||!p?.upset||!perm(p.order,3))continue;
+             const z=inverseLogits(row,info);if(!z||!z.every(x=>x.z.every(Number.isFinite)))continue;
+             const q=normalized(candidates({v:z.map(x=>({...x,h:[0,0,0]}))},[0,0,0],true));
+             const main=p.main.map(k),upset=p.upset.map(k),used=new Set([...main,...upset]);if(main.length!==10||upset.length!==10||used.size!==20)continue;
+             const rank=new Map(row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map((x,i)=>[x.boat,i+1])),stats=row.raceCard.statsByBoat;
+             const mean=t=>sum(stats.map(t))/6,features=order=>order.flatMap((boat,j)=>{const t=stats.find(x=>x.boat===boat),course=info?info.start.rows.find(x=>x.boat===boat).course:boat;return [(rank.get(boat)-3.5)/2.5,(course-3.5)/2.5,(Number(t.nationwide.winRate)-mean(x=>Number(x.nationwide.winRate)))/2,(mean(x=>Number(x.averageST))-Number(t.averageST))/.05,(Number(t.motor.secondPlaceRate)-mean(x=>Number(x.motor.secondPlaceRate)))/20];});
+             const outside=q.filter(x=>!used.has(k(x.order))).map(x=>({...x,key:k(x.order),feat:features(x.order)}));
+             if(outside.length!==100||!outside.every(x=>x.feat.every(Number.isFinite)))continue;
+             const pay=f.payouts?.length===1&&f.payouts[0].combination===actual&&Number.isSafeInteger(f.payouts[0].yen)&&f.payouts[0].yen>0?f.payouts[0].yen:null;
+             const ranked=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat),one=stats.find(t=>t.boat===1),others=stats.filter(t=>t.boat!==1),outer=stats.filter(t=>t.boat>=4);
+             const topWin=Math.max(...stats.map(t=>Number(t.nationwide.winRate))),topMotor=Math.max(...stats.map(t=>Number(t.motor.secondPlaceRate)));
+             const feat=[(ranked[0].score-ranked[1].score)/10,(rank.get(1)-1)/5,(topWin-Number(one.nationwide.winRate))/2,(Number(one.averageST)-Math.min(...others.map(t=>Number(t.averageST))))/.05,(topMotor-Number(one.motor.secondPlaceRate))/20,(Math.max(...outer.map(t=>Number(t.nationwide.winRate)))-Number(one.nationwide.winRate))/2,(Number(one.averageST)-Math.min(...outer.map(t=>Number(t.averageST))))/.05,info?info.weather.windSpeed/5:0,info?info.weather.waveHeight/5:0,info?(info.exhibition.rows.find(t=>t.boat===1).exhibitionTime-Math.min(...info.exhibition.rows.map(t=>t.exhibitionTime)))/.1:0];
+             if(!feat.every(Number.isFinite))continue;
+             sets[name].push({date,venue:x.venue,race:x.race,actual,pay,main,upset,outside,feat,mass:[sum(q.filter(x=>main.includes(k(x.order))).map(x=>x.p)),sum(q.filter(x=>upset.includes(k(x.order))).map(x=>x.p))]});
+            }
+           }
+          }
+          function conditional(r,beta){return normalized(r.outside.map(x=>({...x,score:Math.log(x.p)+dot(beta,x.feat)}))).sort((a,b)=>b.p-a.p||a.key.localeCompare(b.key));}
+          function fit(rows){const beta=Array(15).fill(0),data=rows.filter(r=>r.outside.some(x=>x.key===r.actual));if(!data.length)return {beta,n:0};
+           for(let step=0;step<100;step++){const g=Array(15).fill(0);for(const r of data){const q=conditional(r,beta),a=q.find(x=>x.key===r.actual);for(let j=0;j<g.length;j++)g[j]+=a.feat[j]-sum(q.map(x=>x.p*x.feat[j]));}for(let j=0;j<beta.length;j++)beta[j]+=.12*(g[j]/data.length-.12*beta[j]);}
+           return {beta,n:data.length};
+          }
+          function predict(r,beta){const q=conditional(r,beta),chaos=q.slice(0,10).map(x=>x.key),tickets=[r.main,r.upset,chaos],mass=[...r.mass,Math.max(0,1-sum(r.mass))*sum(q.slice(0,10).map(x=>x.p))];assert.equal(new Set(tickets.flat()).size,30);return {...r,tickets,mass,hits:tickets.map(x=>x.includes(r.actual))};}
+          const sigmoid=x=>1/(1+Math.exp(-Math.max(-40,Math.min(40,x))));
+          const features=r=>[1,...r.mass.map(x=>x*3),...r.feat.map(x=>Math.max(-4,Math.min(4,x))),...Array.from({length:24},(_,i)=>+(r.venue===i+1))];
+          function fitSelector(rows,j){const d=features(rows[0]).length,b=Array(d).fill(0);b[0]=Math.log((rows.filter(r=>r.hits[j]).length+1)/(rows.filter(r=>!r.hits[j]).length+1));for(let it=0;it<350;it++){const g=Array(d).fill(0);for(const r of rows){const v=features(r),e=+r.hits[j]-sigmoid(dot(b,v));for(let k=0;k<d;k++)g[k]+=e*v[k];}for(let k=0;k<d;k++)b[k]+=.15*(g[k]/rows.length-(k===0?0:k>=14?.30:.10)*b[k]);}return b;}
+          const score=(r,b)=>sigmoid(dot(features(r),b));
+          function measure(rows,j){const h=rows.filter(r=>r.hits[j]),pay=rows.filter(r=>r.pay!==null);return {n:rows.length,hit:h.length,top1:rows.filter(r=>r.tickets[j][0]===r.actual).length,payoutKnown:pay.length};}
+          function quantile(a,p){const x=a.slice().sort((a,b)=>a-b);return x[Math.min(x.length-1,Math.floor(p*x.length))];}
+          for(const name of names){
+           const raw=sets[name],train=raw.filter(r=>r.date<='20261203'),{beta,n}=fit(train),rows=raw.map(r=>predict(r,beta)),learn=rows.filter(r=>r.date>='20261204'&&r.date<='20261205'),cal=rows.filter(r=>r.date>='20261206'&&r.date<='20261207');
+           assert.ok(learn.length>=30&&cal.length>=30);
+           const b=classes.map((_,j)=>fitSelector(learn,j)),base=classes.map((_,j)=>learn.filter(r=>r.hits[j]).length/learn.length),threshold=b.map((v,j)=>quantile(cal.map(r=>score(r,v)),.8));
+           const calTop=classes.map((category,j)=>({category,threshold:threshold[j],base:measure(cal,j),top:measure(cal.filter(r=>score(r,b[j])>=threshold[j]),j)}));
+           const active=calTop.map(x=>x.top.n>=15&&x.top.hit/x.top.n>x.base.hit/x.base.n);
+           assert.equal(beta.length,15);assert.ok(b.every(x=>x.length===38&&x.every(Number.isFinite)));
+           console.log('AXIS_FROZEN_CONFIG '+JSON.stringify({name,train:train.length,outsideTrain:n,learn:learn.length,cal:cal.length,beta,b,base,threshold,active}));
+           for(const r of cal.slice(0,3)){const p=b.map(v=>score(r,v)),choice=p.map((v,j)=>({j,v,lift:v/Math.max(.01,base[j])})).filter(x=>active[x.j]&&x.v>=threshold[x.j]).sort((a,b)=>b.lift-a.lift||b.v-a.v||a.j-b.j)[0]?.j??-1;console.log('AXIS_FROZEN_PARITY '+JSON.stringify({name,date:r.date,venue:r.venue,race:r.race,mass:r.mass,p,choice,tickets:r.tickets}));}
+          }
+          console.log('AXIS_FROZEN_LIMITATION fixed previous section 428 model; training through 1205, calibration through 1207; no test-period outcome reads or retuning, no deployment/KV writes');
+          NODE
