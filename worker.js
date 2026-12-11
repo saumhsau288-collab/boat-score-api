@@ -2036,6 +2036,18 @@ function axisRenderSharedVenueRates(box,data,selected){
     line(el,name,true);for(const [label,k] of [['1着','first'],['2着','second'],['3着','third'],['3着順一致','exact'],['本命10点','mainHits'],['穴10点','upsetHits'],['20点','eitherHits']])line(el,label+' '+rate(a,k)+'／'+rate(b,k));
    }
    line(el,'逆算最大区分変化 '+rate(row,'transitionChanged','transitionMatched')+'／'+rate(nation,'transitionChanged','transitionMatched'));
+   if(row?.categoryTen||nation?.categoryTen){
+    const block=document.createElement('details'),head=document.createElement('summary');head.textContent='本命・穴・荒れ専用10点 別実績（独立母集団）';block.append(head);
+    const metric=b=>b?.matched?b.hits+'/'+b.matched+'R '+(100*b.hits/b.matched).toFixed(1)+'%':'—';
+    for(const [key,name] of [['morning','朝G2'],['before','G2改'],['morningTrace','朝G2＋TRACE'],['beforeTrace','G2改＋TRACE']]){
+     const a=row?.categoryTen?.[key],b=nation?.categoryTen?.[key];line(block,name,true);
+     line(block,'対象 '+(a?.eligible??'—')+'／'+(b?.eligible??'—')+'R・未取得等 '+(a?.unavailable??'—')+'／'+(b?.unavailable??'—')+'R・選別外 '+(a?.unselected??'—')+'／'+(b?.unselected??'—')+'R');
+     for(const [k,label] of [['main','本命'],['upset','穴'],['chaos','荒れ専用']]){
+      line(block,label+' '+metric(a?.[k])+' ／ '+metric(b?.[k]));
+     }
+    }
+    el.append(block);
+   }
    if(row?.selectedTen||nation?.selectedTen){
     line(el,'適合10点・同一レース比較（組ごとに対象が異なる）',true);
     const pct=(q,side)=>q?.matched?(100*q[side].hits/q.matched).toFixed(1)+'%':'—';
@@ -2597,6 +2609,25 @@ function axisG2TrialComparison(snapshot,row,date,p,baseline){
  return q;
 }
 // TRACE four-way comparison: identical settled races, frozen evidence only.
+// Independent category results: missing forecasts and missing official payouts are not losses.
+function axisG2TenCategoryTotals(){
+ const bucket=()=>({matched:0,hits:0,payoutMatched:0,returnYen:0});
+ return {eligible:0,unavailable:0,unselected:0,main:bucket(),upset:bucket(),chaos:bucket()};
+}
+function axisG2TenCategoryResult(p){
+ const q=axisG2TenCategoryTotals();q.eligible=1;
+ if(!p?.tenTrial){q.unavailable=1;return q;}
+ const v=axisSharedG2TenVerdict(p);
+ if(v==='unselected'){q.unselected=1;return q;}
+ if(!['hit','miss'].includes(v)){q.unavailable=1;return q;}
+ const b=q[p.tenTrial.category];b.matched=1;b.hits=+(v==='hit');
+ if(Number.isSafeInteger(p.payout)&&p.payout>0){b.payoutMatched=1;b.returnYen=b.hits*p.payout;}
+ return q;
+}
+function axisG2TenCategoryAdd(dst,src){
+ for(const k of ['eligible','unavailable','unselected'])dst[k]+=src[k];
+ for(const k of ['main','upset','chaos'])for(const n of Object.keys(dst[k]))dst[k][n]+=src[k][n];
+}
 function axisG2TenPairTotals(){
  const model=()=>({hits:0,returnYen:0,main:0,upset:0,chaos:0});
  return {eligible:0,matched:0,payoutMatched:0,changed:0,left:model(),right:model()};
@@ -2618,9 +2649,10 @@ function axisG2TenPairAdd(dst,src){
 function axisG2TraceTotals(){
  const model=()=>({exact:0,first:0,second:0,third:0,mainHits:0,upsetHits:0,eitherHits:0,mainReturn:0,upsetReturn:0});
  const labels=['main','upset','chaos'];
- return {selectedTen:{morningBefore:axisG2TenPairTotals(),morningTrace:axisG2TenPairTotals(),beforeTrace:axisG2TenPairTotals(),traceBefore:axisG2TenPairTotals()},eligible:0,missingMorningTrace:0,missingBefore:0,missingBeforeTrace:0,matched:0,payoutMatched:0,transitionMatched:0,transitionChanged:0,transition:Object.fromEntries(labels.map(a=>[a,Object.fromEntries(labels.map(b=>[b,0]))])),morning:model(),before:model(),morningTrace:model(),beforeTrace:model()};
+ return {categoryTen:{morning:axisG2TenCategoryTotals(),before:axisG2TenCategoryTotals(),morningTrace:axisG2TenCategoryTotals(),beforeTrace:axisG2TenCategoryTotals()},selectedTen:{morningBefore:axisG2TenPairTotals(),morningTrace:axisG2TenPairTotals(),beforeTrace:axisG2TenPairTotals(),traceBefore:axisG2TenPairTotals()},eligible:0,missingMorningTrace:0,missingBefore:0,missingBeforeTrace:0,matched:0,payoutMatched:0,transitionMatched:0,transitionChanged:0,transition:Object.fromEntries(labels.map(a=>[a,Object.fromEntries(labels.map(b=>[b,0]))])),morning:model(),before:model(),morningTrace:model(),beforeTrace:model()};
 }
 function axisG2TraceAddTotals(dst,src){
+ for(const k of Object.keys(dst.categoryTen))axisG2TenCategoryAdd(dst.categoryTen[k],src.categoryTen[k]);
  for(const k of Object.keys(dst.selectedTen))axisG2TenPairAdd(dst.selectedTen[k],src.selectedTen[k]);
  for(const k of ['eligible','missingMorningTrace','missingBefore','missingBeforeTrace','matched','payoutMatched','transitionMatched','transitionChanged'])dst[k]+=src[k];
  for(const k of ['morning','before','morningTrace','beforeTrace'])axisG2AddTotals(dst[k],src[k]);
@@ -2629,15 +2661,21 @@ function axisG2TraceAddTotals(dst,src){
 function axisG2TraceComparison(snapshot,row,date,p,baseline,now=Date.now()){
  const q=axisG2TraceTotals();q.eligible=1;
  const mt=p.traceComparison;
+ const verifiedMT=mt?.hit&&mt.traceTrial===true&&axisG2TracePredictionValid(row?.morningG2Trace,row,date)?mt:null;
+ q.categoryTen.morning=axisG2TenCategoryResult(p);
+ q.categoryTen.before=axisG2TenCategoryResult(baseline);
+ q.categoryTen.morningTrace=axisG2TenCategoryResult(verifiedMT);
+ q.categoryTen.beforeTrace=axisG2TenCategoryResult(null);
  q.selectedTen.morningBefore=axisG2TenPairCompare(p,baseline);
- q.selectedTen.morningTrace=axisG2TenPairCompare(p,mt);
+ q.selectedTen.morningTrace=axisG2TenPairCompare(p,verifiedMT);
  q.selectedTen.beforeTrace.eligible=1;q.selectedTen.traceBefore.eligible=1;
- if(!mt?.hit||mt.traceTrial!==true||!axisG2TracePredictionValid(row?.morningG2Trace,row,date)){q.missingMorningTrace=1;return q;}
+ if(!verifiedMT){q.missingMorningTrace=1;return q;}
  if(!baseline?.hit){q.missingBefore=1;return q;}
  const t=snapshot?.tracePrediction;
  // The paired snapshot includes the same official before capture and morning TRACE.
  const bt=t&&axisG2TracePredictionValid(t,row,date,{capturedAt:snapshot.beforeCapturedAt})&&axisG2FrozenBefore({...snapshot,prediction:t},row,date,p,now,false,false,true);
  if(!bt?.hit){q.missingBeforeTrace=1;return q;}
+ q.categoryTen.beforeTrace=axisG2TenCategoryResult(bt);
  q.selectedTen.beforeTrace=axisG2TenPairCompare(baseline,bt);
  q.selectedTen.traceBefore=axisG2TenPairCompare(mt,bt);
  q.matched=1;
