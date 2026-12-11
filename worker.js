@@ -566,8 +566,10 @@ function axisSharedG2Data(state,date,venue,race,archive,beforeArchive,manual=nul
   g2BeforeReference=saved;
   g2WeatherTrial=axisG2FrozenBefore(frozen,row,date,g2Comparison,Date.now(),true);
   g2IntegratedTrial=axisG2FrozenBefore(frozen,row,date,g2Comparison,Date.now(),false,true);
+ }
+  // Keep TRACE visibility independent of the baseline prediction, with the same validation gates.
   if(g2Trace&&before&&frozen?.tracePrediction&&axisG2TracePredictionValid(frozen.tracePrediction,row,date,before)&&axisG2FrozenBefore({...frozen,prediction:frozen.tracePrediction},row,date,g2Comparison,Date.now(),false,false,true))g2BeforeTrace=axisG2TraceView(frozen.tracePrediction,g2Comparison,{frozenBefore:true,savedAt:frozen.savedAt});
- }}
+ }
  return {g2Comparison,g2BeforeReference,g2WeatherTrial,g2IntegratedTrial,g2Trace,g2BeforeTrace};
 }
 
@@ -1959,7 +1961,7 @@ function axisSharedG2TenTrialSections(view,names,onSelect,before=false){
 function axisSharedG2BeforeTenSection(view,names,onSelect){
  const root=document.createElement('details'),h=document.createElement('summary'),note=document.createElement('p'),c=view?.g2BeforeTenCoverage;
  h.textContent='G2改・直前全国一覧（独立保存）';root.append(h,note);
- note.textContent=!c||c.status==='unavailable'?'直前保存の取得未確認':c.status==='not_applicable'?'新方式適用日前':c.status==='approval_pending'?'直前情報の公開承認待ち':'朝保存対象 '+c.eligible+'R ／ 直前10点保存 '+c.saved+'R ／ TRACE '+c.traceSaved+'R ／ 直前未保存 '+c.missing+'R ／ 検証不合格 '+c.invalid+'R';
+ note.textContent=!c||c.status==='unavailable'?'直前保存の取得未確認':c.status==='not_applicable'?'新方式適用日前':c.status==='approval_pending'?'直前情報の公開承認待ち':'朝保存対象 '+c.eligible+'R ／ 直前10点保存 '+c.saved+'R ／ TRACE '+c.traceSaved+'R ／ 直前未保存 '+c.missing+'R ／ 通常直前・検証不合格等 '+c.invalid+'R';
  if(c?.status==='ok')root.append(axisSharedG2TenTrialSections(view,names,onSelect,true));
  return root;
 }
@@ -2434,8 +2436,9 @@ async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now()){
     const row=rows.get(p.venue+':'+p.race);
     try{
      const snapshot=JSON.parse(raw),b=axisG2FrozenBefore(snapshot,row,date,p,now);
-     if(!b){c.invalid++;continue;}
-     if(b.tenTrial){c.saved++;view.g2BeforeTenRows.push({...b,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt,morningCategory:p.tenTrial?.category||null});}
+     // A rejected baseline does not invalidate independently verified TRACE evidence.
+     if(!b)c.invalid++;
+     if(b?.tenTrial){c.saved++;view.g2BeforeTenRows.push({...b,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt,morningCategory:p.tenTrial?.category||null});}
      const t=snapshot.tracePrediction;
      if(t&&axisG2TracePredictionValid(t,row,date,{capturedAt:snapshot.beforeCapturedAt})){
       const bt=axisG2FrozenBefore({...snapshot,prediction:t},row,date,p,now,false,false,true);
