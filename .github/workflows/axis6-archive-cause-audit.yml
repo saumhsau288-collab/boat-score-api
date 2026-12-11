@@ -1,0 +1,62 @@
+name: AXIS 6 archive cause evidence (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-archive-cause-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 98e937dd311b1eb5627f83d5c0fafeee6671c566
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Inspect archived failure evidence
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
+          const date='20261211',now=Date.now(),id=x=>x.venue+':'+x.race,arr=x=>Array.isArray(x)?x:[],inc=(o,k)=>o[k]=(o[k]||0)+1;
+          const reason=x=>{const t=typeof x==='string'?x:x?.reason??x?.outcome;return typeof t==='string'&&/^[a-zA-Z0-9_]{1,100}$/.test(t)?t:t?'other':'none';};
+          const [m,b,rec]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('morning-recovery:v1:'+date)]);
+          assert.ok(m?.date===date);assert.ok(!b||b.date===date);assert.ok(!rec||rec.date===date);
+          const rows=new Map(arr(m.records).map(x=>[id(x),x]));
+          const quarantine=new Map(arr(m.invalidMorningRecords).map(x=>[id(x),x]));
+          const recovery=new Map(arr(rec?.records).map(x=>[id(x),x]));
+          const counts={morningMissing:0,quarantined:0,recovered:0,morningReasons:{},quarantineReasons:{},beforeReasons:{},discoveryReasons:{}};
+          const timestamp=x=>{const t=Date.parse(x||'');return Number.isFinite(t)?new Date(t).toISOString():null;};
+          for(const venue of arr(m.venues)){if(!Number.isInteger(venue)||venue<1||venue>24)continue;
+          for(let race=1;race<=12;race++){
+           const k=venue+':'+race,q=quarantine.get(k),rr=recovery.get(k),row=rows.get(k),full=b?.records?.[k],partial=b?.partialRecords?.[k],deadline=b?.deadlines?.[k];
+           const mf=reason(m.collectionFailures?.[k]),bf=reason(b?.failures?.[k]),df=reason(b?.discoveryFailures?.[k]);
+           const times=[...new Set([row,q,rr,full,partial,deadline].map(x=>timestamp(x?.deadlineAt)).filter(Boolean))].sort();
+           const state=times.length===0?'unknown':times.length>1?'conflict':Date.parse(times[0])>now?'upcoming':'closed';
+           if(!row){counts.morningMissing++;counts.quarantined+=+!!q;counts.recovered+=+!!rr;inc(counts.morningReasons,mf);inc(counts.quarantineReasons,reason(q?.quarantineReason));}
+           if(!full){inc(counts.beforeReasons,bf);inc(counts.discoveryReasons,df);}
+           if(!row||!full||!row.morningG2||times.length>1)console.log('AXIS_ARCHIVE_CAUSE '+JSON.stringify({venue,race,morning:!!row,morningG2:!!row?.morningG2,quarantined:!!q,recovered:!!rr,morningReason:mf,quarantineReason:reason(q?.quarantineReason),venueAttempts:m.attempts?.[venue]??0,full:!!full,partial:!!partial,timing:state,deadlines:{morning:timestamp(row?.deadlineAt),quarantined:timestamp(q?.deadlineAt),recovered:timestamp(rr?.deadlineAt),full:timestamp(full?.deadlineAt),partial:timestamp(partial?.deadlineAt),discovered:timestamp(deadline?.deadlineAt)},beforeReason:bf,discoveryReason:df,attempts:b?.attempts?.[k]??0,discoveryAttempts:b?.discoveryAttempts?.[k]??0,history:arr(b?.attemptHistory?.[k]).map(x=>({at:timestamp(x.at),outcome:reason(x.outcome)}))}));
+          }}
+          console.log('AXIS_ARCHIVE_CAUSE_TOTAL '+JSON.stringify(counts));
+          for(const d of ['20261130',...Array.from({length:11},(_,i)=>'202612'+String(i+1).padStart(2,'0'))]){
+           const a=d===date?b:await read('before-archive:v1:'+d);
+           const z={date:d,n:0,weatherVerified:0,directionVerified:0,iconCode:0,markup:0,reasons:{},codes:{}};
+           for(const x of Object.values(a?.date===d?a.records??{}:{})){z.n++;const w=x.weather??{};z.weatherVerified+=+(w.verified===true);z.directionVerified+=+(w.windDirectionVerified===true);z.markup+=+(typeof w.windDirectionMarkup==='string'&&w.windDirectionMarkup.length>0);if(Number.isInteger(w.windIconCode)&&w.windIconCode>=1&&w.windIconCode<=16){z.iconCode++;inc(z.codes,w.windIconCode);}inc(z.reasons,reason(w.reason));}
+           console.log('AXIS_WIND_EVIDENCE '+JSON.stringify(z));
+          }
+          console.log('AXIS_ARCHIVE_CAUSE_LIMITATIONS current saved diagnostic state, not historical event trace; missing reason not proof of collection or persistence failure; wind icon code not geographic bearing; KV GET only; no prediction modification.');
+          NODE
