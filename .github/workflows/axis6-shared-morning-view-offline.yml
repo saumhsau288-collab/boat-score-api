@@ -74,7 +74,7 @@ jobs:
           assert(txt(both).includes('TRACE＋3方式'));
           assert(!txt(both).includes('検証済み朝保存なし'));
           assert.equal(render({},[],()=>{}).children.length,0);
-          const ps=src.indexOf('function axisG2TenPairTotals('),pe=src.indexOf('function axisG2TraceTotals(',ps);
+          const ps=src.indexOf('function axisG2TenCategoryTotals('),pe=src.indexOf('function axisG2TraceTotals(',ps);
           assert(ps>=0 && pe>ps);
           vm.runInContext(src.slice(ps,pe),context);
           const pair=context.axisG2TenPairCompare,add=context.axisG2TenPairAdd,tot=context.axisG2TenPairTotals;
@@ -94,6 +94,18 @@ jobs:
           assert.equal(merged.matched,2);assert.equal(merged.payoutMatched,1);
           assert.equal(merged.left.hits,2);assert.equal(merged.left.returnYen,1000);
           assert.equal(merged.left.main,2);assert.equal(merged.right.upset,2);
+          const category=context.axisG2TenCategoryResult,categoryAdd=context.axisG2TenCategoryAdd,categoryTotals=context.axisG2TenCategoryTotals;
+          const agg=categoryTotals();
+          for(const p of [main,upset,chaos,{...chaos,payout:null},null,{...main,tenTrial:{...main.tenTrial,category:null}}])categoryAdd(agg,category(p));
+          assert.equal(agg.eligible,6);
+          assert.equal(agg.unavailable,1);assert.equal(agg.unselected,1);
+          assert.equal(agg.main.matched,1);assert.equal(agg.main.hits,1);
+          assert.equal(agg.upset.matched,1);assert.equal(agg.upset.hits,0);
+          assert.equal(agg.chaos.matched,2);assert.equal(agg.chaos.hits,2);
+          assert.equal(agg.chaos.payoutMatched,1);assert.equal(agg.chaos.returnYen,1000);
+          assert.equal(category(excluded).unavailable,1);
+          assert.equal(category({...main,actual:'1-1-2'}).unavailable,1);
+          console.log('AXIS_SELECTED_TEN_CATEGORY_OK');
           console.log('AXIS_SELECTED_TEN_PAIR_OK');
           const beforeView={g2BeforeTenCoverage:{status:'ok',eligible:2,saved:1,traceSaved:0,missing:1,invalid:0},g2BeforeTenRows:[{...main,savedAt:'09:50',morningCategory:'upset'}]};
           const beforeText=txt(context.axisSharedG2BeforeTenSection(beforeView,['桐生'],()=>{}));
