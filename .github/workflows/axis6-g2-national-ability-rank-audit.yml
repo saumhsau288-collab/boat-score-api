@@ -1,0 +1,114 @@
+name: AXIS 6 historical national ability and evaluation rank (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-national-ability-rank-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4c91bc599bcf34335511c34733fdbbcdd095b18f
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit national win rate bands and evaluation rank
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const source=fs.readFileSync('worker.js','utf8'),guard="if(date<'20261210'||!validSavedMorningRecord(row,date))return null;",coef='5.064083582893143';
+          assert.equal(source.split(guard).length,2);assert.equal(source.split(coef).length,2);
+          const models={};
+          for(const [name,value] of [['baseline',Number(coef)]]){
+           const tmp='./.axis-pos-'+name+'-'+process.pid+'.mjs';
+           fs.writeFileSync(tmp,source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;').replace(coef,String(value))+'\nexport {axisG2Projection,validSavedMorningRecord};\n');
+           models[name]=await import(tmp);fs.unlinkSync(tmp);
+          }
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const now=Date.now(),root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
+          const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208','20261209','20261210'];
+          const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const full=p=>p?.extensionVersion==='g2_order_20_v1'&&perm(p.order,3)&&p.main?.length===10&&p.upset?.length===10&&[...p.main,...p.upset].every(a=>perm(a,3))&&new Set([...p.main,...p.upset].map(a=>a.join('-'))).size===20;
+          const empty=()=>({n:0,actualOne:0,predOne:0,prefix:[0,0,0,0],pos:[0,0,0],coveragePrefix:[0,0,0],main:0,upset:0,any:0,baselineOnly:0,variantOnly:0,both:0,neither:0});
+          const hit=(p,a)=>[...p.main,...p.upset].some(x=>x.join('-')===a.join('-'));
+          function add(z,p,a,base){
+           z.n++;z.actualOne+=+(a[0]===1);z.predOne+=+(p.order[0]===1);
+           let k=0;while(k<3&&p.order[k]===a[k])k++;z.prefix[k]++;
+           for(let i=0;i<3;i++){z.pos[i]+=+(p.order[i]===a[i]);z.coveragePrefix[i]+=+[...p.main,...p.upset].some(x=>x.slice(0,i+1).join('-')===a.slice(0,i+1).join('-'));}
+           z.main+=+p.main.some(x=>x.join('-')===a.join('-'));z.upset+=+p.upset.some(x=>x.join('-')===a.join('-'));
+           const b=hit(base,a),v=hit(p,a);z.any+=+v;z[b?v?'both':'baselineOnly':v?'variantOnly':'neither']++;
+          }
+          const t=empty(),p={order:[1,2,3],main:[[1,2,3]],upset:[[2,1,3]]};add(t,p,[2,1,3],p);assert.equal(t.prefix[0],1);assert.equal(t.coveragePrefix[2],1);assert.equal(t.both,1);
+          const reports=new Map(), features=new Map();
+          const valid=(v,max)=>v!==null&&v!==undefined&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=max;
+          const band=w=>w<4?'lt4':w<5?'4':w<6?'5':w<7?'6':w<7.5?'7_00_49':w<7.8?'7_50_79':'ge7_80';
+          assert.deepEqual([3.99,4,5,6,7,7.5,7.8].map(band),['lt4','4','5','6','7_00_49','7_50_79','ge7_80']);
+          function featureAdd(date,row,before,a){
+           const stats=row.raceCard.statsByBoat, scores=row.rankedScores;
+           const courses=new Map(before.start.rows.map(x=>[x.boat,x.course]));
+           assert.ok(perm([...courses.values()],6));assert.ok(perm(scores.map(x=>x.boat),6));
+           for(const x of scores){
+            const t=stats.find(q=>q.boat===x.boat),w=t?.nationwide?.winRate;
+            if(!valid(w,10))throw Error('eligible pair missing national win rate');
+            const rank=1+scores.filter(q=>q.score>x.score).length, tied=scores.filter(q=>q.score===x.score).length>1;
+            const c=String(courses.get(x.boat)),b=band(Number(w));
+            for(const cohort of ['all',period(date)])for(const [dimension,value] of [['band',b],['rank_band',rank+':'+b],['course_band',c+':'+b],['course_rank_band',c+':'+rank+':'+b],['rank_band_unique',tied?'tie':rank+':'+b]]){
+             const key=JSON.stringify([cohort,dimension,value]);if(!features.has(key))features.set(key,{boats:0,positions:[0,0,0],outside:0});const z=features.get(key);z.boats++;const i=a.indexOf(x.boat);if(i<0)z.outside++;else z.positions[i]++;
+            }
+           }
+          }
+          const period=d=>d<'20261205'?'early':d<'20261209'?'late':'recent';
+          function record(method,date,row,a,predictions){
+           const base=predictions.baseline,s=row.rankedScores,one=s.find(x=>x.boat===1).score,other=Math.max(...s.filter(x=>x.boat!==1).map(x=>x.score)),gap=other-one;
+           const band=gap<=0?'one_leader_or_tie':gap<5?'other_lt5':gap<10?'other_5to10':'other_ge10';
+           const st=row.raceCard.statsByBoat,oneST=Number(st.find(x=>x.boat===1).averageST),bestOther=Math.min(...st.filter(x=>x.boat!==1).map(x=>Number(x.averageST)));
+           const stBand=oneST-bestOther>=.03-1e-9?'other_faster_ge03':oneST>bestOther?'other_faster_lt03':'one_fastest_or_tie';
+           for(const [model,p] of Object.entries(predictions))for(const cohort of ['all',period(date),date])for(const [dimension,value] of [['all','all'],['scoreGap',band],['averageST',stBand],['venue',String(row.venue)]]){
+            const key=JSON.stringify([method,model,cohort,dimension,value]);if(!reports.has(key))reports.set(key,empty());add(reports.get(key),p,a,base);
+           }
+          }
+          for(const date of dates){
+           const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const x of rows){const id=x.venue+':'+x.race;counts.set(id,(counts.get(id)||0)+1);}
+           let morningN=0,pairedN=0,normalN=0;
+           for(const x of rows){
+            const id=x.venue+':'+x.race;
+            if(counts.get(id)!==1||!models.baseline.validSavedMorningRecord(x,date)||new Date(Date.parse(x.capturedAt)+32400000).getUTCHours()!==8||(x.collectionPhase&&x.collectionPhase!=='morning_08')||Date.parse(x.deadlineAt)>now)continue;
+            const f=r?.date===date?r.records?.[id]:null;
+            if(r?.exclusions?.[id]||f?.date!==date||f.venue!==x.venue||f.race!==x.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder,6))continue;
+            normalN++;const row={...x,collectionPhase:'morning_08'},a=f.finishOrder.slice(0,3);
+            const morning=Object.fromEntries(Object.entries(models).map(([k,v])=>[k,v.axisG2Projection(row,date,null)]));
+            if(!Object.values(morning).every(full))continue;
+            morningN++;record('G2_all',date,row,a,morning);
+            const before=b?.date===date?b.records?.[id]:null;
+            if(!before)continue;
+            const revised=Object.fromEntries(Object.entries(models).map(([k,v])=>[k,v.axisG2Projection(row,date,before)]));
+            if(!Object.values(revised).every(full))continue;
+            pairedN++;record('G2_paired',date,row,a,morning);record('G2kai_paired',date,row,a,revised);featureAdd(date,row,before,a);
+           }
+           console.log('AXIS_G2_POS_COVERAGE '+JSON.stringify({date,normalN,morningN,pairedN}));
+          }
+          for(const [key,z] of reports){
+           assert.equal(z.prefix.reduce((a,b)=>a+b,0),z.n);assert.equal(z.main+z.upset,z.any);assert.equal(z.coveragePrefix[2],z.any);assert.equal(z.baselineOnly+z.variantOnly+z.both+z.neither,z.n);
+           const [method,model,cohort,dimension,value]=JSON.parse(key);
+           if(dimension==='all'||cohort==='all'||(dimension==='scoreGap'&&['late','recent'].includes(cohort)))console.log('AXIS_G2_POS '+JSON.stringify({method,model,cohort,dimension,value,...z}));
+          }
+          for(const [key,z] of features){assert.equal(z.positions.reduce((a,b)=>a+b,0)+z.outside,z.boats);const [cohort,dimension,value]=JSON.parse(key);console.log('AXIS_G2_FEATURE '+JSON.stringify({cohort,dimension,value,...z}));}
+          console.log('AXIS_G2_POS_LIMITATIONS retrospective explored dates; temporary date guard bypass and descriptive national win rate by competition rank (ties share rank) and verified exhibition course; historical complete pairs only; no causal effect or independent test; no KV writes, no deployed changes.');
+          NODE
