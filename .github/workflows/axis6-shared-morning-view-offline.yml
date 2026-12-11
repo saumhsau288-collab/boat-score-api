@@ -26,7 +26,9 @@ jobs:
           assert.equal(src.split('${axisSharedG2TenTrialSections.toString()}').length-1,2);
           assert.equal(src.split('${axisSharedG2TenVerdict.toString()}').length-1,2);
           assert(src.includes('適合10点の結果：'));
-          assert(src.includes('root.append(axisSharedG2TenTrialSections(view,names,onSelect))'));
+          assert(src.includes('root.append(axisSharedG2TenTrialSections(view,names,onSelect),axisSharedG2BeforeTenSection(view,names,onSelect))'));
+          assert.equal(src.split('${axisSharedG2BeforeTenSection.toString()}').length-1,2);
+          assert(src.includes('if(g2View)host.append(axisSharedG2BeforeTenSection(d,names,'));
           assert(src.includes('if(g2View)host.append(axisSharedG2TenTrialSections(d,names,'));
           class Element {
             constructor(tag){this.tag=tag;this.children=[];this.style={};this.textContent='';}
@@ -93,5 +95,35 @@ jobs:
           assert.equal(merged.left.hits,2);assert.equal(merged.left.returnYen,1000);
           assert.equal(merged.left.main,2);assert.equal(merged.right.upset,2);
           console.log('AXIS_SELECTED_TEN_PAIR_OK');
-          console.log('AXIS_SHARED_MORNING_VIEW_OK');
+          const beforeView={g2BeforeTenCoverage:{status:'ok',eligible:2,saved:1,traceSaved:0,missing:1,invalid:0},g2BeforeTenRows:[{...main,savedAt:'09:50',morningCategory:'upset'}]};
+          const beforeText=txt(context.axisSharedG2BeforeTenSection(beforeView,['桐生'],()=>{}));
+          assert(beforeText.includes('G2改・直前全国一覧'));
+          assert(beforeText.includes('直前10点保存 1R'));
+          assert(beforeText.includes('朝分類 穴'));
+          assert(!beforeText.includes('検証済み朝保存なし'));
+          assert(txt(context.axisSharedG2BeforeTenSection({g2BeforeTenCoverage:{status:'approval_pending'}},[],()=>{})).includes('公開承認待ち'));
+          const bs=src.indexOf('async function axisG2BeforeTenDisplay('),be=src.indexOf('async function axisG2MorningDisplaySelection(',bs);
+          assert(bs>=0&&be>bs);
+          vm.runInContext(src.slice(bs,be),context);
+          context.axisG2FrozenBefore=(snap,row,date,p,now,w,i,trace)=>snap.valid?(trace?snap.prediction:snap.prediction):null;
+          context.axisG2TracePredictionValid=()=>true;
+          const read=context.axisG2BeforeTenDisplay;
+          const records=[{venue:1,race:1},{venue:1,race:2},{venue:1,race:3},{venue:1,race:4}];
+          const g2=records.map(r=>({...main,...r,extensionVersion:'g2_order_20_v1'}));
+          g2[3].status='excluded';
+          const saved={valid:true,prediction:{...main,savedAt:'09:50'},tracePrediction:{...main,tenTrial:{...main.tenTrial,version:'g2_ten_trace_sensitivity_v1'}}};
+          const kv={get:async(keys,type)=>{assert.equal(type,'text');assert.equal(keys.length,3);return new Map([[keys[0],JSON.stringify(saved)],[keys[2],'bad json']]);}};
+          (async()=>{
+            const v=await read(kv,'20261212',records,g2,123);
+            assert.equal(v.g2BeforeTenCoverage.eligible,3);
+            assert.equal(v.g2BeforeTenCoverage.saved,1);
+            assert.equal(v.g2BeforeTenCoverage.traceSaved,1);
+            assert.equal(v.g2BeforeTenCoverage.missing,1);
+            assert.equal(v.g2BeforeTenCoverage.invalid,1);
+            assert.equal(v.g2BeforeTenRows[0].morningCategory,'main');
+            assert.equal((await read(kv,'20261211',records,g2)).g2BeforeTenCoverage.status,'not_applicable');
+            assert.equal((await read({get:async()=>{throw Error('unavailable');}},'20261212',records,g2)).g2BeforeTenCoverage.status,'unavailable');
+            console.log('AXIS_BEFORE_TEN_READONLY_OK');
+            console.log('AXIS_SHARED_MORNING_VIEW_OK');
+          })().catch(e=>{console.error(e);process.exitCode=1;});
           NODE
