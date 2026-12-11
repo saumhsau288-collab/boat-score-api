@@ -1941,9 +1941,18 @@ function axisSharedG2InverseSection(view,names,onSelect,trace=false){
   }
  return section;
 }
+function axisSharedG2TenVerdict(p,key=p?.tenTrial?.category){
+ if(!['main','upset','chaos'].includes(key))return 'unselected';
+ if(p?.status==='excluded')return 'excluded';
+ const items=key==='chaos'?p?.tenTrial?.chaos:p?.[key];
+ const validTriple=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+ if(!Array.isArray(items)||items.length!==10||!items.every(validTriple)||new Set(items.map(x=>x.join('-'))).size!==10)return 'pending';
+ if(!['hit','miss','match','different'].includes(p?.status)||typeof p.actual!=='string'||!validTriple(p.actual.split('-').map(Number))||p.actual.split('-').map(Number).join('-')!==p.actual)return 'pending';
+ return items.some(a=>a.join('-')===p.actual)?'hit':'miss';
+}
 function axisSharedG2TenTrialSections(view,names,onSelect){
  const root=document.createDocumentFragment();
- for(const [ten,isTrace] of [[view?.g2TenTrialRows,false],[view?.g2TenTraceTrialRows,true]]){if(Array.isArray(ten)&&ten.length){const section=document.createElement('details'),title=document.createElement('summary');title.textContent=(isTrace?'TRACE＋':'')+'3方式・各10点 適合選定（研究比較）';section.append(title);section.open=true;const note=document.createElement('p');note.textContent=(isTrace?'検証済み朝TRACEのみ。選別係数は非TRACE版を固定流用した感度試験（未校正）。':'朝の締切前保存のみ。従来9時固定60Rの荒れ（本命・穴20点外）とは別の荒れ専用10点。')+'選別対象外 '+ten.filter(p=>!p.tenTrial.category).length+'R／評価対象 '+ten.length+'R。';section.append(note);for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ専用']]){const rows=ten.filter(p=>p.tenTrial.category===key),g=document.createElement('details'),h=document.createElement('summary');const matched=rows.filter(p=>p.status!=='excluded'&&p.actual),hit=matched.filter(p=>(key==='chaos'?p.tenTrial.chaos:p[key]).some(a=>a.join('-')===p.actual));h.textContent=label+' '+rows.length+'R ／ 10点一致 '+hit.length+'/'+matched.length+' '+(matched.length?(100*hit.length/matched.length).toFixed(1)+'%':'—');g.append(h);for(const [i,p] of rows.entries()){const b=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p');b.onclick=()=>onSelect(p,b);d.style.cssText='border:2px solid #60a5fa;border-radius:6px;padding:5px;white-space:pre-wrap;overflow-wrap:anywhere';d.textContent='適合 '+label+'10点 ／ 締切 '+axisSharedMorningDeadline(p.deadlineAt)+String.fromCharCode(10)+(key==='chaos'?p.tenTrial.chaos:p[key]).map(a=>a.join('-')).join('、')+String.fromCharCode(10)+'公式着順 '+axisSharedMorningActual(p)+' ／ 払戻金 '+axisSharedMorningPayout(p.payout)+' ／ '+(p.status==='excluded'?'対象外':p.actual?(hit.includes(p)?'一致':'不一致'):'照合前');g.append(b,d);}section.append(g);}root.append(section);}}
+ for(const [ten,isTrace] of [[view?.g2TenTrialRows,false],[view?.g2TenTraceTrialRows,true]]){if(Array.isArray(ten)&&ten.length){const section=document.createElement('details'),title=document.createElement('summary');title.textContent=(isTrace?'TRACE＋':'')+'3方式・各10点 適合選定（研究比較）';section.append(title);section.open=true;const note=document.createElement('p');note.textContent=(isTrace?'検証済み朝TRACEのみ。選別係数は非TRACE版を固定流用した感度試験（未校正）。':'朝の締切前保存のみ。従来9時固定60Rの荒れ（本命・穴20点外）とは別の荒れ専用10点。')+'選別対象外 '+ten.filter(p=>!p.tenTrial.category).length+'R／評価対象 '+ten.length+'R。';section.append(note);for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ専用']]){const rows=ten.filter(p=>p.tenTrial.category===key),g=document.createElement('details'),h=document.createElement('summary');const matched=rows.filter(p=>['hit','miss'].includes(axisSharedG2TenVerdict(p,key))),hit=matched.filter(p=>axisSharedG2TenVerdict(p,key)==='hit');h.textContent=label+' '+rows.length+'R ／ 10点一致 '+hit.length+'/'+matched.length+' '+(matched.length?(100*hit.length/matched.length).toFixed(1)+'%':'—');g.append(h);for(const [i,p] of rows.entries()){const b=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p');b.onclick=()=>onSelect(p,b);d.style.cssText='border:2px solid #60a5fa;border-radius:6px;padding:5px;white-space:pre-wrap;overflow-wrap:anywhere';d.textContent='適合 '+label+'10点 ／ 締切 '+axisSharedMorningDeadline(p.deadlineAt)+String.fromCharCode(10)+(key==='chaos'?p.tenTrial.chaos:p[key]).map(a=>a.join('-')).join('、')+String.fromCharCode(10)+'公式着順 '+axisSharedMorningActual(p)+' ／ 払戻金 '+axisSharedMorningPayout(p.payout)+' ／ '+({excluded:'対象外',hit:'一致',miss:'不一致',pending:'照合前'}[axisSharedG2TenVerdict(p,key)]||'照合前');g.append(b,d);}section.append(g);}root.append(section);}}
  if(Array.isArray(view?.g2TenTrialRows)&&view.g2TenTrialRows.length&&!(view?.g2TenTraceTrialRows?.length)){const note=document.createElement('p');note.textContent='TRACE＋3方式：検証済み朝保存なし（非TRACEの予想とは別）';root.append(note);}
  return root;
 }
@@ -1990,7 +1999,8 @@ function axisSharedG2Cards(host,data){
   else if(p.referenceExtension){line('参考再計算（未保存）');line('参考評価点順：'+p.referenceExtension.evaluationOrder.join(' → '));line('参考予想着順：'+p.referenceExtension.predictedOrder.join(' → '));}
   if(p.main?.length===10&&p.upset?.length===10){const t=p.tenTrial,lists=[['本命',p.main,'main'],['穴',p.upset,'upset']];if(t?.chaos?.length===10){lists.push(['荒れ専用',t.chaos,'chaos']);line((t.version==='g2_ten_trace_sensitivity_v1'?'TRACE感度試験（選別未校正）・':'3方式比較・')+({main:'本命適合',upset:'穴適合',chaos:'荒れ適合'}[t.category]||'選別対象外'));}for(const [label,items,category] of lists){line(label+' 10点'+(t?.category===category?'（適合）':''));const grid=document.createElement('div');grid.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;font-size:clamp(11px,3.1vw,15px)';if(t?.category===category)grid.style.cssText+=';border:2px solid #60a5fa;border-radius:6px;padding:4px';for(const item of items){const el=document.createElement('span');el.style.cssText='padding:2px;text-align:center;border:1px solid #64748b;border-radius:4px;white-space:nowrap';el.textContent=item.join('-');grid.append(el);}card.append(grid);}}else line('10＋10：未保存');
   line('公式着順：'+(p.actual||'未確認'));
-  line((p.referenceRecalculation?'参考照合：':'結果：')+(p.status==='excluded'?'集計対象外':p.hit?(p.hit.main?'🎯 本命':p.hit.upset?'🎯 穴':'不的中'):p.actual?(p.status==='match'?'3着順一致（20点未照合）':p.status==='different'?'3着順不一致（20点未照合）':'照合前'):'照合前'));
+  line((p.referenceRecalculation?'参考照合：':'従来20点の結果：')+(p.status==='excluded'?'集計対象外':p.hit?(p.hit.main?'🎯 本命':p.hit.upset?'🎯 穴':'不的中'):p.actual?(p.status==='match'?'3着順一致（20点未照合）':p.status==='different'?'3着順不一致（20点未照合）':'照合前'):'照合前'));
+  if(p.tenTrial?.chaos?.length===10){const k=p.tenTrial.category,v=axisSharedG2TenVerdict(p,k),label={main:'本命',upset:'穴',chaos:'荒れ専用'}[k];line('適合10点の結果：'+(label?label+' ／ ':'')+({hit:'🎯 一致',miss:'不一致',excluded:'集計対象外',pending:'照合前',unselected:'選別対象外'}[v]||'照合前'));}
   line('公式払戻金：'+(Number.isFinite(p.payout)?p.payout.toLocaleString('ja-JP')+'円':'未取得'));
   host.append(card);
  }
@@ -2198,6 +2208,7 @@ ${axisSharedG2CategoryLabel.toString()}
 ${axisSharedG2CategoryVerdict.toString()}
 ${axisSharedG2CategorySummary.toString()}
 ${axisSharedG2InverseSection.toString()}
+${axisSharedG2TenVerdict.toString()}
 ${axisSharedG2TenTrialSections.toString()}
 ${axisSharedG2SelectionLabel.toString()}
 ${axisSharedMorningG2Section.toString()}
@@ -4639,6 +4650,7 @@ ${axisSharedG2CategoryLabel.toString()}
 ${axisSharedG2CategoryVerdict.toString()}
 ${axisSharedG2CategorySummary.toString()}
 ${axisSharedG2InverseSection.toString()}
+${axisSharedG2TenVerdict.toString()}
 ${axisSharedG2TenTrialSections.toString()}
 ${axisSharedG2SelectionLabel.toString()}
 ${axisSharedMorningG2Section.toString()}
