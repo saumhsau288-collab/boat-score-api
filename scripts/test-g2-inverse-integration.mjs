@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import path from 'node:path';
 const source=fs.readFileSync('worker.js','utf8'),file='./.axis-inverse-test-'+process.pid+'.mjs',old='./.axis-inverse-baseline-'+process.pid+'.mjs';
-const exports='\nexport {buildAxisG2Morning,axisG2TenTrial,axisG2TenTrialValid,axisSharedG2MorningSelection,axisG2Projection,axisG2MorningRows,freezeAxisG2MorningSelection,axisG2ReadMorningSelection,axisG2MorningDisplaySelection,saveAxisG2BeforeSnapshot,axisG2FrozenBefore,axisG2InverseMass,axisG2InverseSelectionRows,axisSharedG2InverseSection,axisSharedG2Cards,axisSharedG2Data,buildAxisG2Trace,axisG2TraceEvidence,axisG2TraceTotals,axisG2TraceAddTotals,axisG2TraceComparison,axisMemberG2FrozenVenueDay,axisRenderSharedVenueRates,AXIS_G2_TRACE_COEF,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n';
+const exports='\nexport {collectFrozenMorningRecent,buildAxisG2Morning,axisG2TenTrial,axisG2TenTrialValid,axisSharedG2MorningSelection,axisG2Projection,axisG2MorningRows,freezeAxisG2MorningSelection,axisG2ReadMorningSelection,axisG2MorningDisplaySelection,saveAxisG2BeforeSnapshot,axisG2FrozenBefore,axisG2InverseMass,axisG2InverseSelectionRows,axisSharedG2InverseSection,axisSharedG2Cards,axisSharedG2Data,buildAxisG2Trace,axisG2TraceEvidence,axisG2TraceTotals,axisG2TraceAddTotals,axisG2TraceComparison,axisMemberG2FrozenVenueDay,axisRenderSharedVenueRates,AXIS_G2_TRACE_COEF,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n';
 fs.writeFileSync(file,source+exports);
 const m=await import(pathToFileURL(path.resolve(file)).href);fs.unlinkSync(file);
 const day='20261212',capture='2026-12-11T23:30:00.000Z',deadline='2026-12-12T01:00:00.000Z',freeze=Date.parse('2026-12-12T00:05:00.000Z'),beforeAt='2026-12-12T00:50:00.000Z',save=Date.parse('2026-12-12T00:51:00.000Z');
@@ -216,4 +216,21 @@ console.log('AXIS_INVERSE_INTEGRATION passed: independent mass calculation, unch
  console.log('AXIS_TEN_TRACE_OFFLINE_OK distinct TRACE sensitivity, mass parity, provenance, persistence, DOM and baseline invariance');
  console.log('AXIS_TEN_OFFLINE_OK mock morning and before persistence, baseline unchanged, no duplicates, invalid input rejection and DOM');
  }finally{Date.now=oldNow;}
+ }
+
+ // Unconfigured TRACE source must not delay or block the normal morning projection.
+ {
+ const priorNow=Date.now,priorFetch=globalThis.fetch;let requests=0;
+ try{
+ Date.now=()=>Date.parse(capture);globalThis.fetch=async()=>{requests++;throw Error('unexpected upstream request');};
+ for(const env of [{},{TRACE_SOURCE_AUTHORIZED:'0'}]){
+  const evidence=await m.collectFrozenMorningRecent(day,1,1,{racers},env);
+  assert.equal(evidence.status,'source_not_authorized');assert.equal(evidence.reason,'permission_not_configured');assert.equal(requests,0);
+  const sample={...row,morningRecent:evidence};
+  const normal=m.buildAxisG2Morning(sample,day);assert.ok(normal.tenTrial);assert.deepEqual(normal.main,p.main);assert.deepEqual(normal.upset,p.upset);assert.equal(m.buildAxisG2Trace(sample,day),null);
+ }
+ Date.now=()=>freeze;
+ assert.equal((await m.collectFrozenMorningRecent(day,1,1,{racers},{TRACE_SOURCE_AUTHORIZED:'1'})).status,'outside_window_or_unverified');assert.equal(requests,0);
+ console.log('AXIS_TRACE_SOURCE_GATE_OK no request without permission, normal G2 preserved, outside-window request rejected');
+ }finally{Date.now=priorNow;globalThis.fetch=priorFetch;}
  }
