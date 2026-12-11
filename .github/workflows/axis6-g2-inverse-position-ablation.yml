@@ -1,0 +1,165 @@
+name: AXIS 6 inverse position ablation audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-inverse-position-ablation.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4c91bc599bcf34335511c34733fdbbcdd095b18f
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit position-specific feature ablations and ability bands
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const source=fs.readFileSync('worker.js','utf8'),guard="if(date<'20261210'||!validSavedMorningRecord(row,date))return null;",coef='5.064083582893143';
+          assert.equal(source.split(guard).length,2);assert.equal(source.split(coef).length,2);
+          const models={};
+          for(const [name,value] of [['baseline',Number(coef)]]){
+           const tmp='./.axis-pos-'+name+'-'+process.pid+'.mjs';
+           fs.writeFileSync(tmp,source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;').replace(coef,String(value))+'\nexport {axisG2Projection,validSavedMorningRecord};\n');
+           models[name]=await import(tmp);fs.unlinkSync(tmp);
+          }
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const now=Date.now(),root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
+          const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208','20261209','20261210'];
+          const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const full=p=>p?.extensionVersion==='g2_order_20_v1'&&perm(p.order,3)&&p.main?.length===10&&p.upset?.length===10&&[...p.main,...p.upset].every(a=>perm(a,3))&&new Set([...p.main,...p.upset].map(a=>a.join('-'))).size===20;
+          const valid=(v,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=max;
+          const names=['course2','course3','course4','course5','course6','national_delta_1','score_delta_10','meanST_fast_003','motor_delta_10','exhibition_fast_01','national_4s','national_6s','national_75plus'];
+          const d=names.length, rowsByDate=new Map();
+          function features(row,before){
+           const stats=row.raceCard?.statsByBoat, ex=before.exhibition?.rows, start=before.start?.rows,scores=row.rankedScores;
+           if(![stats,ex,start,scores].every(a=>Array.isArray(a)&&perm(a.map(x=>x.boat),6))||!perm(start.map(x=>x.course),6))return null;
+           const boats=scores.map(x=>{const s=stats.find(y=>y.boat===x.boat),e=ex.find(y=>y.boat===x.boat),c=start.find(y=>y.boat===x.boat);return {boat:x.boat,course:c.course,score:x.score,n:s.nationwide?.winRate,st:s.averageST,m:s.motor?.secondPlaceRate,ex:e.exhibitionTime};});
+           if(!boats.every(x=>Number.isFinite(x.score)&&valid(x.n,10)&&valid(x.st,.5)&&valid(x.m,100)&&valid(x.ex,9)))return null;
+           const mean=k=>boats.reduce((s,x)=>s+Number(x[k]),0)/6;
+           return boats.map(x=>({boat:x.boat,v:[2,3,4,5,6].map(c=>+(x.course===c)).concat([(Number(x.n)-mean('n')),(x.score-mean('score'))/10,(mean('st')-Number(x.st))/.03,(Number(x.m)-mean('m'))/10,(mean('ex')-Number(x.ex))/.1,+(Number(x.n)>=4&&Number(x.n)<5),+(Number(x.n)>=6&&Number(x.n)<7),+(Number(x.n)>=7.5)])}));
+          }
+          for(const date of dates){
+           const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map(),keep=[];
+           for(const x of rows){const id=x.venue+':'+x.race;counts.set(id,(counts.get(id)||0)+1);}
+           let eligible=0;
+           for(const x of rows){
+            const id=x.venue+':'+x.race;
+            if(counts.get(id)!==1||!models.baseline.validSavedMorningRecord(x,date)||new Date(Date.parse(x.capturedAt)+32400000).getUTCHours()!==8||(x.collectionPhase&&x.collectionPhase!=='morning_08')||Date.parse(x.deadlineAt)>now)continue;
+            const f=r?.date===date?r.records?.[id]:null;
+            if(r?.exclusions?.[id]||f?.date!==date||f.venue!==x.venue||f.race!==x.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder,6))continue;
+            const row={...x,collectionPhase:'morning_08'},before=b?.date===date?b.records?.[id]:null;
+            if(!before||!full(models.baseline.axisG2Projection(row,date,null))||!full(models.baseline.axisG2Projection(row,date,before)))continue;
+            eligible++;const v=features(row,before);if(v){const projection=models.baseline.axisG2Projection(row,date,before);keep.push({date,venue:x.venue,actual:f.finishOrder.slice(0,3),v,baseline:projection.order,main:projection.main,upset:projection.upset});}
+           }
+           rowsByDate.set(date,keep);console.log('AXIS_INVERSE_COVERAGE '+JSON.stringify({date,eligible,usable:keep.length}));
+          }
+          const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+          function sample(r,k){const removed=new Set(r.actual.slice(0,k));return {x:r.v.filter(v=>!removed.has(v.boat)),actual:r.actual[k]};}
+          function calc(beta,s,kdim){
+           const vals=s.x.map(x=>dot(beta,x.v.slice(0,kdim))),max=Math.max(...vals),exp=vals.map(v=>Math.exp(v-max)),sum=exp.reduce((a,b)=>a+b,0),p=exp.map(v=>v/sum),idx=s.x.findIndex(x=>x.boat===s.actual);
+           assert.ok(idx>=0);return {p,idx,loss:max+Math.log(sum)-vals[idx]};
+          }
+          function fit(races,k,kdim){
+           const ss=races.map(r=>sample(r,k)),beta=Array(kdim).fill(0),lambda=.03;assert.ok(ss.length>0);
+           let prev=Infinity;
+           for(let step=0;step<900;step++){
+            const g=beta.map(v=>lambda*v);let loss=lambda*dot(beta,beta)/2;
+            for(const s of ss){const q=calc(beta,s,kdim);loss+=q.loss/ss.length;for(let j=0;j<kdim;j++){g[j]+=(s.x.reduce((a,x,i)=>a+q.p[i]*x.v[j],0)-s.x[q.idx].v[j])/ss.length;}}
+            if(step%100===0)assert.ok(Number.isFinite(loss));if(Math.abs(prev-loss)<1e-10)break;prev=loss;
+            const eta=.12/Math.sqrt(1+step/100);for(let j=0;j<kdim;j++)beta[j]-=eta*g[j];
+           }
+           assert.ok(beta.every(Number.isFinite));return beta;
+          }
+          function evaluate(beta,races,k){let loss=0,brier=0;for(const r of races){const q=calc(beta,sample(r,k),beta.length);loss+=q.loss;brier+=q.p.reduce((s,v,i)=>s+(v-+(i===q.idx))**2,0);}return {n:races.length,logLoss:races.length?loss/races.length:null,brier:races.length?brier/races.length:null};}
+          const toy={actual:[1,2,3],v:Array.from({length:6},(_,i)=>({boat:i+1,v:Array(d).fill(0)}))};
+          assert.equal(sample(toy,2).x.length,4);assert.ok(Math.abs(calc(Array(d).fill(0),sample(toy,0),d).loss-Math.log(6))<1e-10);
+          const all=[...rowsByDate.values()].flat(),train=all.filter(r=>r.date<'20261205'),test=all.filter(r=>r.date>='20261205'&&r.date<'20261209'),recent=all.filter(r=>r.date>='20261209');
+          assert.ok(train.length>0&&test.length>0&&recent.length>0);assert.equal(train.length+test.length+recent.length,all.length);
+          // Joint probabilities use only available features and hypothetical preceding boats.
+          function probabilities(v,beta){
+           const logits=v.map(x=>dot(beta,x.v.slice(0,beta.length))),max=Math.max(...logits),w=logits.map(x=>Math.exp(x-max)),z=w.reduce((a,b)=>a+b,0);
+           return v.map((x,i)=>({boat:x.boat,p:w[i]/z}));
+          }
+          function joint(v,betas){
+           const out=[];
+           for(const a of probabilities(v,betas[0])){
+            const rest=v.filter(x=>x.boat!==a.boat);
+            for(const b of probabilities(rest,betas[1])){
+             for(const c of probabilities(rest.filter(x=>x.boat!==b.boat),betas[2]))out.push({order:[a.boat,b.boat,c.boat],p:a.p*b.p*c.p});
+            }
+           }
+           assert.equal(out.length,120);assert.equal(new Set(out.map(x=>x.order.join('-'))).size,120);
+           assert.ok(Math.abs(out.reduce((s,x)=>s+x.p,0)-1)<1e-10);
+           return out.sort((a,b)=>b.p-a.p||a.order[0]-b.order[0]||a.order[1]-b.order[1]||a.order[2]-b.order[2]);
+          }
+          const equal=(a,b)=>a.every((v,i)=>v===b[i]);
+          const uniform=joint(toy.v,Array.from({length:3},()=>Array(d).fill(0)));
+          assert.ok(uniform.every(x=>Math.abs(x.p-1/120)<1e-12));
+          // Fit only on the early block. Disable individual features at one position at a time.
+          const baseDim=10;
+          const base=[0,1,2].map(k=>fit(train,k,baseDim));
+          const bands=[0,1,2].map(k=>fit(train,k,d));
+          const betas={course_only:[0,1,2].map(k=>fit(train,k,5)),full:base,ability_bands:bands};
+          for(let k=0;k<3;k++){
+           betas['bands_at_'+(k+1)]=base.map((b,i)=>i===k?bands[k]:b);
+           for(let j=5;j<baseDim;j++){
+            const masked=train.map(r=>({...r,v:r.v.map(x=>({...x,v:x.v.map((a,i)=>i===j?0:a)}))}));
+            const ab=fit(masked,k,baseDim);assert.ok(Math.abs(ab[j])<1e-12);
+            betas['drop_'+names[j]+'_at_'+(k+1)]=base.map((b,i)=>i===k?ab:b);
+           }
+          }
+          console.log('AXIS_ABLATION_COEFFICIENTS '+JSON.stringify({names,base,bands}));
+          function summarize(races){
+           const baseline={top1:0,main10:0,either20:0,positions:[0,0,0]};
+           const stats=Object.fromEntries(Object.keys(betas).map(k=>[k,{top1:0,top10:0,top20:0,positions:[0,0,0],marginalLoss:[0,0,0],logLoss:0,brier:0,vsFull10:[0,0]}]));
+           for(const r of races){
+            baseline.top1+=+equal(r.baseline,r.actual);
+            baseline.main10+=+r.main.some(a=>equal(a,r.actual));
+            baseline.either20+=+[...r.main,...r.upset].some(a=>equal(a,r.actual));
+            for(let i=0;i<3;i++)baseline.positions[i]+=+(r.baseline[i]===r.actual[i]);
+            const fullRank=joint(r.v,base).findIndex(x=>equal(x.order,r.actual));
+            assert.ok(fullRank>=0);
+            for(const [name,bs] of Object.entries(betas)){
+             const q=joint(r.v,bs),rank=q.findIndex(x=>equal(x.order,r.actual)),z=stats[name];
+             assert.ok(rank>=0&&q[rank].p>0);
+             z.top1+=+(rank===0);z.top10+=+(rank<10);z.top20+=+(rank<20);
+             z.vsFull10[0]+=+(rank<10&&fullRank>=10);z.vsFull10[1]+=+(rank>=10&&fullRank<10);
+             for(let i=0;i<3;i++){
+              z.positions[i]+=+(q[0].order[i]===r.actual[i]);
+              const marginal=q.reduce((s,x)=>s+(x.order[i]===r.actual[i]?x.p:0),0);
+              assert.ok(marginal>0&&marginal<=1+1e-10);
+              z.marginalLoss[i]-=Math.log(marginal);
+             }
+             z.logLoss-=Math.log(q[rank].p);z.brier+=q.reduce((s,x)=>s+(x.p-+equal(x.order,r.actual))**2,0);
+            }
+           }
+           for(const z of Object.values(stats)){
+            assert.ok(z.top1<=z.top10&&z.top10<=z.top20&&z.top20<=races.length);
+            assert.equal(z.top10-stats.full.top10,z.vsFull10[0]-z.vsFull10[1]);
+            z.logLoss/=races.length;z.brier/=races.length;z.marginalLoss=z.marginalLoss.map(x=>x/races.length);
+           }
+           return {n:races.length,baseline,stats};
+          }
+          for(const [period,races] of [['train',train],['middle',test],['recent',recent],['heldout',test.concat(recent)]]){
+           console.log('AXIS_ABLATION '+JSON.stringify({period,...summarize(races)}));
+          }
+          console.log('AXIS_ABLATION_LIMITATIONS historical explored period only; top20 probability ranks are not a separately defined upset set; band effects are associations not causal; fixed ridge .03; no tuning or adoption; complete-case data only; no deployed changes or KV writes.');
+          NODE
