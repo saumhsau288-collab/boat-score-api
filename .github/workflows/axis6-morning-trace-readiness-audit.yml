@@ -1,0 +1,41 @@
+name: AXIS 6 morning TRACE readiness audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-morning-trace-readiness-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check saved evidence coverage and duplicate predictions
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.equal(r.status,200);return r.json();}
+          const key=x=>x.venue+':'+x.race,inc=(o,k)=>o[k]=(o[k]||0)+1,perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          for(const date of ['20261209','20261210','20261211']){
+           const [m,f,h]=await Promise.all([read('morning:'+date),read('g2-morning-selection:v1:'+date),read('scheduler-health:v1:morning:'+date)]);
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],counts={},byVenue={},phase={},seen=new Set(),dups=[],bad=[],badTrace=[],failure={};
+           for(const r of rows){const id=key(r);if(seen.has(id))dups.push(id);seen.add(id);const status=r.morningRecent?.status??'missing';inc(counts,status);inc(phase,r.collectionPhase??'missing');const v=byVenue[r.venue]??={rows:0,status:{}};v.rows++;inc(v.status,status);
+            for(const [p,errors] of [[r.morningG2,bad],[r.morningG2Trace,badTrace]])if(p?.extensionVersion==='g2_order_20_v1'){if(!perm(p.order,3)||p.main?.length!==10||p.upset?.length!==10||![...p.main,...p.upset].every(t=>perm(t,3))||new Set([...p.main,...p.upset].map(t=>t.join('-'))).size!==20)errors.push(id);}
+           }
+           for(const v of Object.values(m?.collectionFailures??{}))inc(failure,v?.reason??'unknown');
+           const batch=Object.values(f?.categories??{}).flat(),trace=Object.values(f?.traceSelection?.categories??{}).flat();
+           console.log('AXIS_READY '+JSON.stringify({date,rows:rows.length,status:m?.status??null,completedVenues:m?.completedVenues??[],traceStatus:counts,byVenue,phase,duplicateRace:dups,badTickets:bad,badTraceTickets:badTrace,validTraceSaved:rows.filter(r=>r.morningG2Trace?.traceTrial===true).length,g2Saved:rows.filter(r=>r.morningG2?.extensionVersion==='g2_order_20_v1').length,batchCount:batch.length,batchDuplicate:batch.length-new Set(batch.map(key)).size,traceBatchCount:trace.length,traceBatchDuplicate:trace.length-new Set(trace.map(key)).size,failures:failure,schedulerStatus:h?.status??null,schedulerError:h?.error??null}));
+          }
+          NODE
