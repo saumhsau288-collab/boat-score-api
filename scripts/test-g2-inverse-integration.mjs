@@ -171,6 +171,7 @@ console.log('AXIS_INVERSE_INTEGRATION passed: independent mass calculation, unch
 
  // Separate three-way selection: real runtime, synthetic inputs and mock KV only.
  {
+ const oldNow=Date.now;Date.now=()=>save;try{
  const sample=structuredClone(row),built=m.buildAxisG2Morning(sample,day),t=built.tenTrial;
  assert.ok(t);assert.deepEqual(built.main,p.main);assert.deepEqual(built.upset,p.upset);
  assert.equal(new Set([...built.main,...built.upset,...t.chaos].map(x=>x.join('-'))).size,30);
@@ -195,4 +196,5 @@ console.log('AXIS_INVERSE_INTEGRATION passed: independent mass calculation, unch
  const rendered=m.axisSharedG2MorningSelection(view,['桐生'],()=>{});assert.ok(all(rendered).some(x=>x.textContent.includes('3方式・各10点')));
  }finally{globalThis.document=formerDocument;}
  console.log('AXIS_TEN_OFFLINE_OK mock morning and before persistence, baseline unchanged, no duplicates, invalid input rejection and DOM');
+ }finally{Date.now=oldNow;}
  }
