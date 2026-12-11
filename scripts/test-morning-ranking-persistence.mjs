@@ -862,7 +862,8 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 {
  const a=src.indexOf('function axisG2FrozenBefore('),b=src.indexOf('async function readAxisG2FrozenBefore(',a);
  assert.ok(a>=0&&b>a);
- const read=vm.runInNewContext(src.slice(a,b)+'\naxisG2FrozenBefore;');
+ const va=src.indexOf('function axisG2SelectionMetricsValid('),vb=src.indexOf('function axisG2SelectMorning(',va);assert.ok(va>=0&&vb>va);
+ const read=vm.runInNewContext(src.slice(va,vb)+src.slice(a,b)+'\naxisG2FrozenBefore;');
  const date='20261210',row={venue:1,race:2,capturedAt:'2026-12-10T00:00:00Z',deadlineAt:'2026-12-10T01:00:00Z'},beforeCapturedAt='2026-12-10T00:50:00Z',savedAt='2026-12-10T00:51:00Z',now=Date.parse('2026-12-10T02:00:00Z');
  const orders=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)orders.push([a,b,c]);
  const main=orders.slice(0,10),upset=orders.filter(a=>a[0]!==1).slice(0,10);
