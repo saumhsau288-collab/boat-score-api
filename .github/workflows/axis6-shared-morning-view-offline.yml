@@ -72,5 +72,26 @@ jobs:
           assert(txt(both).includes('TRACE＋3方式'));
           assert(!txt(both).includes('検証済み朝保存なし'));
           assert.equal(render({},[],()=>{}).children.length,0);
+          const ps=src.indexOf('function axisG2TenPairTotals('),pe=src.indexOf('function axisG2TraceTotals(',ps);
+          assert(ps>=0 && pe>ps);
+          vm.runInContext(src.slice(ps,pe),context);
+          const pair=context.axisG2TenPairCompare,add=context.axisG2TenPairAdd,tot=context.axisG2TenPairTotals;
+          const sameResult={...upset,actual:main.actual,payout:main.payout};
+          const q=pair(main,sameResult);
+          assert.equal(q.matched,1);assert.equal(q.changed,1);
+          assert.equal(q.left.hits,1);assert.equal(q.right.hits,0);
+          assert.equal(q.left.returnYen,1000);assert.equal(q.right.returnYen,0);
+          assert.equal(q.payoutMatched,1);
+          const missingPay=pair(main,{...sameResult,payout:null});
+          assert.equal(missingPay.matched,1);assert.equal(missingPay.payoutMatched,0);
+          assert.equal(missingPay.left.returnYen,0);
+          assert.equal(pair(main,chaos).matched,0);
+          assert.equal(pair(main,excluded).matched,0);
+          assert.equal(pair(main,null).matched,0);
+          const merged=tot();add(merged,q);add(merged,missingPay);
+          assert.equal(merged.matched,2);assert.equal(merged.payoutMatched,1);
+          assert.equal(merged.left.hits,2);assert.equal(merged.left.returnYen,1000);
+          assert.equal(merged.left.main,2);assert.equal(merged.right.upset,2);
+          console.log('AXIS_SELECTED_TEN_PAIR_OK');
           console.log('AXIS_SHARED_MORNING_VIEW_OK');
           NODE
