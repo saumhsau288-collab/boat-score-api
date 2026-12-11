@@ -1301,7 +1301,32 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const changed=mask(0);changed.raceCard.statsByBoat=changed.raceCard.statsByBoat.map(t=>t.boat===2?t:{...t,motor:{secondPlaceRate:95}});
  assert.equal(JSON.stringify(project(changed,date,null)),JSON.stringify(p));
  const noST=mask(0);noST.raceCard.statsByBoat=noST.raceCard.statsByBoat.map(t=>t.boat===3?{...t,averageST:0}:t);
- assert.equal(project(noST,date,null),null);
+ const st=project(noST,date,null);
+ assert.equal(st.stPolicy,'adjacent_st_omitted_v1');
+ assert.equal(JSON.stringify(st.stOmittedBoats),'[3]');
+ assert.equal(st.motorPolicy,'race_motor_omitted_v1');
+ assert.equal(new Set([...st.main,...st.upset].map(x=>x.join('-'))).size,20);
+ assert.equal(project(noST,'20261211',null),null);
+ for(const v of [null,undefined,'',-.01,.7]){
+  const x={...noST,raceCard:{...noST.raceCard,statsByBoat:noST.raceCard.statsByBoat.map(t=>t.boat===3?{...t,averageST:v}:t)}};
+  assert.equal(JSON.stringify(project(x,date,null)),JSON.stringify(st));
+ }
+ const stOnly={...row,raceCard:{...row.raceCard,statsByBoat:row.raceCard.statsByBoat.map(t=>t.boat===3?{...t,averageST:null}:t)}};
+ assert.equal(project(stOnly,date,null).stPolicy,st.stPolicy);
+ assert.ok(!project(stOnly,date,null).motorPolicy);
+ assert.equal(project(stOnly,'20261211',null),null);
+ const badNational={...stOnly,raceCard:{...stOnly.raceCard,statsByBoat:stOnly.raceCard.statsByBoat.map(t=>t.boat===3?{...t,nationwide:{winRate:0}}:t)}};
+ assert.equal(project(badNational,date,null),null);
+ noST.morningG2=st;
+ const stView=rows([noST],date,null,now)[0];
+ assert.equal(stView.stPolicy,st.stPolicy);
+ assert.equal(JSON.stringify(stView.stOmittedBoats),'[3]');
+ const stStore=new Map(),stKv={async get(k){return stStore.get(k)||null},async put(k,v){stStore.set(k,v)}};
+ assert.equal(await save(stKv,date,noST,before,()=>now),'saved');
+ const stFrozen=JSON.parse(stStore.get('g2-before-frozen:v1:'+date+':7:2'));
+ assert.equal(read(stFrozen,noST,date,stView,now).stPolicy,st.stPolicy);
+ assert.equal(JSON.stringify(read(stFrozen,noST,date,stView,now).stOmittedBoats),'[3]');
+ console.log('G2 average ST omission: combined missing inputs, no invented values, date gate, national guard, frozen metadata passed.');
  const m=mask(0);m.morningG2=p;
  const display=rows([m],date,null,now)[0];
  assert.equal(display.motorPolicy,p.motorPolicy);
@@ -1314,5 +1339,5 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(snapshot.prediction.motorPolicy,p.motorPolicy);
  assert.equal(read(snapshot,m,date,display,now).motorPolicy,p.motorPolicy);
  assert.equal(await save(kv,date,m,before,()=>now),'exists');
- console.log('G2 motor omission: new-date gate, zero/null/invalid equivalence, whole-race neutralization, ST guard and frozen evidence passed.');
+ console.log('G2 motor omission: new-date gate, zero/null/invalid equivalence, whole-race neutralization, ST policy and frozen evidence passed.');
 }
