@@ -1,0 +1,71 @@
+name: AXIS 6 December 11 original morning selection audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-dec11-selection-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read original selection and compare race traits
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const now=Date.now(),today=new Date(now+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const source=fs.readFileSync('worker.js','utf8'),tmp='./.axis-today-audit-'+process.pid+'.mjs';
+          fs.writeFileSync(tmp,source+'\nexport {axisG2MorningRows,axisG2ReadMorningSelection,axisG2FrozenBefore,axisG2SelectionMetricsValid};\n');
+          const {axisG2MorningRows,axisG2ReadMorningSelection,axisG2FrozenBefore,axisG2SelectionMetricsValid}=await import(tmp);fs.unlinkSync(tmp);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
+          const date='20261211',id=p=>p.venue+':'+p.race;
+          const [state,archive,snapshot]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('g2-morning-selection:v1:'+date)]);
+          if(state?.date!==date||!Array.isArray(state.records)){console.log('AXIS_G2_TODAY_SELECTION '+JSON.stringify({date,status:'morning_archive_unavailable'}));process.exit(0);}
+          const rows=axisG2MorningRows(state.records,date,archive,now).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
+          const selected=axisG2ReadMorningSelection(snapshot,date,rows,now);
+          console.log('AXIS_G2_TODAY_SELECTION '+JSON.stringify({date,checkedAt:new Date(now).toISOString(),status:selected?'verified':snapshot?'invalid_snapshot':'no_frozen_selection',eligible:selected?.eligible??null,savedAt:selected?.savedAt??null,method:selected?.method??null,completeMorning:rows.filter(p=>p.g2Saved&&axisG2SelectionMetricsValid(p.selectionMetrics)).length}));
+          if(!selected)process.exit(0);
+          const sourceRows=new Map(state.records.map(x=>[id(x),x])),at=Date.parse(selected.savedAt),used=new Set(Object.values(selected.categories).flat().map(id));
+          const pool=rows.filter(p=>p.g2Saved&&axisG2SelectionMetricsValid(p.selectionMetrics)&&Date.parse(p.deadlineAt)>at&&Date.parse(p.capturedAt)<=at);
+          const groups={...selected.categories,unselected:pool.filter(p=>!used.has(id(p)))};
+          const target=p=>p.hit?.main?'main':p.hit?.upset?'upset':'chaos';
+          const num=(x,max)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>0&&Number(x)<=max?Number(x):null;
+          const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;
+          function features(p){
+           const raw=sourceRows.get(id(p)),scores=raw?.rankedScores,boats=raw?.raceCard?.statsByBoat;
+           const ranked=Array.isArray(scores)&&scores.length===6&&scores.every(x=>typeof x.score==='number'&&Number.isFinite(x.score))?scores.slice().sort((a,b)=>b.score-a.score):null;
+           const sts=Array.isArray(boats)?boats.map(x=>({boat:x.boat,st:num(x.averageST,.5)})):[];
+           const motors=Array.isArray(boats)?boats.map(x=>({boat:x.boat,motor:num(x.motor?.secondPlaceRate,100)})):[];
+           const fast=sts.length===6&&sts.every(x=>x.st!==null)?sts.slice().sort((a,b)=>a.st-b.st):null;
+           const motor=motors.length===6&&motors.every(x=>x.motor!==null)?motors.slice().sort((a,b)=>b.motor-a.motor):null;
+           return {scoreGap:ranked?ranked[0].score-ranked[1].score:null,scoreLeader:ranked?.[0]?.boat??null,scoreLeaderST:fast&&ranked?fast.find(x=>x.boat===ranked[0].boat)?.st??null:null,fastestST:fast?.[0]?.boat??null,fastestSTGap:fast?fast[1].st-fast[0].st:null,motorLeader:motor?.[0]?.boat??null,motorGap:motor?motor[0].motor-motor[1].motor:null};
+          }
+          function summary(list,k){
+           const known=list.filter(p=>p.hit&&p.actual&&p.status!=='excluded'),f=list.map(features),mean=x=>({n:f.filter(q=>Number.isFinite(q[x])).length,mean:avg(f.map(q=>q[x]).filter(Number.isFinite))});
+           return {n:list.length,matched:known.length,excluded:list.filter(p=>p.status==='excluded').length,pending:list.length-known.length-list.filter(p=>p.status==='excluded').length,mainHits:known.filter(p=>p.hit.main).length,upsetHits:known.filter(p=>p.hit.upset).length,neither:known.filter(p=>!p.hit.main&&!p.hit.upset).length,exact:known.filter(p=>p.status==='match').length,categoryCorrect:k==='unselected'?null:known.filter(p=>target(p)===k).length,firstBoatOne:list.filter(p=>p.order[0]===1).length,scoreLeaderOne:f.filter(q=>q.scoreLeader===1).length,scoreLeaderKnown:f.filter(q=>q.scoreLeader!==null).length,scoreGap:mean('scoreGap'),fastestSTGap:mean('fastestSTGap'),scoreLeaderST:mean('scoreLeaderST'),motorGap:mean('motorGap'),firstMatchesFastestST:list.filter((p,i)=>p.order[0]===f[i].fastestST).length,fastestSTKnown:f.filter(q=>q.fastestST!==null).length,meanRelativeMain:avg(list.map(p=>p.selectionMetrics.main)),meanRelativeUpset:avg(list.map(p=>p.selectionMetrics.upset)),meanOutside:avg(list.map(p=>1-p.selectionMetrics.main-p.selectionMetrics.upset))};
+          }
+          for(const [k,list] of Object.entries(groups)){
+           const venues={};for(const p of list)(venues[p.venue]??=[]).push(p);
+           console.log('AXIS_G2_TODAY_GROUP '+JSON.stringify({category:k,...summary(list,k),venues:Object.fromEntries(Object.entries(venues).map(([v,l])=>[v,summary(l,k)]))}));
+           if(k!=='unselected')for(const p of list)console.log('AXIS_G2_TODAY_RACE '+JSON.stringify({category:k,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt,status:p.status,hit:p.hit??null,exact:p.status==='match',features:features(p)}));
+          }
+          console.log('AXIS_G2_TODAY_LIMITATIONS frozen original morning selection only; no retrospective reconstruction or writes; incomplete outcomes separate; relative scores not probabilities; unselected pool reconstructed from available eligible morning rows and may differ from frozen pool.');
+          NODE
