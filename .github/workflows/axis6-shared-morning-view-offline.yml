@@ -1,0 +1,63 @@
+name: AXIS6 shared morning view offline audit
+on:
+  push:
+    branches: [axis6-audit-431-shared-morning-view]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify worker syntax and shared renderer
+        run: |
+          cp worker.js /tmp/axis6-worker.mjs
+          node --check /tmp/axis6-worker.mjs
+          node --input-type=commonjs <<'NODE'
+          const assert = require('node:assert/strict');
+          const vm = require('node:vm');
+          const src = require('node:fs').readFileSync('worker.js','utf8');
+          const start = src.indexOf('function axisSharedG2TenTrialSections(');
+          const end = src.indexOf('function axisSharedG2MorningSelection(',start);
+          assert(start>=0 && end>start);
+          assert.equal(src.split('${axisSharedG2TenTrialSections.toString()}').length-1,2);
+          assert(src.includes('root.append(axisSharedG2TenTrialSections(view,names,onSelect))'));
+          assert(src.includes('if(g2View)host.append(axisSharedG2TenTrialSections(d,names,'));
+          class Element {
+            constructor(tag){this.tag=tag;this.children=[];this.style={};this.textContent='';}
+            append(...children){this.children.push(...children);}
+          }
+          const document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment')};
+          const context={document,axisSharedMorningRaceButton:()=>new Element('button'),axisSharedMorningDeadline:x=>x,axisSharedMorningActual:p=>p.actual||'—',axisSharedMorningPayout:p=>p==null?'—':String(p)};
+          vm.createContext(context);
+          vm.runInContext(src.slice(start,end),context);
+          const render=context.axisSharedG2TenTrialSections;
+          const flat=e=>[e,...e.children.flatMap(flat)];
+          const txt=e=>flat(e).map(x=>x.textContent).join('\n');
+          const tickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
+          const row=(category,race,actual,status='hit')=>({venue:1,race,deadlineAt:'10:00',actual,status,payout:1000,main:tickets.slice(0,10),upset:tickets.slice(10,20),tenTrial:{category,chaos:tickets.slice(20,30)}});
+          const main=row('main',1,tickets[0].join('-'));
+          const upset=row('upset',2,tickets[0].join('-'),'miss');
+          const chaos=row('chaos',3,tickets[20].join('-'));
+          const excluded=row('main',4,tickets[0].join('-'),'excluded');
+          const pending=row('main',5,null,'pending');
+          let picked=null;
+          const normal=render({g2TenTrialRows:[main,upset,chaos,excluded,pending]},['桐生'],p=>picked=p);
+          const t=txt(normal);
+          assert(t.includes('本命 3R ／ 10点一致 1/1 100.0%'));
+          assert(t.includes('穴 1R ／ 10点一致 0/1 0.0%'));
+          assert(t.includes('荒れ専用 1R ／ 10点一致 1/1 100.0%'));
+          assert(t.includes('従来9時固定60R'));
+          assert(t.includes('払戻金 1000'));
+          assert(t.includes('検証済み朝保存なし'));
+          flat(normal).find(x=>x.tag==='button').onclick();
+          assert.equal(picked,main);
+          const both=render({g2TenTrialRows:[main],g2TenTraceTrialRows:[chaos]},['桐生'],()=>{});
+          assert(txt(both).includes('TRACE＋3方式'));
+          assert(!txt(both).includes('検証済み朝保存なし'));
+          assert.equal(render({},[],()=>{}).children.length,0);
+          console.log('AXIS_SHARED_MORNING_VIEW_OK');
+          NODE
