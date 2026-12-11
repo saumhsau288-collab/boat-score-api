@@ -77,6 +77,16 @@ for(const bad of [x=>x.morningRecent.rows.pop(),x=>x.morningRecent.rows[0].name=
  const x=structuredClone(traceRow);bad(x);assert.equal(m.buildAxisG2Trace(x,day),null);
 }
 assert.equal(m.buildAxisG2Trace(row,day),null);
+// Separate TRACE selection: same original freeze, different prediction and settlement.
+const traceStore=new Map([['morning:'+day,JSON.stringify({date:day,records:[traceRow]})]]),traceWrites=[];
+const traceFreezeKV={get:async k=>traceStore.get(k)??null,put:async(k,v)=>{traceWrites.push(k);traceStore.set(k,v);}};
+assert.equal(await m.freezeAxisG2MorningSelection({MORNING_KV:traceFreezeKV},day,()=>freeze),'saved');
+const traceSelection=JSON.parse(traceStore.get(k));
+assert.deepEqual(traceSelection.categories,snapshot.categories);assert.deepEqual(traceSelection.inverseSelection,snapshot.inverseSelection);
+assert.equal(traceSelection.traceSelection.savedAt,snapshot.savedAt);assert.equal(traceSelection.traceSelection.eligible,1);
+const traceChosen=traceSelection.traceSelection.categories.main[0];
+assert.deepEqual(traceChosen.main,trace.main);assert.deepEqual(traceChosen.selectionMetrics,trace.traceInverseMetrics);assert.equal(traceChosen.traceCapturedAt,trace.traceCapturedAt);
+assert.equal(await m.freezeAxisG2MorningSelection({MORNING_KV:traceFreezeKV},day,()=>freeze),'exists');assert.equal(traceWrites.length,1);
 const realNow=Date.now;
 try{
  Date.now=()=>save;
@@ -92,6 +102,12 @@ try{
  const frozen=m.axisG2FrozenBefore(snap,row,day,rows[0],save);assert.deepEqual(frozen.inverseSelectionMetrics,revised.inverseSelectionMetrics);
  assert.equal(await m.saveAxisG2BeforeSnapshot(kv,day,row,before,()=>save),'exists');
  assert.equal(writes.length,2);
+ const traceRows=m.axisG2MorningRows([traceRow],day,null,freeze).map(x=>({...x,g2Saved:true}));
+ const traceView=await m.axisG2MorningDisplaySelection(traceFreezeKV,day,traceRows,{},[]);
+ assert.ok(traceView.g2TraceSelection);assert.deepEqual(traceView.g2TraceSelection.categories.main[0].main,trace.main);
+ assert.equal((await m.axisG2MorningDisplaySelection(traceFreezeKV,day,rows,{},[])).g2TraceSelection,undefined);
+ const corrupted=structuredClone(traceSelection);corrupted.traceSelection.categories.main[0].traceCapturedAt=capture;traceStore.set(k,JSON.stringify(corrupted));
+ const rejected=await m.axisG2MorningDisplaySelection(traceFreezeKV,day,traceRows,{},[]);assert.equal(rejected.g2TraceSelection,undefined);assert.ok(rejected.g2InverseSelection);
  const traceData=new Map(),traceKV={get:async k=>traceData.get(k)??null,put:async(k,v)=>traceData.set(k,v)};
  assert.equal(await m.saveAxisG2BeforeSnapshot(traceKV,day,traceRow,before,()=>save),'saved');
  const traceSnap=JSON.parse(traceData.get(key));assert.ok(traceSnap.tracePrediction?.traceTrial);assert.deepEqual(traceSnap.prediction,snap.prediction);
