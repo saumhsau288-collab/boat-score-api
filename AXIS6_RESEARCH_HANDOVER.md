@@ -2162,3 +2162,8 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 ## 421. 2026-12-11：逆算選定の実保存独立検証を準備・配備待ち
 - 21:40 JST時点で既存のGitHub connectorのworkflow起動機能を再確認、dispatchなし。第420節head541c08fb654d0fcc7339f3a810f77c4bd0bd7d0fのworkflow_dispatch照会は0件。worker blob0327c9a0c9a2089de64e8d7a96a0653924c1eb3a、配備workflow blob5615f6cbd19f074c0b55044e04d235f7b1e70009を確認。保護された手動配備を迂回しない。12/12朝8時前に②のみ→成功後①②が必要。実配備未確認。
 - c5ea59d97946fb8423e5cf6d98cae2c42321f022で .github/workflows/axis6-g2-saved-inverse-selection-audit.yml を追加。固定worker 8b43359bを使用、12/12〜18の実保存された朝選定と逆算選定、直前G2改の独立保存・公式結果をGETのみで照合。分類一致・未照合・除外・候補重複/差、共通適格群の比較、直前分類変化と対数損失を別集計。直前変化は最大生重みであり日別20R区分ではない。共通群は再構成で実保存選定の代用不可。12/11は独立期間開始前でKV読取なし。push照会 [{"id":48784849001,"name":"Boat Score 2 isolated validation","status":"completed","conclusion":"success"},{"id":48784849447,"name":"AXIS 6 saved inverse selection audit (read only)","status":"completed","conclusion":"success"}]。既存第410節の独立検証や係数は変更しない。研究コード追加とログのみ、本体・配備・実KV・本番変更なし。次は手動配備後の実保存確認。
+
+## 422. 2026-12-11：TRACE保存実数とG2着順の感度比較
+- worker blob0327c9a0c9a2089de64e8d7a96a0653924c1eb3aを直接確認、g2Trace/g2BeforeTraceは表示枠のみ、G2/G2改/逆算選定にTRACE未接続。既存recent50-evidence:v1:date:venue:raceは6艇の1〜6着度数・走数・選手名・取得/締切/朝原本時刻を保持。コース別過去着順明細ではない。公開hostはTRACE表示のみ、管理用保存経路あり。
+- 1360e39e959eb74015a18ec566b80fa10e68c7ab run48786105945/job149986777565原ログ。11/30〜12/11 prefix列挙HTTP200完了、648件全て朝原本・選手・時刻・度数整合。結果不適合/未確認93、朝8時台にTRACE取得かつ現行G2再計算可能5R、直前保存時点までにTRACE取得かつG2改再計算可能3R。固定感度0/.25/.5/1（各着順2擬似度数平滑、6艇平均比のlogを加算、未学習）。朝5Rの着順変更0/2/3/3、3着単独一致0/1/2/2、完全一致0全群、本命3/5・20点4/5全群。直前3Rの着順変更0/0/0/2、3着一致1/1/1/2、完全一致1全群、本命・20点3/3/3/2。小標本につき採用不可。逆算モデルへのTRACE係数の学習は未実施。
+- 0c3fc103b6310709aa20ae6f47c8f95f6c375390で締切前のTRACEと直前原本の遅い方の時点で再計算する別研究を追加。朝・直前当初保存成績と混ぜない。run48786278011実行中。実KV GETのみ、既存worker・正式係数・本番・配備変更なし。
