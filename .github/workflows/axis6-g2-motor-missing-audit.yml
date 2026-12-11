@@ -1,0 +1,116 @@
+name: AXIS 6 G2 missing motor audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-motor-missing-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a676edd0c74097b1391bb57de77560d2e731f5d7
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare historical reference projections, never overwrite archived records
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const source=fs.readFileSync('worker.js','utf8');
+          const guard="if(date<'20261210'||!validSavedMorningRecord(row,date))return null;";
+          assert.equal(source.split(guard).length,2);
+          const tmp='./.axis-g2-reference-'+process.pid+'.mjs';
+          fs.writeFileSync(tmp,source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;')+'\nexport {axisG2Projection,validSavedMorningRecord};\n');
+          const {axisG2Projection,validSavedMorningRecord}=await import(tmp);
+          fs.unlinkSync(tmp);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const now=Date.now(),root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){
+            const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});
+            if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();
+          }
+          const positive=(v,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=max;
+          const num=v=>v==null||String(v).trim()===''?NaN:Number(v);
+          const id=x=>x.venue+':'+x.race;
+          const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const full=p=>p?.extensionVersion==='g2_order_20_v1'&&perm(p.order,3)&&perm(p.predictedOrder,6)&&perm(p.evaluationOrder,6)&&p.main?.length===10&&p.upset?.length===10&&[...p.main,...p.upset].every(x=>perm(x,3))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===20;
+          // Separate trial copy: omit all race-level motor effects if any motor is unknown.
+          // Rebuild the input score without the original 30% motor rank; constant 10.5
+          // centers the original 3*rank component, not a guessed motor win rate.
+          function abilityOnlyScores(stats){
+            const a=stats.map(t=>({boat:t.boat,win:num(t.nationwide?.winRate),local:num(t.local?.winRate),top2:num(t.nationwide?.secondPlaceRate),top3:num(t.nationwide?.thirdPlaceRate)}));
+            const rank=k=>new Map(a.slice().sort((x,y)=>y[k]-x[k]||x.boat-y.boat).map((x,i)=>[x.boat,6-i]));
+            for(const x of a)x.avg=(x.win+(x.local>0&&x.local<=10?x.local:x.win))/2;
+            const avg=rank('avg'),places=a.every(x=>Number.isFinite(x.top2)&&x.top2>=0&&x.top2<=100&&Number.isFinite(x.top3)&&x.top3>=x.top2&&x.top3<=100);
+            const r2=places?rank('top2'):null,r3=places?rank('top3'):null;
+            return new Map(a.map(x=>[x.boat,7*avg.get(x.boat)+10.5+(places?(r2.get(x.boat)+r3.get(x.boat))/100:0)]));
+          }
+          let trialSource=source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;');
+          const replaceOnce=(a,b)=>{assert.equal(trialSource.split(a).length,2,'trial anchor '+a);trialSource=trialSource.replace(a,b);};
+          replaceOnce('if(!boats.every(x=>x.national>0&&x.avg>0&&x.motor>0))return null;', 'if(!boats.every(x=>x.national>0&&x.avg>0))return null; const motorOmitted=boats.some(x=>!(x.motor>0)); if(motorOmitted){const scores=abilityOnlyScores(stats);for(const q of boats)q.score=scores.get(q.boat);}');
+          replaceOnce('+(q.motor>=40),(q.motor-35)/10]', 'motorOmitted?0:+(q.motor>=40),motorOmitted?0:(q.motor-35)/10]');
+          replaceOnce('Math.log(coef[1])*top*+(q.motor>=40)', 'Math.log(coef[1])*top*(motorOmitted?0:+(q.motor>=40))');
+          const trialPath='./.axis-motor-missing-'+process.pid+'.mjs';
+          fs.writeFileSync(trialPath,trialSource+'\n'+'const num='+num.toString()+';'+'\n'+abilityOnlyScores.toString()+'\nexport {axisG2Projection};\n');
+          const {axisG2Projection:trial}=await import(trialPath);fs.unlinkSync(trialPath);
+          const mask=(row,v)=>({...row,raceCard:{...row.raceCard,statsByBoat:row.raceCard.statsByBoat.map((t,i)=>i===0?{...t,motor:{...t.motor,secondPlaceRate:v}}:t)}});
+          const score=stats=>abilityOnlyScores(stats);
+          const fixture=Array.from({length:6},(_,i)=>({boat:i+1,nationwide:{winRate:6-i*.3},local:{winRate:0},motor:{secondPlaceRate:i*10}}));
+          assert.deepEqual([...score(fixture).values()],[52.5,45.5,38.5,31.5,24.5,17.5]);
+          const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208','20261209','20261210',new Date(now+32400000).toISOString().slice(0,10).replaceAll('-','')];
+          const bins={};
+          function tally(k,p,actual){const t=bins[k]??={generated:0,matched:0,main:0,upset:0,top:0};if(!full(p))return;t.generated++;if(!actual)return;t.matched++;t.main+=+p.main.some(a=>a.join('-')===actual);t.upset+=+p.upset.some(a=>a.join('-')===actual);t.top+=+(p.order.join('-')===actual);}
+          for(const date of [...new Set(dates)]){
+            const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+            const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],seen=new Map();
+            for(const x of rows)seen.set(id(x),(seen.get(id(x))||0)+1);
+            const gaps={eligible:0,complete:0,motorOnly:0,stOrNational:0,recovered:0,beforeRecovered:0,normalEqual:0,maskedEqual:0};
+            for(const x of rows){
+              if(seen.get(id(x))!==1||!validSavedMorningRecord(x,date)||new Date(Date.parse(x.capturedAt)+32400000).getUTCHours()!==8||(x.collectionPhase&&x.collectionPhase!=='morning_08'))continue;
+              const row={...x,collectionPhase:'morning_08'},stats=row.raceCard?.statsByBoat;
+              if(!Array.isArray(stats)||!perm(stats.map(t=>t.boat),6))continue;
+              gaps.eligible++;
+              if(!stats.every(t=>positive(t.nationwide?.winRate,10)&&positive(t.averageST,.5))){gaps.stOrNational++;continue;}
+              const missing=stats.some(t=>!positive(t.motor?.secondPlaceRate,100)),before=b?.date===date?b.records?.[id(row)]??null:null;
+              const f=r?.date===date?r.records?.[id(row)]:null;
+              const actual=Date.parse(row.deadlineAt)<=now&&!r?.exclusions?.[id(row)]&&f?.date===date&&f.venue===row.venue&&f.race===row.race&&f.verified===true&&f.refundStatus==='none'&&perm(f.finishOrder,6)?f.finishOrder.slice(0,3).join('-'):null;
+              const cohort=date<'20261205'?'early':date<'20261211'?'evaluation':'today';
+              for(const [method,input] of [['G2',null],['G2kai',before]]){
+                if(method==='G2kai'&&!input)continue;
+                const p=axisG2Projection(row,date,input),q=trial(row,date,input);
+                if(missing){
+                  if(method==='G2'){gaps.motorOnly++;gaps.recovered+=+full(q);}else gaps.beforeRecovered+=+full(q);
+                  tally(cohort+'/'+method+'/natural_missing',q,actual);
+                }else{
+                  assert.deepEqual(q,p,'known motor must remain unchanged');
+                  if(method==='G2'){gaps.complete++;gaps.normalEqual++;}
+                  if(!full(p))continue;
+                  const masked=trial(mask(row,0),date,input);
+                  assert.deepEqual(masked,trial(mask(row,null),date,input),'zero/null must be equivalent');
+                  assert.deepEqual(masked,trial(mask(row,''),date,input),'empty must be equivalent');
+                  assert.ok(full(masked));
+                  if(method==='G2')gaps.maskedEqual++;
+                  tally(cohort+'/'+method+'/paired_original',p,actual);
+                  tally(cohort+'/'+method+'/paired_motor_omitted',masked,actual);
+                }
+              }
+            }
+            console.log('AXIS_G2_MOTOR_COVERAGE '+JSON.stringify({date,...gaps}));
+          }
+          for(const [key,v] of Object.entries(bins))console.log('AXIS_G2_MOTOR_COMPARE '+JSON.stringify({key,...v}));
+          console.log('AXIS_G2_MOTOR_LIMITATIONS reference only; zero treated as unavailable, whole-race motor omission; no KV writes; archived base required; no missing ST substitution; historical mask is sensitivity test, not prospective validation.');
+          NODE
