@@ -1922,7 +1922,7 @@ function axisSharedG2CategoryStatus(p,key){
  if((m||u)!==(p.status==='hit'))return 'pending';
  return (key==='main'?m:key==='upset'?u:!m&&!u)?'hit':'miss';
 }
-function axisSharedG2CategoryLabel(key){return ({main:'本命予想レース',upset:'本命以外が来そうなレース',chaos:'荒れ予想レース'}[key]||'1号艇1着期待度');}
+function axisSharedG2CategoryLabel(key){return ({main:'本命予想レース',upset:'本命以外が来そうなレース',chaos:'荒れ予想レース（従来20点外）'}[key]||'1号艇1着期待度');}
 function axisSharedG2CategoryVerdict(p,key){const status=axisSharedG2CategoryStatus(p,key);return ({hit:'分類一致',miss:'分類不一致',excluded:'集計対象外',upcoming:'締切前',pending:'照合前'}[status]);}
 function axisSharedG2CategorySummary(rows,key){const counts={hit:0,miss:0};for(const p of rows){const status=axisSharedG2CategoryStatus(p,key);if(status==='hit'||status==='miss')counts[status]++;}const n=counts.hit+counts.miss,el=document.createElement('small');el.style.display='block';el.textContent=({main:'本命10点内',upset:'穴10点内',chaos:'20点全不一致'}[key])+'：分類一致 '+counts.hit+' / 照合 '+n+'R ／ 一致率 '+(n?(100*counts.hit/n).toFixed(1)+'%':'未確認');return el;}
 function axisSharedG2SelectionLabel(method){return ({g2_outside_mass_frozen_v2:'3分類試験・固定保存済み',g2_outside_mass_v2:'3分類試験・未固定',g2_relative_weights_frozen_v1:'旧選定・固定保存済み',g2_relative_weights_v1:'旧相対評価・未固定'}[method]||'従来選定順');}
@@ -1940,6 +1940,12 @@ function axisSharedG2InverseSection(view,names,onSelect,trace=false){
    section.append(group);
   }
  return section;
+}
+function axisSharedG2TenTrialSections(view,names,onSelect){
+ const root=document.createDocumentFragment();
+ for(const [ten,isTrace] of [[view?.g2TenTrialRows,false],[view?.g2TenTraceTrialRows,true]]){if(Array.isArray(ten)&&ten.length){const section=document.createElement('details'),title=document.createElement('summary');title.textContent=(isTrace?'TRACE＋':'')+'3方式・各10点 適合選定（研究比較）';section.append(title);section.open=true;const note=document.createElement('p');note.textContent=(isTrace?'検証済み朝TRACEのみ。選別係数は非TRACE版を固定流用した感度試験（未校正）。':'朝の締切前保存のみ。従来9時固定60Rの荒れ（本命・穴20点外）とは別の荒れ専用10点。')+'選別対象外 '+ten.filter(p=>!p.tenTrial.category).length+'R／評価対象 '+ten.length+'R。';section.append(note);for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ専用']]){const rows=ten.filter(p=>p.tenTrial.category===key),g=document.createElement('details'),h=document.createElement('summary');const matched=rows.filter(p=>p.status!=='excluded'&&p.actual),hit=matched.filter(p=>(key==='chaos'?p.tenTrial.chaos:p[key]).some(a=>a.join('-')===p.actual));h.textContent=label+' '+rows.length+'R ／ 10点一致 '+hit.length+'/'+matched.length+' '+(matched.length?(100*hit.length/matched.length).toFixed(1)+'%':'—');g.append(h);for(const [i,p] of rows.entries()){const b=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p');b.onclick=()=>onSelect(p,b);d.style.cssText='border:2px solid #60a5fa;border-radius:6px;padding:5px;white-space:pre-wrap;overflow-wrap:anywhere';d.textContent='適合 '+label+'10点 ／ 締切 '+axisSharedMorningDeadline(p.deadlineAt)+String.fromCharCode(10)+(key==='chaos'?p.tenTrial.chaos:p[key]).map(a=>a.join('-')).join('、')+String.fromCharCode(10)+'公式着順 '+axisSharedMorningActual(p)+' ／ 払戻金 '+axisSharedMorningPayout(p.payout)+' ／ '+(p.status==='excluded'?'対象外':p.actual?(hit.includes(p)?'一致':'不一致'):'照合前');g.append(b,d);}section.append(g);}root.append(section);}}
+ if(Array.isArray(view?.g2TenTrialRows)&&view.g2TenTrialRows.length&&!(view?.g2TenTraceTrialRows?.length)){const note=document.createElement('p');note.textContent='TRACE＋3方式：検証済み朝保存なし（非TRACEの予想とは別）';root.append(note);}
+ return root;
 }
 function axisSharedG2MorningSelection(data,names,onSelect){
  const root=document.createElement('section'),view=data?.g2MorningView||data,head=document.createElement('h3'),note=document.createElement('p');
@@ -1960,8 +1966,7 @@ function axisSharedG2MorningSelection(data,names,onSelect){
   }
   root.append(section);
  }
- for(const [ten,isTrace] of [[view?.g2TenTrialRows,false],[view?.g2TenTraceTrialRows,true]]){if(Array.isArray(ten)&&ten.length){const section=document.createElement('details'),title=document.createElement('summary');title.textContent=(isTrace?'TRACE＋':'')+'3方式・各10点 適合選定（研究比較）';section.append(title);section.open=true;const note=document.createElement('p');note.textContent=(isTrace?'検証済み朝TRACEのみ。選別係数は非TRACE版を固定流用した感度試験（未校正）。':'朝の締切前保存のみ。9時固定60Rとは別。')+'選別対象外 '+ten.filter(p=>!p.tenTrial.category).length+'R／適格 '+ten.length+'R。';section.append(note);for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ専用']]){const rows=ten.filter(p=>p.tenTrial.category===key),g=document.createElement('details'),h=document.createElement('summary');const matched=rows.filter(p=>p.status!=='excluded'&&p.actual),hit=matched.filter(p=>(key==='chaos'?p.tenTrial.chaos:p[key]).some(a=>a.join('-')===p.actual));h.textContent=label+' '+rows.length+'R ／ 10点一致 '+hit.length+'/'+matched.length+' '+(matched.length?(100*hit.length/matched.length).toFixed(1)+'%':'—');g.append(h);for(const [i,p] of rows.entries()){const b=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p');b.onclick=()=>onSelect(p,b);d.style.cssText='border:2px solid #60a5fa;border-radius:6px;padding:5px;white-space:pre-wrap;overflow-wrap:anywhere';d.textContent='適合 '+label+'10点 ／ 締切 '+axisSharedMorningDeadline(p.deadlineAt)+String.fromCharCode(10)+(key==='chaos'?p.tenTrial.chaos:p[key]).map(a=>a.join('-')).join('、')+String.fromCharCode(10)+'公式着順 '+axisSharedMorningActual(p)+' ／ '+(p.status==='excluded'?'対象外':p.actual?(hit.includes(p)?'一致':'不一致'):'照合前');g.append(b,d);}section.append(g);}root.append(section);}}
- if(Array.isArray(view?.g2TenTrialRows)&&view.g2TenTrialRows.length&&!(view?.g2TenTraceTrialRows?.length)){const note=document.createElement('p');note.textContent='TRACE＋3方式：検証済み朝保存なし（非TRACEの予想とは別）';root.append(note);}
+ root.append(axisSharedG2TenTrialSections(view,names,onSelect));
  const inverse=axisSharedG2InverseSection(view,names,onSelect);if(inverse)root.append(inverse);const trace=axisSharedG2InverseSection(view,names,onSelect,true);if(trace)root.append(trace);
  return root;
 }
@@ -2082,6 +2087,7 @@ async function loadMemberMorning(){
    section.open=key==='main';if(section.open)renderRows();else{let rendered=false;section.addEventListener('toggle',()=>{if(section.open&&!rendered){rendered=true;renderRows();}});}
    host.append(section);
   }
+  if(g2View)host.append(axisSharedG2TenTrialSections(d,names,p=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();}));
   const inverse=axisSharedG2InverseSection(d,names,p=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();});if(inverse)host.append(inverse);
   const trace=axisSharedG2InverseSection(d,names,p=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();},true);if(trace)host.append(trace);
   host.append(axisSharedMorningG2Section(d,names));renderMemberRecovery(host,d.recovery);note.textContent+=' ／ 初期描画 '+((performance.now()-renderStarted)/1000).toFixed(2)+'秒';
@@ -2192,6 +2198,7 @@ ${axisSharedG2CategoryLabel.toString()}
 ${axisSharedG2CategoryVerdict.toString()}
 ${axisSharedG2CategorySummary.toString()}
 ${axisSharedG2InverseSection.toString()}
+${axisSharedG2TenTrialSections.toString()}
 ${axisSharedG2SelectionLabel.toString()}
 ${axisSharedMorningG2Section.toString()}
 ${axisSharedG2Cards.toString()}
@@ -4632,6 +4639,7 @@ ${axisSharedG2CategoryLabel.toString()}
 ${axisSharedG2CategoryVerdict.toString()}
 ${axisSharedG2CategorySummary.toString()}
 ${axisSharedG2InverseSection.toString()}
+${axisSharedG2TenTrialSections.toString()}
 ${axisSharedG2SelectionLabel.toString()}
 ${axisSharedMorningG2Section.toString()}
 ${axisSharedG2MorningSelection.toString()}
