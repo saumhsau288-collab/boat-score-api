@@ -1362,3 +1362,32 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(src.includes('completedVenues:completion.completedVenues'));
  console.log('Verified morning completion: invalid timestamps, duplicate slots, recovery exclusion, stale flags and immutable source passed.');
 }
+
+// Section 359: an unavailable signing-key service is not an invalid credential.
+{
+ const {generateKeyPairSync,sign,webcrypto}=await import('node:crypto');
+ const {TextDecoder,TextEncoder}=await import('node:util');
+ const a=src.indexOf('const axisAccessKeys = new Map();'),b=src.indexOf('\n}',src.indexOf("return axisAuthReject('verification_exception');",a));
+ assert.ok(a>=0&&b>a);
+ const issuer='https://fixture.cloudflareaccess.com',aud='fixture-aud';
+ const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+ const jwk={...publicKey.export({format:'jwk'}),kid:'fixture',alg:'RS256',use:'sig'};
+ const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+ const now=Math.floor(Date.now()/1000),email='admin@example.invalid';
+ const token=(extra={})=>{const data=enc({alg:'RS256',kid:'fixture'})+'.'+enc({iss:issuer,aud:[aud],sub:email,email,iat:now-1,exp:now+600,...extra});return data+'.'+sign('RSA-SHA256',Buffer.from(data),privateKey).toString('base64url');};
+ let mode='network',requests=0;
+ const verify=vm.runInNewContext(src.slice(a,b+2).replace('export async function axisAccessVerify','async function axisAccessVerify')+'\naxisAccessVerify;',{
+  TextDecoder,TextEncoder,atob,crypto:webcrypto,AbortSignal,console:{warn(){},log(){}},
+  fetch:async()=>{requests++;if(mode==='network')throw new TypeError('network');if(mode==='json')return {status:200,json:async()=>{throw new SyntaxError('invalid response')}};return {status:200,json:async()=>({keys:[jwk]})};}
+ });
+ const env={AXIS_ACCESS_ISSUER:issuer,AXIS_ACCESS_AUD:aud,AXIS_ADMIN_EMAILS:email};
+ const req=t=>new Request('https://fixture.invalid/api/access/session',{headers:{'Cf-Access-Jwt-Assertion':t}});
+ assert.equal((await verify(req(token()),env)).status,503);
+ mode='json';assert.equal((await verify(req(token()),env)).status,503);
+ assert.equal((await verify(req(token({aud:['wrong']})),env)).status,401);
+ assert.equal((await verify(req(token({exp:now-10})),env)).status,401);
+ assert.equal(requests,2);
+ mode='ok';const ok=await verify(req(token()),env);assert.equal(ok.status,200);assert.equal(ok.role,'admin');
+ assert.equal((await verify(req(token().replace(/\.[^.]+$/,'.AAAA')),env)).status,401);
+ console.log('Access transient key outage: 503 denial, successful retry, expired/wrong-audience/invalid-signature rejection passed.');
+}
