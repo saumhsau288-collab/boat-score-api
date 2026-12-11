@@ -1,0 +1,129 @@
+name: AXIS 6 G2 timed classification audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-timed-class-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a676edd0c74097b1391bb57de77560d2e731f5d7
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare historical reference projections, never overwrite archived records
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const source=fs.readFileSync('worker.js','utf8');
+          const guard="if(date<'20261210'||!validSavedMorningRecord(row,date))return null;";
+          assert.equal(source.split(guard).length,2);
+          const tmp='./.axis-g2-reference-'+process.pid+'.mjs';
+          fs.writeFileSync(tmp,source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;')+'\nexport {axisG2Projection,validSavedMorningRecord};\n');
+          const {axisG2Projection,validSavedMorningRecord}=await import(tmp);
+          fs.unlinkSync(tmp);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const now=Date.now(),root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){
+            const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});
+            if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();
+          }
+          const labels=['main','upset','chaos'];
+          const id=p=>p.venue+':'+p.race;
+          const valid=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const full=p=>p?.extensionVersion==='g2_order_20_v1'&&valid(p.order,3)&&valid(p.predictedOrder,6)&&valid(p.evaluationOrder,6)&&p.predictedOrder.slice(0,3).join('-')===p.order.join('-')&&p.main?.length===10&&p.upset?.length===10&&[...p.main,...p.upset].every(x=>valid(x,3))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===20&&p.main[0].join('-')===p.order.join('-')&&p.upset.every(x=>x[0]!==p.order[0]);
+          const metrics=p=>{const m=p?.selectionMetrics;return m?.version==='g2_relative_weights_v1'&&['main','upset','chaos','boatOne'].every(k=>Number.isFinite(m[k])&&m[k]>=0&&m[k]<=1+1e-12)&&m.main+m.upset<=1+1e-12?{main:m.main,upset:m.upset,chaos:Math.max(0,1-m.main-m.upset)}:null;};
+          const dateNow=new Date(now+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const hour=t=>new Date(t+32400000).getUTCHours();
+          const counts=rows=>{const c=new Map();for(const x of rows)c.set(id(x),(c.get(id(x))||0)+1);return c;};
+          const positive=(x,max)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>0&&Number(x)<=max;
+          function diagnose(x){
+            if(full(x.morningG2)&&x.morningG2.method==='axis_g2_morning_m5_projection_v1'&&x.morningG2.capturedAt===x.capturedAt)return 'complete_saved';
+            if(x.collectionPhase!=='morning_08')return 'phase_not_morning_08';
+            const a=x.raceCard?.statsByBoat;
+            if(!Array.isArray(a)||!valid(a.map(t=>t?.boat),6))return 'stats_structure';
+            const missing=[];
+            if(a.some(t=>!positive(t.nationwide?.winRate,10)))missing.push('national');
+            if(a.some(t=>!positive(t.averageST,.5)))missing.push('averageST');
+            if(a.some(t=>!positive(t.motor?.secondPlaceRate,100)))missing.push('motor');
+            if(missing.length)return missing.join('+');
+            const p=axisG2Projection(x,x.date,null);
+            return full(p)?'reference_projection_possible_saved_missing':'reference_projection_failed';
+          }
+          const current=await read('morning:'+dateNow);
+          if(current?.date===dateNow&&Array.isArray(current.records)){
+            const c=counts(current.records),reason={},venue={},detail=[];
+            for(const x of current.records){
+              if(!validSavedMorningRecord(x,dateNow)||x.collectionPhase==='outside_morning_window'||c.get(id(x))!==1)continue;
+              const k=diagnose(x),v=venue[x.venue]??={};reason[k]=(reason[k]||0)+1;v[k]=(v[k]||0)+1;
+              if(k!=='complete_saved')detail.push({venue:x.venue,race:x.race,reason:k});
+            }
+            console.log('AXIS_G2_RAW_GAP '+JSON.stringify({date:dateNow,checkedAt:new Date().toISOString(),reasons:reason,byVenue:venue,detail}));
+          }else console.log('AXIS_G2_RAW_GAP '+JSON.stringify({date:dateNow,status:'no_archive'}));
+          const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208','20261209','20261210'];
+          const events=[];
+          for(const date of dates){
+            const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+            const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],c=counts(rows);
+            let eligible=0,matched=0;
+            for(const x of rows){
+              const mt=Date.parse(x.capturedAt),end=Date.parse(x.deadlineAt),before=b?.date===date?b.records?.[id(x)]:null,at=Date.parse(before?.capturedAt);
+              if(c.get(id(x))!==1||!validSavedMorningRecord(x,date)||hour(mt)!==8||(x.collectionPhase&&x.collectionPhase!=='morning_08')||!Number.isFinite(at)||!(mt<=at&&at<end&&end-at<=900000&&end<=now))continue;
+              const p=axisG2Projection({...x,collectionPhase:'morning_08'},date,before),s=metrics(p);
+              if(!full(p)||!s)continue;
+              // Eligibility never depends on whether a result was archived.
+              const f=r?.date===date?r.records?.[id(x)]:null;
+              let target=null;
+              if(!r?.exclusions?.[id(x)]&&f?.date===date&&f.venue===x.venue&&f.race===x.race&&f.verified===true&&f.refundStatus==='none'&&valid(f.finishOrder,6)){
+                const actual=f.finishOrder.slice(0,3).join('-');
+                target=p.main.some(a=>a.join('-')===actual)?'main':p.upset.some(a=>a.join('-')===actual)?'upset':'chaos';matched++;
+              }
+              events.push({date,venue:x.venue,race:x.race,at,end,s,target});eligible++;
+            }
+            console.log('AXIS_G2_TIMED_COVERAGE '+JSON.stringify({date,eligible,matched}));
+          }
+          // Fixed reference scales learned from early INPUTS, not evaluated outcomes.
+          const train=events.filter(x=>x.date<'20261205'),test=events.filter(x=>x.date>='20261205');
+          assert.ok(train.length&&test.length);
+          const dist=Object.fromEntries(labels.map(k=>[k,train.map(x=>x.s[k]).sort((a,b)=>a-b)]));
+          function percentile(a,v){let lo=0,hi=a.length;while(lo<hi){const mid=(lo+hi)>>1;if(a[mid]<=v)lo=mid+1;else hi=mid;}return lo/a.length;}
+          const relative=x=>x.s,rank=x=>Object.fromEntries(labels.map(k=>[k,percentile(dist[k],x.s[k])]));
+          function replay(rows,score,threshold,cap){
+            const assigned={main:0,upset:0,chaos:0},matrix=labels.map(()=>[0,0,0]),unmatched={main:0,upset:0,chaos:0},seen=new Set(),decisions=[];
+            for(const x of rows.slice().sort((a,b)=>a.at-b.at||a.venue-b.venue||a.race-b.race)){
+              assert.ok(x.at<x.end&&!seen.has(id(x)));seen.add(id(x));
+              const s=score(x),k=labels.slice().sort((a,b)=>s[b]-s[a]||labels.indexOf(a)-labels.indexOf(b))[0];
+              if(s[k]<threshold||assigned[k]>=cap){decisions.push({id:id(x),k:null});continue;}
+              assigned[k]++;decisions.push({id:id(x),k});
+              if(x.target===null)unmatched[k]++;else matrix[labels.indexOf(k)][labels.indexOf(x.target)]++;
+            }
+            return {n:rows.length,assigned,matrix,unmatched,unassigned:rows.length-Object.values(assigned).reduce((a,b)=>a+b,0),decisions};
+          }
+          const toy=[{venue:1,race:1,at:1,end:4,s:{main:.6,upset:.2,chaos:.2},target:'main'},{venue:1,race:2,at:2,end:4,s:{main:.7,upset:.1,chaos:.2},target:null}];
+          const a=replay(toy,relative,0,1),z=replay(toy.map(x=>({...x,target:'chaos'})),relative,0,1);
+          assert.deepEqual(a.decisions,z.decisions);assert.equal(a.assigned.main,1);assert.equal(a.unassigned,1);
+          for(const [name,score,threshold,cap] of [['raw_argmax',relative,0,Infinity],['early_percentile',rank,0,Infinity],['early_percentile_60_cap20',rank,.6,20],['early_percentile_80_cap20',rank,.8,20]]){
+            const days=[];
+            for(const date of dates.filter(d=>d>='20261205')){
+              const q=replay(test.filter(x=>x.date===date),score,threshold,cap);delete q.decisions;days.push({date,...q});
+            }
+            const matrix=labels.map((k,i)=>labels.map((t,j)=>days.reduce((n,d)=>n+d.matrix[i][j],0)));
+            console.log('AXIS_G2_TIMED_CLASS '+JSON.stringify({name,train:train.length,test:test.length,threshold,cap:Number.isFinite(cap)?cap:null,matrix,days}));
+          }
+          console.log('AXIS_G2_TIMED_LIMITATIONS retrospective reference capture-time replay, not actual frozen-save timestamps; evaluated dates explored; no result input to assignment, no KV writes, no deployment.');
+          NODE
