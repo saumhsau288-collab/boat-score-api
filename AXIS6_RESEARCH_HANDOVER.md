@@ -1904,3 +1904,7 @@ all=11/30〜12/7、early=11/30〜12/4、late=12/5〜12/7。上記は過去記録
 - ユーザー申告「権限切れってでるね」。管理者/公開版の別、実際のHTTP・Accessセッション期間は未確認。第359節offline48725281433/job149781176711、isolated48725281437/job149781175909 success。
 - f380cba1060b00ee850be825ef783177792f64b9 worker変更。共通画面の401を永続停止ではなく認証再確認中に変更し、sessionの最大3回再確認と既存30秒ポーリングに接続。認証不成立時は表示消去・操作停止を維持し、成功時のみ既存経路で復帰。403は停止、利用期限や認証設定を変更しない。画面に401/403を区別表示。既存の本当の利用期限切れ・署名不正は引き続き拒否。
 - 53ffefb14e8b459570ef124946bd123e8e9d7317 テスト追加。push実行状況 [{"id":48726287288,"name":"Boat Score 2 isolated validation","status":"completed","conclusion":"success"},{"id":48726287355,"name":"AXIS 6 offline morning persistence check","status":"completed","conclusion":"success"}]。未配備、実機・原因確定は未確認。次はCI結果確認、Preview配備準備、実際の切断時の管理/公開画面・HTTP状態確認。本番、KV、過去保存変更なし。
+
+## 361. 2026-12-11：認証セッション設定の実測監査
+- e0da827cc54cf7398a38c63832bed7d8cc80037e に .github/workflows/axis6-access-session-audit.yml を追加。run48726736226/job149785949766 success、15:14 JST確認。Previewと公開版の正確なAccessアプリ各1件、いずれもsession_duration=24h。個別ポリシーのsession_duration値は全件null（上書き確認されず）。組織全体の設定GETは403のため未確認。管理者/利用者の実際のブラウザJWT・切断時HTTP・認証ログは未確認。設定変更なし。
+- 第359〜360節の認証対策はCI成功。既存配備workflow boat-score-2-preview-deploy.yml は手動workflow_dispatchのみ。Preview配備は①authenticated_deploy_enableと②authenticated_deploy_prepare_onlyのみON、公開版配備は①②⑤（今回は実行しない）。利用可能なGitHubツールに新規workflow_dispatch機能なし、既存の手動配備ゲートを変更しない。未配備・実機確認未実施。次はユーザーがPreview配備を起動し、結果と切断再現を検証。アプリ設定、本番、公開版、保存データ変更なし。
