@@ -2606,6 +2606,8 @@ export async function axisAccessVerify(request,env){
  }catch(e){
   const kind=['TypeError','DataError','OperationError','NotSupportedError','InvalidAccessError','AbortError','TimeoutError','SyntaxError','Error'].includes(e?.name)?e.name:'Other';
   console.warn('AXIS_AUTH_EXCEPTION',JSON.stringify({stage:verificationStage,kind}));
+  // A key-service outage is not proof of invalid user credentials. Still deny every protected request.
+  if(verificationStage==='key_fetch'||verificationStage==='key_response')return {status:503};
   return axisAuthReject('verification_exception');
  }
 }
