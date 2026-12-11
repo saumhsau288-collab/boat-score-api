@@ -1,0 +1,126 @@
+name: AXIS 6 G2 missing average ST audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-st-missing-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 064af679d86aa71e75ab058de08560a374402bd9
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare historical reference projections, never overwrite archived records
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const source=fs.readFileSync('worker.js','utf8');
+          const guard="if(date<'20261210'||!validSavedMorningRecord(row,date))return null;";
+          assert.equal(source.split(guard).length,2);
+          const tmp='./.axis-g2-reference-'+process.pid+'.mjs';
+          fs.writeFileSync(tmp,source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;').replace("if(motorOmitted&&date<'20261212')return null;",'')+'\nexport {axisG2Projection,validSavedMorningRecord};\n');
+          const {axisG2Projection,validSavedMorningRecord}=await import(tmp);
+          fs.unlinkSync(tmp);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const now=Date.now(),root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){
+            const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});
+            if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();
+          }
+          const positive=(v,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=max;
+          const id=x=>x.venue+':'+x.race;
+          const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const full=p=>p?.extensionVersion==='g2_order_20_v1'&&perm(p.order,3)&&perm(p.predictedOrder,6)&&perm(p.evaluationOrder,6)&&p.main?.length===10&&p.upset?.length===10&&[...p.main,...p.upset].every(x=>perm(x,3))&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===20;
+          async function build(mode){
+            let s=source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;').replace("if(motorOmitted&&date<'20261212')return null;",'');
+            const replace=(a,b)=>{assert.equal(s.split(a).length,2,'anchor '+a);s=s.replace(a,b);};
+            replace('if(!boats.every(x=>x.national>0&&x.avg>0))return null;', 'if(!boats.every(x=>x.national>0))return null; const stMissing=boats.some(x=>!(x.avg>0));');
+            replace('inner?(inner.avg-q.avg)/.03:0',mode==='pair'?'inner&&inner.avg>0&&q.avg>0?(inner.avg-q.avg)/.03:0':'!stMissing&&inner?(inner.avg-q.avg)/.03:0');
+            // The integrated trial is not evaluated here; also avoid arithmetic with unknown ST.
+            replace('numeric?(q.avg-st.startTiming)/.1:0','numeric&&q.avg>0?(q.avg-st.startTiming)/.1:0');
+            const path='./.axis-st-'+mode+'-'+process.pid+'.mjs';
+            fs.writeFileSync(path,s+'\nexport {axisG2Projection};\n');
+            const {axisG2Projection:p}=await import(path);fs.unlinkSync(path);return p;
+          }
+          const pair=await build('pair'),all=await build('all');
+          const mask=(row,v)=>({...row,raceCard:{...row.raceCard,statsByBoat:row.raceCard.statsByBoat.map((t,i)=>i===0?{...t,averageST:v}:t)}});
+          const bins={};
+          function tally(k,p,actual){const t=bins[k]??={generated:0,matched:0,main:0,upset:0,top:0};if(!full(p))return;t.generated++;if(!actual)return;t.matched++;t.main+=+p.main.some(a=>a.join('-')===actual);t.upset+=+p.upset.some(a=>a.join('-')===actual);t.top+=+(p.order.join('-')===actual);}
+          const dates=['20261130','20261201','20261202','20261203','20261204','20261205','20261206','20261207','20261208','20261209','20261210','20261211'];
+          function stReason(t){
+            if(positive(t.averageST,.5))return 'known';
+            if(t.averageST===0||t.averageST==='0'||t.averageST==='0.00')return 'zero';
+            if(t.averageST!=null&&String(t.averageST).trim()!=='')return 'invalid_value';
+            const raw=typeof t.averageSTParseDiagnostic==='string'?t.averageSTParseDiagnostic.normalize('NFKC').replace(/\s+/g,''):'';
+            if(!raw)return 'no_diagnostic';
+            if(/(?:F\d{1,2}L\d{1,2}|L\d{1,2}F\d{1,2})(?:[-ー―−.]+)?$/i.test(raw))return 'fl_without_numeric_st';
+            if(/平均ST[:：]?(?:[-ー―−.]+)?$/i.test(raw))return 'label_without_numeric_st';
+            if(/0?\.\d{2}/.test(raw))return 'numeric_pattern_unrecognized';
+            return 'other_diagnostic';
+          }
+          for(const date of dates){
+            const [m,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+            const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],seen=new Map();
+            for(const x of rows)seen.set(id(x),(seen.get(id(x))||0)+1);
+            const coverage={base:0,normal:0,stMissing:0,stAndMotor:0,nationalMissing:0,stPairGenerated:0,stAllGenerated:0,beforePair:0,beforeAll:0,normalEqual:0,maskedEqual:0},reasons={},missingBoatCounts={},byVenue={};
+            for(const x of rows){
+              if(seen.get(id(x))!==1||!validSavedMorningRecord(x,date)||new Date(Date.parse(x.capturedAt)+32400000).getUTCHours()!==8||(x.collectionPhase&&x.collectionPhase!=='morning_08'))continue;
+              const row={...x,collectionPhase:'morning_08'},stats=row.raceCard?.statsByBoat;
+              if(!Array.isArray(stats)||!perm(stats.map(t=>t.boat),6))continue;
+              coverage.base++;
+              if(!stats.every(t=>positive(t.nationwide?.winRate,10))){coverage.nationalMissing++;continue;}
+              const missing=stats.filter(t=>!positive(t.averageST,.5)),motor=stats.some(t=>!positive(t.motor?.secondPlaceRate,100));
+              if(missing.length){
+                coverage.stMissing++;coverage.stAndMotor+=+motor;
+                missingBoatCounts[missing.length]=(missingBoatCounts[missing.length]||0)+1;
+                byVenue[row.venue]=(byVenue[row.venue]||0)+1;
+                for(const t of missing){const k=stReason(t);reasons[k]=(reasons[k]||0)+1;}
+              }else coverage.normal++;
+              const before=b?.date===date?b.records?.[id(row)]??null:null;
+              const f=r?.date===date?r.records?.[id(row)]:null;
+              const actual=Date.parse(row.deadlineAt)<=now&&!r?.exclusions?.[id(row)]&&f?.date===date&&f.venue===row.venue&&f.race===row.race&&f.verified===true&&f.refundStatus==='none'&&perm(f.finishOrder,6)?f.finishOrder.slice(0,3).join('-'):null;
+              const cohort=date<'20261205'?'early':date<'20261211'?'evaluation':'today';
+              for(const [method,input] of [['G2',null],['G2kai',before]]){
+                if(method==='G2kai'&&!input)continue;
+                const p=pair(row,date,input),q=all(row,date,input);
+                if(missing.length){
+                  if(method==='G2'){coverage.stPairGenerated+=+full(p);coverage.stAllGenerated+=+full(q);}else{coverage.beforePair+=+full(p);coverage.beforeAll+=+full(q);}
+                  tally(cohort+'/'+method+'/natural_missing_pair',p,actual);
+                  tally(cohort+'/'+method+'/natural_missing_all',q,actual);
+                }else{
+                  const base=axisG2Projection(row,date,input);
+                  assert.deepEqual(p,base);assert.deepEqual(q,base);
+                  if(method==='G2')coverage.normalEqual++;
+                  if(!full(base))continue;
+                  const mp=pair(mask(row,0),date,input),mq=all(mask(row,0),date,input);
+                  assert.ok(full(mp)&&full(mq));
+                  assert.deepEqual(mp,pair(mask(row,null),date,input));
+                  assert.deepEqual(mq,all(mask(row,null),date,input));
+                  if(method==='G2')coverage.maskedEqual++;
+                  tally(cohort+'/'+method+'/paired_original',base,actual);
+                  tally(cohort+'/'+method+'/paired_masked_pair',mp,actual);
+                  tally(cohort+'/'+method+'/paired_masked_all',mq,actual);
+                }
+              }
+            }
+            console.log('AXIS_G2_ST_COVERAGE '+JSON.stringify({date,...coverage,reasons,missingBoatCounts,byVenue}));
+          }
+          for(const [key,v] of Object.entries(bins))console.log('AXIS_G2_ST_COMPARE '+JSON.stringify({key,...v}));
+          console.log('AXIS_G2_ST_LIMITATIONS read only; historical reference projections; motor policy enabled in disposable copies; no invented ST; G2 and base G2kai only; archived base required; no actual save or prospective claims.');
+          NODE
