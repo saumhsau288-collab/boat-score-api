@@ -85,5 +85,52 @@ jobs:
            }
            console.log('AXIS_G2_TODAY_PAIRED '+JSON.stringify({category,...q}));
           }
+          // Observed position errors; no coefficient changes or candidate re-ranking.
+          const firstEmpty=()=>({n:0,actualFirst:[0,0,0,0,0,0],predFirst:[0,0,0,0,0,0],prefix:[0,0,0,0],mainFirstCovered:0,upsetFirstCovered:0,anyFirstCovered:0,mainHit:0,upsetHit:0,leaderKnown:0,leaderWon:0,fastestKnown:0,fastestWon:0});
+          function firstAdd(z,p,feat){
+           const actual=p.actual.split('-').map(Number);
+           assert.ok(actual.length===3&&new Set(actual).size===3&&actual.every(v=>Number.isInteger(v)&&v>=1&&v<=6));
+           z.n++;z.actualFirst[actual[0]-1]++;z.predFirst[p.order[0]-1]++;
+           let k=0;while(k<3&&actual[k]===p.order[k])k++;
+           z.prefix[k]++;
+           const a=p.main.some(x=>x[0]===actual[0]),b=p.upset.some(x=>x[0]===actual[0]);
+           z.mainFirstCovered+=+a;z.upsetFirstCovered+=+b;z.anyFirstCovered+=+(a||b);
+           z.mainHit+=+p.hit.main;z.upsetHit+=+p.hit.upset;
+           if(feat.scoreLeader!==null){z.leaderKnown++;z.leaderWon+=+(feat.scoreLeader===actual[0]);}
+           if(feat.fastestST!==null){z.fastestKnown++;z.fastestWon+=+(feat.fastestST===actual[0]);}
+           assert.equal(p.status==='match',k===3);
+          }
+          const overallFirst=firstEmpty(),overallBefore=firstEmpty(),overallPairMorning=firstEmpty();
+          const bands={};
+          for(const [category,list] of Object.entries(groups)){
+           const z=firstEmpty(),pairedMorning=firstEmpty(),pairedBefore=firstEmpty(),changes={bothHit:0,morningOnly:0,beforeOnly:0,neither:0,firstChanged:0,firstImproved:0,firstWorsened:0};
+           const known=list.filter(p=>p.hit&&p.actual&&p.status!=='excluded');
+           for(let i=0;i<known.length;i+=8){
+            const batch=known.slice(i,i+8);
+            const snapshots=await Promise.all(batch.map(p=>read('g2-before-frozen:v1:'+date+':'+p.venue+':'+p.race)));
+            batch.forEach((p,j)=>{
+             const feat=features(p);firstAdd(z,p,feat);
+             if(category!=='unselected'){
+              firstAdd(overallFirst,p,feat);
+              const raw=sourceRows.get(id(p)),scores=raw.rankedScores;
+              const one=scores.find(x=>x.boat===1)?.score,other=Math.max(...scores.filter(x=>x.boat!==1).map(x=>x.score));
+              const gap=other-one,band=gap<=0?'one_leader_or_tie':gap<5?'other_gap_lt5':gap<10?'other_gap_5_10':'other_gap_ge10';
+              firstAdd(bands[band]??=firstEmpty(),p,feat);
+             }
+             const b=axisG2FrozenBefore(snapshots[j],sourceRows.get(id(p)),date,p,now);
+             if(!b?.hit||b.actual!==p.actual)return;
+             firstAdd(pairedMorning,p,feat);firstAdd(pairedBefore,b,feat);
+             if(category!=='unselected'){firstAdd(overallPairMorning,p,feat);firstAdd(overallBefore,b,feat);}
+             const m=p.hit.main||p.hit.upset,v=b.hit.main||b.hit.upset;
+             changes[m?v?'bothHit':'morningOnly':v?'beforeOnly':'neither']++;
+             const actual=Number(p.actual.split('-')[0]),a=p.order[0]===actual,c=b.order[0]===actual;
+             changes.firstChanged+=+(p.order[0]!==b.order[0]);changes.firstImproved+=+(!a&&c);changes.firstWorsened+=+(a&&!c);
+            });
+           }
+           assert.equal(z.prefix.reduce((a,b)=>a+b,0),z.n);
+           console.log('AXIS_G2_FIRST_ERROR_GROUP '+JSON.stringify({category,morning:z,pairedMorning,pairedBefore,changes}));
+          }
+          console.log('AXIS_G2_FIRST_ERROR_OVERALL '+JSON.stringify({morning:overallFirst,pairedMorning:overallPairMorning,pairedBefore:overallBefore,bands}));
+          
           console.log('AXIS_G2_TODAY_LIMITATIONS frozen original morning selection only; no retrospective reconstruction or writes; incomplete outcomes separate; relative scores not probabilities; unselected pool reconstructed from available eligible morning rows and may differ from frozen pool.');
           NODE
