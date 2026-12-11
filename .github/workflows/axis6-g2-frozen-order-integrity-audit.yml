@@ -1,0 +1,87 @@
+name: AXIS 6 saved order integrity and gap audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-frozen-order-integrity-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 98e937dd311b1eb5627f83d5c0fafeee6671c566
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Cross-check raw result and saved order evidence
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const now=Date.now(),date='20261211';
+          const source=fs.readFileSync('worker.js','utf8'),tmp='./.axis-integrity-'+process.pid+'.mjs';
+          fs.writeFileSync(tmp,source+'\nexport {axisG2MorningRows,axisG2FrozenBefore,validSavedMorningRecord};\n');
+          const {axisG2MorningRows,axisG2FrozenBefore,validSavedMorningRecord}=await import(tmp);fs.unlinkSync(tmp);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
+          const id=x=>x.venue+':'+x.race,inc=(o,k)=>o[k]=(o[k]||0)+1;
+          const perm=(x,n)=>Array.isArray(x)&&x.length===n&&new Set(x).size===n&&x.every(v=>Number.isInteger(v)&&v>=1&&v<=6);
+          const equal=(x,y)=>perm(x,3)&&perm(y,3)&&x.every((v,i)=>v===y[i]);
+          assert.equal(equal([1,3,2],[1,3,2]),true);assert.equal(equal([1,3,2],[1,2,3]),false);
+          const [state,archive,ba,rec]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('before-archive:v1:'+date),read('morning-recovery:v1:'+date)]);
+          assert.ok(state?.date===date&&Array.isArray(state.records));
+          const slots=new Map(),counts=new Map();
+          for(const row of state.records){if(!Number.isInteger(row.venue)||row.venue<1||row.venue>24||!Number.isInteger(row.race)||row.race<1||row.race>12)continue;slots.set(id(row),row);counts.set(id(row),(counts.get(id(row))||0)+1);}
+          for(const v of Array.isArray(state.venues)?state.venues:[])if(Number.isInteger(v)&&v>=1&&v<=24)for(let race=1;race<=12;race++){const row={venue:v,race};if(!slots.has(id(row)))slots.set(id(row),row);}
+          const morning=new Map(axisG2MorningRows(state.records,date,archive,now).map(x=>[id(x),x]));
+          const z={slots:slots.size,reasons:{},gaps:{},matched:0,morningExact:0,beforeExact:0,morningMasks:Array(8).fill(0),beforeMasks:Array(8).fill(0),discrepancies:0};
+          const valid=(v,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=max;
+          function evidence(row,reason){
+           const k=id(row),ident=x=>x?.date===date&&id(x)===k;
+           const full=ba?.date===date?ba.records?.[k]:null,partial=ba?.date===date?ba.partialRecords?.[k]:null,deadline=ba?.date===date?ba.deadlines?.[k]:null;
+           const ds=[...new Set([row,full,partial,deadline].filter(ident).map(x=>Date.parse(x.deadlineAt)).filter(Number.isFinite))];
+           const timing=ds.length>1?'conflict':ds.length===0?'unknown':ds[0]>now?'upcoming':now-ds[0]<1800000?'closed_under_30m':'closed_30m_or_more';
+           const recovered=rec?.date===date&&Array.isArray(rec.records)&&rec.records.some(x=>ident(x)&&validSavedMorningRecord(x,date)&&x.collectionPhase==='outside_morning_window');
+           const rejected=Array.isArray(state.invalidMorningRecords)&&state.invalidMorningRecords.some(x=>id(x)===k);
+           const f=archive?.date===date?archive.records?.[k]:null,ex=archive?.date===date?archive.exclusions?.[k]:null;
+           const result=ident(ex)||ident(f)&&f.refundStatus==='yes'?'excluded':ident(f)&&f.verified===true&&f.refundStatus==='none'&&perm(f.finishOrder,6)?'verified':'unconfirmed';
+           const gap={venue:row.venue,race:row.race,reason,timing,archive:ident(full)?'full':ident(partial)?'partial':full||partial?'identity_mismatch':'absent',recovered:!!recovered,rejected:!!rejected,result};inc(z.gaps,JSON.stringify([reason,timing,gap.archive,gap.recovered,gap.rejected,result]));
+           console.log('AXIS_INTEGRITY_GAP '+JSON.stringify(gap));
+          }
+          async function assess(row){
+           const k=id(row),m=morning.get(k);
+           let reason;
+           if(!counts.has(k))reason='morning_missing';
+           else if(counts.get(k)!==1)reason='morning_duplicate';
+           else if(row.collectionPhase!=='morning_08'||!validSavedMorningRecord(row,date))reason='morning_invalid';
+           else if(!m?.main||!m?.upset){reason='morning_prediction_missing_or_invalid';const a=row.raceCard?.statsByBoat;if(Array.isArray(a)&&a.length===6){const motor=a.filter(x=>!valid(x.motor?.secondPlaceRate,100)).map(x=>x.boat),st=a.filter(x=>!valid(x.averageST,.5)).map(x=>x.boat);console.log('AXIS_INTEGRITY_INPUT '+JSON.stringify({venue:row.venue,race:row.race,motor,st,predictionPresent:!!row.morningG2}));}}
+           else {const snap=await read('g2-before-frozen:v1:'+date+':'+row.venue+':'+row.race);const b=snap?axisG2FrozenBefore(snap,row,date,m,now):null;
+           if(!snap)reason='before_missing';else if(!b)reason='before_invalid';else if(m.status==='excluded')reason='pair_excluded';else if(!m.actual)reason='pair_pending';else {
+            reason='pair_matched';const f=archive.records[k],actual=f.finishOrder.slice(0,3),rawMorning=row.morningG2.order,rawBefore=snap.prediction.order;
+            assert.ok(perm(actual,3)&&perm(rawMorning,3)&&perm(rawBefore,3));
+            const mask=p=>p.reduce((s,v,i)=>s+((v===actual[i])?1<<i:0),0);
+            const mm=mask(rawMorning),bm=mask(rawBefore),me=equal(rawMorning,actual),be=equal(rawBefore,actual);
+            const discrepancy=!equal(rawMorning,m.order)||!equal(rawBefore,b.order)||m.actual!==actual.join('-')||b.actual!==actual.join('-')||me!==(m.status==='match')||be!==(b.status==='match');
+            z.matched++;z.morningExact+=+me;z.beforeExact+=+be;z.morningMasks[mm]++;z.beforeMasks[bm]++;z.discrepancies+=+discrepancy;
+            if(discrepancy)console.log('AXIS_INTEGRITY_DISCREPANCY '+JSON.stringify({venue:row.venue,race:row.race,rawOrderAgreement:equal(rawMorning,m.order)&&equal(rawBefore,b.order),actualAgreement:m.actual===actual.join('-')&&b.actual===actual.join('-')}));
+           }}
+           inc(z.reasons,reason);if(!reason.startsWith('pair_'))evidence(row,reason);
+          }
+          const rows=[...slots.values()];for(let i=0;i<rows.length;i+=8)await Promise.all(rows.slice(i,i+8).map(assess));
+          assert.equal(Object.values(z.reasons).reduce((a,b)=>a+b,0),z.slots);assert.equal(z.morningMasks.reduce((a,b)=>a+b,0),z.matched);assert.equal(z.beforeMasks.reduce((a,b)=>a+b,0),z.matched);assert.equal(z.morningExact,z.morningMasks[7]);assert.equal(z.beforeExact,z.beforeMasks[7]);
+          console.log('AXIS_INTEGRITY_TOTAL '+JSON.stringify(z));
+          console.log('AXIS_INTEGRITY_LIMITATIONS raw archived order compared to validated helper output; same archive not independently verified official result; no recalculation or writes; gap evidence not proof of upstream failure mechanism.');
+          NODE
