@@ -1391,3 +1391,19 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal((await verify(req(token().replace(/\.[^.]+$/,'.AAAA')),env)).status,401);
  console.log('Access transient key outage: 503 denial, successful retry, expired/wrong-audience/invalid-signature rejection passed.');
 }
+
+// Section 360: 401 pauses access, 403 stops access, neither grants authorization.
+{
+ const a=src.indexOf('function memberAccessResponse('),b=src.indexOf('async function session()',a);
+ assert.ok(a>=0&&b>a);
+ const status={textContent:''};let paused=0,stopped=0,authorized=true;
+ const handle=vm.runInNewContext(src.slice(a,b)+'\nmemberAccessResponse;',{status,suspendMemberAuth(){paused++;authorized=false;},stopMember(){stopped++;authorized=false;}});
+ assert.equal(handle(200),false);assert.equal(authorized,true);
+ assert.equal(handle(401),true);assert.equal(authorized,false);assert.equal(paused,1);assert.equal(stopped,0);assert.ok(status.textContent.includes('401'));
+ assert.equal(handle(403),true);assert.equal(authorized,false);assert.equal(stopped,1);
+ assert.equal(handle(503),false);
+ const session=src.slice(b,src.indexOf('load.onclick=',b));
+ assert.ok(session.includes('if(r.status===401){memberAccessResponse(401);if(attempt<2)'));
+ assert.ok(session.includes('continue;')&&session.includes('d.authenticated!==true')&&session.includes('authorized=true'));
+ console.log('Member access response: 401 suspension and retry path, 403 stop, no authorization on failure passed.');
+}
