@@ -195,6 +195,25 @@ console.log('AXIS_INVERSE_INTEGRATION passed: independent mass calculation, unch
  const cards=new Element('div');m.axisSharedG2Cards(cards,{g2Comparison:morning,g2BeforeReference:revised});assert.ok(all(cards).some(x=>x.textContent.includes('荒れ専用 10点')));
  const rendered=m.axisSharedG2MorningSelection(view,['桐生'],()=>{});assert.ok(all(rendered).some(x=>x.textContent.includes('3方式・各10点')));
  }finally{globalThis.document=formerDocument;}
+ const withTrace=structuredClone(sample);withTrace.morningRecent=structuredClone(traceRow.morningRecent);
+ const traced=m.buildAxisG2Trace(withTrace,day);assert.ok(traced?.tenTrial);assert.equal(traced.tenTrial.version,'g2_ten_trace_sensitivity_v1');assert.equal(traced.tenTrial.traceCapturedAt,withTrace.morningRecent.capturedAt);
+ assert.equal(new Set([...traced.main,...traced.upset,...traced.tenTrial.chaos].map(a=>a.join('-'))).size,30);
+ assert.ok(m.axisG2TenTrialValid(traced.tenTrial,traced,'morning',capture));near(traced.tenTrial.mass[0],traced.traceInverseMetrics.main);near(traced.tenTrial.mass[1],traced.traceInverseMetrics.upset);
+ assert.equal(m.axisG2TenTrialValid({...traced.tenTrial,traceCapturedAt:deadline},traced,'morning',capture),false);
+ assert.equal(m.axisG2TenTrialValid(traced.tenTrial,built,'morning',capture),false);
+ assert.equal(m.axisG2TenTrial(sample,day,null,traced),null);
+ assert.deepEqual(m.buildAxisG2Morning(withTrace,day),built);
+ withTrace.morningG2Trace=traced;
+ const traceMorning=m.axisG2MorningRows([withTrace],day,null,freeze)[0];assert.deepEqual(traceMorning.traceComparison.tenTrial,traced.tenTrial);
+ const traceStore2=new Map(),traceMock={get:async k=>traceStore2.get(k)??null,put:async(k,v)=>traceStore2.set(k,v)};
+ const traceView2=await m.axisG2MorningDisplaySelection(traceMock,day,[traceMorning],{},[]);assert.equal(traceView2.g2TenTraceTrialRows.length,1);
+ assert.equal(await m.saveAxisG2BeforeSnapshot(traceMock,day,withTrace,info,()=>save),'saved');
+ const frozenTrace=JSON.parse(traceStore2.get('g2-before-frozen:v1:'+day+':1:1'));assert.ok(frozenTrace.tracePrediction.tenTrial);
+ const traceRevised=m.axisSharedG2Data({date:day,records:[withTrace]},day,1,1,null,{date:day,records:{'1:1':info}},null,frozenTrace).g2BeforeTrace;
+ assert.ok(traceRevised?.tenTrial);assert.equal(traceRevised.tenTrial.phase,'before');near(traceRevised.tenTrial.mass[0],traceRevised.traceInverseMetrics.main);near(traceRevised.tenTrial.mass[1],traceRevised.traceInverseMetrics.upset);
+ globalThis.document={createElement:tag=>new Element(tag)};
+ try{const all=node=>[node,...node.children.flatMap(x=>x instanceof Element?all(x):[])];const rendered=m.axisSharedG2MorningSelection(traceView2,['桐生'],()=>{});assert.ok(all(rendered).some(x=>x.textContent.includes('TRACE＋3方式')));const cards=new Element('div');m.axisSharedG2Cards(cards,{g2Trace:traceMorning.traceComparison,g2BeforeTrace:traceRevised});assert.ok(all(cards).some(x=>x.textContent.includes('TRACE感度試験')));}finally{globalThis.document=formerDocument;}
+ console.log('AXIS_TEN_TRACE_OFFLINE_OK distinct TRACE sensitivity, mass parity, provenance, persistence, DOM and baseline invariance');
  console.log('AXIS_TEN_OFFLINE_OK mock morning and before persistence, baseline unchanged, no duplicates, invalid input rejection and DOM');
  }finally{Date.now=oldNow;}
  }
