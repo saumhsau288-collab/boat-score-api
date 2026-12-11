@@ -2039,14 +2039,16 @@ function axisRenderSharedVenueRates(box,data,selected){
    if(row?.categoryTen||nation?.categoryTen){
     const block=document.createElement('details'),head=document.createElement('summary');head.textContent='本命・穴・荒れ専用10点 別実績（独立母集団）';block.append(head);
     const metric=b=>b?.matched?b.hits+'/'+b.matched+'R '+(100*b.hits/b.matched).toFixed(1)+'%':'—';
+    const categoryROI=b=>b?.payoutMatched?(100*b.returnYen/(1000*b.payoutMatched)).toFixed(1)+'%（'+b.payoutMatched+'R）':'—';
     for(const [key,name] of [['morning','朝G2'],['before','G2改'],['morningTrace','朝G2＋TRACE'],['beforeTrace','G2改＋TRACE']]){
      const a=row?.categoryTen?.[key],b=nation?.categoryTen?.[key];line(block,name,true);
      line(block,'対象 '+(a?.eligible??'—')+'／'+(b?.eligible??'—')+'R・未取得等 '+(a?.unavailable??'—')+'／'+(b?.unavailable??'—')+'R・選別外 '+(a?.unselected??'—')+'／'+(b?.unselected??'—')+'R');
      for(const [k,label] of [['main','本命'],['upset','穴'],['chaos','荒れ専用']]){
       line(block,label+' '+metric(a?.[k])+' ／ '+metric(b?.[k]));
+      line(block,'仮想回収率 '+categoryROI(a?.[k])+' ／ '+categoryROI(b?.[k]));
      }
     }
-    el.append(block);
+    line(block,'※各10点100円・公式払戻確認済みのみ。');el.append(block);
    }
    if(row?.selectedTen||nation?.selectedTen){
     line(el,'適合10点・同一レース比較（組ごとに対象が異なる）',true);
@@ -2059,6 +2061,15 @@ function axisRenderSharedVenueRates(box,data,selected){
      line(el,'払戻確認済み '+(a?.payoutMatched??'—')+'／'+(b?.payoutMatched??'—')+'R');
      line(el,'仮想回収率（各10点100円） '+roi(a,'left')+' → '+roi(a,'right')+' ／ '+roi(b,'left')+' → '+roi(b,'right'));
      line(el,'分類変更 '+(a?.changed??'—')+'／'+(b?.changed??'—')+'R');
+     const detail=document.createElement('details'),head=document.createElement('summary');head.textContent='分類の移行内訳（双方選別・照合済み）';detail.append(head);
+     const labels={main:'本命',upset:'穴',chaos:'荒れ専用'};
+     const cell=q=>q?.matched?q.matched+'R・一致 '+q.leftHits+'→'+q.rightHits:'—';
+     for(const x of Object.keys(labels))for(const y of Object.keys(labels)){
+      const l=a?.transition?.[x]?.[y],r=b?.transition?.[x]?.[y];
+      if(l?.matched||r?.matched)line(detail,labels[x]+'→'+labels[y]+' '+cell(l)+' ／ '+cell(r));
+     }
+     if(!a?.matched&&!b?.matched)line(detail,'比較対象なし');
+     el.append(detail);
     }
    }
    line(el,'※最大相対重みの変化。全国20R固定区分とは別。');
@@ -2630,13 +2641,15 @@ function axisG2TenCategoryAdd(dst,src){
 }
 function axisG2TenPairTotals(){
  const model=()=>({hits:0,returnYen:0,main:0,upset:0,chaos:0});
- return {eligible:0,matched:0,payoutMatched:0,changed:0,left:model(),right:model()};
+ const labels=['main','upset','chaos'];
+ return {eligible:0,matched:0,payoutMatched:0,changed:0,left:model(),right:model(),transition:Object.fromEntries(labels.map(a=>[a,Object.fromEntries(labels.map(b=>[b,{matched:0,leftHits:0,rightHits:0}]))]))};
 }
 function axisG2TenPairCompare(a,b){
  const q=axisG2TenPairTotals();q.eligible=1;
  const av=axisSharedG2TenVerdict(a),bv=axisSharedG2TenVerdict(b);
  if(!['hit','miss'].includes(av)||!['hit','miss'].includes(bv)||a.actual!==b.actual)return q;
  q.matched=1;q.changed=+(a.tenTrial.category!==b.tenTrial.category);
+ q.transition[a.tenTrial.category][b.tenTrial.category]={matched:1,leftHits:+(av==='hit'),rightHits:+(bv==='hit')};
  const pay=Number.isSafeInteger(a.payout)&&a.payout>0&&a.payout===b.payout?a.payout:null;
  q.payoutMatched=+(pay!==null);
  for(const [key,p,v] of [['left',a,av],['right',b,bv]]){q[key][p.tenTrial.category]=1;q[key].hits=+(v==='hit');if(pay!==null&&v==='hit')q[key].returnYen=pay;}
@@ -2645,6 +2658,7 @@ function axisG2TenPairCompare(a,b){
 function axisG2TenPairAdd(dst,src){
  for(const k of ['eligible','matched','payoutMatched','changed'])dst[k]+=src[k];
  for(const k of ['left','right'])for(const n of Object.keys(dst[k]))dst[k][n]+=src[k][n];
+ for(const a of Object.keys(dst.transition))for(const b of Object.keys(dst.transition[a]))for(const k of ['matched','leftHits','rightHits'])dst.transition[a][b][k]+=src.transition[a][b][k];
 }
 function axisG2TraceTotals(){
  const model=()=>({exact:0,first:0,second:0,third:0,mainHits:0,upsetHits:0,eitherHits:0,mainReturn:0,upsetReturn:0});
@@ -2668,16 +2682,15 @@ function axisG2TraceComparison(snapshot,row,date,p,baseline,now=Date.now()){
  q.categoryTen.beforeTrace=axisG2TenCategoryResult(null);
  q.selectedTen.morningBefore=axisG2TenPairCompare(p,baseline);
  q.selectedTen.morningTrace=axisG2TenPairCompare(p,verifiedMT);
- q.selectedTen.beforeTrace.eligible=1;q.selectedTen.traceBefore.eligible=1;
- if(!verifiedMT){q.missingMorningTrace=1;return q;}
- if(!baseline?.hit){q.missingBefore=1;return q;}
  const t=snapshot?.tracePrediction;
- // The paired snapshot includes the same official before capture and morning TRACE.
- const bt=t&&axisG2TracePredictionValid(t,row,date,{capturedAt:snapshot.beforeCapturedAt})&&axisG2FrozenBefore({...snapshot,prediction:t},row,date,p,now,false,false,true);
- if(!bt?.hit){q.missingBeforeTrace=1;return q;}
+ // Independent validated TRACE view must not depend on baseline before availability.
+ const bt=verifiedMT&&t&&axisG2TracePredictionValid(t,row,date,{capturedAt:snapshot.beforeCapturedAt})&&axisG2FrozenBefore({...snapshot,prediction:t},row,date,p,now,false,false,true);
  q.categoryTen.beforeTrace=axisG2TenCategoryResult(bt);
  q.selectedTen.beforeTrace=axisG2TenPairCompare(baseline,bt);
- q.selectedTen.traceBefore=axisG2TenPairCompare(mt,bt);
+ q.selectedTen.traceBefore=axisG2TenPairCompare(verifiedMT,bt);
+ if(!verifiedMT){q.missingMorningTrace=1;return q;}
+ if(!baseline?.hit){q.missingBefore=1;return q;}
+ if(!bt?.hit){q.missingBeforeTrace=1;return q;}
  q.matched=1;
  const actual=p.actual.split('-'),pay=Number.isSafeInteger(p.payout)&&p.payout>0?p.payout:null;
  q.payoutMatched=+(pay!==null);
