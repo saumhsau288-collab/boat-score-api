@@ -1341,3 +1341,24 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(await save(kv,date,m,before,()=>now),'exists');
  console.log('G2 motor omission: new-date gate, zero/null/invalid equivalence, whole-race neutralization, ST policy and frozen evidence passed.');
 }
+
+// Section 358: independently derive original morning completion without modifying archives.
+{
+ const cut=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert.ok(i>=0&&j>i);return src.slice(i,j);};
+ const check=vm.runInNewContext(cut('function validSavedMorningRecord(','function savedMorningHit(')+cut('function unifiedMorningCoverage(','// Fail closed at the final serialization boundary')+'\nverifiedMorningCompletion;');
+ const date='20261211',now=Date.parse('2026-12-11T03:00:00Z');
+ const rankedScores=[1,2,3,4,5,6].map(boat=>({boat,score:50-boat})),predictedOrder=[1,2,3,4,5,6];
+ const row=(venue,race,extra={})=>({date,venue,race,ready:true,officialVerified:true,statsVerified:true,rankedScores,predictedOrder,capturedAt:'2026-12-10T23:15:00Z',deadlineAt:'2026-12-11T01:30:00Z',collectionPhase:'morning_08',...extra});
+ const valid=Array.from({length:12},(_,i)=>row(7,i+1)),bad=Array.from({length:12},(_,i)=>row(23,i+1,i===0?{capturedAt:null}:{}));
+ const state={date,status:'completed',venues:[7,23],completedVenues:[7,23],records:[...valid,...bad]},prior=JSON.stringify(state);
+ const q=check(state,date,now);
+ assert.equal(q.status,'incomplete');assert.equal(q.complete,false);assert.equal(JSON.stringify(q.completedVenues),'[7]');assert.equal(JSON.stringify(q.falselyCompleted),'[23]');
+ assert.equal(q.verifiedRecords,23);assert.equal(q.verifiedRacesByVenue[23],11);assert.equal(JSON.stringify(state),prior);
+ const duplicate=check({...state,records:[...valid,...bad,row(7,1)]},date,now);assert.equal(duplicate.verifiedRacesByVenue[7],11);
+ const late=check({...state,records:[...valid,...bad.slice(1),row(23,1,{capturedAt:'2026-12-11T00:30:00Z',collectionPhase:'outside_morning_window'})]},date,now);assert.equal(late.verifiedRacesByVenue[23],11);
+ const complete=check({...state,status:'partial',completedVenues:[],records:[...valid,...bad.slice(1),row(23,1)]},date,now);
+ assert.equal(complete.status,'completed');assert.equal(complete.verifiedRecords,24);assert.equal(JSON.stringify(complete.unmarkedCompleted),'[7,23]');
+ const empty=check({date,status:'schedule_unverified',venues:[],completedVenues:[],records:[]},date,now);assert.equal(empty.complete,false);
+ assert.ok(src.includes('completedVenues:completion.completedVenues'));
+ console.log('Verified morning completion: invalid timestamps, duplicate slots, recovery exclusion, stale flags and immutable source passed.');
+}
