@@ -1,0 +1,145 @@
+name: AXIS 6 TRACE rank-specific and inverse fit audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-trace-rank-fit-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8b43359bf9bd69ae1a2b6b087939651d273fb84d
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fit separate TRACE offsets and evaluate temporal holdout
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV;
+          async function get(path){const r=await fetch(root+path,{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});return {status:r.status,data:r.ok?await r.json():null};}
+          async function read(k){const r=await get('/values/'+encodeURIComponent(k));if(r.status===404)return null;assert.equal(r.status,200,'KV read HTTP');return r.data;}
+          const source=fs.readFileSync('worker.js','utf8'),guard="if(date<'20261210'||!validSavedMorningRecord(row,date))return null;",anchor=' const candidates=[];let best=null;';
+          assert.equal(source.split(guard).length,2);assert.equal(source.split(anchor).length,2);
+          const file='./.axis-trace-audit-'+process.pid+'.mjs';
+          const trial=source.replace(guard,'if(!validSavedMorningRecord(row,date))return null;').replace(anchor,` if(row.__traceTrial){const {rows,weight}=row.__traceTrial;for(const x of values){const t=rows.find(r=>r.boat===x.boat);for(let j=0;j<3;j++){const rate=(t.counts[j]+2)/(t.runs+12),mean=rows.reduce((n,r)=>n+(r.counts[j]+2)/(r.runs+12),0)/6;x.z[j]+=(Array.isArray(weight)?weight[j]:weight)*Math.log(rate/mean);}}} if(row.__captureLogits)return values;\n`+anchor);
+          fs.writeFileSync(file,trial+'\nexport {validSavedMorningRecord,axisG2Projection,last50RacerNamesMatch,AXIS_G2_INVERSE_MORNING,AXIS_G2_INVERSE_BEFORE};\n');const m=await import(file);fs.unlinkSync(file);
+          const dates=['20261130',...Array.from({length:11},(_,i)=>'202612'+String(i+1).padStart(2,'0'))],now=Date.now(),prefix='recent50-evidence:v1:',keys=[];
+          let cursor='',listStatus=0,complete=false;
+          for(let page=0;page<20;page++){
+           const q=new URLSearchParams({prefix,limit:'1000'});if(cursor)q.set('cursor',cursor);
+           const r=await get('/keys?'+q);listStatus=r.status;if(r.status!==200||r.data?.success!==true)break;
+           for(const x of r.data.result||[])if(typeof x.name==='string'&&/^recent50-evidence:v1:20[0-9]{6}:[0-9]+:[0-9]+$/.test(x.name)&&dates.includes(x.name.split(':')[2]))keys.push(x.name);
+           const next=r.data.result_info?.cursor||'';if(!next){complete=true;break;}if(next===cursor)break;cursor=next;
+          }
+          const fallback=listStatus!==200||!complete;
+          const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const chosen=fallback?dates.slice(-2):dates;
+          console.log('AXIS_TRACE_DISCOVERY '+JSON.stringify({listStatus,complete,listedKeys:new Set(keys).size,fallback,dates:chosen}));
+          const cohorts={G2:[],G2改:[],inverseG2:[],inverseG2改:[]},quality={found:0,valid:0,eligibleMorning:0,eligibleBefore:0,invalid:0,lateForMorning:0,lateForBefore:0,invalidResult:0,baseMissing:0};
+          const traceFeatures=rows=>rows.map(x=>({boat:x.boat,h:[0,1,2].map(j=>Math.log(((x.counts[j]+2)/(x.runs+12))/(rows.reduce((s,r)=>s+(r.counts[j]+2)/(r.runs+12),0)/6)))}));
+          function inverseLogits(row,before){
+           const stats=row.raceCard.statsByBoat,boats=row.rankedScores.map(x=>{const t=stats.find(v=>v.boat===x.boat);return {boat:x.boat,score:x.score,n:Number(t.nationwide?.winRate),local:Number(t.local?.winRate),st:Number(t.averageST),motor:Number(t.motor?.secondPlaceRate)};});
+           if(!boats.every(q=>q.n>0&&q.n<=10&&q.st>0&&q.st<=.5&&q.motor>0&&q.motor<=100))return null;
+           const mean=k=>boats.reduce((s,x)=>s+x[k],0)/6,w=before?.weather,ex=before?.exhibition?.rows,start=before?.start?.rows;
+           if(before&&(!Array.isArray(ex)||!Array.isArray(start)||w?.verified!==true||!Number.isFinite(w.windSpeed)||w.windSpeed<0||w.windSpeed>60||!Number.isFinite(w.waveHeight)||w.waveHeight<0||w.waveHeight>500))return null;
+           const exMean=before?ex.reduce((s,x)=>s+x.exhibitionTime,0)/6:0,beta=before?m.AXIS_G2_INVERSE_BEFORE:m.AXIS_G2_INVERSE_MORNING;
+           return boats.map(q=>{const course=before?start.find(x=>x.boat===q.boat).course:q.boat,outer=course>=4;const v=[2,3,4,5,6].map(c=>+(course===c)).concat(before?[q.n-mean('n'),(mean('st')-q.st)/.03,(exMean-ex.find(x=>x.boat===q.boat).exhibitionTime)/.1,outer?w.windSpeed/5:0,outer?w.waveHeight/5:0]:[q.n-mean('n'),(q.score-mean('score'))/10,(mean('st')-q.st)/.03,(q.motor-mean('motor'))/10,(q.local>0&&q.local<=10?q.local:q.n)-q.n]);return {boat:q.boat,z:beta.map(b=>b.reduce((s,x,i)=>s+x*v[i],0))};});
+          }
+          function compare(phase,row,before,trace,actual){
+           const base=m.axisG2Projection(row,row.date,before);if(!base?.main||!base?.upset)return false;
+           if(phase==='laterG2'||phase==='laterG2Before'){
+            const key=before?'G2改':'G2',h=traceFeatures(trace.rows),z=m.axisG2Projection({...row,__captureLogits:true},row.date,before);
+            const pack=values=>({date:row.date,venue:row.venue,race:row.race,actual:actual.split('-').map(Number),v:values.map(x=>({...x,h:h.find(t=>t.boat===x.boat).h})),base});
+            assert.equal(z.length,6);cohorts[key].push(pack(z));const inv=inverseLogits(row,before);if(inv)cohorts['inverse'+key].push(pack(inv));
+           }
+           return true;
+          }
+          function candidates(r,beta,inverse){
+           const v=r.v.map(x=>({boat:x.boat,z:x.z.map((z,j)=>z+beta[j]*x.h[j])})),out=[];
+           const probs=(a,j)=>{const max=Math.max(...a.map(x=>x.z[j])),w=a.map(x=>Math.exp(x.z[j]-max)),s=w.reduce((a,b)=>a+b,0);return a.map((x,i)=>({boat:x.boat,p:w[i]/s}));};
+           if(inverse){for(const a of probs(v,0))for(const b of probs(v.filter(x=>x.boat!==a.boat),1))for(const c of probs(v.filter(x=>x.boat!==a.boat&&x.boat!==b.boat),2))out.push({order:[a.boat,b.boat,c.boat],score:Math.log(a.p*b.p*c.p)});}
+           else for(const a of v)for(const b of v)for(const c of v){if(new Set([a.boat,b.boat,c.boat]).size===3)out.push({order:[a.boat,b.boat,c.boat],score:a.z[0]+b.z[1]+c.z[2]});}
+           return out.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join('')));
+          }
+          function lossGradient(r,beta,inverse){
+           if(inverse){let loss=0,g=[0,0,0];for(let j=0;j<3;j++){const v=r.v.filter(x=>!r.actual.slice(0,j).includes(x.boat)),z=v.map(x=>x.z[j]+beta[j]*x.h[j]),mx=Math.max(...z),w=z.map(x=>Math.exp(x-mx)),sum=w.reduce((a,b)=>a+b,0),i=v.findIndex(x=>x.boat===r.actual[j]);loss+=Math.log(sum)+mx-z[i];g[j]+=v.reduce((s,x,k)=>s+x.h[j]*w[k]/sum,0)-v[i].h[j];}return {loss,g};}
+           const v=r.v.map(x=>({...x,z:x.z.map((z,j)=>z+beta[j]*x.h[j])})),scores=[];
+           for(const a of v)for(const b of v)for(const c of v)if(a.boat!==b.boat&&a.boat!==c.boat&&b.boat!==c.boat)scores.push({z:a.z[0]+b.z[1]+c.z[2],h:[a.h[0],b.h[1],c.h[2]]});
+           const mx=Math.max(...scores.map(x=>x.z)),w=scores.map(x=>Math.exp(x.z-mx)),sum=w.reduce((a,b)=>a+b,0),actual=r.actual.map(b=>v.find(x=>x.boat===b));
+           return {loss:Math.log(sum)+mx-actual.reduce((s,x,j)=>s+x.z[j],0),g:[0,1,2].map(j=>scores.reduce((s,x,i)=>s+x.h[j]*w[i]/sum,0)-actual[j].h[j])};
+          }
+          function fit(train,inverse,mode){
+           let b=[0,0,0];const ridge=.05;
+           for(let step=0;step<160;step++){
+            const g=[0,0,0];for(const r of train){const t=lossGradient(r,b,inverse);for(let j=0;j<3;j++)g[j]+=t.g[j]/train.length;}
+            if(mode==='shared'){const x=b[0]-.15*(g.reduce((s,x)=>s+x,0)/3+ridge*b[0]);b=[x,x,x];}
+            else b=b.map((x,j)=>x-.15*(g[j]+ridge*x));
+           }
+           return b;
+          }
+          function summarize(rows,beta,inverse){
+           const z={n:rows.length,exact:0,main10:0,either20:0,top20:0,positions:[0,0,0],loss:0,changed:0};
+           for(const r of rows){const q=candidates(r,beta,inverse),a=r.actual.join('-'),order=q[0].order,main=q.slice(0,10),used=new Set(main.map(x=>x.order.join('-'))),upset=q.filter(x=>x.order[0]!==order[0]&&!used.has(x.order.join('-'))).slice(0,10);
+           assert.equal(q.length,120);assert.equal(upset.length,10);
+           const baseline=inverse?candidates(r,[0,0,0],true)[0].order:r.base.order;
+           if(!inverse&&beta.every(x=>x===0)){assert.deepEqual(order,r.base.order);assert.deepEqual(main.map(x=>x.order),r.base.main);assert.deepEqual(upset.map(x=>x.order),r.base.upset);}
+           z.exact+=+(order.join('-')===a);z.main10+=+main.some(x=>x.order.join('-')===a);z.either20+=+[...main,...upset].some(x=>x.order.join('-')===a);z.top20+=+q.slice(0,20).some(x=>x.order.join('-')===a);z.changed+=+(order.join('-')!==baseline.join('-'));for(let j=0;j<3;j++)z.positions[j]+=+(order[j]===r.actual[j]);z.loss+=lossGradient(r,beta,inverse).loss;
+           }
+           z.loss=rows.length?z.loss/rows.length:null;return z;
+          }
+          for(const date of chosen){
+           const [a,b,r]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date),read('result-archive:v1:'+date)]);
+           const rows=a?.date===date&&Array.isArray(a.records)?a.records:[],counts=new Map();
+           for(const row of rows){const id=row.venue+':'+row.race;counts.set(id,(counts.get(id)||0)+1);}
+           const map=new Map(rows.map(x=>[x.venue+':'+x.race,x]));
+           const dayKeys=fallback?[...map.keys()].map(id=>prefix+date+':'+id):[...new Set(keys.filter(k=>k.startsWith(prefix+date+':')))];
+           let found=0,valid=0,am=0,ab=0,lm=0,lb=0;
+           for(let i=0;i<dayKeys.length;i+=8){
+            await Promise.all(dayKeys.slice(i,i+8).map(async key=>{
+             const t=await read(key);if(!t)return;found++;quality.found++;
+             const id=key.slice((prefix+date+':').length),x=map.get(id);
+             if(!x||counts.get(id)!==1||!m.validSavedMorningRecord(x,date)){quality.baseMissing++;return;}
+             const cap=Date.parse(t.capturedAt),end=Date.parse(x.deadlineAt),start=Date.parse(x.capturedAt),racers=x.raceCard?.racers;
+             if(t.date!==date||t.venue!==x.venue||t.race!==x.race||t.morningCapturedAt!==x.capturedAt||Date.parse(t.deadlineAt)!==end||!Number.isFinite(cap)||cap<start||cap>=end||!Array.isArray(t.rows)||!perm(t.rows.map(y=>y.boat),6)||!Array.isArray(racers)||!perm(racers.map(y=>y.boat),6)||!t.rows.every(y=>racers.some(z=>z.boat===y.boat&&m.last50RacerNamesMatch(z.name,y.name))&&Number.isInteger(y.runs)&&y.runs>=1&&y.runs<=50&&Array.isArray(y.counts)&&y.counts.length===6&&y.counts.every(n=>Number.isInteger(n)&&n>=0)&&y.counts.reduce((a,b)=>a+b,0)===y.runs)){quality.invalid++;return;}
+             valid++;quality.valid++;
+             const f=r?.date===date?r.records?.[id]:null;
+             if(r?.exclusions?.[id]||f?.date!==date||f.venue!==x.venue||f.race!==x.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder,6)||end>now){quality.invalidResult++;return;}
+             const actual=f.finishOrder.slice(0,3).join('-'),row={...x,collectionPhase:'morning_08'};
+             // The stored morning capture is earlier than TRACE. Do not claim TRACE was available at original capture.
+             const local=new Date(cap+32400000),morningOK=local.toISOString().slice(0,10).replaceAll('-','')===date&&local.getUTCHours()===8;
+             if(morningOK){if(compare('morning',row,null,t,actual)){am++;quality.eligibleMorning++;}}else quality.lateForMorning++;
+             if(compare('laterG2',row,null,t,actual))lm++;
+            const before=b?.date===date?b.records?.[id]:null;
+            if(before&&Number.isFinite(Date.parse(before.capturedAt))&&Date.parse(before.capturedAt)<end&&Math.max(cap,Date.parse(before.capturedAt))<end&&compare('laterG2Before',row,before,t,actual))lb++;
+             if(before&&Number.isFinite(Date.parse(before.capturedAt))&&cap<=Date.parse(before.capturedAt)){if(compare('before',row,before,t,actual)){ab++;quality.eligibleBefore++;}}else quality.lateForBefore++;
+            }));
+           }
+           console.log('AXIS_TRACE_DAY '+JSON.stringify({date,keysChecked:dayKeys.length,found,valid,morning:am,before:ab,laterG2:lm,laterG2Before:lb}));
+          }
+          console.log('AXIS_TRACE_FIT_QUALITY '+JSON.stringify(quality));
+          for(const [name,rows] of Object.entries(cohorts)){
+           const inv=name.startsWith('inverse'),train=rows.filter(r=>r.date<='20261202'),test=rows.filter(r=>r.date>'20261202');
+           if(train.length<50||test.length<30){console.log('AXIS_TRACE_FIT_INSUFFICIENT '+JSON.stringify({name,train:train.length,test:test.length}));continue;}
+           const separate=fit(train,inv,'separate'),shared=fit(train,inv,'shared');
+           const models={base:[0,0,0],fixedHalf:[.5,.5,.5],shared,separate};
+           const result=Object.fromEntries(Object.entries(models).map(([k,b])=>[k,{beta:b,train:summarize(train,b,inv),test:summarize(test,b,inv)}]));
+           console.log('AXIS_TRACE_RANK_FIT '+JSON.stringify({name,train:train.length,test:test.length,trainingThrough:'20261202',testDates:[...new Set(test.map(x=>x.date))].sort(),result}));
+          }
+          console.log('AXIS_TRACE_RANK_LIMITATIONS retrospective predeadline reconstruction, temporal split within previously explored history; inverse base fit overlaps these dates, not new independent test; signed ridge offsets, no coefficients adopted, no live selection or KV writes.');
+          NODE
