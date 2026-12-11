@@ -1,0 +1,79 @@
+name: AXIS 6 saved inverse selection audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-g2-saved-inverse-selection-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8b43359bf9bd69ae1a2b6b087939651d273fb84d
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read actual frozen inverse selection and matching results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const now=Date.now(),today=new Date(now+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const dates=Array.from({length:7},(_,i)=>'202612'+String(i+12)).filter(d=>d<=today);
+          if(!dates.length){console.log('AXIS_SAVED_INVERSE_STATUS window not started; no KV requests');process.exit(0);}
+          const file='./.axis-saved-inverse-'+process.pid+'.mjs';
+          fs.writeFileSync(file,fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord,axisG2MorningRows,axisG2ReadMorningSelection,axisG2InverseSelectionRows,axisG2FrozenBefore,axisG2InverseMetricsValid,axisG2SelectMorning};\n');
+          const m=await import(file);fs.unlinkSync(file);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
+          const labels=['main','upset','chaos'],id=p=>p.venue+':'+p.race;
+          function outcome(p){if(p.status==='excluded')return 'excluded';if(!p.hit)return p.status==='upcoming'?'upcoming':'pending';return p.hit.main?'main':p.hit.upset?'upset':'chaos';}
+          function tally(rows,key){const t={n:rows.length,settled:0,correct:0,excluded:0,pending:0,upcoming:0};for(const p of rows){const k=outcome(p);if(labels.includes(k)){t.settled++;t.correct+=+(k===key);}else t[k]++;}assert.equal(t.n,t.settled+t.excluded+t.pending+t.upcoming);return t;}
+          const partition=selection=>selection?Object.fromEntries(labels.map(k=>[k,tally(selection.categories[k],k)])):null;
+          const value=(p,k)=>k==='chaos'?Math.max(0,1-p.selectionMetrics.main-p.selectionMetrics.upset):p.selectionMetrics[k];
+          function agreement(a,b){const x=new Map(labels.flatMap(k=>a.categories[k].map(p=>[id(p),k]))),y=new Map(labels.flatMap(k=>b.categories[k].map(p=>[id(p),k])));const common=[...x.keys()].filter(k=>y.has(k));return {both:common.length,same:common.filter(k=>x.get(k)===y.get(k)).length,onlyBaseline:x.size-common.length,onlyInverse:y.size-common.length};}
+          for(const date of dates){
+           const [morning,result,snap]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('g2-morning-selection:v1:'+date)]);
+           const raw=morning?.date===date&&Array.isArray(morning.records)?morning.records:[];
+           const rows=m.axisG2MorningRows(raw,date,result,now).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'})),inv=m.axisG2InverseSelectionRows(rows);
+           const baseline=m.axisG2ReadMorningSelection(snap,date,rows,now);
+           const trial=baseline&&snap.inverseSelection?.savedAt===snap.savedAt?m.axisG2ReadMorningSelection(snap.inverseSelection,date,inv,now):null;
+           const saved={date,partial:date===today,expected:Array.isArray(morning?.venues)?morning.venues.length*12:null,raw:raw.length,valid:raw.filter(p=>m.validSavedMorningRecord(p,date)).length,g2:rows.length,g2full:rows.filter(x=>x.g2Saved).length,inverse:inv.length,snapshotPresent:!!snap,baselineValid:!!baseline,trialValid:!!trial,baseline:partition(baseline),trial:partition(trial),agreement:baseline&&trial?agreement(baseline,trial):null};
+           console.log('AXIS_SAVED_INVERSE_MORNING '+JSON.stringify(saved));
+           // Common eligible pool reconstructed only from frozen morning records, not a substitute for saved selection.
+           if(baseline&&trial){
+            const at=Date.parse(snap.savedAt),pool=rows.filter(p=>p.g2Saved&&m.axisG2InverseMetricsValid(p.inverseSelectionMetrics)&&!p.motorPolicy&&!p.stPolicy&&Date.parse(p.capturedAt)<=at&&at<Date.parse(p.deadlineAt));
+            const a=m.axisG2SelectMorning(pool,true),b=m.axisG2SelectMorning(m.axisG2InverseSelectionRows(pool),true);
+            console.log('AXIS_SAVED_INVERSE_COMMON '+JSON.stringify({date,n:pool.length,baseline:partition(a),trial:partition(b),agreement:agreement(a,b)}));
+           }
+           const rawBy=new Map(raw.map(p=>[id(p),p])),pairs={n:0,frozen:0,inverse:0,settled:0,excluded:0,pending:0,upcoming:0,baselineLoss:0,inverseLoss:0,better:0,worse:0,tie:0,transition:Object.fromEntries(labels.map(k=>[k,Object.fromEntries(labels.map(j=>[j,0]))]))};
+           const eligible=rows.filter(p=>p.g2Saved);
+           for(let i=0;i<eligible.length;i+=6)await Promise.all(eligible.slice(i,i+6).map(async p=>{
+            pairs.n++;const snapshot=await read('g2-before-frozen:v1:'+date+':'+id(p)),f=m.axisG2FrozenBefore(snapshot,rawBy.get(id(p)),date,p,now);
+            if(!f)return;pairs.frozen++;if(!m.axisG2InverseMetricsValid(f.inverseSelectionMetrics,true)||!m.axisG2InverseMetricsValid(p.inverseSelectionMetrics))return;
+            pairs.inverse++;const a=p.inverseSelectionMetrics,b=f.inverseSelectionMetrics,base=f.selectionMetrics;
+            if(!base)return;
+            const scores=t=>({main:t.main,upset:t.upset,chaos:Math.max(0,1-t.main-t.upset)});
+            const best=t=>labels.slice().sort((k,j)=>scores(t)[j]-scores(t)[k]||labels.indexOf(k)-labels.indexOf(j))[0];
+            pairs.transition[best(a)][best(b)]++;
+            const k=outcome(f);if(!labels.includes(k)){pairs[k]++;return;}pairs.settled++;
+            const x=-Math.log(Math.max(1e-12,scores(base)[k])),y=-Math.log(Math.max(1e-12,scores(b)[k]));
+            pairs.baselineLoss+=x;pairs.inverseLoss+=y;if(y<x-1e-12)pairs.better++;else if(y>x+1e-12)pairs.worse++;else pairs.tie++;
+           }));
+           console.log('AXIS_SAVED_INVERSE_BEFORE '+JSON.stringify({date,...pairs,baselineLoss:pairs.settled?pairs.baselineLoss/pairs.settled:null,inverseLoss:pairs.settled?pairs.inverseLoss/pairs.settled:null}));
+          }
+          console.log('AXIS_SAVED_INVERSE_LIMITATIONS actual saved selections only; common pool retrospective from frozen inputs; partial day provisional; class weights uncalibrated, before transition is largest raw mass (outside group has 100 orders); no ROI, no KV writes, no deployment.');
+          NODE
