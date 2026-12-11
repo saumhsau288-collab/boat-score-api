@@ -1407,3 +1407,17 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(session.includes('continue;')&&session.includes('d.authenticated!==true')&&session.includes('authorized=true'));
  console.log('Member access response: 401 suspension and retry path, 403 stop, no authorization on failure passed.');
 }
+
+// Timed per-race categories are based on frozen input scales and do not use results.
+{
+ const a=src.indexOf('function axisG2SelectionMetricsValid('),b=src.indexOf('function axisG2SelectMorning(',a);assert.ok(a>=0&&b>a);
+ const {classify,grid}=vm.runInNewContext(src.slice(a,b)+'\n({classify:axisG2TimedClassTrial,grid:AXIS_G2_TIMED_GRID});');
+ assert.equal(grid.n,481);assert.equal(grid.trainingThrough,'20261204');
+ for(const type of ['morning','before'])for(const k of ['main','upset','chaos']){assert.equal(grid[type][k].length,101);assert.ok(grid[type][k].every((v,i,a)=>Number.isFinite(v)&&(!i||v>=a[i-1])));}
+ const p={selectionMetrics:{version:'g2_relative_weights_v1',main:.65,upset:.1,chaos:.8,boatOne:.6}};
+ const q={selectionMetrics:{version:'g2_relative_weights_v1',main:.2,upset:.04,chaos:.8,boatOne:.2}};
+ const r=classify(p,q);assert.equal(r.referenceN,481);assert.equal(r.threshold,60);assert.equal(r.morning.category,'main');assert.equal(r.before.category,'chaos');assert.ok(r.morning.rank>=60&&r.before.rank>=60);
+ assert.equal(JSON.stringify(classify({...p,actual:'1-2-3',hit:{main:true}}, {...q,actual:'3-2-1'})),JSON.stringify(r));
+ assert.equal(classify({...p,motorPolicy:'race_motor_omitted_v1'},q),null);assert.equal(classify(p,{...q,stPolicy:'adjacent_st_omitted_v1'}),null);assert.equal(classify(p,{}),null);
+ console.log('G2 timed individual class: frozen reference, outcome isolation and incomplete-input abstention passed.');
+}
