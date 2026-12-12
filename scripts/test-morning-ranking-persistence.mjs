@@ -1511,3 +1511,25 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(select(d,expected,now-400000).g2BeforeReference,null);
  console.log('Legacy G2 individual reference: identity, cutoff, provenance, duplicates and before window passed.');
 }
+
+// Legacy selected-race refresh also supports an unsaved, predeadline reference.
+{
+ const a=src.indexOf('function legacyInteractiveG2('),b=src.indexOf('setInterval(refreshLegacyG2,60000);',a);
+ assert.ok(a>=0&&b>a);
+ let clock=Date.parse('2026-12-12T03:07:00Z'),cutoff=clock+900000;
+ const date='20261212',deadlineAt=new Date(cutoff).toISOString(),orders=[];
+ for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)orders.push([i,j,k]);
+ const p={order:orders[0],deadlineAt,main:orders.slice(0,10),upset:orders.slice(10,20),interactiveReference:true,referenceRecalculation:true,actual:null,hit:null,payout:null};
+ const current={key:date+':23:4',generation:1,g2DeadlineAt:deadlineAt,g2ReferenceData:{g2Comparison:p}};
+ let response={date,venue:23,race:4,deadlineAt,g2Comparison:p,g2BeforeReference:null};
+ const requests=[],renders=[];
+ const ctx={Date:class extends Date{static now(){return clock;}},URLSearchParams,AbortSignal,selectedSavedRace:current,morningBlueGeneration:1,morningBluePending:null,dateCode:()=>date,venue:{value:'23'},race:{value:'4'},document:{hidden:false,getElementById:()=>({hidden:false})},fetch:async url=>{requests.push(url);return {ok:true,json:async()=>response};},renderAxisG2Comparison:d=>renders.push(d)};
+ const refresh=vm.runInNewContext(src.slice(a,b)+'\nrefreshLegacyG2;',ctx);
+ await refresh();assert.equal(requests.length,1);assert.ok(requests[0].startsWith('/api/member/saved?'));assert.equal(renders.length,0);
+ await refresh();assert.equal(requests.length,1);
+ clock+=120000;response={...response,g2BeforeReference:p};await refresh();assert.equal(renders.length,1);assert.equal(renders[0].g2BeforeReference.interactiveReference,true);
+ current.manualEntry=true;await refresh();assert.equal(requests.length,2);current.manualEntry=false;
+ ctx.morningBlueGeneration=2;await refresh();assert.equal(requests.length,2);ctx.morningBlueGeneration=1;
+ clock=cutoff;await refresh();assert.equal(requests.length,2);
+ console.log('Legacy admin G2 reference auto-refresh: bounded requests, manual isolation, generation and deadline guards passed.');
+}
