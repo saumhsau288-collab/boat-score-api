@@ -15,54 +15,35 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
-      - name: Read morning G2 coverage and scheduler evidence
+      - name: Read morning G2 coverage using existing service scope
         env:
-          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
-          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          const {ACCOUNT,TOKEN,KV}=process.env;
-          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
-          assert.match(KV||'',/^[a-f0-9]{32}$/i);
-          assert.ok(TOKEN,'Read-only audit credential unavailable');
-          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
-          async function read(key){
-            const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
-            if(r.status===404)return null;
-            if(!r.ok)throw Error('Read HTTP '+r.status);
-            return r.json();
+          assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET,'Service authentication unavailable');
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const date=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
+          async function read(path,extra={}){
+            const query=new URLSearchParams({date,...extra});
+            const r=await fetch(base+path+'?'+query,{method:'GET',headers,redirect:'manual',signal:AbortSignal.timeout(60000)});
+            if(![200,404].includes(r.status)||!(r.headers.get('content-type')||'').includes('application/json'))throw Error(path+' HTTP '+r.status);
+            const d=await r.json();
+            assert.equal(d.date,date,'Response date mismatch');
+            return {http:r.status,data:d};
           }
-          const day=ms=>new Date(ms+9*3600000).toISOString().slice(0,10).replaceAll('-','');
-          const id=r=>r.venue+':'+r.race;
+          const [h,m,s,b]=await Promise.all([read('/api/research/scheduler-health'),read('/api/research/morning-records',{ability:'1'}),read('/api/morning/snapshot',{memberCompact:'1'}),read('/api/research/before-audit')]);
+          const rows=Array.isArray(m.data.records)?m.data.records:[],g=Array.isArray(s.data.morningG2)?s.data.morningG2:[],venues=Array.isArray(s.data.venues)?s.data.venues:[];
+          const id=x=>x.venue+':'+x.race;
           const count=(a,f)=>{const out={};for(const x of a){const k=f(x);out[k]=(out[k]||0)+1;}return out;};
           const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
-          function reason(r,date,duplicates){
-            const p=r.morningG2,stats=r.raceCard?.statsByBoat,c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt);
-            if(duplicates[id(r)]!==1)return 'duplicate';
-            if(r.date!==date||r.ready!==true||r.officialVerified!==true||r.statsVerified!==true||!Number.isFinite(c)||!Number.isFinite(d)||c>=d||day(c)!==date||day(d)!==date||!Array.isArray(r.rankedScores)||!perm(r.rankedScores.map(x=>x.boat),6)||!r.rankedScores.every(x=>Number.isFinite(x.score))||JSON.stringify(r.predictedOrder)!==JSON.stringify(r.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat)))return 'invalid_base';
-            if(r.collectionPhase!=='morning_08')return 'outside_morning_08';
-            if(!p){
-              if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat),6))return 'missing_six_stats';
-              const metric=(v,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number(v)>0&&Number(v)<=max;
-              if(!stats.every(x=>metric(x.nationwide?.winRate,10)))return 'national_rate_missing';
-              if(date<'20261212'&&!stats.every(x=>metric(x.averageST,.5)))return 'old_st_gate';
-              if(date<'20261212'&&!stats.every(x=>metric(x.motor?.secondPlaceRate,100)))return 'old_motor_gate';
-              return 'g2_missing_other';
-            }
-            if(p.method!=='axis_g2_morning_m5_projection_v1'||p.capturedAt!==r.capturedAt||!perm(p.order,3))return 'invalid_g2';
-            if(p.extensionVersion!=='g2_order_20_v1'||!perm(p.predictedOrder,6)||!perm(p.evaluationOrder,6)||p.predictedOrder.slice(0,3).join('-')!==p.order.join('-')||p.main?.length!==10||p.upset?.length!==10||![...p.main,...p.upset].every(a=>perm(a,3))||new Set([...p.main,...p.upset].map(a=>a.join('-'))).size!==20||p.main[0].join('-')!==p.order.join('-')||!p.upset.every(a=>a[0]!==p.order[0]))return 'g2_extension_missing_or_invalid';
-            return 'g2_10_10_valid';
-          }
-          const date=day(Date.now());
-          const [m,b,h,bh,sel]=await Promise.all(['morning:','before-archive:v1:','scheduler-health:v1:morning:','scheduler-health:v1:before:','g2-morning-selection:v1:'].map(k=>read(k+date)));
-          const rows=m?.date===date&&Array.isArray(m.records)?m.records:[];
-          const duplicates=count(rows,id),byReason=count(rows,r=>reason(r,date,duplicates));
-          const venues=Array.isArray(m?.venues)?m.venues:[];
-          const before=b?.date===date?b.records||{}:{};
-          const failures=count(Object.values(m?.collectionFailures||{}),r=>String(r?.reason||'unknown').split(':')[0].slice(0,100));
-          const perVenue=venues.map(v=>{const list=rows.filter(r=>r.venue===v);return {venue:v,base:list.length,g2:list.filter(r=>reason(r,date,duplicates)==='g2_10_10_valid').length,missing:Array.from({length:12},(_,i)=>i+1).filter(r=>!list.some(x=>x.race===r)),g2Missing:list.filter(r=>reason(r,date,duplicates)!=='g2_10_10_valid').map(r=>({race:r.race,reason:reason(r,date,duplicates)})),before:Object.values(before).filter(r=>r.venue===v&&r.exhibition?.verified===true&&r.start?.verified===true).length};});
-          const health=x=>x?{status:x.status,scheduledAt:x.scheduledAt,finishedAt:x.finishedAt}:null;
-          console.log('AXIS_G2_MORNING_AUDIT '+JSON.stringify({date,archivePresent:!!m,status:m?.status??null,scheduleLastCheck:m?.scheduleLastCheck??null,updatedAt:m?.updatedAt??null,expected:venues.length*12,base:rows.length,byReason,failures,trace:count(rows,r=>r.morningRecent?.status||'missing'),g2Trace:rows.filter(r=>!!r.morningG2Trace).length,morningHealth:health(h),beforeHealth:health(bh),selectionPresent:!!sel,perVenue}));
+          const valid=p=>p.extensionVersion==='g2_order_20_v1'&&perm(p.predictedOrder,6)&&perm(p.order,3)&&p.main?.length===10&&p.upset?.length===10&&[...p.main,...p.upset].every(a=>perm(a,3))&&new Set([...p.main,...p.upset].map(a=>a.join('-'))).size===20;
+          const gBy=new Map(g.map(p=>[id(p),p]));
+          const reason=r=>{if(r.collectionPhase!=='morning_08')return 'outside_morning_08';const p=gBy.get(id(r));return !p?'g2_not_exposed_by_verified_reader':valid(p)?'g2_10_10_valid':'g2_extension_missing_or_invalid';};
+          const perVenue=venues.map(v=>{const a=rows.filter(r=>r.venue===v);return {venue:v,base:a.length,g2:a.filter(r=>reason(r)==='g2_10_10_valid').length,missing:Array.from({length:12},(_,i)=>i+1).filter(r=>!a.some(x=>x.race===r)),g2Missing:a.filter(r=>reason(r)!=='g2_10_10_valid').map(r=>({race:r.race,reason:reason(r)}))};});
+          const health=x=>x?{status:x.status,scheduledAt:x.scheduledAt,finishedAt:x.finishedAt,error:x.error??null,g2MorningSelection:x.g2MorningSelection??null}:null;
+          const view=s.data.g2MorningView;
+          console.log('AXIS_G2_MORNING_AUDIT '+JSON.stringify({date,http:{health:h.http,records:m.http,snapshot:s.http,before:b.http},status:s.data.status,expected:s.http===200?venues.length*12:null,base:rows.length,g2:g.length,byReason:count(rows,reason),collectionGaps:s.data.collectionGaps??null,unifiedCoverage:s.data.unifiedCoverage?.totals??null,trace:g.filter(p=>!!p.traceComparison).length,selectionSavedAt:view?.g2SelectionSavedAt??null,selectionEligible:view?.g2SelectionEligible??null,selectionCounts:view?.g2Categories?Object.fromEntries(Object.entries(view.g2Categories).map(([k,a])=>[k,a.length])):null,beforeCoverage:view?.g2BeforeTenCoverage??null,morningHealth:health(h.data.modes?.morning),beforeHealth:health(h.data.modes?.before),perVenue}));
           NODE
