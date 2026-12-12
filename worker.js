@@ -4798,6 +4798,28 @@ ${axisSharedMorningG2Section.toString()}
 ${axisSharedG2MorningSelection.toString()}
 ${axisSharedG2Cards.toString()}
 function renderAxisG2Comparison(data=null){const host=document.getElementById("axisG2ComparisonOutput");if(!host)return;host.replaceChildren();axisSharedG2Cards(host,data);}
+// Legacy screen uses the same authorized, read-only individual G2 route as the common screen.
+function legacyInteractiveG2(data,expected,now){
+ if(!data||data.date!==expected.date||Number(data.venue)!==Number(expected.venue)||Number(data.race)!==Number(expected.race)||data.closed===true)return null;
+ const cutoff=Date.parse(data.deadlineAt||'');
+ if(!Number.isFinite(cutoff)||now>=cutoff)return null;
+ const triple=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+ const valid=p=>p?.interactiveReference===true&&p.referenceRecalculation===true&&p.frozenBefore!==true&&p.deadlineAt===data.deadlineAt&&p.actual===null&&p.hit===null&&p.payout===null&&triple(p.order)&&p.main?.length===10&&p.upset?.length===10&&[...p.main,...p.upset].every(triple)&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===20;
+ if(!valid(data.g2Comparison))return null;
+ return {g2Comparison:data.g2Comparison,g2BeforeReference:cutoff-now<=900000&&valid(data.g2BeforeReference)?data.g2BeforeReference:null};
+}
+async function loadLegacyInteractiveG2(generation,key,signal,saved,current){
+ const date=dateCode(),v=venue.value,r=race.value,cutoff=Date.parse(current.deadlineAt||'');
+ const same=()=>!signal.aborted&&generation===morningBlueGeneration&&selectedSavedRace===current&&key===dateCode()+':'+venue.value+':'+race.value;
+ if(saved.g2Comparison||date!==new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','')||(Number.isFinite(cutoff)&&Date.now()>=cutoff)||!same())return;
+ try{
+  const res=await fetch('/api/member/saved?'+new URLSearchParams({date,venue:v,race:r}),{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(40000)])});
+  if(!res.ok||!same())return;
+  const d=await res.json(),p=legacyInteractiveG2(d,{date,venue:v,race:r},Date.now());
+  if(!p||!same())return;
+  renderAxisG2Comparison({...saved,...p});current.g2DeadlineAt=p.g2Comparison.deadlineAt;
+ }catch{}
+}
 let legacyG2RefreshBusy=false;
 async function refreshLegacyG2(){
  const current=selectedSavedRace,key=dateCode()+':'+venue.value+':'+race.value,date=dateCode(),v=venue.value,r=race.value,cutoff=Date.parse(current?.g2DeadlineAt||'');
@@ -4830,6 +4852,7 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  if(generation!==morningBlueGeneration||key!==dateCode()+':'+venue.value+':'+race.value)return;
  renderAxisG2Comparison(data);
  selectedSavedRace={key,deadlineAt:data.deadlineAt||data.morningDeadlineAt||null,g2DeadlineAt:data.g2Comparison?.deadlineAt||null,g2Frozen:data.g2BeforeReference?.frozenBefore===true};
+ if(!data.g2Comparison)void loadLegacyInteractiveG2(generation,key,signal,data,selectedSavedRace);
  window.dispatchEvent(new CustomEvent('boat-score-manual-state',{detail:data}));
  if(gEl){
   const g=data.yellowResearchG&&data.whiteG?.version===data.yellowResearchG.version&&JSON.stringify([data.whiteG.main,data.whiteG.upset])===JSON.stringify([data.yellowResearchG.main,data.yellowResearchG.upset])?{...data.yellowResearchG,predictedOrder:data.whiteG.predictedOrder}:data.yellowResearchG,closed=Number.isFinite(Date.parse(data.deadlineAt))&&Date.now()>=Date.parse(data.deadlineAt),nl=String.fromCharCode(10);
