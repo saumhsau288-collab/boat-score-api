@@ -1439,7 +1439,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   vm.runInNewContext(script,{document,fetch,performance:{now:()=>now},location:{hostname:'boat-score-2-preview.saumh-sau-288.workers.dev'},setInterval:(f,ms)=>{intervals.set(ms,f);return ++serial;},setTimeout:(f,ms)=>{timers.set(++serial,{f,ms});return serial;},clearTimeout:id=>timers.delete(id),AbortSignal:{timeout:()=>null}});
   return {main,body,link,out,intervals,timers,advance:v=>{now+=v;}};
  }
- const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  const ok=(expiresAt=null,role='admin')=>({status:200,data:{authenticated:true,role,expiresAt,serverNow:1000}});
  for(const failure of [{status:503},{status:401},new Error('network'),{status:200,html:true}]){
   const h=harness([ok(),failure,ok(),{status:403}]);
@@ -1448,12 +1448,31 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.equal(h.main.style.display,'none');assert.ok(!h.main.replaced);assert.equal(h.timers.size,1);
   const [id,timer]=[...h.timers.entries()][0];h.timers.delete(id);timer.f();await flush();
   assert.equal(h.main.style.display,'');assert.ok(!h.main.replaced);assert.ok(h.body.children[0].removed);
-  await h.intervals.get(30000)();assert.ok(h.main.replaced);assert.equal(h.main.style.display,'');
+  await h.intervals.get(30000)();await flush();assert.ok(h.main.replaced);assert.equal(h.main.style.display,'');
  }
  const h=harness([ok(2000,'member'),{status:503},ok(2000,'member')]);
- await flush();await h.intervals.get(30000)();h.advance(1001);h.intervals.get(1000)();
+ await flush();await h.intervals.get(30000)();await flush();h.advance(1001);h.intervals.get(1000)();
  assert.ok(h.main.replaced);assert.equal(h.timers.size,0);
- const changed=harness([ok(),ok(null,'member')]);await flush();await changed.intervals.get(30000)();assert.ok(changed.main.replaced);
- const invalid=harness([ok(),{status:200,data:{authenticated:true,role:'admin'}}]);await flush();await invalid.intervals.get(30000)();assert.equal(invalid.main.style.display,'none');assert.ok(!invalid.main.replaced);
+ const changed=harness([ok(),ok(null,'member')]);await flush();await changed.intervals.get(30000)();await flush();assert.ok(changed.main.replaced);
+ const invalid=harness([ok(),{status:200,data:{authenticated:true,role:'admin'}}]);await flush();await invalid.intervals.get(30000)();await flush();assert.equal(invalid.main.style.display,'none');assert.ok(!invalid.main.replaced);
  console.log('Legacy access client transient recovery, role change, malformed response and expiry passed.');
+}
+
+ // Legacy G2 fallback: verify real client guard; never turn a reference into a saved result.
+{
+ const a=src.indexOf('function legacyInteractiveG2('),b=src.indexOf('async function loadLegacyInteractiveG2(',a);
+ assert.ok(a>=0&&b>a);
+ const select=vm.runInNewContext(src.slice(a,b)+'\nlegacyInteractiveG2;');
+ const now=Date.parse('2026-12-12T01:00:00Z'),deadlineAt=new Date(now+600000).toISOString();
+ const expected={date:'20261212',venue:1,race:3},orders=[];
+ for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(i!==j&&i!==k&&j!==k)orders.push([i,j,k]);
+ const p={interactiveReference:true,referenceRecalculation:true,deadlineAt,actual:null,hit:null,payout:null,order:orders[0],main:orders.slice(0,10),upset:orders.slice(10,20)};
+ const d={...expected,deadlineAt,g2Comparison:p,g2BeforeReference:p};
+ assert.ok(select(d,expected,now).g2BeforeReference);
+ assert.equal(select({...d,race:4},expected,now),null);
+ assert.equal(select(d,expected,now+600000),null);
+ assert.equal(select({...d,g2Comparison:{...p,interactiveReference:false}},expected,now),null);
+ assert.equal(select({...d,g2Comparison:{...p,upset:p.main}},expected,now),null);
+ assert.equal(select(d,expected,now-400000).g2BeforeReference,null);
+ console.log('Legacy G2 individual reference: identity, cutoff, provenance, duplicates and before window passed.');
 }
