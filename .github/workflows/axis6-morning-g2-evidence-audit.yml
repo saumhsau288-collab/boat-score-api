@@ -45,5 +45,8 @@ jobs:
           const perVenue=venues.map(v=>{const a=rows.filter(r=>r.venue===v);return {venue:v,base:a.length,g2:a.filter(r=>reason(r)==='g2_10_10_valid').length,missing:Array.from({length:12},(_,i)=>i+1).filter(r=>!a.some(x=>x.race===r)),g2Missing:a.filter(r=>reason(r)!=='g2_10_10_valid').map(r=>({race:r.race,reason:reason(r)}))};});
           const health=x=>x?{status:x.status,scheduledAt:x.scheduledAt,finishedAt:x.finishedAt,error:x.error??null,g2MorningSelection:x.g2MorningSelection??null}:null;
           const view=s.data.g2MorningView;
+          const hour=r=>{const t=Date.parse(r.capturedAt);return Number.isFinite(t)?String(new Date(t+9*3600000).getUTCHours()).padStart(2,'0'):'invalid';};
+          console.log('AXIS_G2_CAPTURE_TIMING '+JSON.stringify({date,all:count(rows,hour),outside:count(rows.filter(r=>r.collectionPhase!=='morning_08'),hour),byVenue:venues.map(v=>({venue:v,hours:count(rows.filter(r=>r.venue===v),hour)}))}));
+
           console.log('AXIS_G2_MORNING_AUDIT '+JSON.stringify({date,http:{health:h.http,records:m.http,snapshot:s.http,before:b.http},status:s.data.status,expected:s.http===200?venues.length*12:null,base:rows.length,g2:g.length,byReason:count(rows,reason),collectionGaps:s.data.collectionGaps??null,unifiedCoverage:s.data.unifiedCoverage?.totals??null,trace:g.filter(p=>!!p.traceComparison).length,selectionSavedAt:view?.g2SelectionSavedAt??null,selectionEligible:view?.g2SelectionEligible??null,selectionCounts:view?.g2Categories?Object.fromEntries(Object.entries(view.g2Categories).map(([k,a])=>[k,a.length])):null,beforeCoverage:view?.g2BeforeTenCoverage??null,morningHealth:health(h.data.modes?.morning),beforeHealth:health(h.data.modes?.before),perVenue}));
           NODE
