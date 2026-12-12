@@ -471,7 +471,9 @@ console.log('Boat-one G display: independent hit/miss, payout, missing and late 
   extractOfficialExhibition:()=>null,extractOfficialStartExhibition:()=>null,extractOfficialWeather:()=>null,enrichGamagoriStart:async(d,v,r,x)=>x,last50RacerNamesMatch:()=>true,yellowStartValid:()=>false,
   yellowModels:()=>[{rankedScores:reviewScores},{rankedScores:reviewScores}],rankServerYellowTrifectaCandidates:()=>reviewPicks,rankResearchGPlus:()=>null,validResearchGPlus:()=>false,rankFrozenResearchG:()=>reviewPicks,validFrozenResearchG:()=>true
  });
- const reviewKv={get:async k=>{reviewReads.push(k);return k.startsWith('morning:')?JSON.stringify({date:reviewDate,records:[reviewRow]}):null;}};
+ let recoveryMode=false;
+ const recoveryRow={...reviewRow,capturedAt:'2026-12-12T00:20:00Z',collectionPhase:'outside_morning_window'};
+ const reviewKv={get:async k=>{reviewReads.push(k);return k.startsWith('morning:')?JSON.stringify({date:reviewDate,records:recoveryMode?[]:[reviewRow]}):recoveryMode&&k.startsWith('morning-recovery:v1:')?JSON.stringify({date:reviewDate,version:1,records:[recoveryRow]}):null;}};
  const approvedReview={AXIS_MEMBER_OFFICIAL_CARD_APPROVED:'1',AXIS_MEMBER_MORNING_APPROVED:'1',MORNING_KV:reviewKv};
  const deniedReview=await review(reviewDate,1,1,null,{MORNING_KV:reviewKv});assert.equal(deniedReview.ready,false);assert.equal(reviewReads.length,0);
  holdOptional=true;
@@ -485,7 +487,10 @@ console.log('Boat-one G display: independent hit/miss, payout, missing and late 
  const manualReview=await review(reviewDate,1,1,{rows:[]},approvedReview);assert.equal(manualReview.reason,'manual_deadline_closed');
  liveCard=null;reviewNow=Date.parse('2026-12-12T00:40:00Z');
  const upcoming=await review(reviewDate,1,1,null,approvedReview);assert.equal(upcoming.g2Comparison?.interactiveReference,true);assert.equal(upcoming.g2Comparison.referenceInputSource,'verified_archived_card');assert.equal(upcoming.g2Comparison.referenceInputCapturedAt,reviewRow.capturedAt);assert.equal(upcoming.g2Comparison.hit,null);assert.equal(upcoming.g2BeforeReference,undefined);
+ recoveryMode=true;
+ const recoveredG2=await review(reviewDate,1,1,null,approvedReview);assert.equal(recoveredG2.g2Comparison?.interactiveReference,true);assert.equal(recoveredG2.g2Comparison.referenceArchiveSource,'recovery');assert.equal(recoveredG2.g2Comparison.referenceInputCapturedAt,recoveryRow.capturedAt);assert.equal(recoveredG2.g2Comparison.hit,null);
  reviewNow=Date.parse(reviewRow.deadlineAt);const ended=await review(reviewDate,1,1,null,approvedReview);assert.equal(ended.g2Comparison,undefined);
+ recoveryMode=false;
  console.log('Public race review: approved archived G2 reference, concurrent optional reads, closed manual and G2 guards passed.');
 
 
