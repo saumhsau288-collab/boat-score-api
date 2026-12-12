@@ -1942,7 +1942,7 @@ function axisSharedG2InverseSection(view,names,onSelect,trace=false){
   for(const key of ['main','upset','chaos']){
    const rows=selection.categories[key]||[],group=document.createElement('details'),title=document.createElement('summary');title.textContent=axisSharedG2CategoryLabel(key)+' '+rows.length+'/20R';group.append(title,axisSharedG2CategorySummary(rows,key));
    for(const [i,p] of rows.entries()){
-    const button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race,axisSharedG2CategoryStatus(p,key)),detail=document.createElement('p');button.onclick=()=>onSelect(p,button);const m=p.selectionMetrics;
+    const button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race,p.status),detail=document.createElement('p');button.onclick=()=>onSelect(p,button);const m=p.selectionMetrics;
     detail.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ '+(trace?'G2＋TRACE':'G2')+'着順 '+axisSharedMorningOrderText(p.order,3)+' ／ 逆算重み 本命 '+(100*m.main).toFixed(1)+' / 穴 '+(100*m.upset).toFixed(1)+' / 20点外 '+(100*Math.max(0,1-m.main-m.upset)).toFixed(1)+' ／ '+axisSharedG2CategoryVerdict(p,key)+' ／ 公式着順 '+axisSharedMorningActual(p)+(trace?' ／ 払戻金 '+axisSharedMorningPayout(p.payout)+String.fromCharCode(10)+'本命 '+p.main.map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'穴 '+p.upset.map(x=>x.join('-')).join('、'):'');group.append(button,detail);
    }
    section.append(group);
