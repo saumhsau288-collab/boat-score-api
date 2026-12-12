@@ -1564,14 +1564,16 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('G2 supplement: six disjoint shortfall candidates, expired/duplicate/original rejection, read-only view and separate immutable snapshot passed.');
 }
 
-// Actual shared morning button: ticket result is independent from classification.
+// Shared race card: outer border only, never recolor the navigation button or text.
 {
- const a=src.indexOf('function axisSharedMorningRaceButton('),b=src.indexOf('\n}',a)+2;
+ const a=src.indexOf('function axisSharedMorningRaceButton('),b=src.indexOf('function axisSharedMorningOrderText(',a);
  assert.ok(a>=0&&b>a);
- const button=vm.runInNewContext(src.slice(a,b)+'\naxisSharedMorningRaceButton;',{document:{createElement:()=>({style:{},textContent:''})}});
- for(const [status,color,label] of [['hit','#86efac','的中'],['miss','#fca5a5','不的中'],['pending','#ffffff','照合前'],['upcoming','#ffffff','照合前'],['excluded','#cbd5e1','集計対象外']]){
-  const node=button(0,'浜名湖',6,status);assert.equal(node.style.color,color);assert.ok(node.textContent.endsWith(label)||status==='hit'&&node.textContent.endsWith('的中 🎯'));assert.ok(node.style.border.includes(color));
+ const {button,frame}=vm.runInNewContext(src.slice(a,b)+'\n({button:axisSharedMorningRaceButton,frame:axisSharedMorningRaceFrame});',{document:{createElement:tag=>({tag,style:{},textContent:'',children:[],append(...nodes){this.children.push(...nodes);}})}});
+ for(const [status,color] of [['hit','#4ade80'],['miss','#f87171'],['pending','#ffffff'],['upcoming','#ffffff'],['excluded','#94a3b8']]){
+  const card=frame(status),nav=button(0,'浜名湖',6),detail={textContent:'公式着順・払戻金'};card.append(nav,detail);
+  assert.ok(card.style.cssText.includes('border:3px solid '+color));assert.ok(card.style.cssText.includes('color:#ffffff'));assert.equal(nav.textContent,'1位  浜名湖 6R');assert.equal(nav.style.backgroundColor,undefined);assert.equal(nav.style.color,undefined);assert.equal(card.children.length,2);
  }
- assert.ok(src.includes('p.race,p.status),detail='));
- console.log('G2 shared morning race button colors: verified hit, miss, pending, upcoming and exclusion passed.');
+ assert.ok(src.includes('frame.append(button,detail);section.append(frame);'));
+ assert.ok(src.includes('article=axisSharedMorningRaceFrame(resultStatus)'));
+ console.log('G2 whole-race outer frames: hit, miss, pending, upcoming and exclusion; unchanged button colors passed.');
 }
