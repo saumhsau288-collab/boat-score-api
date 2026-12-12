@@ -1577,3 +1577,22 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(src.includes('article=axisSharedMorningRaceFrame(resultStatus)'));
  console.log('G2 whole-race outer frames: hit, miss, pending, upcoming and exclusion; unchanged button colors passed.');
 }
+
+// Excluded G2 settlement is visible but must never be counted as a hit.
+{
+ const a=src.indexOf('function axisG2MorningRows('),b=src.indexOf('function axisG2FrozenBefore(',a);
+ assert.ok(a>=0&&b>a);
+ const date='20261212',capturedAt='2026-12-11T23:30:00Z',deadlineAt='2026-12-12T03:00:00Z',now=Date.parse('2026-12-12T04:00:00Z');
+ const order=[1,2,3,4,5,6],tickets=[];
+ for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)tickets.push([i,j,k]);
+ const row={date,venue:1,race:1,capturedAt,deadlineAt,collectionPhase:'morning_08',morningG2:{method:'axis_g2_morning_m5_projection_v1',capturedAt,extensionVersion:'g2_order_20_v1',order:order.slice(0,3),predictedOrder:order,evaluationOrder:order,main:tickets.slice(0,10),upset:tickets.filter(t=>t[0]!==1).slice(0,10)}};
+ const rows=vm.runInNewContext(src.slice(a,b)+'\naxisG2MorningRows;',{validSavedMorningRecord:()=>true,axisG2SelectionMetricsValid:()=>false,axisG2InverseMetricsValid:()=>false,excludedDisplayOrder:excludedOrder});
+ const ex={date,venue:1,race:1,refundStatus:'yes',displayPodium:[1,2,3],payouts:[{combination:'1-2-3',yen:1230}]};
+ const archive={date,records:{},exclusions:{'1:1':ex}};
+ const p=rows([row],date,archive,now)[0];
+ assert.equal(p.status,'excluded');assert.equal(p.actual,'1-2-3');assert.equal(p.payout,1230);assert.equal(p.hit,null);assert.equal(p.main.length,10);assert.equal(p.upset.length,10);
+ const early=rows([row],date,archive,Date.parse(deadlineAt)-1)[0];assert.equal(early.status,'upcoming');assert.equal(early.actual,null);assert.equal(early.payout,null);
+ const missing=rows([row],date,{...archive,exclusions:{'1:1':{...ex,payouts:[],displayPodium:null}}},now)[0];assert.equal(missing.status,'excluded');assert.equal(missing.actual,null);assert.equal(missing.payout,null);
+ const conflict=rows([row],date,{...archive,exclusions:{'1:1':{...ex,payouts:[{combination:'2-1-3',yen:1230}]}}},now)[0];assert.equal(conflict.payout,null);
+ console.log('Excluded G2: official podium and payout visible, prediction retained, no hit and no predeadline result leak.');
+}
