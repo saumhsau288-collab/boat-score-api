@@ -4828,27 +4828,34 @@ function legacyInteractiveG2(data,expected,now){
 async function loadLegacyInteractiveG2(generation,key,signal,saved,current){
  const date=dateCode(),v=venue.value,r=race.value,cutoff=Date.parse(current.deadlineAt||'');
  const same=()=>!signal.aborted&&generation===morningBlueGeneration&&selectedSavedRace===current&&key===dateCode()+':'+venue.value+':'+race.value;
- if(saved.g2Comparison||date!==new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','')||(Number.isFinite(cutoff)&&Date.now()>=cutoff)||!same())return;
+ if(saved.g2Comparison||saved.manualEntry||date!==new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','')||(Number.isFinite(cutoff)&&Date.now()>=cutoff)||!same())return;
  try{
   const res=await fetch('/api/member/saved?'+new URLSearchParams({date,venue:v,race:r}),{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(40000)])});
   if(!res.ok||!same())return;
   const d=await res.json(),p=legacyInteractiveG2(d,{date,venue:v,race:r},Date.now());
   if(!p||!same())return;
-  renderAxisG2Comparison({...saved,...p});current.g2DeadlineAt=p.g2Comparison.deadlineAt;
+  current.g2ReferenceData={...saved,...p};current.g2DeadlineAt=p.g2Comparison.deadlineAt;renderAxisG2Comparison(current.g2ReferenceData);
  }catch{}
 }
 let legacyG2RefreshBusy=false;
 async function refreshLegacyG2(){
  const current=selectedSavedRace,key=dateCode()+':'+venue.value+':'+race.value,date=dateCode(),v=venue.value,r=race.value,cutoff=Date.parse(current?.g2DeadlineAt||'');
- const eligible=()=>current===selectedSavedRace&&key===dateCode()+':'+venue.value+':'+race.value&&!document.hidden&&document.getElementById('racePanel')?.hidden===false&&!!document.getElementById('axisG2ComparisonOutput')&&!morningBluePending&&!current?.g2Frozen&&current?.key===key&&date===new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','')&&Number.isFinite(cutoff)&&cutoff>Date.now()&&cutoff-Date.now()<=900000;
+ const eligible=()=>current===selectedSavedRace&&current?.generation===morningBlueGeneration&&!current?.manualEntry&&key===dateCode()+':'+venue.value+':'+race.value&&!document.hidden&&document.getElementById('racePanel')?.hidden===false&&!!document.getElementById('axisG2ComparisonOutput')&&!morningBluePending&&!current?.g2Frozen&&current?.key===key&&date===new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','')&&Number.isFinite(cutoff)&&cutoff>Date.now()&&cutoff-Date.now()<=900000;
  if(legacyG2RefreshBusy||!eligible())return;
- const generation=morningBlueGeneration;legacyG2RefreshBusy=true;
+ const generation=morningBlueGeneration,reference=!!current.g2ReferenceData&&!current.g2ReferenceData.g2BeforeReference;
+ if(reference&&Date.now()-(current.lastReferenceAt||0)<120000)return;
+ if(reference)current.lastReferenceAt=Date.now();
+ legacyG2RefreshBusy=true;
  try{
-  const response=await fetch('/api/morning/race-predictions?'+new URLSearchParams({date,venue:v,race:r,g2Only:'1'}),{cache:'no-store',signal:AbortSignal.timeout(8000)});
+  const response=await fetch((reference?'/api/member/saved?':'/api/morning/race-predictions?')+new URLSearchParams({date,venue:v,race:r,...(reference?{}:{g2Only:'1'})}),{cache:'no-store',signal:AbortSignal.timeout(reference?40000:8000)});
   if(!response.ok||generation!==morningBlueGeneration||!eligible())return;
   const data=await response.json(),p=data?.g2BeforeReference;
-  if(generation!==morningBlueGeneration||!eligible()||data.date!==date||Number(data.venue)!==Number(v)||Number(data.race)!==Number(r)||data.g2Comparison?.deadlineAt!==current.g2DeadlineAt||p?.frozenBefore!==true)return;
-  renderAxisG2Comparison(data);current.g2Frozen=true;
+  if(generation!==morningBlueGeneration||!eligible()||data.date!==date||Number(data.venue)!==Number(v)||Number(data.race)!==Number(r)||data.g2Comparison?.deadlineAt!==current.g2DeadlineAt )return;
+  if(p?.frozenBefore===true){renderAxisG2Comparison(data);current.g2Frozen=true;return;}
+  if(!reference)return;
+  const checked=legacyInteractiveG2(data,{date,venue:v,race:r},Date.now());
+  if(!checked?.g2BeforeReference)return;
+  current.g2ReferenceData={...current.g2ReferenceData,...checked};renderAxisG2Comparison(current.g2ReferenceData);
  }catch{}finally{legacyG2RefreshBusy=false;}
 }
 setInterval(refreshLegacyG2,60000);
@@ -4868,7 +4875,7 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  const data=await res.json();
  if(generation!==morningBlueGeneration||key!==dateCode()+':'+venue.value+':'+race.value)return;
  renderAxisG2Comparison(data);
- selectedSavedRace={key,deadlineAt:data.deadlineAt||data.morningDeadlineAt||null,g2DeadlineAt:data.g2Comparison?.deadlineAt||null,g2Frozen:data.g2BeforeReference?.frozenBefore===true};
+ selectedSavedRace={key,generation,manualEntry:!!data.manualEntry,deadlineAt:data.deadlineAt||data.morningDeadlineAt||null,g2DeadlineAt:data.g2Comparison?.deadlineAt||null,g2Frozen:data.g2BeforeReference?.frozenBefore===true};
  if(!data.g2Comparison)void loadLegacyInteractiveG2(generation,key,signal,data,selectedSavedRace);
  window.dispatchEvent(new CustomEvent('boat-score-manual-state',{detail:data}));
  if(gEl){
