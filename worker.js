@@ -1996,7 +1996,7 @@ function axisSharedG2Cards(host,data){
  for(const [name,key,color] of methods){
   const p=data?.[key],card=document.createElement('article'),h=document.createElement('h3');card.style.cssText='flex:0 0 calc((100% - 8px)/2);min-width:0;box-sizing:border-box;padding:7px 5px;border:2px solid '+color+';border-radius:8px;scroll-snap-align:start;overflow-wrap:anywhere';h.textContent=name;card.append(h);
   const line=t=>{const el=document.createElement('p');el.style.cssText='margin:6px 0;white-space:pre-wrap';el.textContent=t;card.append(el);};
-  if(!Array.isArray(p?.order)||p.order.length!==3){line(!data?'レース選択後に表示':key==='g2Comparison'?'朝イチG2保存なし':key==='g2BeforeReference'?'照合済み締切前展示・進入データ待ち':key==='g2WeatherTrial'?'締切前の風波試験保存なし':key==='g2IntegratedTrial'?'締切前の統合試験保存なし':key==='g2Trace'||key==='g2BeforeTrace'?'朝の照合済み6艇TRACE・締切前保存なし':'方式未実装');host.append(card);continue;}
+  if(!Array.isArray(p?.order)||p.order.length!==3){line(!data?'レース選択後に表示':key==='g2Comparison'?'朝イチG2保存なし':key==='g2BeforeReference'?(Number.isFinite(Date.parse(data.deadlineAt||data.g2Comparison?.deadlineAt||''))&&Date.parse(data.deadlineAt||data.g2Comparison?.deadlineAt)-Date.now()>900000?'締切15分前から直前反映（開始 '+new Date(Date.parse(data.deadlineAt||data.g2Comparison?.deadlineAt)-900000).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'})+'）':'照合済み締切前展示・進入データ待ち'):key==='g2WeatherTrial'?'締切前の風波試験保存なし':key==='g2IntegratedTrial'?'締切前の統合試験保存なし':key==='g2Trace'||key==='g2BeforeTrace'?'朝の照合済み6艇TRACE・締切前保存なし':'方式未実装');host.append(card);continue;}
   line(p.interactiveReference?(key==='g2Comparison'?'個別予想・未保存（朝イチ実績対象外）':'個別予想・直前反映・未保存'):p.weatherTrial||p.integratedTrial?'研究比較用・締切前保存（現行G2改とは別、未採用）':p.frozenBefore?'G2改・締切前独立保存済み':p.referenceRecalculation?'未保存の参考再計算・展示タイム／進入反映':'朝イチ保存済み（暫定）');if(p.interactiveReference&&p.referenceInputSource==='verified_archived_card')line('保存済み公式出走表を使用・参考再計算時点の予想');if(p.manualCourseApplied)line('手動進入反映済み・S/D独立補正なし');if(p.integratedTrial&&p.trialCoverage){const c=p.trialCoverage;line('数値展示ST '+c.numericST+'/6・チルト '+c.tilt+'/6・S/D '+(c.verifiedStyles?'確認済':'補正なし')+'・場別 '+(c.venueApplied?'試験補正あり':'補正なし')+'・風向補正なし');}
   if(['g2Comparison','g2BeforeReference'].includes(key)){const m=p.selectionMetrics;if(m?.version==='g2_relative_weights_v1'&&[m.main,m.upset].every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&m.main+m.upset<=1+1e-12){const fmt=v=>(100*v).toFixed(1);line('3分類相対指標（確率ではない）'+String.fromCharCode(10)+'本命 '+fmt(m.main)+' ／ 本命以外 '+fmt(m.upset)+' ／ 20点外 '+fmt(Math.max(0,1-m.main-m.upset)));}}
   if(p.traceTrial){line('TRACE着順別補正・比較試験（未採用）');if(p.traceCapturedAt)line('朝TRACE取得 '+axisSharedMorningDeadline(p.traceCapturedAt));const m=p.traceInverseMetrics;if(m&&[m.main,m.upset].every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&m.main+m.upset<=1+1e-12)line('TRACE逆算適合度（相対重み） 本命 '+(100*m.main).toFixed(1)+' ／ 穴 '+(100*m.upset).toFixed(1)+' ／ 20点外 '+(100*Math.max(0,1-m.main-m.upset)).toFixed(1));}
@@ -2267,27 +2267,34 @@ function renderMemberMethods(d){const host=document.getElementById('memberMethod
 function memberG2RefreshEligible(state,now){
  return state.authorized&&!state.stopped&&!state.loading&&!state.hidden&&!state.manual&&!state.frozen&&state.today===state.date&&!!state.venue&&!!state.race&&state.loadedDate===state.date&&Number(state.loadedVenue)===Number(state.venue)&&Number(state.loadedRace)===Number(state.race)&&Number.isFinite(state.cutoff)&&state.cutoff>now&&state.cutoff-now<=900000;
 }
-let memberG2RefreshBusy=false;
+let memberG2RefreshBusy=false,memberG2LastReference=null;
 async function refreshMemberG2(){
  const current=memberScenarioData,date=day.value.replaceAll('-',''),v=venue.value,r=race.value,cutoff=Date.parse(current?.g2Comparison?.deadlineAt||'');
  const eligible=()=>memberG2RefreshEligible({authorized,stopped,loading,hidden:document.hidden,manual:!!memberManual,frozen:!!memberScenarioData?.g2BeforeReference?.frozenBefore,today:new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-',''),date:day.value.replaceAll('-',''),venue:venue.value,race:race.value,loadedDate:memberScenarioData?.date,loadedVenue:memberScenarioData?.venue,loadedRace:memberScenarioData?.race,cutoff:Date.parse(memberScenarioData?.g2Comparison?.deadlineAt||'')},Date.now());
  if(memberG2RefreshBusy||!eligible())return;
- const token=generation;memberG2RefreshBusy=true;
+ const token=generation,reference=current.g2Comparison?.interactiveReference===true&&!current.g2BeforeReference;
+ if(reference&&memberG2LastReference?.generation===token&&Date.now()-memberG2LastReference.at<120000)return;
+ if(reference)memberG2LastReference={generation:token,at:Date.now()};
+ memberG2RefreshBusy=true;
  try{
-  const response=await fetch('/api/member/saved?'+new URLSearchParams({date,venue:v,race:r,g2Only:'1'}),{cache:'no-store',signal:AbortSignal.timeout(8000)});
+  const response=await fetch('/api/member/saved?'+new URLSearchParams({date,venue:v,race:r,...(reference?{}:{g2Only:'1'})}),{cache:'no-store',signal:AbortSignal.timeout(reference?40000:8000)});
   if(token!==generation||!eligible()||memberScenarioData!==current)return;
   if(memberAccessResponse(response.status))return;
   if(!response.ok)return;
   const data=await response.json(),p=data?.g2BeforeReference;
-  if(token!==generation||!eligible()||memberScenarioData!==current||data.date!==date||Number(data.venue)!==Number(v)||Number(data.race)!==Number(r)||data.g2Comparison?.deadlineAt!==current.g2Comparison.deadlineAt||Date.now()>=cutoff||p?.frozenBefore!==true)return;
+  if(token!==generation||!eligible()||memberScenarioData!==current||data.date!==date||Number(data.venue)!==Number(v)||Number(data.race)!==Number(r)||data.g2Comparison?.deadlineAt!==current.g2Comparison.deadlineAt||Date.now()>=cutoff)return;
+  const referenceOk=reference&&data.closed!==true&&data.g2Comparison?.interactiveReference===true&&p?.interactiveReference===true&&p.referenceRecalculation===true&&p.deadlineAt===current.g2Comparison.deadlineAt&&p.actual===null&&p.hit===null&&p.payout===null;
+  if(p?.frozenBefore!==true&&!referenceOk)return;
   const valid=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
   if(p.main?.length!==10||p.upset?.length!==10||![...p.main,...p.upset].every(valid)||new Set([...p.main,...p.upset].map(x=>x.join('-'))).size!==20)return;
+  if(referenceOk&&(!valid(data.g2Comparison.order)||data.g2Comparison.main?.length!==10||data.g2Comparison.upset?.length!==10||![...data.g2Comparison.main,...data.g2Comparison.upset].every(valid)||new Set([...data.g2Comparison.main,...data.g2Comparison.upset].map(x=>x.join('-'))).size!==20))return;
   memberScenarioData={...current,g2Comparison:data.g2Comparison,g2BeforeReference:p,g2WeatherTrial:data.g2WeatherTrial||null,g2IntegratedTrial:data.g2IntegratedTrial||null};
+  if(referenceOk&&data.ready===true&&data.racers?.length===6){renderMemberRacers(data);}
   const host=document.getElementById('memberG2Methods');host.replaceChildren();axisSharedG2Cards(host,memberScenarioData);
   scenarioResult.replaceChildren();scenarioStatus.textContent=p.scenarioOrders?.length===120?'G2改更新済み・着順を指定してください':'G2改の展開評価未取得';
   const nl=String.fromCharCode(10),line=(name,q)=>name+'：'+(q?.main?.length===10&&q?.upset?.length===10?'本命 10点 '+q.main.map(x=>x.join('-')).join('、')+nl+'穴 10点 '+q.upset.map(x=>x.join('-')).join('、'):'未取得');
-  out.textContent='G2改・締切前独立保存へ自動更新'+nl+'締切 '+new Date(cutoff).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'})+nl+line('G2（朝イチ）',data.g2Comparison)+nl+line('G2改（保存済み）',p)+nl+'公式着順：照合前';
-  status.textContent='G2改の締切前保存を自動反映しました';
+  out.textContent=(referenceOk?'G2改・締切前参考再計算へ自動更新（未保存）':'G2改・締切前独立保存へ自動更新')+nl+'締切 '+new Date(cutoff).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'})+nl+line(referenceOk?'G2（参考再計算）':'G2（朝イチ）',data.g2Comparison)+nl+line(referenceOk?'G2改（参考再計算）':'G2改（保存済み）',p)+nl+'公式着順：照合前';
+  status.textContent=referenceOk?'G2改の直前参考予想を自動反映しました（未保存）':'G2改の締切前保存を自動反映しました';
  }catch{}finally{memberG2RefreshBusy=false;}
 }
 function memberTick(){if(memberCutoff!==null&&Date.now()>=memberCutoff){memberFormation.disabled=true;memberManual=null;}if(stopped||sessionDeadline===null)return;if(performance.now()>=sessionDeadline){stopMember('24時間のお試し利用が終了しました。管理者へご相談ください。');return;}const n=Math.ceil((sessionDeadline-performance.now())/1000);remaining.textContent='お試し残り時間 '+[Math.floor(n/3600),Math.floor(n%3600/60),n%60].map(v=>String(v).padStart(2,'0')).join(':');}
