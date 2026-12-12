@@ -821,7 +821,7 @@ async function runScheduledMorning(env,scheduledTime) {
         updatedAt:new Date().toISOString(),venues:[],completedVenues:[],failedVenues:[],
         categories:{main:[],upset:[],chaos:[]}}),{expirationTtl:31536000});
     }
-    return;
+    return {date,status:'schedule_unverified'};
   }
   if(!state||state.date!==date||!Array.isArray(state.completedVenues))
     state={date,status:'running',venues,completedVenues:[],failedVenues:[],attempts:{},records:[],updatedAt:null};
@@ -909,10 +909,10 @@ async function runScheduledMorning(env,scheduledTime) {
     if(state.persistenceAudit?.version===1&&previousMorningPayload===stableMorningPayload(state)){
       // Keep retries for missing G mirrors, but do not rewrite an unchanged morning archive.
       try{await archiveIndependentResearchG(env,state.date,state.records);}catch(error){console.error('research_g_archive_failed',String(error));}
-      return;
+      return {date,status:state.status,records:state.records.length,completedVenues:state.completedVenues.length,exhaustedVenues:exhausted.length};
     }
     await persistMorningState(env,key,state);
-    return;
+    return {date,status:state.status,records:state.records.length,completedVenues:state.completedVenues.length,exhaustedVenues:exhausted.length};
   }
   let accessCooldown=null;
   for(const venue of remaining){
@@ -996,7 +996,9 @@ async function runScheduledMorning(env,scheduledTime) {
     state.exhaustedVenues=exhausted;
     await persistMorningState(env,key,state);
   }
-  if(accessCooldown)return {date,status:'cooldown',...accessCooldown};
+  const coverage={records:state.records.length,completedVenues:state.completedVenues.length,expectedVenues:venues.length};
+  if(accessCooldown)return {date,status:'cooldown',...coverage,...accessCooldown};
+  return {date,status:state.status,...coverage};
 }
 // Separate, bounded official result archive. Never overwrite a verified result with a failed fetch.
 // Daily research audit: use only archived pre-deadline scores and verified official results.
@@ -3014,6 +3016,8 @@ const workerHandler = {
         if(mode==='morning'){
           // Collect imminent races even during the morning scan; keep failures independent.
           const tasks=await Promise.allSettled([runScheduledMorning(env,scheduledTime),runScheduledBeforeArchive(env,scheduledTime)]);
+          status.morningCollection=tasks[0].status==='fulfilled'?(tasks[0].value??{status:'unreported'}):{status:'failed'};
+          status.beforeArchive=tasks[1].status==='fulfilled'?(tasks[1].value??{status:'unreported'}):{status:'failed'};
           const failed=tasks.filter(x=>x.status==='rejected');
           if(failed.length)throw Error(failed.map(x=>String(x.reason?.message||x.reason)).join('; '));
         }
