@@ -1421,3 +1421,39 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(classify({...p,motorPolicy:'race_motor_omitted_v1'},q),null);assert.equal(classify(p,{...q,stPolicy:'adjacent_st_omitted_v1'}),null);assert.equal(classify(p,{}),null);
  console.log('G2 timed individual class: frozen reference, outcome isolation and incomplete-input abstention passed.');
 }
+
+
+ // Legacy access client transient recovery: execute the actual inline client with mocked DOM/timers.
+{
+ const marker='<script id="axisAccessClient">';
+ const start=src.indexOf(marker)+marker.length,end=src.indexOf('</script>',start);
+ assert.ok(start>=marker.length&&end>start);
+ const script=src.slice(start,end);
+ function harness(queue){
+  let now=0,serial=0;
+  const intervals=new Map(),timers=new Map();
+  const node=()=>({style:{display:''},hidden:false,children:[],append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;this.replaced=true;},setAttribute(){},remove(){this.removed=true;}});
+  const main=node(),body=node(),link=node(),out=node(),common=node();
+  const document={body,hidden:false,createElement:node,querySelector:()=>main,getElementById:id=>({axisAdminAccessLink:link,axisTrialTime:out,axisAdminCommonLink:common}[id]),addEventListener(){}};
+  const fetch=async()=>{const n=queue.shift();if(n instanceof Error)throw n;if(!n)throw Error('empty fixture');return {status:n.status,ok:n.status===200,headers:{get:()=>n.html?'text/html':'application/json'},json:async()=>n.data};};
+  vm.runInNewContext(script,{document,fetch,performance:{now:()=>now},location:{hostname:'boat-score-2-preview.saumh-sau-288.workers.dev'},setInterval:(f,ms)=>{intervals.set(ms,f);return ++serial;},setTimeout:(f,ms)=>{timers.set(++serial,{f,ms});return serial;},clearTimeout:id=>timers.delete(id),AbortSignal:{timeout:()=>null}});
+  return {main,body,link,out,intervals,timers,advance:v=>{now+=v;}};
+ }
+ const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
+ const ok=(expiresAt=null,role='admin')=>({status:200,data:{authenticated:true,role,expiresAt,serverNow:1000}});
+ for(const failure of [{status:503},{status:401},new Error('network'),{status:200,html:true}]){
+  const h=harness([ok(),failure,ok(),{status:403}]);
+  await flush();assert.equal(h.main.style.display,'');assert.equal(h.link.hidden,false);
+  await h.intervals.get(30000)();await flush();
+  assert.equal(h.main.style.display,'none');assert.ok(!h.main.replaced);assert.equal(h.timers.size,1);
+  const [id,timer]=[...h.timers.entries()][0];h.timers.delete(id);timer.f();await flush();
+  assert.equal(h.main.style.display,'');assert.ok(!h.main.replaced);assert.ok(h.body.children[0].removed);
+  await h.intervals.get(30000)();assert.ok(h.main.replaced);assert.equal(h.main.style.display,'');
+ }
+ const h=harness([ok(2000,'member'),{status:503},ok(2000,'member')]);
+ await flush();await h.intervals.get(30000)();h.advance(1001);h.intervals.get(1000)();
+ assert.ok(h.main.replaced);assert.equal(h.timers.size,0);
+ const changed=harness([ok(),ok(null,'member')]);await flush();await changed.intervals.get(30000)();assert.ok(changed.main.replaced);
+ const invalid=harness([ok(),{status:200,data:{authenticated:true,role:'admin'}}]);await flush();await invalid.intervals.get(30000)();assert.equal(invalid.main.style.display,'none');assert.ok(!invalid.main.replaced);
+ console.log('Legacy access client transient recovery, role change, malformed response and expiry passed.');
+}
