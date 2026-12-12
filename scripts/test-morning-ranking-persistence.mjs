@@ -932,6 +932,27 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 }
 
 
+// Execute the real selected-race refresh, with read-only and interactive responses.
+{
+ const a=src.indexOf('function memberG2RefreshEligible('),b=src.indexOf('function memberTick()',a);
+ assert.ok(a>=0&&b>a);
+ let clock=Date.parse('2026-12-12T03:07:00Z'),cutoff=clock+900000;
+ const date='20261212',deadlineAt=new Date(cutoff).toISOString(),orders=[];
+ for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)orders.push([i,j,k]);
+ const p={order:orders[0],deadlineAt,main:orders.slice(0,10),upset:orders.slice(10,20),interactiveReference:true,referenceRecalculation:true,actual:null,hit:null,payout:null};
+ const requests=[],host={replaceChildren(){}},out={textContent:''},status={textContent:''};
+ let response={date,venue:23,race:4,g2Comparison:p,g2BeforeReference:null};
+ const ctx={Date:class extends Date{constructor(...args){super(...(args.length?args:[clock]));}static now(){return clock;}},URLSearchParams,AbortSignal,authorized:true,stopped:false,loading:false,memberManual:null,generation:1,day:{value:'2026-12-12'},venue:{value:'23'},race:{value:'4'},memberScenarioData:{date,venue:23,race:4,g2Comparison:p},document:{hidden:false,getElementById:()=>host},fetch:async url=>{requests.push(url);return {ok:true,status:200,json:async()=>response};},memberAccessResponse:()=>false,axisSharedG2Cards(){},renderMemberRacers(){},scenarioResult:host,scenarioStatus:{},out,status};
+ const refresh=vm.runInNewContext(src.slice(a,b)+'\nrefreshMemberG2;',ctx);
+ await refresh();assert.equal(requests.length,1);assert.ok(!requests[0].includes('g2Only'));
+ await refresh();assert.equal(requests.length,1);
+ clock+=120000;response={...response,g2BeforeReference:{...p,actual:'1-2-3'}};await refresh();assert.equal(ctx.memberScenarioData.g2BeforeReference,undefined);
+ clock+=120000;response={...response,g2BeforeReference:{...p}};await refresh();assert.equal(ctx.memberScenarioData.g2BeforeReference.interactiveReference,true);assert.ok(out.textContent.includes('未保存'));
+ clock+=60000;await refresh();assert.ok(requests.at(-1).includes('g2Only=1'));
+ clock=cutoff;const prior=requests.length;await refresh();assert.equal(requests.length,prior);
+ console.log('G2 interactive auto-refresh: window, bounded requests, unsaved label, saved-only upgrade and closed guard passed.');
+}
+
 // Morning G2 screening: relative order mass and disjoint category selection.
 {
  const a=src.indexOf('function axisG2SelectionMetrics('),b=src.indexOf('function buildAxisG2Morning(',a);
