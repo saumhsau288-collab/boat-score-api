@@ -2324,17 +2324,22 @@ function axisMemberEntryDetails(g){
  return {entryOrder:valid?order:null,entrySource:valid?g.entrySource:null,entryStyles:styles,kado:linked?g.kado:null,kadoFollower:linked?g.kadoFollower:null,kadoBasis:linked?g.kadoBasis:null};
 }
 async function axisOfficialReview(date,venue,race,manual=null,env=null){
- let official=null,archivedCard=null,archivedCardCapturedAt=null;
+ let official=null,archivedCard=null,archivedCardCapturedAt=null,archivedCardSource=null;
  let archivedOfficial=false;
  // Approved official-only fields, not archived prediction inputs or external recent metrics. Manual formation still requires a fresh official deadline.
  if(!manual&&date<=jstDateFromUtc(new Date())&&env?.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'&&env.MORNING_KV){
-  try{
-   const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
-   const row=state?.records?.find(x=>x.date===date&&x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));
+  for(const [key,recovery] of [['morning:'+date,false],['morning-recovery:v1:'+date,true]])try{
+   const state=JSON.parse(await env.MORNING_KV.get(key)||'null');
+   if(state?.date!==date||!Array.isArray(state.records)||(recovery&&state.version!==1))continue;
+   const matches=state.records.filter(x=>x?.venue===venue&&x?.race===race);
+   if(matches.length>1)break;
+   const row=matches[0];
+   if(!validSavedMorningRecord(row,date)||!Number.isFinite(Date.parse(row?.capturedAt||''))||Date.parse(row.capturedAt)>Date.now()||(recovery&&(row.collectionPhase!=='outside_morning_window'||new Date(Date.parse(row.capturedAt)+9*3600000).getUTCHours()<9)))continue;
    const card=row?.raceCard,racers=card?.racers,stats=card?.statsByBoat;
    if(Array.isArray(racers)&&racers.length===6&&Array.isArray(stats)&&stats.length===6&&new Set(racers.map(x=>x.boat)).size===6&&new Set(stats.map(x=>x.boat)).size===6&&racers.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&/^\d{4}$/.test(String(x.racerId))&&typeof x.name==='string'&&x.name.trim())&&stats.every(x=>racers.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)))){
-    archivedCardCapturedAt=row.capturedAt;
+    archivedCardCapturedAt=row.capturedAt;archivedCardSource=recovery?'recovery':'morning';
     archivedCard={verified:true,statsVerified:true,racers:racers.map(x=>({boat:x.boat,racerId:x.racerId,name:x.name})),statsByBoat:stats.map(x=>({boat:x.boat,racerId:x.racerId,nationwide:{winRate:x.nationwide?.winRate,secondPlaceRate:x.nationwide?.secondPlaceRate,thirdPlaceRate:x.nationwide?.thirdPlaceRate},local:{winRate:x.local?.winRate,secondPlaceRate:x.local?.secondPlaceRate,thirdPlaceRate:x.local?.thirdPlaceRate},motor:{secondPlaceRate:x.motor?.secondPlaceRate,thirdPlaceRate:x.motor?.thirdPlaceRate},averageST:x.averageST})),deadlineAt:row.deadlineAt};
+    break;
    }
   }catch{}
  }
@@ -2398,7 +2403,7 @@ async function axisOfficialReview(date,venue,race,manual=null,env=null){
  if(!closed&&date===jstDateFromUtc(new Date())&&Number.isFinite(cutoff)&&Date.now()<cutoff&&(!archivedOfficial||(!manual&&Number.isFinite(Date.parse(archivedCardCapturedAt||''))&&Date.parse(archivedCardCapturedAt)<cutoff&&Date.parse(archivedCardCapturedAt)<=Date.now()))){
   const capturedAt=new Date().toISOString(),interactiveRow={...row,capturedAt,collectionPhase:'interactive_reference',predictedOrder:row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat)};
   const p=axisG2Projection(interactiveRow,date,null,null,true,false,false,true);
-  if(p){const ref=x=>({...x,deadlineAt:row.deadlineAt,interactiveReference:true,referenceRecalculation:true,referenceInputSource:archivedOfficial?'verified_archived_card':'live_official_card',referenceInputCapturedAt:archivedOfficial?archivedCardCapturedAt:capturedAt,status:'upcoming',actual:null,hit:null,payout:null});liveG2.g2Comparison=ref(p);if(cutoff-Date.parse(capturedAt)<=900000){const b=axisG2Projection(interactiveRow,date,{date,venue,race,capturedAt,deadlineAt:row.deadlineAt,exhibition,start,weather},manual,true,false,false,true);if(b)liveG2.g2BeforeReference=ref(b);}}
+  if(p){const ref=x=>({...x,deadlineAt:row.deadlineAt,interactiveReference:true,referenceRecalculation:true,referenceInputSource:archivedOfficial?'verified_archived_card':'live_official_card',referenceInputCapturedAt:archivedOfficial?archivedCardCapturedAt:capturedAt,referenceArchiveSource:archivedOfficial?archivedCardSource:null,status:'upcoming',actual:null,hit:null,payout:null});liveG2.g2Comparison=ref(p);if(cutoff-Date.parse(capturedAt)<=900000){const b=axisG2Projection(interactiveRow,date,{date,venue,race,capturedAt,deadlineAt:row.deadlineAt,exhibition,start,weather},manual,true,false,false,true);if(b)liveG2.g2BeforeReference=ref(b);}}
  }
  return {ready:true,date,venue,race,...liveG2,racers,scenarioScores:models[0]?.rankedScores?.map(x=>({boat:x.boat,score:x.score}))||null,deadlineAt:Number.isFinite(cutoff)?base.deadlineAt:null,main:picks.main,upset:picks.upset,predictedOrder:normal.predictedOrder,reviewOnly:true,closed,morning:validFrozenResearchG(morning)?{...pack(morning,row.rankedScores,{exhibition:false,st:false,course:false,recentCount:0}),unsavedMorning:true}:null,normal,local:normal,localBase:pack(localBasePicks,localBase,{exhibition:false,st:false,course:false,recentCount:0}),plus:validResearchGPlus(plus)?pack(plus,plus.rankedScores,{exhibition:plus.exhibition,st:plus.st,course:plus.course,recentCount:plus.recentCount,referenceRecalculation:true,...axisMemberEntryDetails(plus)}):null,source:archivedOfficial?'保存済み公式出走表・未保存の参考再計算':'公式情報のみ・未保存の参考再計算',...flags,weather:weather?.verified===true,weatherValues:axisMemberWeatherValues(weather),actual,excluded,refundStatus,outcome:excluded?'excluded':actual?(normal.hit?.main||normal.hit?.upset?'hit':'miss'):'pending',payout};
 }
