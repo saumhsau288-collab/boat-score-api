@@ -1184,7 +1184,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const branch=route.slice(start,end);
  assert.ok(branch.includes('readAxisG2FrozenBefore')&&branch.includes('axisSharedG2Data')&&!branch.includes('.put('));
  const ui=src.slice(src.indexOf('let legacyG2RefreshBusy='),src.indexOf('async function renderSavedMorningBlueOnce('));
- assert.ok(ui.includes("g2Only:'1'")&&ui.includes('p?.frozenBefore!==true')&&ui.includes('generation!==morningBlueGeneration')&&ui.includes('cutoff>Date.now()'));
+ assert.ok(ui.includes("g2Only:'1'")&&ui.includes('p?.frozenBefore===true')&&ui.includes('if(!reference)return;')&&ui.includes('legacyInteractiveG2(data,')&&ui.includes('generation!==morningBlueGeneration')&&ui.includes('cutoff>Date.now()'));
  console.log('Legacy admin G2 frozen route and guarded predeadline read-only refresh connected.');
 }
 
