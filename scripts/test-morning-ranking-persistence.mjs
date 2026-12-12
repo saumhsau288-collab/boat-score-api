@@ -443,9 +443,9 @@ console.log('Boat-one G display: independent hit/miss, payout, missing and late 
  // Public race review fallback uses only approved official race-card fields.
  const reviewStart=src.indexOf('async function axisOfficialReview('),reviewEnd=src.indexOf('\nasync function axisMemberMorning(',reviewStart);
  assert.ok(reviewStart>=0&&reviewEnd>reviewStart);
- const reviewDate='20261126',reviewBoats=[1,2,3,4,5,6],reviewScores=reviewBoats.map(boat=>({boat,score:60-boat}));
+ const reviewDate='20261212',reviewBoats=[1,2,3,4,5,6],reviewScores=reviewBoats.map(boat=>({boat,score:60-boat}));
  const reviewRacers=reviewBoats.map(boat=>({boat,racerId:String(4000+boat),name:'選手'+boat})),reviewStats=reviewRacers.map(x=>({boat:x.boat,racerId:x.racerId,nationwide:{winRate:6,secondPlaceRate:45,thirdPlaceRate:65},local:{winRate:5},motor:{secondPlaceRate:35},averageST:.15,privateField:'not for public'}));
- const reviewRow={date:reviewDate,venue:1,race:1,ready:true,deadlineAt:'2026-11-26T01:00:00Z',raceCard:{racers:reviewRacers,statsByBoat:reviewStats}};
+ const reviewRow={date:reviewDate,venue:1,race:1,ready:true,capturedAt:'2026-12-11T23:30:00Z',deadlineAt:'2026-12-12T01:00:00Z',raceCard:{racers:reviewRacers,statsByBoat:reviewStats}};
  const reviewCalls=[],reviewReads=[];let liveCard=null,releaseBefore=null,releaseResult=null,holdOptional=false,buildInput;
  const reviewPicks={ready:true,main:chosenTickets.slice(0,10),upset:chosenTickets.slice(10)};
  const weatherStart=src.indexOf('function axisMemberWeatherValues('),weatherEnd=src.indexOf('\nfunction axisMemberSavedWeather(',weatherStart);
@@ -456,8 +456,10 @@ console.log('Boat-one G display: independent hit/miss, payout, missing and late 
  assert.equal(weatherValues({verified:true,windSpeed:2,waveHeight:501}),null);
  assert.equal(weatherValues({verified:true,windSpeed:0,waveHeight:0,windDirection:'未検証'}).windDirection,null);
  assert.equal(weatherValues({verified:true,windSpeed:2,waveHeight:1,windDirectionVerified:true,windDirection:'向い風'}).windDirection,'向い風');
+ let reviewNow=Date.parse('2026-12-12T02:00:00Z');class ReviewDate extends Date{constructor(...args){super(...(args.length?args:[reviewNow]));}static now(){return reviewNow;}}
  const review=vm.runInNewContext(src.slice(weatherStart,weatherEnd)+'\n'+src.slice(reviewStart,reviewEnd)+'\naxisOfficialReview;',{
-  URL,AbortSignal,Date,jstDateFromUtc:()=>reviewDate,
+  URL,AbortSignal,Date:ReviewDate,jstDateFromUtc:()=>reviewDate,
+  axisG2Projection:(row,date,before,manual,scenario,weather,integrated,interactive)=>{assert.equal(interactive,true);assert.equal(row.collectionPhase,'interactive_reference');return before?null:{order:[1,2,3],predictedOrder:[1,2,3,4,5,6]};},
   fetchOfficialRacers:async (d,v,r,o)=>{reviewCalls.push(['card',o.shortInteractive]);return liveCard||{verified:false,reason:'official_timeout'};},
   validSavedMorningRecord:()=>true,buildMorningRaceInputs:(d,v,r,official)=>{buildInput=official;return official?.verified?{ready:true,date:d,venue:v,race:r,deadlineAt:official.deadlineAt,rankedScores:reviewScores,localMorning:{rankedScores:reviewScores}}:{ready:false};},
   yellowScoresValid:x=>Array.isArray(x)&&x.length===6,
@@ -477,7 +479,10 @@ console.log('Boat-one G display: independent hit/miss, payout, missing and late 
  assert.equal(reviewCalls.filter(x=>x[0]==='card').at(-1)[1],true);
  liveCard={verified:true,statsVerified:true,racers:reviewRacers,statsByBoat:reviewStats,deadlineAt:reviewRow.deadlineAt};
  const manualReview=await review(reviewDate,1,1,{rows:[]},approvedReview);assert.equal(manualReview.reason,'manual_deadline_closed');
- console.log('Public race review: approved official-only fallback, concurrent optional reads, closed manual guard passed.');
+ liveCard=null;reviewNow=Date.parse('2026-12-12T00:40:00Z');
+ const upcoming=await review(reviewDate,1,1,null,approvedReview);assert.equal(upcoming.g2Comparison?.interactiveReference,true);assert.equal(upcoming.g2Comparison.referenceInputSource,'verified_archived_card');assert.equal(upcoming.g2Comparison.referenceInputCapturedAt,reviewRow.capturedAt);assert.equal(upcoming.g2Comparison.hit,null);assert.equal(upcoming.g2BeforeReference,undefined);
+ reviewNow=Date.parse(reviewRow.deadlineAt);const ended=await review(reviewDate,1,1,null,approvedReview);assert.equal(ended.g2Comparison,undefined);
+ console.log('Public race review: approved archived G2 reference, concurrent optional reads, closed manual and G2 guards passed.');
 
 
 
