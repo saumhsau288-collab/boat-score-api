@@ -58,6 +58,7 @@ const scheduler=vm.runInNewContext('({'+schedulerSource+'}).scheduled',{
  // Historical scheduler fixtures do not run the new current-day selection writer.
  axisG2MorningFreezeWindow:()=>false,
  freezeAxisG2MorningSelection:async()=>{throw Error('unexpected freeze in historical scheduler fixture');},
+ freezeAxisG2Supplement:async()=> 'outside_window',
  console:{error(){}}
 });
 const env={MORNING_KV:{async put(key,value){saved.set(key,JSON.parse(value));}}};
@@ -1536,7 +1537,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 
 // Separate same-day G2 supplement must not alter morning selection or write any archive.
 {
- const a=src.indexOf('async function axisG2SupplementView('),b=src.indexOf('async function axisMemberMorning(',a);
+ const a=src.indexOf('async function axisG2ReadSupplement('),b=src.indexOf('async function axisMemberMorning(',a);
  assert.ok(a>=0&&b>a);
  const date='20261212',now=Date.parse('2026-12-12T04:00:00Z'),deadlineAt='2026-12-12T06:00:00Z';
  const row=(venue,race,patch={})=>({date,venue,race,capturedAt:'2026-12-12T01:00:00Z',deadlineAt,collectionPhase:'outside_morning_window',...patch});
@@ -1545,15 +1546,20 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const archive={date,version:1,records:[...Array.from({length:8},(_,i)=>row(1,i+1)),row(2,1),row(2,1),row(3,1),row(4,1,{deadlineAt:'2026-12-12T03:00:00Z'}),row(10,1),row(5,1,{capturedAt:null})]};
  const view={g2SelectionSavedAt:'2026-12-12T00:00:00Z',g2Categories:categories},unchanged=JSON.stringify(view);
  const orders=[];for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)orders.push([i,j,k]);
- const read=vm.runInNewContext(src.slice(a,b)+'\naxisG2SupplementView;',{
+ const {read,freeze}=vm.runInNewContext(src.slice(a,b)+'\n({read:axisG2SupplementView,freeze:freezeAxisG2Supplement});',{
  Date:class extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}},jstDateFromUtc:()=>date,
- validSavedMorningRecord:(r,d)=>r.date===d&&Number.isFinite(Date.parse(r.capturedAt)),axisG2SelectionMetricsValid:()=>true,
+ validSavedMorningRecord:(r,d)=>r.date===d&&Number.isFinite(Date.parse(r.capturedAt)),axisG2SelectionMetricsValid:()=>true,axisG2MorningRows:()=>[],axisG2MorningDisplaySelection:async()=>view,
  axisG2Projection:r=>{assert.equal(r.collectionPhase,'interactive_reference');return {order:orders[0],evaluationOrder:[1,2,3,4,5,6],predictedOrder:[1,2,3,4,5,6],main:orders.slice(0,10),upset:orders.slice(10,20),selectionMetrics:{main:.4,upset:.3}};}
  });
- const kv={get:async k=>JSON.stringify(k.startsWith('morning-recovery')?archive:original),put:async()=>{throw Error('unexpected write')}};
+ const kv={get:async k=>k.startsWith('g2-supplement:')?null:JSON.stringify(k.startsWith('morning-recovery')?archive:original),put:async()=>{throw Error('unexpected write')}};
  const result=await read(kv,date,view,now),picked=Object.values(result.categories).flat();
  assert.equal(result.status,'reference_only');assert.equal(result.candidateCount,8);assert.equal(picked.length,6);assert.equal(new Set(picked.map(p=>p.venue+':'+p.race)).size,6);
  assert.ok(Object.values(result.categories).every(rows=>rows.length===2));assert.ok(picked.every(p=>p.venue===1&&p.supplementReference===true&&p.status==='upcoming'));
  assert.equal(JSON.stringify(view),unchanged);assert.equal((await read(kv,'20261211',view,now)).status,'unavailable');
- console.log('G2 supplement: six disjoint shortfall candidates, expired/duplicate/original rejection, no archive writes passed.');
+ const written=new Map();const writable={get:async k=>written.get(k)??await kv.get(k),put:async(k,v)=>{assert.equal(k,'g2-supplement:v1:'+date);written.set(k,v);}};
+ assert.equal(await freeze({MORNING_KV:writable},date,()=>now),'saved');assert.equal(written.size,1);
+ assert.equal(await freeze({MORNING_KV:writable},date,()=>now),'exists');
+ const fixed=await read(writable,date,view,now);assert.equal(fixed.status,'fixed_supplement');assert.equal(Object.values(fixed.categories).flat().length,6);
+ assert.equal(JSON.stringify(view),unchanged);
+ console.log('G2 supplement: six disjoint shortfall candidates, expired/duplicate/original rejection, read-only view and separate immutable snapshot passed.');
 }
