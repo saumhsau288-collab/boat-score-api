@@ -1563,3 +1563,15 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(JSON.stringify(view),unchanged);
  console.log('G2 supplement: six disjoint shortfall candidates, expired/duplicate/original rejection, read-only view and separate immutable snapshot passed.');
 }
+
+// Actual shared morning button: ticket result is independent from classification.
+{
+ const a=src.indexOf('function axisSharedMorningRaceButton('),b=src.indexOf('\n}',a)+2;
+ assert.ok(a>=0&&b>a);
+ const button=vm.runInNewContext(src.slice(a,b)+'\naxisSharedMorningRaceButton;',{document:{createElement:()=>({style:{},textContent:''})}});
+ for(const [status,color,label] of [['hit','#86efac','的中'],['miss','#fca5a5','不的中'],['pending','#ffffff','照合前'],['upcoming','#ffffff','照合前'],['excluded','#cbd5e1','集計対象外']]){
+  const node=button(0,'浜名湖',6,status);assert.equal(node.style.color,color);assert.ok(node.textContent.endsWith(label)||status==='hit'&&node.textContent.endsWith('的中 🎯'));assert.ok(node.style.border.includes(color));
+ }
+ assert.ok(src.includes('p.race,p.status),detail='));
+ console.log('G2 shared morning race button colors: verified hit, miss, pending, upcoming and exclusion passed.');
+}
