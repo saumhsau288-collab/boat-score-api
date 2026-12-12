@@ -1987,14 +1987,14 @@ function axisSharedG2MorningSelection(data,names,onSelect){
   root.append(section);
  }
  const supplement=view.g2Supplement;
- if(supplement?.status==='reference_only'){
+ if(['reference_only','fixed_supplement'].includes(supplement?.status)){
   const section=document.createElement('details'),summary=document.createElement('summary'),note=document.createElement('p'),keys=['main','upset','chaos'],labels={main:'本命',upset:'穴',chaos:'荒れ'};
   const count=keys.reduce((n,k)=>n+(supplement.categories[k]?.length||0),0);
-  summary.textContent='当日補填候補（G2参考・未保存） '+count+'R';section.append(summary);section.open=true;
-  note.textContent='朝イチ実績には追加しません。締切前の検証済み補完出走表のみ。表示時点の候補で、固定保存・的中率集計の対象外です。';section.append(note);
+  const fixed=supplement.status==='fixed_supplement';summary.textContent=(fixed?'当日G2補填・別枠保存 ':'当日補填候補（G2参考・未保存） ')+count+'R';section.append(summary);section.open=true;
+  note.textContent=fixed?'朝イチとは別に締切前固定保存済み。朝イチの的中率には加えません。保存時刻 '+axisSharedMorningDeadline(supplement.savedAt):'朝イチ実績には追加しません。締切前の検証済み補完出走表のみ。表示時点の候補で、固定保存・的中率集計の対象外です。';section.append(note);
   for(const k of keys){
    const rows=supplement.categories[k]||[],h=document.createElement('h4');h.textContent=labels[k]+' '+rows.length+'/'+supplement.shortfall[k]+'R';section.append(h);
-   for(const [i,p] of rows.entries()){if(Date.parse(p.deadlineAt)<=Date.now())continue;const button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),detail=document.createElement('p'),nl=String.fromCharCode(10);button.onclick=()=>onSelect(p,button);detail.style.whiteSpace='pre-wrap';detail.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+'補完候補・未保存'+nl+'予想着順：'+axisSharedMorningOrderText(p.g2PredictedOrder,6)+nl+'本命10点：'+p.main.map(t=>t.join('-')).join('、')+nl+'穴10点：'+p.upset.map(t=>t.join('-')).join('、');section.append(button,detail);}
+   for(const [i,p] of rows.entries()){if(!fixed&&Date.parse(p.deadlineAt)<=Date.now())continue;const button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),detail=document.createElement('p'),nl=String.fromCharCode(10);button.onclick=()=>onSelect(p,button);detail.style.whiteSpace='pre-wrap';detail.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+(fixed?'当日補填・保存済み':'補完候補・未保存')+nl+'予想着順：'+axisSharedMorningOrderText(p.g2PredictedOrder,6)+nl+'本命10点：'+p.main.map(t=>t.join('-')).join('、')+nl+'穴10点：'+p.upset.map(t=>t.join('-')).join('、');section.append(button,detail);}
   }
   root.append(section);
  }
@@ -2487,12 +2487,55 @@ async function axisG2MorningDisplaySelection(kv,date,morningG2,categories,boatOn
  return {g2Categories:selected.eligible?selected.categories:Object.fromEntries(['main','upset','chaos'].map(k=>[k,fallbackRows(categories[k])])),g2BoatOne:selected.eligible?selected.boatOne:fallbackRows(boatOneRanking),g2SelectionMethod:selected.eligible?selected.method:'legacy_screening',g2SelectionEligible:selected.eligible,g2SelectionSavedAt:fixed?.savedAt||null,...(traceFixed?{g2TraceSelection:{categories:traceFixed.categories,eligible:traceFixed.eligible,savedAt:traceFixed.savedAt}}:{}),...(inverseFixed?{g2InverseSelection:{categories:inverseFixed.categories,eligible:inverseFixed.eligible,savedAt:inverseFixed.savedAt}}:{}),g2TenTrialRows:g2Rows.filter(p=>p.g2Saved&&p.tenTrial),g2TenTraceTrialRows:g2Rows.filter(p=>p.g2Saved&&p.traceComparison?.tenTrial?.version==='g2_ten_trace_sensitivity_v1').map(p=>({...p,...p.traceComparison,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt})),g2SavedCount:g2Rows.filter(p=>p.g2Saved).length,g2OrderOnlyCount:g2Rows.filter(p=>!p.g2Saved).length};
 }
 // Read-only, same-day supplement candidates. Never change the frozen morning selection.
+// A single independent, complete supplement snapshot; no mutation of the morning cohort.
+async function axisG2ReadSupplement(kv,date,view,now=Date.now()){
+ const keys=['main','upset','chaos'],id=p=>p.venue+':'+p.race;
+ const baseline=view?.g2Categories;
+ if(!kv||!view?.g2SelectionSavedAt||!keys.every(k=>Array.isArray(baseline?.[k])))return null;
+ const shortfall=Object.fromEntries(keys.map(k=>[k,Math.max(0,20-baseline[k].length)]));
+ const raw=await kv.get('g2-supplement:v1:'+date);
+ if(!raw)return null;
+ const saved=JSON.parse(raw),at=Date.parse(saved.savedAt),baseAt=Date.parse(view.g2SelectionSavedAt);
+ if(saved.version!==1||saved.date!==date||saved.morningSelectionSavedAt!==view.g2SelectionSavedAt||!Number.isFinite(at)||at>now||at<=baseAt||jstDateFromUtc(new Date(at))!==date||new Date(at+9*3600000).getUTCHours()<9||!keys.every(k=>Array.isArray(saved.categories?.[k])&&saved.categories[k].length===shortfall[k]))return null;
+ const all=keys.flatMap(k=>saved.categories[k]),used=new Set(keys.flatMap(k=>baseline[k].map(id)));
+ const triple=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+ for(const p of all){
+  const c=Date.parse(p.capturedAt),d=Date.parse(p.deadlineAt);
+  if(!Number.isInteger(p.venue)||p.venue<1||p.venue>24||!Number.isInteger(p.race)||p.race<1||p.race>12||used.has(id(p))||!Number.isFinite(c)||!Number.isFinite(d)||c>at||at>=d||jstDateFromUtc(new Date(c))!==date||jstDateFromUtc(new Date(d))!==date||new Date(c+9*3600000).getUTCHours()<9||!triple(p.order)||p.main?.length!==10||p.upset?.length!==10||![...p.main,...p.upset].every(triple)||new Set([...p.main,...p.upset].map(t=>t.join('-'))).size!==20||!axisG2SelectionMetricsValid(p.selectionMetrics))return null;
+  used.add(id(p));
+ }
+ if(!all.length)return null;
+ return {status:'fixed_supplement',shortfall,categories:Object.fromEntries(keys.map(k=>[k,saved.categories[k].map(p=>({...p,status:Date.parse(p.deadlineAt)>now?'upcoming':'pending'}))])),savedAt:saved.savedAt,candidateCount:all.length};
+}
+async function freezeAxisG2Supplement(env,date,clock=()=>Date.now()){
+ const kv=env?.MORNING_KV,now=clock(),hour=new Date(now+9*3600000).getUTCHours();
+ if(!kv||jstDateFromUtc(new Date(now))!==date||hour<9||hour>20)return 'outside_window';
+ const key='g2-supplement:v1:'+date;
+ if(await kv.get(key))return 'exists';
+ const state=JSON.parse(await kv.get('morning:'+date)||'null');
+ if(state?.date!==date||!Array.isArray(state.records))return 'morning_unavailable';
+ const rows=axisG2MorningRows(state.records,date,null,now);
+ const view=await axisG2MorningDisplaySelection(kv,date,rows,{main:[],upset:[],chaos:[]},[]);
+ if(!view.g2SelectionSavedAt)return 'morning_selection_unavailable';
+ const result=await axisG2SupplementView(kv,date,view,now);
+ if(result.status!=='reference_only')return result.status;
+ const keys=['main','upset','chaos'],all=keys.flatMap(k=>result.categories[k]);
+ if(!all.length||!keys.every(k=>result.categories[k].length===result.shortfall[k]))return 'candidate_shortfall';
+ const at=clock();
+ if(jstDateFromUtc(new Date(at))!==date||all.some(p=>Date.parse(p.capturedAt)>at||Date.parse(p.deadlineAt)<=at))return 'deadline_changed';
+ if(await kv.get(key))return 'exists';
+ if(all.some(p=>Date.parse(p.deadlineAt)<=clock()))return 'deadline_changed';
+ await kv.put(key,JSON.stringify({version:1,date,morningSelectionSavedAt:view.g2SelectionSavedAt,savedAt:new Date(at).toISOString(),categories:result.categories}),{expirationTtl:31536000});
+ return 'saved';
+}
 async function axisG2SupplementView(kv,date,view,now=Date.now()){
  const keys=['main','upset','chaos'],empty=()=>({main:[],upset:[],chaos:[]});
  const categories=view?.g2Categories,shortfall=Object.fromEntries(keys.map(k=>[k,Math.max(0,20-(categories?.[k]?.length||0))]));
  const output={status:'unavailable',shortfall,categories:empty(),candidateCount:0,referenceAt:new Date(now).toISOString()};
- if(!kv||date!==jstDateFromUtc(new Date(now))||new Date(now+9*3600000).getUTCHours()<9||!view?.g2SelectionSavedAt||!keys.every(k=>Array.isArray(categories?.[k])))return output;
+ if(!kv||!view?.g2SelectionSavedAt||!keys.every(k=>Array.isArray(categories?.[k])))return output;
  if(!keys.some(k=>shortfall[k]>0))return {...output,status:'not_needed'};
+ try{const fixed=await axisG2ReadSupplement(kv,date,view,now);if(fixed)return fixed;}catch{return output;}
+ if(date!==jstDateFromUtc(new Date(now))||new Date(now+9*3600000).getUTCHours()<9)return output;
  try{
   const [raw,originalRaw]=await Promise.all([kv.get('morning-recovery:v1:'+date),kv.get('morning:'+date)]);
   const archive=JSON.parse(raw||'null'),original=JSON.parse(originalRaw||'null');
@@ -3092,6 +3135,7 @@ const workerHandler = {
           else status.resultArchive={status:'deferred',reason:status.beforeArchive.status};
           if(new Date(scheduledTime).getUTCMinutes()%15===0&&!['cooldown','access_denied'].includes(status.beforeArchive?.status)){
             try{status.morningRecovery=await runScheduledMorningRecovery(env,scheduledTime,shared);}catch(error){status.morningRecovery={status:'failed',error:String(error?.message||error).slice(0,160)};}
+            try{status.g2Supplement=await freezeAxisG2Supplement(env,date);}catch(error){status.g2Supplement='failed';console.warn('g2_supplement_failed',String(error?.name||'Error'));}
           }
         }
         status.status='finished';
