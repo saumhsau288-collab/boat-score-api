@@ -49,8 +49,8 @@ const schedulerEnd=src.indexOf('\n  async fetch(request,env,context)',schedulerS
 assert.ok(schedulerStart>=0&&schedulerEnd>schedulerStart);
 const schedulerSource=src.slice(schedulerStart,schedulerEnd).trim().replace(/,$/,'');
 const calls=[],saved=new Map(),callDetails=[];
-let failMode=null,beforeStatus=null;
-const run=mode=>async(...args)=>{calls.push(mode);callDetails.push({mode,today:mode==='result'?args[2]:null,daysAgo:mode==='result'?args[4]:null});if(failMode===mode)throw Error('fixture collection failure');if(mode==='before')return beforeStatus?{status:beforeStatus}:undefined;};
+let failMode=null,beforeStatus=null,morningStatus=null;
+const run=mode=>async(...args)=>{calls.push(mode);callDetails.push({mode,today:mode==='result'?args[2]:null,daysAgo:mode==='result'?args[4]:null});if(failMode===mode)throw Error('fixture collection failure');if(mode==='before')return beforeStatus?{status:beforeStatus}:undefined;if(mode==='morning')return morningStatus?{status:morningStatus}:undefined;};
 const scheduler=vm.runInNewContext('({'+schedulerSource+'}).scheduled',{
  jstDateFromUtc:d=>new Date(d.getTime()+9*3600000).toISOString().slice(0,10).replace(/-/g,''),
  runScheduledMorning:run('morning'),runScheduledBeforeArchive:run('before'),runScheduledResultArchive:run('result'),
@@ -81,8 +81,12 @@ async function trigger(iso,mode,date,expectFailure=false){
  assert.equal(health.scheduledAt,iso);
  assert.ok(health.finishedAt);
  if(expectFailure)assert.equal(health.error,'fixture collection failure');
+ if(mode==='morning'){assert.equal(health.morningCollection?.status,failMode==='morning'?'failed':morningStatus||'unreported');assert.equal(health.beforeArchive?.status,failMode==='before'?'failed':beforeStatus||'unreported');}
 }
 await trigger('2026-11-24T23:00:00.000Z','morning','20261125');
+morningStatus='cooldown';beforeStatus='partial';await trigger('2026-11-24T23:05:00.000Z','morning','20261125');
+morningStatus='incomplete';beforeStatus='access_denied';await trigger('2026-11-24T23:10:00.000Z','morning','20261125');
+morningStatus=null;beforeStatus=null;
 await trigger('2026-11-25T00:05:00.000Z','before','20261125');
 await trigger('2026-11-25T14:55:00.000Z','before','20261125');
 await trigger('2026-11-25T15:00:00.000Z','result','20261125');
