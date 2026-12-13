@@ -1,0 +1,50 @@
+name: AXIS official historical daily download format audit (read only)
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - .github/workflows/axis6-official-download-audit.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  format-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe public historical archives without app credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v 7z
+          python3 - <<'PY'
+          import hashlib, json, pathlib, subprocess, tempfile, urllib.request
+          date = "20261126"
+          for kind in ("B", "K"):
+              url = f"https://www1.mbrace.or.jp/od2/{kind}/{date[:6]}/{kind.lower()}{date[2:]}.lzh"
+              info = {"date": date, "kind": kind, "source": url}
+              try:
+                  with urllib.request.urlopen(url, timeout=25) as response:
+                      if response.geturl() != url:
+                          raise ValueError("unexpected redirect")
+                      data = response.read(4_000_001)
+                  if not (0 < len(data) <= 4_000_000):
+                      raise ValueError("archive size outside bound")
+                  info.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+                  with tempfile.TemporaryDirectory() as td:
+                      p = pathlib.Path(td) / "sample.lzh"
+                      p.write_bytes(data)
+                      result = subprocess.run(["7z", "e", "-so", str(p)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20, check=True)
+                      raw = result.stdout
+                  if not (0 < len(raw) <= 10_000_000):
+                      raise ValueError("decoded size outside bound")
+                  decoded = raw.decode("cp932", errors="strict")
+                  lines = decoded.splitlines()
+                  info.update(status="decoded", decodedBytes=len(raw), lines=len(lines), markers={k:sum(k in x for x in lines) for k in ["番組表","競走成績","モーター","３連単","三連単","締切","返還","展示"]})
+                  print("AXIS_OFFICIAL_DOWNLOAD " + json.dumps(info, ensure_ascii=False))
+                  print("AXIS_OFFICIAL_LAYOUT " + json.dumps({"kind":kind,"head":[x[:180] for x in lines[:18]],"sample":[x[:180] for x in lines[18:30]]}, ensure_ascii=False))
+              except Exception as e:
+                  info.update(status="blocked", reason=type(e).__name__+":"+str(e)[:160])
+                  print("AXIS_OFFICIAL_DOWNLOAD " + json.dumps(info, ensure_ascii=False))
+          PY
