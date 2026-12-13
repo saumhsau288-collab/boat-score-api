@@ -128,6 +128,17 @@ jobs:
               program_deadline = {}
               header_candidates = collections.defaultdict(set)
               bad_b = []
+              def token_shape(line):
+                  q=re.search(r'(?<![A-Z0-9])[AB][12](?![A-Z0-9])',line)
+                  if not q: return 'class_missing_or_adjacent'
+                  tokens=line[q.end():].split()[:12]
+                  def typ(t):
+                      if re.fullmatch(r'\d+\.\d+',t): return 'decimal_'+str(len(t.split('.')[0]))+'_'+str(len(t.split('.')[1]))
+                      if re.fullmatch(r'\d+',t): return 'integer_'+str(len(t))
+                      if re.fullmatch(r'[-.*]+',t): return 'placeholder'
+                      if re.fullmatch(r'[\d.]+',t): return 'numeric_joined'
+                      return 'other'
+                  return '|'.join(map(typ,tokens))
               race = None
               old_v = None
               for v,line,raw in blocks(originals.get("B", []),"B"):
@@ -148,7 +159,7 @@ jobs:
                   # Eight numeric fields follow the explicitly printed class, not the name.
                   q = re.search(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})(?=\s|$)",line)
                   if not q:
-                      bad_b.append({"venue":v,"race":race,"boat":int(m[1]),"shape":line[:100]})
+                      bad_b.append({"venue":v,"race":race,"boat":int(m[1]),"shape":token_shape(line)})
                       continue
                   rate = float(q[7])
                   if not (0 <= rate <= 100): continue
@@ -190,33 +201,41 @@ jobs:
               page_payout={k:x["payout"] for k,x in frozen.items()}
               result_re = re.compile(r"^\s*0?([1-6])\s+([1-6])\s+(\d{4})\s+(.+?)\s+(\d{1,3})\s+(\d{1,3})\s+(\d\.\d{2})\s+([1-6])\s+(\d\.\d{2})(?:\s|$)")
               exclusions=collections.Counter()
+              failure_by_key={}
               joined=[]
               for k in sorted(set(valid_b)&set(valid_p)):
                   if len(detail[k])!=6:
                       exclusions["detail_count"]+=1
+                      failure_by_key[k]="detail_count"
                       continue
                   parsed=[result_re.match(x) for x in detail[k]]
                   if not all(parsed):
                       exclusions["detail_layout"]+=1
+                      failure_by_key[k]="detail_layout"
                       continue
                   rr=[{"rank":int(m[1]),"boat":int(m[2]),"reg":int(m[3]),"motorNo":int(m[5]),"exhibition":float(m[7]),"course":int(m[8]),"raceST":float(m[9])} for m in parsed]
                   if any({x[field] for x in rr}!=set(range(1,7)) for field in ("rank","boat","course")):
                       exclusions["permutation"]+=1
+                      failure_by_key[k]="permutation"
                       continue
                   if not all(5<=x["exhibition"]<=9 and 0<=x["raceST"]<=1 for x in rr):
                       exclusions["range"]+=1
+                      failure_by_key[k]="range"
                       continue
                   bb={x["boat"]:x for x in valid_b[k]}
                   if any((x["reg"],x["motorNo"])!=(bb[x["boat"]]["reg"],bb[x["boat"]]["motorNo"]) for x in rr):
                       exclusions["identity_or_motor"]+=1
+                      failure_by_key[k]="identity_or_motor"
                       continue
                   finish=sorted(rr,key=lambda x:x["rank"])
                   if "-".join(str(x["boat"]) for x in finish[:3])!=valid_p[k]["combo"]:
                       exclusions["payout_order"]+=1
+                      failure_by_key[k]="payout_order"
                       continue
                   # Full numeric finish alone is NOT proof of no refund.
                   if k in frozen and (page_payout[k]!=valid_p[k]["yen"] or frozen[k]["finish"]!=[x["boat"] for x in finish]):
                       exclusions["page_payout_mismatch"]+=1
+                      failure_by_key[k]="page_payout_mismatch"
                       continue
                   boats=[dict(bb[x["boat"]],**{a:b for a,b in x.items() if a not in bb[x["boat"]]}) for x in rr]
                   joined.append({"date":date,"venue":k[0],"race":k[1],"payout":valid_p[k]["yen"],"finish":[x["boat"] for x in finish],"archiveRefundVerified":k in page_payout,"weather":result_headers.get(k),"method":methods[k][0] if len(methods[k])==1 else None,"boats":boats})
@@ -227,6 +246,20 @@ jobs:
                   study_rows.append({"date":x["date"],"venue":x["venue"],"race":x["race"],"archiveRefundVerified":True,"rankedScores":proof["rankedScores"],"boats":[{"boat":b["boat"],"motor2":b["motor2"]} for b in x["boats"]],"finish":x["finish"],"payout":x["payout"]})
               found={(x["venue"],x["race"]) for x in subset}
               report={"date":date,"frozen":len(frozen),"matched":len(subset),"unmatched":[list(k) for k in sorted(set(frozen)-found)],"motor2SixPositive":sum(all(b["motor2"] is not None for b in x["boats"]) for x in subset),"motor2PositiveBoats":sum(b["motor2"] is not None for x in subset for b in x["boats"]),"motor2ZeroOrUnavailableBoats":sum(b["motor2"] is None for x in subset for b in x["boats"]),"motorNumberSix":sum(all(b["motorNo"]>0 for b in x["boats"]) for x in subset),"gradeHeaderTokensUnverified":{str(v):sorted(tokens) for v,tokens in header_candidates.items()},"gradeVerified":0,"motor3Available":0}
+              reasons=collections.Counter()
+              by_venue=collections.defaultdict(collections.Counter)
+              shapes=collections.defaultdict(collections.Counter)
+              for k in sorted(set(frozen)-found):
+                  why=("program_header_missing" if k not in program_deadline else "program_six_invalid") if k not in valid_b else ("payout_missing_or_invalid" if k not in valid_p else failure_by_key.get(k,"unclassified"))
+                  reasons[why]+=1
+                  by_venue[str(k[0])][why]+=1
+              for b in bad_b:
+                  if (b["venue"],b["race"]) in frozen and (b["venue"],b["race"]) not in found:
+                      shapes[str(b["venue"])][b["shape"]]+=1
+              assert sum(reasons.values())==len(frozen)-len(found)
+              diagnostic={"date":date,"reasons":dict(reasons),"byVenue":{v:dict(c) for v,c in by_venue.items()},"programTokenShapes":{v:dict(c) for v,c in shapes.items()}}
+              report["unmatchedDiagnostic"]=diagnostic
+              emit("AXIS_UNMATCHED_DIAGNOSTIC",diagnostic)
               reports.append(report)
               emit("AXIS_PROGRAM_COVERAGE",report)
           assert sum(x["frozen"] for x in reports)==1095
