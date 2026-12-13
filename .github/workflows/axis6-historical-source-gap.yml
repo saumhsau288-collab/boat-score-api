@@ -16,62 +16,71 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 10
     steps:
-      - name: Audit stored source coverage without writes
+      - name: Audit existing authorized research API coverage
         env:
-          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
-          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
-          const {ACCOUNT,TOKEN,KV}=process.env;
-          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
-          assert.match(KV||'',/^[a-f0-9]{32}$/i);
-          assert.ok(TOKEN);
-          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
-          async function read(key,date){
-            const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});
-            if(r.status===404)return null;
-            if(!r.ok)throw Error('KV HTTP '+r.status);
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET);
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
+          const paths=['/api/research/morning-records','/api/research/before-observations','/api/research/result-archive'];
+          async function read(path,date){
+            const r=await fetch(base+path+'?'+new URLSearchParams({date,...(path===paths[0]?{ability:'1'}:{})}),{headers,redirect:'manual',signal:AbortSignal.timeout(30000)});
+            if(r.status!==200||!(r.headers.get('content-type')||'').includes('application/json'))throw Error(path+' HTTP '+r.status);
             const x=await r.json();assert.equal(x.date,date);return x;
           }
           const dates=['20261126','20261127','20261128','20261129','20261130',...Array.from({length:12},(_,i)=>'202612'+String(i+1).padStart(2,'0'))];
           const arr=x=>Array.isArray(x)?x:[];
-          const obj=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{};
           const inc=(o,k)=>o[k]=(o[k]||0)+1;
-          const keys=(o,x)=>Object.keys(obj(x)).forEach(k=>inc(o,k));
-          const reason=x=>{const v=typeof x==='string'?x:x?.reason??x?.outcome;return typeof v==='string'&&/^[a-zA-Z0-9_]{1,100}$/.test(v)?v:'unknown';};
+          const fields=(o,x)=>Object.keys(x||{}).forEach(k=>inc(o,k));
           const time=x=>Date.parse(x||'');
           const day=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):'';
+          const key=x=>x.venue+':'+x.race;
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
           const reports=[];
           for(const date of dates){
-            const [m,b,r]=await Promise.all([read('morning:'+date,date),read('before-archive:v1:'+date,date),read('morning-recovery:v1:'+date,date)]);
-            const full=obj(b?.records),partial=obj(b?.partialRecords),deadlines=obj(b?.deadlines);
-            const report={date,cohort:date<='20261129'?'historical':'later_coverage_only',sourceExists:{morning:!!m,before:!!b,recovery:!!r},morning:arr(m?.records).length,recovery:arr(r?.records).length,full:Object.keys(full).length,partial:Object.keys(partial).length,discovered:Object.keys(deadlines).length,phaseCounts:{},morningFields:{},abilityFields:{},beforeFields:{},weatherFields:{},startFields:{},exhibitionFields:{},failureReasons:{},discoveryReasons:{},coverage:{full:0,partialOnly:0,neither:0,deadlineMismatch:0,validMorningTime:0},verifiedDirection:0};
+            const results=await Promise.allSettled(paths.map(p=>read(p,date)));
+            const [m,o,f]=results.map(x=>x.status==='fulfilled'?x.value:null);
+            const report={date,cohort:date<='20261129'?'historical':'later_coverage_only',errors:results.map(x=>x.status==='rejected'?String(x.reason.message):null),morning:m?arr(m.records).length:null,observations:o?arr(o.records).length:null,results:f?Object.keys(f.records||{}).length:null,phase:{},morningFields:{},abilityFields:{},observationFields:{},dataFields:{},rowFields:{},kindCounts:{},matched:{},validMorning:0,strictMorning08:0,legacy08:0,settlementReady:0};
+            const index=new Map();
+            for(const x of arr(o?.records)){
+              const k=x.kind+':'+key(x);
+              if(!index.has(k))index.set(k,[]);
+              index.get(k).push(x);inc(report.kindCounts,x.kind);fields(report.observationFields,x);
+              report.dataFields[x.kind]??={};fields(report.dataFields[x.kind],x.data);
+              report.rowFields[x.kind]??={};for(const row of arr(x.data?.rows))fields(report.rowFields[x.kind],row);
+            }
             for(const x of arr(m?.records)){
-              const k=x.venue+':'+x.race;keys(report.morningFields,x);
-              inc(report.phaseCounts,String(x.collectionPhase??'unknown'));
-              for(const a of arr(x.ability))keys(report.abilityFields,a);
+              fields(report.morningFields,x);inc(report.phase,String(x.collectionPhase??'unknown'));
+              for(const a of arr(x.ability))fields(report.abilityFields,a);
               const c=time(x.capturedAt),d=time(x.deadlineAt);
-              if(day(c)===date&&day(d)===date&&c<d)report.coverage.validMorningTime++;
-              const y=full[k]??partial[k];
-              if(full[k])report.coverage.full++;else if(partial[k])report.coverage.partialOnly++;else report.coverage.neither++;
-              if(y&&Number.isFinite(time(y.deadlineAt))&&Number.isFinite(d)&&time(y.deadlineAt)!==d)report.coverage.deadlineMismatch++;
+              const morningOK=x.date===date&&day(c)===date&&day(d)===date&&c<d&&perm(x.predictedOrder)&&perm(arr(x.rankedScores).map(y=>y.boat))&&arr(x.rankedScores).every(y=>Number.isFinite(y.score));
+              if(morningOK){report.validMorning++;if(x.collectionPhase==='morning_08')report.strictMorning08++;if(!x.collectionPhase&&new Date(c+32400000).getUTCHours()===8)report.legacy08++;}
+              const z=f?.records?.[key(x)],p=z?.payouts?.length===1?z.payouts[0]:null;
+              const settled=morningOK&&z?.date===date&&key(z)===key(x)&&z.verified===true&&z.refundStatus==='none'&&!f?.exclusions?.[key(x)]&&perm(z.finishOrder)&&p?.combination===z.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(p.yen)&&p.yen>0;
+              if(settled)report.settlementReady++;
+              if(!o)continue;
+              for(const kind of ['start','exhibition','weather']){
+                const a=index.get(kind+':'+key(x))||[];
+                const y=a[0],od=time(y?.deadlineAt),cap=time(y?.capturedAt);
+                const validWindow=morningOK&&day(od)===date&&cap>=c&&cap<d&&d-cap<=900000;
+                const reason=!a.length?'absent':a.length>1?'duplicate':y.date!==date?'identity':y.data?.verified!==true?'unverified':od!==d?'deadline_mismatch':!validWindow?'capture_window':'timestamp_valid';
+                report.matched[kind]??={};inc(report.matched[kind],reason);
+              }
             }
-            for(const y of Object.values(full)){
-              keys(report.beforeFields,y);keys(report.weatherFields,y.weather);keys(report.startFields,y.start);keys(report.exhibitionFields,y.exhibition);
-              if(y.weather?.windDirectionVerified===true)report.verifiedDirection++;
-            }
-            for(const x of Object.values(obj(b?.failures)))inc(report.failureReasons,reason(x));
-            for(const x of Object.values(obj(b?.discoveryFailures)))inc(report.discoveryReasons,reason(x));
             reports.push(report);
             console.log('AXIS_HISTORICAL_SOURCE_GAP '+JSON.stringify(report));
+            fs.writeFileSync(process.env.RUNNER_TEMP+'/axis-historical-source-gap.json',JSON.stringify(reports,null,2));
           }
-          fs.writeFileSync(process.env.RUNNER_TEMP+'/axis-historical-source-gap.json',JSON.stringify(reports,null,2));
-          console.log('AXIS_SOURCE_GAP_LIMITS aggregate archived state; not a causal event log; later dates are not validated holdout; field presence is not validity; GET only');
+          console.log('AXIS_SOURCE_GAP_LIMITS approved API projection only; no raw KV access; timestamp_valid does not establish numeric feature validity; later coverage not validated holdout; GET only');
+          assert.ok(reports.some(x=>x.morning!==null&&x.observations!==null),'all source reads failed');
           NODE
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: axis-historical-source-gap
           path: ${{ runner.temp }}/axis-historical-source-gap.json
