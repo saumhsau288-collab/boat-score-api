@@ -33,10 +33,13 @@ export function study(rows){
     const side=rivals.every(x=>x.boat>top)?'outer':rivals.every(x=>x.boat<top)?'inner':'both';
     const position=top===1?'boat_1':'boat_2_to_6';
     const scoreGap=sorted[0].score-sorted[1].score;
+    // worker.js rankTrifectaCandidates default firstPlaceOrder reference, not G2.
+    // Retrospective reconstruction, not proof of stored first-place picks.
+    const firstPlaceReference=[...s].sort((a,b)=>(b.score+(b.boat===1?18:0))-(a.score+(a.boat===1?18:0))||a.boat-b.boat)[0].boat;
     for(const venue of ['all',String(r.venue)]){
       const k=[period,venue].join('|');
-      const g=baselineGroups.get(k)||{period,venue,n:0,scoreTopBoat1:0,scoreTopWins:0,boat1Wins:0,scoreTopWinsWhenNotBoat1:0,boat1WinsWhenScoreTopNotBoat1:0,topScoreTie:0,winnerScoreRank:[0,0,0,0,0,0]};
-      g.n++;g.scoreTopBoat1+=Number(top===1);g.scoreTopWins+=Number(r.finish[0]===top);g.boat1Wins+=Number(r.finish[0]===1);g.topScoreTie+=Number(scoreGap===0);
+      const g=baselineGroups.get(k)||{period,venue,n:0,scoreTopBoat1:0,scoreTopWins:0,boat1Wins:0,legacyFirstPlaceReferenceWins:0,legacyFirstPlaceReferenceBoat1:0,scoreTopWinsWhenNotBoat1:0,boat1WinsWhenScoreTopNotBoat1:0,topScoreTie:0,winnerScoreRank:[0,0,0,0,0,0]};
+      g.n++;g.scoreTopBoat1+=Number(top===1);g.scoreTopWins+=Number(r.finish[0]===top);g.boat1Wins+=Number(r.finish[0]===1);g.topScoreTie+=Number(scoreGap===0);g.legacyFirstPlaceReferenceWins+=Number(r.finish[0]===firstPlaceReference);g.legacyFirstPlaceReferenceBoat1+=Number(firstPlaceReference===1);
       if(top!==1){g.scoreTopWinsWhenNotBoat1+=Number(r.finish[0]===top);g.boat1WinsWhenScoreTopNotBoat1+=Number(r.finish[0]===1);}
       g.winnerScoreRank[sorted.findIndex(x=>x.boat===r.finish[0])]++;baselineGroups.set(k,g);
     }
@@ -54,7 +57,7 @@ export function study(rows){
     }
   }
   const rates=g=>({...g,smallSample:g.n<30,topScoreNotFirstRate:g.topScoreNotFirst/g.n,payout10000PlusRate:g.payout10000Plus/g.n});
-  return {input:rows.length,valid,excluded,baselineGroups:[...baselineGroups.values()].map(g=>({...g,smallSample:g.n<30,scoreTopWinRate:g.scoreTopWins/g.n,boat1WinRate:g.boat1Wins/g.n})),positionGroups:[...positionGroups.values()].map(rates),groups:[...groups.values()].sort((a,b)=>a.period.localeCompare(b.period)||a.venue.localeCompare(b.venue)||a.band.localeCompare(b.band)).map(g=>({...g,smallSample:g.n<30,topScoreNotFirstRate:g.topScoreNotFirst/g.n,payout10000PlusRate:g.payout10000Plus/g.n})),limits:'Retrospective official motor values; no proof of original capture. Descriptive comparison only; no coefficients or application changes. Fixed chronological split; small samples flagged. Position and score-gap strata are exploratory and use boat numbers, not actual courses. No causal attribution.'};
+  return {input:rows.length,valid,excluded,baselineGroups:[...baselineGroups.values()].map(g=>({...g,smallSample:g.n<30,scoreTopWinRate:g.scoreTopWins/g.n,boat1WinRate:g.boat1Wins/g.n,legacyFirstPlaceReferenceWinRate:g.legacyFirstPlaceReferenceWins/g.n})),positionGroups:[...positionGroups.values()].map(rates),groups:[...groups.values()].sort((a,b)=>a.period.localeCompare(b.period)||a.venue.localeCompare(b.venue)||a.band.localeCompare(b.band)).map(g=>({...g,smallSample:g.n<30,topScoreNotFirstRate:g.topScoreNotFirst/g.n,payout10000PlusRate:g.payout10000Plus/g.n})),limits:'Retrospective official motor values; no proof of original capture. Descriptive comparison only; no coefficients or application changes. Fixed chronological split; small samples flagged. Position and score-gap strata are exploratory and use boat numbers, not actual courses. No causal attribution. Baseline uses archived ability score, not G2 predictions; +18 first-place reference is a reconstruction of the current legacy default, not a verified historical pick.'};
 }
 export function selfTest(){
   const base={date:'20261203',venue:1,race:1,archiveRefundVerified:true,rankedScores:Array.from({length:6},(_,i)=>({boat:i+1,score:60-i})),boats:Array.from({length:6},(_,i)=>({boat:i+1,motor2:30+i*3})),finish:[2,1,3,4,5,6],payout:10000};
@@ -63,7 +66,7 @@ export function selfTest(){
   const x=study([base,missing,dup,dup,{...base,date:'20261209'}]);
   if(x.valid!==2||x.excluded.motor!==1||x.excluded.duplicate!==2||x.groups.length!==4||!x.groups.every(g=>g.topScoreNotFirstRate===1&&g.payout10000PlusRate===1&&g.smallSample))throw Error('self-test failed');
   if(x.positionGroups.length!==6||!x.positionGroups.every(g=>g.n===1&&g.topScoreNotFirstRate===1&&g.smallSample))throw Error('position cross-tab failed');
-  if(x.baselineGroups.length!==4||!x.baselineGroups.every(g=>g.n===1&&g.scoreTopBoat1===1&&g.scoreTopWins===0&&g.boat1Wins===0&&g.winnerScoreRank[1]===1))throw Error('baseline cross-tab failed');
+  if(x.baselineGroups.length!==4||!x.baselineGroups.every(g=>g.n===1&&g.scoreTopBoat1===1&&g.scoreTopWins===0&&g.boat1Wins===0&&g.winnerScoreRank[1]===1&&g.legacyFirstPlaceReferenceBoat1===1&&g.legacyFirstPlaceReferenceWins===0))throw Error('baseline cross-tab failed');
   const tied=study([{...base,rankedScores:base.rankedScores.map(y=>({...y,score:y.boat===3?100:y.score})),boats:base.boats.map(y=>({...y,motor2:[1,6].includes(y.boat)?50:30}))}]);
   if(!tied.positionGroups.some(g=>g.dimension==='rival_side'&&g.category==='both')||!tied.positionGroups.some(g=>g.dimension==='score_gap'&&g.category==='score_gap_5_plus'))throw Error('tie/score gap strata failed');
 }
