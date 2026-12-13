@@ -15,7 +15,7 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
-      - name: Audit December 11 and 12 average versus exhibition ST
+      - name: Audit verified exhibition course neighbors and start styles
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
@@ -129,11 +129,27 @@ jobs:
             ftrs.leaderVsOuterExST=outer===null?'noNeighbor':cmpST(startByBoat.get(lead),startByBoat.get(outer));
             ftrs.averageExSTPair=lead>=4&&innerGap>=5?[ftrs.leaderVsInnerST,ftrs.leaderVsInnerExST].join('/'):'outsideCohort';
             ftrs.leaderInnerCourseAdjacent=courseOK&&inner!==null?(courseByBoat.get(lead)-courseByBoat.get(inner)===1?'yes':'no'):'missing';
+            const lc=courseOK&&goodScores?courseByBoat.get(lead):null;
+            const ci=lc>1?t.data.rows.find(z=>z.course===lc-1)?.boat??null:null;
+            const co=lc!==null&&lc<6?t.data.rows.find(z=>z.course===lc+1)?.boat??null:null;
+            const cg=ci!==null?scoreByBoat.get(lead)-scoreByBoat.get(ci):null;
+            const avgCmp=(a,b)=>!validST(stOf(a))||!validST(stOf(b))?'missing':stOf(a)<stOf(b)?'faster':stOf(a)>stOf(b)?'slower':'tie';
+            const style=z=>z?.startStyleVerified===true&&['S','D'].includes(z.startStyle)?z.startStyle:'missing';
+            ftrs.courseInnerAvg=ci===null?'missingOrNoNeighbor':avgCmp(lead,ci);
+            ftrs.courseInnerEx=ci===null?'missingOrNoNeighbor':cmpST(startByBoat.get(lead),startByBoat.get(ci));
+            ftrs.courseOuterAvg=co===null?'missingOrNoNeighbor':avgCmp(lead,co);
+            ftrs.courseInnerGap=cg===null?'missingOrNoNeighbor':cg>=5?'5plus':'under5';
+            ftrs.courseCohort=lc>=4&&cg>=5?ftrs.courseInnerAvg+'/'+ftrs.courseInnerEx:'outsideCohort';
+            ftrs.leaderStyle=style(startByBoat.get(lead));
+            ftrs.innerStyle=style(startByBoat.get(ci));
+            ftrs.stylePair=ci===null?'missingOrNoNeighbor':ftrs.innerStyle+'/'+ftrs.leaderStyle;
+            const styleRows=courseOK?t.data.rows.filter(z=>style(z)!=='missing').length:0;
+            const courseOutcome={leaderCourse:lc,innerBoat:ci,outerBoat:co,innerGap:cg,innerPlace:ci===null?null:result.finishOrder.indexOf(ci)+1,outerPlace:co===null?null:result.finishOrder.indexOf(co)+1,styleRows};
             for(const [name,value] of Object.entries(ftrs))feature(name,value,pick.venue,out,yen);
             const method=result.raceTraits?.kimarite;
             const methodKnown=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(method);
             const mm=methods[category]??={};const ms=methodKnown?method:'unknown';const mt=mm[ms]??=cell();mt.n++;mt.outside+=+out;if(yen!==null){mt.payoutKnown++;mt.high+=+(yen>=3000);mt.man+=+(yen>=10000);}
-            console.log('AXIS_FROZEN_FEATURE_ROW '+JSON.stringify({date,venue:pick.venue,race:pick.race,category,outside:out,payout:yen,features:ftrs,adjacencyOutcome,method:methodKnown?method:null}));
+            console.log('AXIS_FROZEN_FEATURE_ROW '+JSON.stringify({date,venue:pick.venue,race:pick.race,category,outside:out,payout:yen,features:ftrs,adjacencyOutcome,courseOutcome,method:methodKnown?method:null}));
             const bt=Date.parse(b?.beforeCapturedAt),st=Date.parse(b?.savedAt);
             if(b?.frozenBefore===true&&b.referenceRecalculation===false&&b.capturedAt===p.capturedAt&&b.deadlineAt===p.deadlineAt&&c<=bt&&bt<=st&&st<d&&d-bt<=900000&&orders(b)){
               inc('beforeTrialMatched');
