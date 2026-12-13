@@ -1,0 +1,94 @@
+name: AXIS unified venue comparison via service (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-unified-venue-service-audit.yml]
+  workflow_dispatch:
+    inputs:
+      audit_date:
+        description: 'JST YYYYMMDD; blank=current day'
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - name: Verify immutable unified predictions by venue and phase
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          AUDIT_DATE: ${{ inputs.audit_date }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const root='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const keys=['main','upset','chaos'],id=r=>r.venue+':'+r.race;
+          const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const ten=a=>Array.isArray(a)&&a.length===10&&a.every(t=>perm(t,3))&&new Set(a.map(t=>t.join('-'))).size===10;
+          const orders=o=>o&&keys.every(k=>ten(o[k]))&&new Set(keys.flatMap(k=>o[k].map(t=>t.join('-')))).size===30;
+          const unique=a=>{const m=new Map();for(const x of a??[]){const k=id(x);m.set(k,m.has(k)?null:x);}return m;};
+          const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+          const stamp=t=>new Date(t+32400000).toISOString();
+          const old=x=>({main:x.oldMain,upset:x.oldUpset,chaos:x.oldChaos});
+          const prefix=(a,b)=>a.some(t=>eq(t,b))?3:a.some(t=>t[0]===b[0]&&t[1]===b[1])?2:a.some(t=>t[0]===b[0])?1:0;
+          function tally(){return {selected:0,invalid:0,pending:0,excluded:0,matched:0,oldHit:0,newHit:0,oldOnly:0,newOnly:0,both:0,neither:0,oldStage:[0,0,0,0],newStage:[0,0,0,0],payoutMatched:0,payoutMissing:0,oldYen:0,newYen:0,high3000:0,oldMax:0,newMax:0};}
+          function settle(t,a,b,result){
+           const actual=result.finishOrder.slice(0,3),o=prefix(a,actual),n=prefix(b,actual),oh=o===3,nh=n===3;
+           t.matched++;t.oldStage[o]++;t.newStage[n]++;t.oldHit+=+oh;t.newHit+=+nh;t.oldOnly+=+(oh&&!nh);t.newOnly+=+(!oh&&nh);t.both+=+(oh&&nh);t.neither+=+(!oh&&!nh);
+           const p=result.payouts?.length===1?result.payouts[0]:null;
+           if(p?.combination===actual.join('-')&&Number.isSafeInteger(p.yen)&&p.yen>0){t.payoutMatched++;t.oldYen+=oh?p.yen:0;t.newYen+=nh?p.yen:0;t.high3000+=+(p.yen>=3000);if(oh)t.oldMax=Math.max(t.oldMax,p.yen);if(nh)t.newMax=Math.max(t.newMax,p.yen);}else t.payoutMissing++;
+          }
+          function check(t){assert.equal(t.selected,t.invalid+t.pending+t.excluded+t.matched);assert.equal(t.matched,t.oldOnly+t.newOnly+t.both+t.neither);assert.equal(t.oldStage.reduce((a,b)=>a+b,0),t.matched);assert.equal(t.newStage.reduce((a,b)=>a+b,0),t.matched);assert.equal(t.oldStage[3],t.oldHit);assert.equal(t.newStage[3],t.newHit);assert.equal(t.payoutMatched+t.payoutMissing,t.matched);}
+          const sample=tally();sample.selected=1;settle(sample,[[1,2,3]],[[1,2,4]],{finishOrder:[1,2,3,4,5,6],payouts:[{combination:'1-2-3',yen:3500}]});check(sample);assert.equal(sample.oldHit,1);assert.equal(sample.newStage[2],1);assert.equal(sample.oldYen,3500);
+          const today=stamp(Date.now()).slice(0,10).replaceAll('-',''),date=process.env.AUDIT_DATE||today;
+          assert.match(date,/^20[0-9]{6}$/);assert.ok(date>='20261214'&&date<=today);
+          assert.equal(new Date(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z').toISOString().slice(0,10).replaceAll('-',''),date);
+          const {CF_ACCESS_CLIENT_ID,CF_ACCESS_CLIENT_SECRET}=process.env;assert.ok(CF_ACCESS_CLIENT_ID&&CF_ACCESS_CLIENT_SECRET);
+          async function read(path,extra=''){const r=await fetch(root+path+'?date='+date+extra,{method:'GET',headers:{'CF-Access-Client-Id':CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':CF_ACCESS_CLIENT_SECRET,Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(60000)});if(r.status===404)return null;assert.equal(r.status,200,path);assert.ok((r.headers.get('content-type')||'').includes('application/json'));const d=await r.json();assert.equal(d.date,date);return d;}
+          const [s,a,m]=await Promise.all([read('/api/morning/snapshot','&memberCompact=1'),read('/api/research/result-archive'),read('/api/research/morning-records','&ability=1')]);
+          const view=s?.g2MorningView,u=view?.g2UnifiedSelection,coverage=view?.g2UnifiedCoverage;
+          const at=Date.parse(u?.savedAt);
+          if(!u||u.version!=='axis6_unified_selection_order_v1'||u.date!==date||u.verification!=='frozen_pool'||!Number.isFinite(at)||at>Date.now()||stamp(at).slice(0,10).replaceAll('-','')!==date||stamp(at).slice(11,13)!=='09'||Number(stamp(at).slice(14,16))>=15||!Number.isInteger(u.eligible)||u.eligible<1||u.eligible>288||!Array.isArray(u.eligibleIds)||new Set(u.eligibleIds).size!==u.eligible||u.eligibleIds.length!==u.eligible){
+           console.log('AXIS_UNIFIED_SERVICE_COMPARISON '+JSON.stringify({date,status:'no_verified_frozen_pool',coverage:coverage??null,beforeCoverage:view?.g2BeforeTenCoverage??null}));process.exit(0);
+          }
+          const original=unique(m?.records),morning=unique(s.morningG2),before=unique(view.g2BeforeTenRows);
+          function validMorning(x){
+           const r=original.get(id(x)),g=morning.get(id(x)),t=g?.tenTrial,c=Date.parse(x.capturedAt),d=Date.parse(x.deadlineAt);
+           return r?.date===date&&r.collectionPhase==='morning_08'&&r.capturedAt===x.capturedAt&&r.deadlineAt===x.deadlineAt&&Number.isFinite(c)&&Number.isFinite(d)&&c<=at&&at<d&&stamp(c).slice(0,10).replaceAll('-','')===date&&stamp(c).slice(11,13)==='08'&&u.eligibleIds.includes(id(x))&&g?.extensionVersion==='g2_order_20_v1'&&g.capturedAt===x.capturedAt&&g.deadlineAt===x.deadlineAt&&t?.version==='g2_ten_selection_trial_v1'&&t.phase==='morning'&&t.capturedAt===x.capturedAt&&orders(old(x))&&orders(x.unifiedOrders)&&x.unifiedOrders.version==='axis6_unified_order_v1'&&eq(x.oldMain,g.main)&&eq(x.oldUpset,g.upset)&&eq(x.oldChaos,t.chaos)&&eq(x.unifiedOrders,t.unifiedOrders);
+          }
+          function validBefore(x,b){
+           const c=Date.parse(x.capturedAt),d=Date.parse(x.deadlineAt),bc=Date.parse(b?.beforeCapturedAt),bs=Date.parse(b?.savedAt),t=b?.tenTrial;
+           return b?.frozenBefore===true&&b.referenceRecalculation===false&&b.method==='axis_g2_before_m5_reference_v1'&&b.extensionVersion==='g2_order_20_v1'&&b.capturedAt===x.capturedAt&&b.deadlineAt===x.deadlineAt&&[bc,bs].every(Number.isFinite)&&c<=bc&&bc<=bs&&bs<d&&d-bc<=900000&&bs<=Date.now()&&!b.motorPolicy&&!b.stPolicy&&t?.version==='g2_ten_selection_trial_v1'&&t.phase==='before'&&t.capturedAt===b.beforeCapturedAt&&orders({main:b.main,upset:b.upset,chaos:t.chaos})&&orders(t.unifiedOrders)&&t.unifiedOrders.version==='axis6_unified_order_v1';
+          }
+          const summary={date,status:'ok',savedAt:u.savedAt,eligible:u.eligible,verification:u.verification,arms:{},beforeArms:{},byVenue:{},overlap:{}};
+          const outcome=x=>{if(Date.now()<Date.parse(x.deadlineAt))return ['pending'];const k=id(x),z=a?.records?.[k];if(a?.exclusions?.[k]||z?.refundStatus==='yes')return ['excluded'];if(z?.date!==date||id(z)!==k||z.verified!==true||z.refundStatus!=='none'||!perm(z.finishOrder,6))return ['pending'];return ['matched',z];};
+          for(const arm of ['baseline','unified']){
+           const group=u[arm];assert.ok(keys.every(k=>Array.isArray(group?.[k])&&group[k].length<=20));
+           const flat=keys.flatMap(k=>group[k]);assert.equal(flat.length,Math.min(u.eligible,60));assert.equal(new Set(flat.map(id)).size,flat.length);
+           summary.arms[arm]={};summary.beforeArms[arm]={};summary.byVenue[arm]={};
+           for(const k of keys){
+            const t=tally(),d=tally(),onPairs=tally();
+            for(const x of group[k]){
+             const v=summary.byVenue[arm][x.venue]??={},vt=v[k]??={morning:tally(),before:tally()};
+             for(const q of [t,d,vt.morning,vt.before])q.selected++;
+             if(!validMorning(x)){for(const q of [t,d,vt.morning,vt.before])q.invalid++;continue;}
+             const b=before.get(id(x)),valid=validBefore(x,b);
+             const [state,z]=outcome(x);
+             if(state==='matched'){for(const q of [t,vt.morning])settle(q,old(x)[k],x.unifiedOrders[k],z);}else{for(const q of [t,vt.morning])q[state]++;}
+             if(!valid){for(const q of [d,vt.before])q.invalid++;continue;}
+             if(state==='matched'){for(const q of [d,vt.before])settle(q,k==='chaos'?b.tenTrial.chaos:b[k],b.tenTrial.unifiedOrders[k],z);onPairs.selected++;settle(onPairs,old(x)[k],x.unifiedOrders[k],z);}
+             else{for(const q of [d,vt.before])q[state]++;}
+            }
+            check(t);check(d);check(onPairs);summary.arms[arm][k]=t;summary.beforeArms[arm][k]={...d,morningOnMatchedPairs:onPairs};
+           }
+           for(const v of Object.values(summary.byVenue[arm]))for(const k of Object.values(v)){check(k.morning);check(k.before);}
+          }
+          summary.overlap=Object.fromEntries(keys.map(k=>[k,u.baseline[k].filter(x=>u.unified[k].some(y=>id(x)===id(y))).length]));
+          console.log('AXIS_UNIFIED_SERVICE_COMPARISON '+JSON.stringify(summary));
+          console.log('AXIS_UNIFIED_SERVICE_LIMITS research chaos10 distinct from UI upset10; invalid before includes absent or unverified frozen snapshot; no prediction reconstruction; read-only service endpoints only');
+          NODE
