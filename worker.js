@@ -371,15 +371,32 @@ function axisG2UnifiedSelect(rows,date,at){
    out[k].push({venue:p.venue,race:p.race,capturedAt:p.capturedAt,deadlineAt:p.deadlineAt,oldMain:p.main,oldUpset:p.upset,oldChaos:p.tenTrial.chaos,unifiedOrders:p.tenTrial.unifiedOrders});
   }return out;
  };
- return {version:'axis6_unified_selection_order_v1',date,savedAt:new Date(at).toISOString(),eligible:pool.length,baseline:select(false),unified:select(true)};
+ return {version:'axis6_unified_selection_order_v1',date,savedAt:new Date(at).toISOString(),eligible:pool.length,eligibleIds:pool.map(id).sort(),baseline:select(false),unified:select(true)};
 }
 function axisG2UnifiedRead(saved,date,rows,at){
- if(!saved||saved.version!=='axis6_unified_selection_order_v1'||saved.date!==date||Date.parse(saved.savedAt)!==at||at>Date.now())return null;
- const expected=axisG2UnifiedSelect(rows,date,at);
- if(!expected||JSON.stringify(expected)!==JSON.stringify(saved))return null;
- const index=new Map(rows.map(p=>[p.venue+':'+p.race,p]));
- const decorate=arm=>Object.fromEntries(Object.entries(arm).map(([k,v])=>[k,v.map(p=>{const row=index.get(p.venue+':'+p.race);return {...p,status:row.status,actual:row.actual,payout:row.payout};})]));
- return {...saved,baseline:decorate(saved.baseline),unified:decorate(saved.unified)};
+ if(!saved||saved.version!=='axis6_unified_selection_order_v1'||saved.date!==date||Date.parse(saved.savedAt)!==at||at>Date.now()||!axisG2MorningFreezeWindow(date,at)||!Number.isInteger(saved.eligible)||saved.eligible<1||saved.eligible>288)return null;
+ const id=p=>p.venue+':'+p.race,keys=['main','upset','chaos'],counts=new Map(),index=new Map();
+ for(const p of rows){counts.set(id(p),(counts.get(id(p))||0)+1);index.set(id(p),p);}
+ if(saved.eligibleIds!==undefined){
+  if(!Array.isArray(saved.eligibleIds)||saved.eligibleIds.length!==saved.eligible||new Set(saved.eligibleIds).size!==saved.eligible||saved.eligibleIds.some(k=>typeof k!=='string'||counts.get(k)!==1))return null;
+  const expected=axisG2UnifiedSelect(saved.eligibleIds.map(k=>index.get(k)),date,at);
+  if(!expected||JSON.stringify(expected)!==JSON.stringify(saved))return null;
+ }else{
+  // Older snapshots lack the full eligible pool. Verify only immutable selected
+  // rows, never reconstruct or replace their selections with later arrivals.
+  for(const arm of ['baseline','unified']){
+   const group=saved[arm];if(!keys.every(k=>Array.isArray(group?.[k])&&group[k].length<=20))return null;
+   const selected=keys.flatMap(k=>group[k]);
+   if(selected.length!==Math.min(saved.eligible,60)||new Set(selected.map(id)).size!==selected.length)return null;
+   for(const p of selected){
+    if(counts.get(id(p))!==1)return null;
+    const one=axisG2UnifiedSelect([index.get(id(p))],date,at);
+    if(one?.eligible!==1||JSON.stringify(one.baseline.main[0])!==JSON.stringify(p))return null;
+   }
+  }
+ }
+ const decorate=arm=>Object.fromEntries(Object.entries(arm).map(([k,v])=>[k,v.map(p=>{const row=index.get(id(p));return {...p,status:row.status,actual:row.actual,payout:row.payout};})]));
+ return {...saved,baseline:decorate(saved.baseline),unified:decorate(saved.unified),verification:saved.eligibleIds?'frozen_pool':'selected_rows_only'};
 }
 function axisG2TenTrial(row,date,before,p){
  if(date<'20261212'||!p||p.motorPolicy||p.stPolicy||p.weatherTrial||p.integratedTrial||p.manualCourseApplied||row?.collectionPhase!=='morning_08')return null;
@@ -2011,7 +2028,7 @@ function axisSharedG2BeforeTenSection(view,names,onSelect){
  const root=document.createElement('details'),h=document.createElement('summary'),note=document.createElement('p'),c=view?.g2BeforeTenCoverage;
  h.textContent='G2改・直前全国一覧（独立保存）';root.append(h,note);
  note.textContent=!c||c.status==='unavailable'?'直前保存の取得未確認':c.status==='not_applicable'?'新方式適用日前':c.status==='approval_pending'?'直前情報の公開承認待ち':'朝保存対象 '+c.eligible+'R ／ 直前10点保存 '+c.saved+'R ／ TRACE '+c.traceSaved+'R ／ 直前未保存 '+c.missing+'R ／ 通常直前・検証不合格等 '+c.invalid+'R';
- if(c?.status==='ok')root.append(axisSharedG2TenTrialSections(view,names,onSelect,true));
+ if(c?.status==='ok'){if(Number.isInteger(c.unifiedSaved)){const p=document.createElement('p');p.textContent='新統合・直前着順保存 '+c.unifiedSaved+'/'+c.eligible+'R';root.append(p);}root.append(axisSharedG2TenTrialSections(view,names,onSelect,true));}
  return root;
 }
 // Display-only retrospective venue comparison, frozen through 20261213 (same-race saved pairs).
@@ -2029,7 +2046,7 @@ function axisSharedG2VenueOutline(frame,venue,deadlineAt,method,category,status)
  const small=document.createElement('small');small.style.cssText='display:block;color:#93c5fd;margin:4px 0;overflow-wrap:anywhere';small.textContent='青枠：'+ref.label;frame.append(small);
 }
 function axisSharedG2UnifiedSection(view,names,onSelect){
- const s=view?.g2UnifiedSelection;if(!s)return null;
+ const s=view?.g2UnifiedSelection;if(!s){const c=view?.g2UnifiedCoverage;if(!c)return null;const p=document.createElement('p');p.textContent='新統合予想：'+({not_saved:'固定保存未確認',invalid:'固定保存の検証不一致',unavailable:'保存情報取得不可'}[c.status]||'未確認')+' ／ 朝の新着順保存 '+c.morningSaved+'/'+c.morningBaseline+'R';return p;}
  const root=document.createElement('details'),h=document.createElement('summary'),note=document.createElement('p'),keys=['main','upset','chaos'],labels={main:'本命',upset:'本命以外',chaos:'荒れ'};
  h.textContent='新・統合着順＋レース選定（朝固定・比較試験） '+s.eligible+'R';root.append(h,note);root.open=true;
  note.textContent='旧・新を同一候補から各20Rまで選定。固定 '+axisSharedMorningDeadline(s.savedAt)+'。新着順は逆算モデルによる未校正試験。従来20点は変更なし。荒れ専用10点は別研究。';
@@ -2560,7 +2577,7 @@ async function axisMemberRecoveryRead(date,env){
 // Read only. Never create or recompute a missing before-deadline snapshot.
 async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now()){
  const view={g2BeforeTenRows:[],g2BeforeTenTraceRows:[],g2BeforeTenCoverage:{status:'ok',eligible:0,missing:0,invalid:0,saved:0,traceSaved:0}};
- const c=view.g2BeforeTenCoverage;
+ const c=view.g2BeforeTenCoverage;if(date>='20261214')c.unifiedSaved=0;
  if(date<'20261212'){c.status='not_applicable';return view;}
  const rows=new Map(records.map(r=>[r.venue+':'+r.race,r]));
  const candidates=morningG2.filter(p=>p.extensionVersion==='g2_order_20_v1'&&p.status!=='excluded'&&rows.has(p.venue+':'+p.race));
@@ -2576,7 +2593,7 @@ async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now()){
      const snapshot=JSON.parse(raw),b=axisG2FrozenBefore(snapshot,row,date,p,now);
      // A rejected baseline does not invalidate independently verified TRACE evidence.
      if(!b)c.invalid++;
-     if(b?.tenTrial){c.saved++;view.g2BeforeTenRows.push({...b,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt,morningCategory:p.tenTrial?.category||null});}
+     if(b?.tenTrial){c.saved++;if(date>='20261214'&&axisG2UnifiedOrdersValid(b.tenTrial,b))c.unifiedSaved++;view.g2BeforeTenRows.push({...b,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt,morningCategory:p.tenTrial?.category||null});}
      const t=snapshot.tracePrediction;
      if(t&&axisG2TracePredictionValid(t,row,date,{capturedAt:snapshot.beforeCapturedAt})){
       const bt=axisG2FrozenBefore({...snapshot,prediction:t},row,date,p,now,false,false,true);
@@ -2585,17 +2602,17 @@ async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now()){
     }catch{c.invalid++;}
    }
   }
- }catch{c.status='unavailable';view.g2BeforeTenRows=[];view.g2BeforeTenTraceRows=[];c.saved=0;c.traceSaved=0;}
+ }catch{c.status='unavailable';view.g2BeforeTenRows=[];view.g2BeforeTenTraceRows=[];c.saved=0;c.traceSaved=0;if(date>='20261214')c.unifiedSaved=0;}
  return view;
 }
 async function axisG2MorningDisplaySelection(kv,date,morningG2,categories,boatOneRanking){
  const validTickets=a=>Array.isArray(a)&&a.length===10&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(n=>Number.isInteger(n)&&n>=1&&n<=6));
  const g2Index=new Map(morningG2.map(p=>[p.venue+':'+p.race,p]));
  const asG2=p=>{const g=g2Index.get(p.venue+':'+p.race),ok=g?.extensionVersion==='g2_order_20_v1'&&validTickets(g.main)&&validTickets(g.upset)&&new Set([...g.main,...g.upset].map(t=>t.join('-'))).size===20;return {venue:p.venue,race:p.race,deadlineAt:g?.deadlineAt||p.deadlineAt||null,capturedAt:g?.capturedAt||null,order:g?.order||null,predictedOrder:ok?g.evaluationOrder:[],g2PredictedOrder:ok?g.predictedOrder:[],main:ok?g.main:[],upset:ok?g.upset:[],status:g?.status==='excluded'?'excluded':!ok?'pending':g.hit?(g.hit.main||g.hit.upset?'hit':'miss'):g.status==='upcoming'?'upcoming':'pending',actual:g?.actual||null,payout:g?.payout??null,...(g?.exclusionReason?{exclusionReason:g.exclusionReason}:{}),predictionMethod:'axis_g2_morning_m5_projection_v1',g2Saved:!!ok,...(ok&&g.tenTrial?{tenTrial:g.tenTrial}:{}),...(ok&&g.traceComparison?{traceComparison:g.traceComparison}:{}),...(ok&&axisG2SelectionMetricsValid(g.selectionMetrics)?{selectionMetrics:g.selectionMetrics}:{}),...(ok&&axisG2InverseMetricsValid(g.inverseSelectionMetrics)&&!g.motorPolicy&&!g.stPolicy?{inverseSelectionMetrics:g.inverseSelectionMetrics}:{}),...(g?.motorPolicy?{motorPolicy:g.motorPolicy,motorOmittedBoats:g.motorOmittedBoats}:{}),...(g?.stPolicy?{stPolicy:g.stPolicy,stOmittedBoats:g.stOmittedBoats}:{})};};
- const g2Rows=morningG2.map(asG2);let fixed=null,inverseFixed=null,traceFixed=null,unifiedFixed=null;try{const snapshot=JSON.parse(await kv.get('g2-morning-selection:v1:'+date)||'null');fixed=axisG2ReadMorningSelection(snapshot,date,g2Rows);if(fixed&&snapshot.unifiedSelection)unifiedFixed=axisG2UnifiedRead(snapshot.unifiedSelection,date,g2Rows,Date.parse(snapshot.savedAt));if(date>='20261212'&&fixed&&snapshot.inverseSelection?.savedAt===snapshot.savedAt)inverseFixed=axisG2ReadMorningSelection(snapshot.inverseSelection,date,axisG2InverseSelectionRows(g2Rows));if(date>='20261212'&&fixed&&snapshot.traceSelection?.savedAt===snapshot.savedAt&&g2Rows.some(p=>p.traceComparison))traceFixed=axisG2ReadMorningSelection(snapshot.traceSelection,date,axisG2TraceSelectionRows(g2Rows));}catch{}
+ const g2Rows=morningG2.map(asG2);let fixed=null,inverseFixed=null,traceFixed=null,unifiedFixed=null,unifiedStatus='not_saved';try{const snapshot=JSON.parse(await kv.get('g2-morning-selection:v1:'+date)||'null');fixed=axisG2ReadMorningSelection(snapshot,date,g2Rows);if(snapshot?.unifiedSelection){unifiedStatus='invalid';if(snapshot.date===date&&snapshot.version===1)unifiedFixed=axisG2UnifiedRead(snapshot.unifiedSelection,date,g2Rows,Date.parse(snapshot.savedAt));if(unifiedFixed)unifiedStatus='verified';}if(date>='20261212'&&fixed&&snapshot.inverseSelection?.savedAt===snapshot.savedAt)inverseFixed=axisG2ReadMorningSelection(snapshot.inverseSelection,date,axisG2InverseSelectionRows(g2Rows));if(date>='20261212'&&fixed&&snapshot.traceSelection?.savedAt===snapshot.savedAt&&g2Rows.some(p=>p.traceComparison))traceFixed=axisG2ReadMorningSelection(snapshot.traceSelection,date,axisG2TraceSelectionRows(g2Rows));}catch{if(!unifiedFixed)unifiedStatus='unavailable';}
  const selected=fixed||axisG2SelectMorning(g2Rows,date>='20261212');
  const fallbackRows=rows=>(rows||[]).map(asG2).filter(p=>p.g2Saved).slice(0,20);
- return {g2Categories:selected.eligible?selected.categories:Object.fromEntries(['main','upset','chaos'].map(k=>[k,fallbackRows(categories[k])])),g2BoatOne:selected.eligible?selected.boatOne:fallbackRows(boatOneRanking),g2SelectionMethod:selected.eligible?selected.method:'legacy_screening',g2SelectionEligible:selected.eligible,g2SelectionSavedAt:fixed?.savedAt||null,...(unifiedFixed?{g2UnifiedSelection:unifiedFixed}:{}),...(traceFixed?{g2TraceSelection:{categories:traceFixed.categories,eligible:traceFixed.eligible,savedAt:traceFixed.savedAt}}:{}),...(inverseFixed?{g2InverseSelection:{categories:inverseFixed.categories,eligible:inverseFixed.eligible,savedAt:inverseFixed.savedAt}}:{}),g2TenTrialRows:g2Rows.filter(p=>p.g2Saved&&p.tenTrial),g2TenTraceTrialRows:g2Rows.filter(p=>p.g2Saved&&p.traceComparison?.tenTrial?.version==='g2_ten_trace_sensitivity_v1').map(p=>({...p,...p.traceComparison,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt})),g2SavedCount:g2Rows.filter(p=>p.g2Saved).length,g2OrderOnlyCount:g2Rows.filter(p=>!p.g2Saved).length};
+ return {g2Categories:selected.eligible?selected.categories:Object.fromEntries(['main','upset','chaos'].map(k=>[k,fallbackRows(categories[k])])),g2BoatOne:selected.eligible?selected.boatOne:fallbackRows(boatOneRanking),g2SelectionMethod:selected.eligible?selected.method:'legacy_screening',g2SelectionEligible:selected.eligible,g2SelectionSavedAt:fixed?.savedAt||null,...(date>='20261214'?{g2UnifiedCoverage:{status:unifiedStatus,morningSaved:g2Rows.filter(p=>p.g2Saved&&axisG2UnifiedOrdersValid(p.tenTrial,p)).length,morningBaseline:g2Rows.filter(p=>p.g2Saved).length,eligible:unifiedFixed?.eligible??null}}:{}),...(unifiedFixed?{g2UnifiedSelection:unifiedFixed}:{}),...(traceFixed?{g2TraceSelection:{categories:traceFixed.categories,eligible:traceFixed.eligible,savedAt:traceFixed.savedAt}}:{}),...(inverseFixed?{g2InverseSelection:{categories:inverseFixed.categories,eligible:inverseFixed.eligible,savedAt:inverseFixed.savedAt}}:{}),g2TenTrialRows:g2Rows.filter(p=>p.g2Saved&&p.tenTrial),g2TenTraceTrialRows:g2Rows.filter(p=>p.g2Saved&&p.traceComparison?.tenTrial?.version==='g2_ten_trace_sensitivity_v1').map(p=>({...p,...p.traceComparison,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt})),g2SavedCount:g2Rows.filter(p=>p.g2Saved).length,g2OrderOnlyCount:g2Rows.filter(p=>!p.g2Saved).length};
 }
 // Read-only, same-day supplement candidates. Never change the frozen morning selection.
 // A single independent, complete supplement snapshot; no mutation of the morning cohort.
