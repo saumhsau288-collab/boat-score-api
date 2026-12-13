@@ -15,7 +15,7 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
-      - name: Audit December 11 and 12 verified exhibition joins
+      - name: Audit December 11 and 12 ranked pair positions
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
@@ -102,6 +102,14 @@ jobs:
             const fastGap=exOK&&courseOK?Math.round(100*(Math.min(...e.data.rows.filter(z=>courseByBoat.get(z.boat)<=3).map(z=>z.exhibitionTime))-Math.min(...e.data.rows.filter(z=>courseByBoat.get(z.boat)>=4).map(z=>z.exhibitionTime))))/100:null;
             ftrs.outerExhibition03=fastGap===null?'missing':fastGap>=.03?'yes':'no';
             ftrs.abilityAndExhibition=(ftrs.stage96FixedRule==='missing'||ftrs.outerExhibition03==='missing')?'missing':ftrs.stage96FixedRule==='yes'&&ftrs.outerExhibition03==='yes'?'both':ftrs.stage96FixedRule==='yes'?'abilityOnly':ftrs.outerExhibition03==='yes'?'exhibitionOnly':'neither';
+            const topPair=goodScores?ranked.slice(0,2).map(x=>x.boat):null;
+            ftrs.orderedTopPair=topPair?topPair.join('-'):'missing';
+            ftrs.unorderedTopPair=topPair?topPair.slice().sort((a,b)=>a-b).join('-'):'missing';
+            ftrs.topPairDistance=topPair?String(Math.abs(topPair[0]-topPair[1])):'missing';
+            ftrs.outerPairPosition=topPair&&topPair.every(x=>x>=4)?ftrs.unorderedTopPair:'other';
+            ftrs.exhibitionCoursePair=topPair&&courseOK?topPair.map(x=>courseByBoat.get(x)).sort((a,b)=>a-b).join('-'):'missing';
+            ftrs.topPairScoreTie=topPair?(ranked[0].score===ranked[1].score?'yes':'no'):'missing';
+            ftrs.secondThirdTie=topPair?(ranked[1].score===ranked[2].score?'yes':'no'):'missing';
             for(const [name,value] of Object.entries(ftrs))feature(name,value,pick.venue,out,yen);
             const method=result.raceTraits?.kimarite;
             const methodKnown=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(method);
