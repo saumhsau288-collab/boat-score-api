@@ -94,6 +94,7 @@ jobs:
               valid_b={k:rows for k,rows in program.items() if len(rows)==6 and {r["boat"] for r in rows}==set(range(1,7)) and len({r["reg"] for r in rows})==6}
               payouts=collections.defaultdict(list)
               result_headers={}
+              methods=collections.defaultdict(list)
               detail=collections.defaultdict(list)
               race=None
               old_v=None
@@ -110,6 +111,10 @@ jobs:
                       result_headers[v,race]={"direction":h[2].strip(),"wind":int(h[3]),"wave":int(h[4])}
                       continue
                   if race is None: continue
+                  # Only the explicitly labelled result-table header carries the winning method.
+                  if all(w in line for w in ("着","艇","登番","展示","進入","レースタイム")):
+                      m = re.search(r"レースタイム\s+(逃げ|差し|まくり差し|まくり|抜き|恵まれ)\s*$",line)
+                      if m: methods[v,race].append(m[1])
                   # Keep shape samples for the fixed-width result-row parser, including nonfinish rows.
                   if re.match(r"^\s*(?:[0-9]{1,2}|[FL]|欠|転|落|失|妨|不)\s+[1-6]\s+\d{4}",line):
                       detail[v,race].append(line)
@@ -151,11 +156,12 @@ jobs:
                       exclusions["page_payout_mismatch"]+=1
                       continue
                   boats=[dict(bb[x["boat"]],**{a:b for a,b in x.items() if a not in bb[x["boat"]]}) for x in rr]
-                  joined.append({"date":date,"venue":k[0],"race":k[1],"payout":valid_p[k]["yen"],"finish":[x["boat"] for x in finish],"pageRefundVerified":k in page_payout,"weather":result_headers.get(k),"boats":boats})
+                  joined.append({"date":date,"venue":k[0],"race":k[1],"payout":valid_p[k]["yen"],"finish":[x["boat"] for x in finish],"pageRefundVerified":k in page_payout,"weather":result_headers.get(k),"method":methods[k][0] if len(methods[k])==1 else None,"boats":boats})
               emit("AXIS_OFFICIAL_JOIN_SUMMARY",{"date":date,"joined":len(joined),"excluded":dict(exclusions),"pageVerified":sum(x["pageRefundVerified"] for x in joined),"pageExpected":len(page_payout),"motorPositive":sum(b["motor2"] is not None for x in joined for b in x["boats"])})
               for row in joined:
                   if row["pageRefundVerified"]:
                       emit("AXIS_OFFICIAL_VERIFIED_JOIN_ROW",row)
+              emit("AXIS_OFFICIAL_METHOD_SUMMARY",{"date":date,"joined":len(joined),"methodKnown":sum(x["method"] is not None for x in joined),"verifiedKnown":sum(x["pageRefundVerified"] and x["method"] is not None for x in joined),"verifiedCounts":dict(collections.Counter(x["method"] or "missing" for x in joined if x["pageRefundVerified"]))})
               # Confirmed no-refund sample only; motor-positive boats only; retrospective exhibition comparisons.
               subset=[x for x in joined if x["pageRefundVerified"]]
               for row in subset:
