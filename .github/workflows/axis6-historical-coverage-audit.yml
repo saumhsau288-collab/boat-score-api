@@ -41,13 +41,14 @@ jobs:
            // Separate legacy timestamp cohort; phase unknown, never counted as morning_08.
            const legacy08=x=>!x.collectionPhase&&Number.isFinite(Date.parse(x.capturedAt))&&new Date(Date.parse(x.capturedAt)+32400000).getUTCHours()===8;
            console.log('AXIS_LEGACY08_INPUT '+JSON.stringify({date,phaseCounts:Object.fromEntries([...new Set((m.records||[]).map(x=>String(x.collectionPhase)))].map(k=>[k,(m.records||[]).filter(x=>String(x.collectionPhase)===k).length])),legacy08:(m.records||[]).filter(legacy08).length}));
+           const rejects={};const reject=k=>{rejects[k]=(rejects[k]||0)+1;};
            for(const [k,r] of index((m.records||[]).filter(legacy08))){
-            if(!r||r.date!==date||!Number.isInteger(r.venue)||r.venue<1||r.venue>24||!Number.isInteger(r.race)||r.race<1||r.race>12)continue;
+            if(!r||r.date!==date||!Number.isInteger(r.venue)||r.venue<1||r.venue>24||!Number.isInteger(r.race)||r.race<1||r.race>12){reject('race_identity');continue;}
             const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt);
-            if(jst(c)!==date||jst(d)!==date||c>=d||!perm(r.predictedOrder)||!Array.isArray(r.rankedScores)||!perm(r.rankedScores.map(x=>x.boat))||!r.rankedScores.every(x=>Number.isFinite(x.score)))continue;
-            const ranked=r.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);if(r.predictedOrder.join('-')!==ranked.map(x=>x.boat).join('-'))continue;
-            const z=f.records?.[k];if(f.exclusions?.[k]||z?.date!==date||key(z)!==k||z.verified!==true||z.refundStatus!=='none'||!perm(z.finishOrder))continue;
-            const p=z.payouts?.length===1?z.payouts[0]:null;if(!p||p.combination!==z.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(p.yen)||p.yen<=0)continue;
+            if(jst(c)!==date||jst(d)!==date||c>=d||!perm(r.predictedOrder)||!Array.isArray(r.rankedScores)||!perm(r.rankedScores.map(x=>x.boat))||!r.rankedScores.every(x=>Number.isFinite(x.score))){reject('morning_evidence');continue;}
+            const ranked=r.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);if(r.predictedOrder.join('-')!==ranked.map(x=>x.boat).join('-')){reject('ranking_mismatch');continue;}
+            const z=f.records?.[k];if(f.exclusions?.[k]){reject('excluded');continue;}if(!z){reject('result_missing');continue;}if(z.date!==date||key(z)!==k||z.verified!==true||!perm(z.finishOrder)){reject('result_identity_or_order');continue;}if(z.refundStatus!=='none'){reject('refund_status_'+String(z.refundStatus));continue;}
+            const p=z.payouts?.length===1?z.payouts[0]:null;if(!p||p.combination!==z.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(p.yen)||p.yen<=0){reject('payout_missing_or_mismatch');continue;}
             const valid=x=>x?.date===date&&key(x)===k&&x.data?.verified===true&&x.deadlineAt===r.deadlineAt&&c<=Date.parse(x.capturedAt)&&Date.parse(x.capturedAt)<d&&d-Date.parse(x.capturedAt)<=900000;
             const w=weather.get(k),t=start.get(k),e=ex.get(k),a=r.ability;
             const goodW=valid(w)&&Number.isFinite(w.data.windSpeed)&&w.data.windSpeed>=0&&w.data.windSpeed<=60&&Number.isFinite(w.data.waveHeight)&&w.data.waveHeight>=0&&w.data.waveHeight<=500;
@@ -72,6 +73,7 @@ jobs:
             const national=ability?a.filter(x=>Number.isFinite(x.national)&&x.national>0).length:0;
             rows.push({date,venue:r.venue,race:r.race,payout:p.yen,top:top.slice().sort((a,b)=>a-b).join('-'),outer:top.filter(x=>x>=4).length,gap23:ranked[1].score-ranked[2].score,wind,wave,direction:goodW&&w.data.windDirectionVerified===true&&typeof w.data.windDirection==='string'?w.data.windDirection:null,T,course:goodT,style:!!style,national,local,localDelta,motorField:ability&&a.some(x=>Object.hasOwn(x,'motor')),gradeField:Object.hasOwn(r,'grade')});
            }
+           console.log('AXIS_LEGACY08_REJECTS '+JSON.stringify({date,rejects,accepted:rows.filter(r=>r.date===date).length}));
           }
           assert.equal(new Set(rows.map(r=>r.date+'/'+key(r))).size,rows.length);
           for(const r of rows)console.log('AXIS_LEGACY08_ROW '+JSON.stringify(r));
