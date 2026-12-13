@@ -1,4 +1,4 @@
-name: AXIS historical legacy 08 timestamp audit (read only)
+name: AXIS historical official settlement and feature join (read only)
 on:
   push:
     branches:
@@ -96,6 +96,7 @@ jobs:
            return {payouts:payouts.length===1?payouts:[],refundStatus};
           }
           const sample=[];
+          const previouslyVerified=new Map([{"date":"20261126","venue":5,"race":6,"status":"verified_none","payout":27550,"archivedPayout":null},{"date":"20261126","venue":11,"race":7,"status":"verified_none","payout":3490,"archivedPayout":null},{"date":"20261126","venue":17,"race":7,"status":"verified_none","payout":1550,"archivedPayout":null},{"date":"20261126","venue":20,"race":8,"status":"verified_none","payout":1110,"archivedPayout":null},{"date":"20261127","venue":2,"race":11,"status":"verified_none","payout":900,"archivedPayout":null},{"date":"20261127","venue":11,"race":4,"status":"verified_none","payout":640,"archivedPayout":null},{"date":"20261127","venue":15,"race":8,"status":"verified_none","payout":31700,"archivedPayout":null},{"date":"20261127","venue":23,"race":4,"status":"verified_none","payout":1180,"archivedPayout":null},{"date":"20261128","venue":2,"race":7,"status":"verified_none","payout":2280,"archivedPayout":null},{"date":"20261128","venue":7,"race":4,"status":"verified_none","payout":12350,"archivedPayout":null},{"date":"20261128","venue":13,"race":9,"status":"verified_none","payout":1300,"archivedPayout":null},{"date":"20261128","venue":18,"race":3,"status":"verified_none","payout":14320,"archivedPayout":null},{"date":"20261129","venue":2,"race":11,"status":"verified_none","payout":2500,"archivedPayout":null},{"date":"20261129","venue":7,"race":12,"status":"verified_none","payout":12020,"archivedPayout":null},{"date":"20261129","venue":17,"race":1,"status":"verified_none","payout":750,"archivedPayout":null},{"date":"20261129","venue":23,"race":2,"status":"verified_none","payout":470,"archivedPayout":null}].map(x=>[x.date+'/'+x.venue+':'+x.race,x]));
           async function checkOfficial({date,venue,race,order,archivedPayout}){
            const url=new URL('https://www.boatrace.jp/owpc/pc/race/raceresult');url.searchParams.set('rno',String(race));url.searchParams.set('jcd',String(venue).padStart(2,'0'));url.searchParams.set('hd',date);
            try{
@@ -123,8 +124,9 @@ jobs:
             const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt);
             if(jst(c)!==date||jst(d)!==date||c>=d||!perm(r.predictedOrder)||!Array.isArray(r.rankedScores)||!perm(r.rankedScores.map(x=>x.boat))||!r.rankedScores.every(x=>Number.isFinite(x.score))){reject('morning_evidence');continue;}
             const ranked=r.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);if(r.predictedOrder.join('-')!==ranked.map(x=>x.boat).join('-')){reject('ranking_mismatch');continue;}
-            const z=f.records?.[k];if(f.exclusions?.[k]){reject('excluded');continue;}if(!z){reject('result_missing');continue;}if(z.date!==date||key(z)!==k||z.verified!==true||!perm(z.finishOrder)){reject('result_identity_or_order');continue;}if(z.refundStatus!=='none'){if(z.refundStatus==null){const ap=z.payouts?.length===1&&z.payouts[0].combination===z.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(z.payouts[0].yen)?z.payouts[0].yen:null;eligible.push({date,venue:r.venue,race:r.race,order:z.finishOrder,archivedPayout:ap});}reject('refund_status_'+String(z.refundStatus));continue;}
-            const p=z.payouts?.length===1?z.payouts[0]:null;if(!p||p.combination!==z.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(p.yen)||p.yen<=0){reject('payout_missing_or_mismatch');continue;}
+            const z=f.records?.[k];if(f.exclusions?.[k]){reject('excluded');continue;}if(!z){reject('result_missing');continue;}if(z.date!==date||key(z)!==k||z.verified!==true||!perm(z.finishOrder)){reject('result_identity_or_order');continue;}const needsOfficial=z.refundStatus==null;
+            if(!needsOfficial&&z.refundStatus!=='none'){reject('refund_status_'+String(z.refundStatus));continue;}
+            const p=z.payouts?.length===1?z.payouts[0]:null;if(!needsOfficial&&(!p||p.combination!==z.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(p.yen)||p.yen<=0)){reject('payout_missing_or_mismatch');continue;}
             const valid=x=>x?.date===date&&key(x)===k&&x.data?.verified===true&&x.deadlineAt===r.deadlineAt&&c<=Date.parse(x.capturedAt)&&Date.parse(x.capturedAt)<d&&d-Date.parse(x.capturedAt)<=900000;
             const w=weather.get(k),t=start.get(k),e=ex.get(k),a=r.ability;
             const goodW=valid(w)&&Number.isFinite(w.data.windSpeed)&&w.data.windSpeed>=0&&w.data.windSpeed<=60&&Number.isFinite(w.data.waveHeight)&&w.data.waveHeight>=0&&w.data.waveHeight<=500;
@@ -147,15 +149,20 @@ jobs:
             const localDelta={one:delta(one),lead:delta(lead),top:topLocal,localLeader,nationalLeader};
             
             const national=ability?a.filter(x=>Number.isFinite(x.national)&&x.national>0).length:0;
-            rows.push({date,venue:r.venue,race:r.race,payout:p.yen,top:top.slice().sort((a,b)=>a-b).join('-'),outer:top.filter(x=>x>=4).length,gap23:ranked[1].score-ranked[2].score,wind,wave,direction:goodW&&w.data.windDirectionVerified===true&&typeof w.data.windDirection==='string'?w.data.windDirection:null,T,course:goodT,style:!!style,national,local,localDelta,motorField:ability&&a.some(x=>Object.hasOwn(x,'motor')),gradeField:Object.hasOwn(r,'grade')});
+            const feature={date,venue:r.venue,race:r.race,payout:needsOfficial?null:p.yen,top:top.slice().sort((a,b)=>a-b).join('-'),outer:top.filter(x=>x>=4).length,gap23:ranked[1].score-ranked[2].score,wind,wave,direction:goodW&&w.data.windDirectionVerified===true&&typeof w.data.windDirection==='string'?w.data.windDirection:null,T,course:goodT,style:!!style,national,local,localDelta,motorField:ability&&a.some(x=>Object.hasOwn(x,'motor')),gradeField:Object.hasOwn(r,'grade')};
+            if(needsOfficial){const ap=p&&p.combination===z.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(p.yen)&&p.yen>0?p.yen:null;eligible.push({date,venue:r.venue,race:r.race,order:z.finishOrder,archivedPayout:ap,feature});}else rows.push(feature);
            }
            eligible.sort((a,b)=>a.venue-b.venue||a.race-b.race);
-           const count=Math.min(4,eligible.length);
-           for(let i=0;i<count;i++)sample.push(eligible[Math.floor((i+.5)*eligible.length/count)]);
+           const oldSample=eligible.filter(x=>previouslyVerified.has(x.date+'/'+key(x)));
+           for(const x of oldSample){const q=previouslyVerified.get(x.date+'/'+key(x));if(q.archivedPayout===x.archivedPayout)rows.push({...x.feature,payout:q.payout});}
+           const remaining=eligible.filter(x=>!previouslyVerified.has(x.date+'/'+key(x)));
+           const count=Math.min(4,remaining.length);
+           for(let i=0;i<count;i++)sample.push(remaining[Math.floor((i+.5)*remaining.length/count)]);
+           console.log('AXIS_LEGACY_ELIGIBLE '+JSON.stringify({date,n:eligible.length,reused:oldSample.length,T_available:eligible.filter(x=>x.feature.T!==null).length,style:eligible.filter(x=>x.feature.style).length}));
            console.log('AXIS_LEGACY08_REJECTS '+JSON.stringify({date,rejects,accepted:rows.filter(r=>r.date===date).length}));
           }
           const checks=[];
-          for(let i=0;i<sample.length;i+=2){const batch=await Promise.all(sample.slice(i,i+2).map(checkOfficial));for(const r of batch){checks.push(r);console.log('AXIS_REFUND_SAMPLE '+JSON.stringify(r));}}
+          for(let i=0;i<sample.length;i+=2){const batch=await Promise.all(sample.slice(i,i+2).map(checkOfficial));for(const r of batch){checks.push(r);console.log('AXIS_REFUND_SAMPLE '+JSON.stringify(r));const x=sample.find(q=>q.date===r.date&&key(q)===key(r));if(r.status==='verified_none'&&x)rows.push({...x.feature,payout:r.payout});}}
           console.log('AXIS_REFUND_SAMPLE_SUMMARY '+JSON.stringify({n:checks.length,counts:Object.fromEntries([...new Set(checks.map(x=>x.status))].map(k=>[k,checks.filter(x=>x.status===k).length]))}));
           assert.equal(new Set(rows.map(r=>r.date+'/'+key(r))).size,rows.length);
           for(const r of rows)console.log('AXIS_LEGACY08_ROW '+JSON.stringify(r));
