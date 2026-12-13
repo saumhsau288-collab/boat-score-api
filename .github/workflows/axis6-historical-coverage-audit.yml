@@ -31,6 +31,82 @@ jobs:
           const key=r=>r.venue+':'+r.race;
           const index=rows=>{const m=new Map();for(const x of rows||[]){const k=key(x);m.set(k,m.has(k)?null:x);}return m;};
           async function read(path,date,extra={}){const r=await fetch(base+path+'?'+new URLSearchParams({date,...extra}),{headers,redirect:'manual',signal:AbortSignal.timeout(60000)});if(r.status!==200||!(r.headers.get('content-type')||'').includes('application/json'))throw Error(path+' '+date+' HTTP '+r.status);const d=await r.json();assert.equal(d.date,date);return d;}
+          function parseOfficialFinishOrder(html) {
+            const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(m=>m[0]);
+            const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').replace(/\s+/g,' ').trim().normalize('NFKC');
+            const diagnostics={candidateTables:0,parsedRows:0,nonNumericRanks:0};
+            for(const table of tables){
+              const trs=[...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(m=>m[1]);
+              const rows=trs.map(tr=>[...tr.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>clean(m[1]))).filter(c=>c.length>=2);
+              const headers=rows.find(c=>c.some(x=>x==='着'||x==='着順')&&c.some(x=>x==='枠'||x==='艇番'));
+              if(!headers)continue;
+              diagnostics.candidateTables++;
+              const rankIndex=headers.findIndex(x=>x==='着'||x==='着順'),boatIndex=headers.findIndex(x=>x==='枠'||x==='艇番');
+              const found=rows.slice(rows.indexOf(headers)+1).map(c=>({rank:c[rankIndex],boat:c[boatIndex]})).filter(x=>/^[1-6]$/.test(x.boat));
+              diagnostics.parsedRows=Math.max(diagnostics.parsedRows,found.length);
+              diagnostics.nonNumericRanks=Math.max(diagnostics.nonNumericRanks,found.filter(x=>!/^[1-6]$/.test(x.rank)).length);
+              const numeric=found.filter(x=>/^[1-6]$/.test(x.rank)).map(x=>({rank:Number(x.rank),boat:Number(x.boat)}));
+              const ranks=new Set(numeric.map(x=>x.rank)),boats=new Set(numeric.map(x=>x.boat));
+              const nonFinish=found.filter(x=>!/^[1-6]$/.test(x.rank));
+              const recognized=/^(?:転|落|F|L|欠|失|妨|不|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/;
+              if(found.length===6&&new Set(found.map(x=>x.boat)).size===6&&nonFinish.length>0&&numeric.length>0&&ranks.size===numeric.length&&numeric.every(x=>x.rank<=numeric.length)&&nonFinish.every(x=>recognized.test(x.rank))){
+                return {verified:false,finishOrder:[],podiumVerified:false,podium:[],displayPodium:numeric.length>=3?numeric.slice().sort((a,b)=>a.rank-b.rank).slice(0,3).map(x=>x.boat):null,reason:'official_nonfinish_excluded',excludedBoats:nonFinish.map(x=>({boat:Number(x.boat),status:x.rank})),parserDiagnostics:diagnostics};
+              }
+              if(found.length!==6||numeric.length!==6||ranks.size!==6||boats.size!==6)continue;
+              numeric.sort((x,y)=>x.rank-y.rank);
+              return {verified:true,finishOrder:numeric.map(x=>x.boat),podiumVerified:true,podium:numeric.slice(0,3).map(x=>x.boat),reason:null,parserDiagnostics:diagnostics};
+            }
+            return {verified:false,finishOrder:[],podiumVerified:false,podium:[],reason:diagnostics.candidateTables?'result_rows_incomplete_or_nonstandard':'result_table_missing',parserDiagnostics:diagnostics};
+          }
+          function axisOfficialSettlement(html){
+           const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&yen;|&#165;|&#xA5;/gi,'¥').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').replace(/\s+/g,' ').trim().normalize('NFKC');
+           const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(x=>x[0]);
+           const payouts=[];let refundStatus='unknown';
+           let explicitEmptyRefund=false,ambiguousRefund=false;
+           for(const table of tables){
+            let refundHeader=false;
+            for(const row of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+             const cells=[...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x=>clean(x[1]));
+             if(cells[0]==='3連単'||cells[0]==='三連単'){
+              const combo=cells[1]?.match(/^([1-6])\s*[-−－–―ー]\s*([1-6])\s*[-−－–―ー]\s*([1-6])$/)||cells[1]?.match(/^([1-6])\s+([1-6])\s+([1-6])$/);
+              const amount=cells[2]?.match(/^(?:¥\s*([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)|([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)\s*円)$/);
+              if(combo&&new Set(combo.slice(1)).size===3&&amount){
+               const yen=Number((amount[1]||amount[2]).replace(/,/g,''));if(Number.isSafeInteger(yen)&&yen>0)payouts.push({combination:combo.slice(1).join('-'),yen});
+              }
+             }
+             const label=['返還','返還艇','返還艇番'].includes(cells[0]);
+             const v=label&&cells.length===2?cells[1]:refundHeader&&cells.length===1?cells[0]:null;
+             refundHeader=label&&cells.length===1;
+             if(v==='')explicitEmptyRefund=true;
+             else if(v!==null&&!/^(?:なし|無し|返還なし|[-―—－]|[1-6](?:[\s,、・]+[1-6])*)$/.test(v))ambiguousRefund=true;
+             if(v!==null){
+              if(/^(?:なし|無し|返還なし|[-―—－])$/.test(v)&&refundStatus!=='yes')refundStatus='none';
+              else if(/^[1-6](?:[\s,、・]+[1-6])*$/.test(v))refundStatus='yes';
+             }
+            }
+           }
+           // Explicit official result remark, not the generic refund table heading.
+           const resultText=clean(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,''));
+           if(/〖\s*返還艇あり\s*〗/.test(resultText))refundStatus='yes';
+           // A blank refund cell is evidence only together with a complete verified result and matching payout.
+           if(refundStatus==='unknown'&&explicitEmptyRefund&&!ambiguousRefund&&payouts.length===1){
+            const finish=parseOfficialFinishOrder(html);
+            if(finish.verified===true&&finish.finishOrder.length===6&&finish.finishOrder.slice(0,3).join('-')===payouts[0].combination)refundStatus='none';
+           }
+           return {payouts:payouts.length===1?payouts:[],refundStatus};
+          }
+          const sample=[];
+          async function checkOfficial({date,venue,race,order,archivedPayout}){
+           const url=new URL('https://www.boatrace.jp/owpc/pc/race/raceresult');url.searchParams.set('rno',String(race));url.searchParams.set('jcd',String(venue).padStart(2,'0'));url.searchParams.set('hd',date);
+           try{
+            const res=await fetch(url,{headers:{Accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(12000)});
+            if(!res.ok)return {date,venue,race,status:'http_'+res.status};
+            const html=await res.text();if(html.length>1000000)return {date,venue,race,status:'oversize'};
+            const actual=parseOfficialFinishOrder(html),p=axisOfficialSettlement(html),pay=p.payouts?.[0];
+            const status=p.refundStatus==='yes'||actual.reason==='official_nonfinish_excluded'?'official_excluded':!actual.verified?'official_order_unverified':actual.finishOrder.join('-')!==order.join('-')?'order_mismatch':p.refundStatus!=='none'?'refund_unknown':p.payouts.length!==1||pay.combination!==order.slice(0,3).join('-')?'payout_unverified':archivedPayout!==null&&archivedPayout!==pay.yen?'payout_mismatch':'verified_none';
+            return {date,venue,race,status,payout:status==='verified_none'?pay.yen:null,archivedPayout};
+           }catch(e){return {date,venue,race,status:e.name==='TimeoutError'?'timeout':'fetch_failed'};}
+          }
           const rows=[]; // Earlier archive-only date block; never fetch 20261213.
           for(const date of days){
            const results=await Promise.allSettled([read('/api/research/morning-records',date,{ability:'1'}),read('/api/research/before-observations',date),read('/api/research/result-archive',date)]);
@@ -41,13 +117,13 @@ jobs:
            // Separate legacy timestamp cohort; phase unknown, never counted as morning_08.
            const legacy08=x=>!x.collectionPhase&&Number.isFinite(Date.parse(x.capturedAt))&&new Date(Date.parse(x.capturedAt)+32400000).getUTCHours()===8;
            console.log('AXIS_LEGACY08_INPUT '+JSON.stringify({date,phaseCounts:Object.fromEntries([...new Set((m.records||[]).map(x=>String(x.collectionPhase)))].map(k=>[k,(m.records||[]).filter(x=>String(x.collectionPhase)===k).length])),legacy08:(m.records||[]).filter(legacy08).length}));
-           const rejects={};const reject=k=>{rejects[k]=(rejects[k]||0)+1;};
+           const rejects={};const eligible=[];const reject=k=>{rejects[k]=(rejects[k]||0)+1;};
            for(const [k,r] of index((m.records||[]).filter(legacy08))){
             if(!r||r.date!==date||!Number.isInteger(r.venue)||r.venue<1||r.venue>24||!Number.isInteger(r.race)||r.race<1||r.race>12){reject('race_identity');continue;}
             const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt);
             if(jst(c)!==date||jst(d)!==date||c>=d||!perm(r.predictedOrder)||!Array.isArray(r.rankedScores)||!perm(r.rankedScores.map(x=>x.boat))||!r.rankedScores.every(x=>Number.isFinite(x.score))){reject('morning_evidence');continue;}
             const ranked=r.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);if(r.predictedOrder.join('-')!==ranked.map(x=>x.boat).join('-')){reject('ranking_mismatch');continue;}
-            const z=f.records?.[k];if(f.exclusions?.[k]){reject('excluded');continue;}if(!z){reject('result_missing');continue;}if(z.date!==date||key(z)!==k||z.verified!==true||!perm(z.finishOrder)){reject('result_identity_or_order');continue;}if(z.refundStatus!=='none'){reject('refund_status_'+String(z.refundStatus));continue;}
+            const z=f.records?.[k];if(f.exclusions?.[k]){reject('excluded');continue;}if(!z){reject('result_missing');continue;}if(z.date!==date||key(z)!==k||z.verified!==true||!perm(z.finishOrder)){reject('result_identity_or_order');continue;}if(z.refundStatus!=='none'){if(z.refundStatus==null){const ap=z.payouts?.length===1&&z.payouts[0].combination===z.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(z.payouts[0].yen)?z.payouts[0].yen:null;eligible.push({date,venue:r.venue,race:r.race,order:z.finishOrder,archivedPayout:ap});}reject('refund_status_'+String(z.refundStatus));continue;}
             const p=z.payouts?.length===1?z.payouts[0]:null;if(!p||p.combination!==z.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(p.yen)||p.yen<=0){reject('payout_missing_or_mismatch');continue;}
             const valid=x=>x?.date===date&&key(x)===k&&x.data?.verified===true&&x.deadlineAt===r.deadlineAt&&c<=Date.parse(x.capturedAt)&&Date.parse(x.capturedAt)<d&&d-Date.parse(x.capturedAt)<=900000;
             const w=weather.get(k),t=start.get(k),e=ex.get(k),a=r.ability;
@@ -73,8 +149,14 @@ jobs:
             const national=ability?a.filter(x=>Number.isFinite(x.national)&&x.national>0).length:0;
             rows.push({date,venue:r.venue,race:r.race,payout:p.yen,top:top.slice().sort((a,b)=>a-b).join('-'),outer:top.filter(x=>x>=4).length,gap23:ranked[1].score-ranked[2].score,wind,wave,direction:goodW&&w.data.windDirectionVerified===true&&typeof w.data.windDirection==='string'?w.data.windDirection:null,T,course:goodT,style:!!style,national,local,localDelta,motorField:ability&&a.some(x=>Object.hasOwn(x,'motor')),gradeField:Object.hasOwn(r,'grade')});
            }
+           eligible.sort((a,b)=>a.venue-b.venue||a.race-b.race);
+           const count=Math.min(4,eligible.length);
+           for(let i=0;i<count;i++)sample.push(eligible[Math.floor((i+.5)*eligible.length/count)]);
            console.log('AXIS_LEGACY08_REJECTS '+JSON.stringify({date,rejects,accepted:rows.filter(r=>r.date===date).length}));
           }
+          const checks=[];
+          for(let i=0;i<sample.length;i+=2){const batch=await Promise.all(sample.slice(i,i+2).map(checkOfficial));for(const r of batch){checks.push(r);console.log('AXIS_REFUND_SAMPLE '+JSON.stringify(r));}}
+          console.log('AXIS_REFUND_SAMPLE_SUMMARY '+JSON.stringify({n:checks.length,counts:Object.fromEntries([...new Set(checks.map(x=>x.status))].map(k=>[k,checks.filter(x=>x.status===k).length]))}));
           assert.equal(new Set(rows.map(r=>r.date+'/'+key(r))).size,rows.length);
           for(const r of rows)console.log('AXIS_LEGACY08_ROW '+JSON.stringify(r));
           const sum=a=>({n:a.length,high:a.filter(r=>r.payout>=3000).length,mid:a.filter(r=>r.payout>=5000).length,man:a.filter(r=>r.payout>=10000).length});
