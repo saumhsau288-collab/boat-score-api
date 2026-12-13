@@ -288,5 +288,45 @@ jobs:
             const parsed=new Date(iso+'T00:00:00Z');
             assert.ok(Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===iso&&date>='20261208'&&date<=today,'Date must be a real new JST race date');
             await audit(date);
+            if(date>='20261214'){
+              const [snap,m,results]=await Promise.all([read('g2-morning-selection:v1:'+date),read('morning:'+date),read('result-archive:v1:'+date)]);
+              const u=snap?.unifiedSelection,keys=['main','upset','chaos'],stamp=Date.parse(snap?.savedAt);
+              const validStamp=Number.isFinite(stamp)&&stamp<=Date.now()&&new Date(stamp+32400000).toISOString().slice(0,10).replaceAll('-','')===date&&new Date(stamp+32400000).getUTCHours()===9&&new Date(stamp+32400000).getUTCMinutes()<15;
+              if(!u||u.version!=='axis6_unified_selection_order_v1'||u.date!==date||u.savedAt!==snap.savedAt||!validStamp||m?.date!==date){
+                console.log('AXIS_UNIFIED_COMPARISON '+JSON.stringify({date,status:'no_valid_frozen_selection'}));
+              }else{
+                const rows=new Map(),counts=new Map();
+                for(const x of m.records||[]){counts.set(id(x),(counts.get(id(x))||0)+1);rows.set(id(x),x);}
+                const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+                const validOrder=x=>keys.every(k=>validPicks(x?.[k],10))&&new Set(keys.flatMap(k=>x[k].map(t=>t.join('-')))).size===30;
+                const arms=['baseline','unified'];
+                const old=(x,k)=>k==='main'?x.oldMain:k==='upset'?x.oldUpset:x.oldChaos;
+                const summary={date,status:'ok',savedAt:u.savedAt,eligible:u.eligible,arms:{}};
+                for(const arm of arms){
+                  const group=u[arm],all=keys.flatMap(k=>group?.[k]||[]);
+                  if(!keys.every(k=>Array.isArray(group?.[k])&&group[k].length<=20)||new Set(all.map(id)).size!==all.length||all.length!==Math.min(u.eligible,60))throw Error('Unified selection invalid');
+                  summary.arms[arm]={};
+                  for(const k of keys){
+                    const b={selected:group[k].length,invalid:0,pending:0,excluded:0,matched:0,oldHit:0,newHit:0,oldOnly:0,newOnly:0,bothHit:0,neither:0,payoutMissing:0,payoutMatched:0,oldReturnYen:0,newReturnYen:0,highPayout:0};
+                    for(const x of group[k]){
+                      const r=rows.get(id(x)),p=r?.morningG2,t=p?.tenTrial;
+                      if(counts.get(id(x))!==1||!validRow(r,date)||r.collectionPhase!=='morning_08'||r.capturedAt!==x.capturedAt||r.deadlineAt!==x.deadlineAt||Date.parse(r.capturedAt)>stamp||stamp>=Date.parse(r.deadlineAt)||p?.capturedAt!==r.capturedAt||p.extensionVersion!=='g2_order_20_v1'||t?.version!=='g2_ten_selection_trial_v1'||t.phase!=='morning'||t.capturedAt!==r.capturedAt||!validOrder(x.unifiedOrders)||!validOrder({main:x.oldMain,upset:x.oldUpset,chaos:x.oldChaos})||!eq(x.oldMain,p.main)||!eq(x.oldUpset,p.upset)||!eq(x.oldChaos,t.chaos)||!eq(x.unifiedOrders,t.unifiedOrders)){b.invalid++;continue;}
+                      const result=results?.date===date?results.records?.[id(x)]:null,ex=results?.date===date?results.exclusions?.[id(x)]:null;
+                      if(Date.now()<Date.parse(x.deadlineAt)){b.pending++;continue;}
+                      if(ex||result?.refundStatus==='yes'){b.excluded++;continue;}
+                      if(result?.verified!==true||result.date!==date||id(result)!==id(x)||result.refundStatus!=='none'||!six(result.finishOrder)){b.pending++;continue;}
+                      const actual=result.finishOrder.slice(0,3).join('-'),oh=old(x,k).some(t=>t.join('-')===actual),nh=x.unifiedOrders[k].some(t=>t.join('-')===actual);
+                      b.matched++;b.oldHit+=+oh;b.newHit+=+nh;b.oldOnly+=+(oh&&!nh);b.newOnly+=+(nh&&!oh);b.bothHit+=+(nh&&oh);b.neither+=+(!nh&&!oh);
+                      const pay=result.payouts?.length===1?result.payouts[0]:null;
+                      if(pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0){b.payoutMatched++;b.oldReturnYen+=oh?pay.yen:0;b.newReturnYen+=nh?pay.yen:0;b.highPayout+=+(pay.yen>=3000);}else b.payoutMissing++;
+                    }
+                    assert.equal(b.selected,b.invalid+b.pending+b.excluded+b.matched);assert.equal(b.matched,b.oldOnly+b.newOnly+b.bothHit+b.neither);
+                    summary.arms[arm][k]=b;
+                  }
+                }
+                summary.overlap=Object.fromEntries(keys.map(k=>[k,u.unified[k].filter(p=>u.baseline[k].some(q=>id(p)===id(q))).length]));
+                console.log('AXIS_UNIFIED_COMPARISON '+JSON.stringify(summary));
+              }
+            }
           }
           NODE
