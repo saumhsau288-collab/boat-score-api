@@ -14,6 +14,9 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Cross-check strict morning settlements against public program archives
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
@@ -69,12 +72,13 @@ jobs:
                   if not z or r.get("exclusions",{}).get(k) or z.get("date")!=date or z.get("venue")!=v or z.get("race")!=n or z.get("verified") is not True or z.get("refundStatus")!="none" or not perm(z.get("finishOrder")):continue
                   p=z.get("payouts") or []
                   if len(p)!=1 or p[0].get("combination")!="-".join(map(str,z["finishOrder"][:3])) or type(p[0].get("yen"))!=int or p[0]["yen"]<=0:continue
-                  result.append({"date":date,"venue":v,"race":n,"payout":p[0]["yen"],"finish":z["finishOrder"]})
+                  result.append({"date":date,"venue":v,"race":n,"payout":p[0]["yen"],"finish":z["finishOrder"],"rankedScores":[{"boat":y["boat"],"score":y["score"]} for y in scores]})
               return result
           dates=tuple("202612"+str(i).zfill(2) for i in range(3,13))
           all_proofs=[x for date in dates for x in proof_rows(date)]
           assert len(all_proofs)==1095,"strict cohort drift; investigate before reporting"
           reports = []
+          study_rows = []
           for date in dates:
               originals = {}
               for kind in ("B", "K"):
@@ -218,6 +222,9 @@ jobs:
                   joined.append({"date":date,"venue":k[0],"race":k[1],"payout":valid_p[k]["yen"],"finish":[x["boat"] for x in finish],"archiveRefundVerified":k in page_payout,"weather":result_headers.get(k),"method":methods[k][0] if len(methods[k])==1 else None,"boats":boats})
               emit("AXIS_OFFICIAL_JOIN_SUMMARY",{"date":date,"joined":len(joined),"excluded":dict(exclusions),"archiveVerified":sum(x["archiveRefundVerified"] for x in joined),"archiveExpected":len(page_payout),"motorPositive":sum(b["motor2"] is not None for x in joined for b in x["boats"])})
               subset=[x for x in joined if x["archiveRefundVerified"]]
+              for x in subset:
+                  proof=frozen[x["venue"],x["race"]]
+                  study_rows.append({"date":x["date"],"venue":x["venue"],"race":x["race"],"archiveRefundVerified":True,"rankedScores":proof["rankedScores"],"boats":[{"boat":b["boat"],"motor2":b["motor2"]} for b in x["boats"]],"finish":x["finish"],"payout":x["payout"]})
               found={(x["venue"],x["race"]) for x in subset}
               report={"date":date,"frozen":len(frozen),"matched":len(subset),"unmatched":[list(k) for k in sorted(set(frozen)-found)],"motor2SixPositive":sum(all(b["motor2"] is not None for b in x["boats"]) for x in subset),"motor2PositiveBoats":sum(b["motor2"] is not None for x in subset for b in x["boats"]),"motor2ZeroOrUnavailableBoats":sum(b["motor2"] is None for x in subset for b in x["boats"]),"motorNumberSix":sum(all(b["motorNo"]>0 for b in x["boats"]) for x in subset),"gradeHeaderTokensUnverified":{str(v):sorted(tokens) for v,tokens in header_candidates.items()},"gradeVerified":0,"motor3Available":0}
               reports.append(report)
@@ -226,4 +233,22 @@ jobs:
           emit("AXIS_PROGRAM_TOTAL",{k:sum(x[k] for x in reports) for k in ("frozen","matched","motor2SixPositive","motor2PositiveBoats","motor2ZeroOrUnavailableBoats","motorNumberSix","gradeVerified","motor3Available")})
           emit("AXIS_PROGRAM_LIMITS","Public historical program values, not authenticated original morning capture. No grade assignment from header tokens or race labels. Actual course and race ST are not pre-race fields. No app credentials, no predictions or storage writes.")
           assert sum(x["matched"] for x in reports)>0, "no verified archive joins"
+          assert len(study_rows)==sum(x["matched"] for x in reports)
+          with tempfile.TemporaryDirectory() as td:
+              p=pathlib.Path(td)/"study-input.json"
+              p.write_text(json.dumps(study_rows,allow_nan=False),encoding="utf-8")
+              result=subprocess.run(["node","scripts/research/axis6-motor-field-study.mjs",str(p)],stdout=subprocess.PIPE,timeout=60,check=True)
+              study=json.loads(result.stdout)
+              assert study["valid"]==sum(x["motor2SixPositive"] for x in reports)
+              emit("AXIS_MOTOR_STUDY_TOTAL",{k:study[k] for k in ("input","valid","excluded","limits")})
+              for group in study["groups"]: emit("AXIS_MOTOR_STUDY_GROUP",group)
+              output=pathlib.Path(os.environ["RUNNER_TEMP"])/"axis-motor-study-summary.json"
+              output.write_text(json.dumps({"coverage":reports,"study":study},ensure_ascii=False,indent=2),encoding="utf-8")
           PY
+      - name: Preserve aggregate coverage and research summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: axis-motor-study-summary
+          path: ${{ runner.temp }}/axis-motor-study-summary.json
+          if-no-files-found: error
+          retention-days: 14
