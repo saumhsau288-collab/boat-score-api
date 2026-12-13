@@ -15,14 +15,14 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
-      - name: Compare frozen December 12 categories against official archive
+      - name: Compare frozen December 11 categories against official archive
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          const date='20261212',base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const date='20261211',base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
           assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET,'Existing service authentication unavailable');
           const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
           async function read(path,extra={}){
@@ -90,6 +90,7 @@ jobs:
               fastestAverageST:!stGood?'missing':fastest.every(x=>x.boat>=4)?'outer':fastest.every(x=>x.boat<=3)?'inner':'mixedTie',
               fourVsOneST:stGood?(a4.averageST<a1.averageST?'fourFaster':a4.averageST===a1.averageST?'tie':'oneFaster'):'missing'
             };
+            ftrs.stage96FixedRule=(!stGood||ftrs.national1==='missing'||ftrs.national4==='missing')?'missing':(a1.national<6&&a4.national>=5&&a4.averageST<a1.averageST)?'yes':'no';
             for(const [name,value] of Object.entries(ftrs))feature(name,value,pick.venue,out,yen);
             const method=result.raceTraits?.kimarite;
             const methodKnown=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(method);
