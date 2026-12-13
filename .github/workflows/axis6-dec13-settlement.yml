@@ -1,0 +1,35 @@
+name: AXIS December 13 frozen settlement read only
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - .github/workflows/axis6-dec13-settlement.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Read frozen results and predictions
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const date='20261213',base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
+          async function read(p,extra={}){const r=await fetch(base+p+'?'+new URLSearchParams({date,...extra}),{headers,redirect:'manual',signal:AbortSignal.timeout(60000)});assert.equal(r.status,200);const d=await r.json();assert.equal(d.date,date);return d;}
+          const [f,s,m]=await Promise.all([read('/api/research/result-archive'),read('/api/morning/snapshot',{memberCompact:'1'}),read('/api/research/morning-records',{ability:'1'})]);
+          const common=['09:3','11:4','22:5','22:6','15:2','20:3','15:5'],research=['08:4','22:3','21:8','22:4','09:7','11:8','09:8','09:10','20:1','15:1','09:11','20:2','15:4'],old=['06:7','08:7','11:2','09:4','12:11','15:6','15:7','15:9','16:3','16:4','16:7','22:7','22:12'];
+          const id=x=>Number(x.venue)+':'+Number(x.race),idx=a=>{const z=new Map();for(const x of a||[]){const k=id(x);z.set(k,z.has(k)?null:x)}return z;};
+          const g=idx(s.morningG2),mor=idx((m.records||[]).filter(x=>x.collectionPhase==='morning_08')),at=Date.parse(s.g2MorningView?.g2SelectionSavedAt);
+          const day=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):'';
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const validPick=a=>Array.isArray(a)&&a.length===3&&new Set(a).size===3&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          for(const [group,keys] of Object.entries({common,research,old}))for(const raw of keys){const k=raw.split(':').map(Number).join(':'),z=f.records?.[k],ex=f.exclusions?.[k],p=z?.payouts?.length===1?z.payouts[0]:null;let status=ex?'excluded':!z?'missing':z.refundStatus==='yes'?'excluded':z.date===date&&id(z)===k&&z.verified===true&&z.refundStatus==='none'&&perm(z.finishOrder)&&p?.combination===z.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(p.yen)&&p.yen>0?'valid':'unverified';const q=g.get(k),r=mor.get(k),c=Date.parse(r?.capturedAt),d=Date.parse(r?.deadlineAt);const picks=[...(q?.main||[]),...(q?.upset||[])];const verified=!!(q&&r&&day(c)===date&&day(d)===date&&day(at)===date&&c<=at&&at<d&&q.capturedAt===r.capturedAt&&q.deadlineAt===r.deadlineAt&&q.extensionVersion==='g2_order_20_v1'&&q.main?.length===10&&q.upset?.length===10&&picks.every(validPick)&&new Set(picks.map(x=>x.join('-'))).size===20);console.log('AXIS_SETTLE '+JSON.stringify({group,k,status,reason:ex||z?.refundStatus||null,payout:status==='valid'?p.yen:null,actual:status==='valid'?p.combination:null,g2:status==='valid'&&verified?!picks.some(x=>x.join('-')===p.combination):null}));}
+          NODE
