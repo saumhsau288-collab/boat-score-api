@@ -52,6 +52,17 @@ jobs:
           async function read(path,extra=''){const r=await fetch(root+path+'?date='+date+extra,{method:'GET',headers:{'CF-Access-Client-Id':CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':CF_ACCESS_CLIENT_SECRET,Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(60000)});if(r.status===404)return null;assert.equal(r.status,200,path);assert.ok((r.headers.get('content-type')||'').includes('application/json'));const d=await r.json();assert.equal(d.date,date);return d;}
           const [s,a,m]=await Promise.all([read('/api/morning/snapshot','&memberCompact=1'),read('/api/research/result-archive'),read('/api/research/morning-records','&ability=1')]);
           const view=s?.g2MorningView,u=view?.g2UnifiedSelection,coverage=view?.g2UnifiedCoverage;
+          // Coverage is reported even before the fixed selection exists.
+          const preflight={date,byVenue:{},baseline:0,newOrders:0,motorOmitted:0,stOmitted:0,otherMissing:0};
+          for(const p of s?.morningG2??[]){
+            if(p.extensionVersion!=='g2_order_20_v1'||!ten(p.main)||!ten(p.upset))continue;
+            const v=preflight.byVenue[p.venue]??={baseline:0,newOrders:0,motorOmitted:0,stOmitted:0,otherMissing:0};
+            preflight.baseline++;v.baseline++;
+            const k=p.tenTrial?.unifiedOrders?.version==='axis6_unified_order_v1'&&orders(p.tenTrial.unifiedOrders)?'newOrders':p.motorPolicy?'motorOmitted':p.stPolicy?'stOmitted':'otherMissing';
+            preflight[k]++;v[k]++;
+          }
+          assert.equal(preflight.baseline,preflight.newOrders+preflight.motorOmitted+preflight.stOmitted+preflight.otherMissing);
+          console.log('AXIS_UNIFIED_MORNING_COVERAGE '+JSON.stringify(preflight));
           const at=Date.parse(u?.savedAt);
           if(!u||u.version!=='axis6_unified_selection_order_v1'||u.date!==date||u.verification!=='frozen_pool'||!Number.isFinite(at)||at>Date.now()||stamp(at).slice(0,10).replaceAll('-','')!==date||stamp(at).slice(11,13)!=='09'||Number(stamp(at).slice(14,16))>=15||!Number.isInteger(u.eligible)||u.eligible<1||u.eligible>288||!Array.isArray(u.eligibleIds)||new Set(u.eligibleIds).size!==u.eligible||u.eligibleIds.length!==u.eligible){
            console.log('AXIS_UNIFIED_SERVICE_COMPARISON '+JSON.stringify({date,status:'no_verified_frozen_pool',coverage:coverage??null,beforeCoverage:view?.g2BeforeTenCoverage??null}));process.exit(0);
@@ -88,6 +99,35 @@ jobs:
            }
            for(const v of Object.values(summary.byVenue[arm]))for(const k of Object.values(v)){check(k.morning);check(k.before);}
           }
+          // Same immutable eligible population for every endpoint, independent of the 60-race selection.
+          // All three endpoint sets evaluated separately, not combined as a 30-order hit rate.
+          const pool={eligible:u.eligible,morning:Object.fromEntries(keys.map(k=>[k,tally()])),before:Object.fromEntries(keys.map(k=>[k,tally()])),morningOnPairs:Object.fromEntries(keys.map(k=>[k,tally()])),byVenue:{},beforeMissing:0,beforeInvalid:0,morningInvalid:0};
+          for(const k of u.eligibleIds){
+            const g=morning.get(k),r=original.get(k),t=g?.tenTrial;
+            const [venue,race]=k.split(':').map(Number);
+            assert.ok(Number.isInteger(venue)&&venue>=1&&venue<=24&&Number.isInteger(race)&&race>=1&&race<=12&&k===venue+':'+race);
+            const v=pool.byVenue[venue]??={morning:Object.fromEntries(keys.map(k=>[k,tally()])),before:Object.fromEntries(keys.map(k=>[k,tally()])),morningOnPairs:Object.fromEntries(keys.map(k=>[k,tally()]))};
+            const x={venue,race,capturedAt:g?.capturedAt,deadlineAt:g?.deadlineAt,oldMain:g?.main,oldUpset:g?.upset,oldChaos:t?.chaos,unifiedOrders:t?.unifiedOrders};
+            const valid=!!r&&validMorning(x),b=before.get(k),vb=valid&&validBefore(x,b);
+            if(!valid)pool.morningInvalid++;else if(!b)pool.beforeMissing++;else if(!vb)pool.beforeInvalid++;
+            const [state,z]=valid?outcome(x):['invalid'];
+            for(const category of keys){
+              for(const q of [pool.morning[category],v.morning[category]]){
+                q.selected++;if(state==='matched')settle(q,old(x)[category],x.unifiedOrders[category],z);else q[state]++;
+              }
+              for(const q of [pool.before[category],v.before[category]]){
+                q.selected++;if(!vb)q.invalid++;else if(state==='matched')settle(q,category==='chaos'?b.tenTrial.chaos:b[category],b.tenTrial.unifiedOrders[category],z);else q[state]++;
+              }
+              if(vb&&state==='matched')for(const q of [pool.morningOnPairs[category],v.morningOnPairs[category]]){
+                q.selected++;settle(q,old(x)[category],x.unifiedOrders[category],z);
+              }
+            }
+          }
+          for(const group of [pool,...Object.values(pool.byVenue)])for(const k of keys){
+            check(group.morning[k]);check(group.before[k]);check(group.morningOnPairs[k]);assert.equal(group.before[k].matched,group.morningOnPairs[k].matched);
+          }
+          for(const k of keys){assert.equal(pool.morning[k].selected,u.eligible);assert.equal(pool.before[k].invalid,pool.morningInvalid+pool.beforeMissing+pool.beforeInvalid);}
+          console.log('AXIS_UNIFIED_FROZEN_POOL '+JSON.stringify({date,...pool}));
           summary.overlap=Object.fromEntries(keys.map(k=>[k,u.baseline[k].filter(x=>u.unified[k].some(y=>id(x)===id(y))).length]));
           console.log('AXIS_UNIFIED_SERVICE_COMPARISON '+JSON.stringify(summary));
           console.log('AXIS_UNIFIED_SERVICE_LIMITS research chaos10 distinct from UI upset10; invalid before includes absent or unverified frozen snapshot; no prediction reconstruction; read-only service endpoints only');
