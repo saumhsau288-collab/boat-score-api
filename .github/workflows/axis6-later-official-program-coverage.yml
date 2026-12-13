@@ -170,7 +170,7 @@ jobs:
               q=hundred_program(18,"A1 7.26 49.55 7.08 52.63 61 37.60 33100.00")
               assert q and q[8]=="33" and q[9]=="100.00" and q[7]=="37.60"
               q=hundred_program(20,"A1 4.64 27.55 4.79 27.91 8100.00 33 30.00")
-              assert q and q[6]=="8" + "1" and q[7]=="100.00"
+              assert q and q[6]=="8" and q[7]=="100.00"
               assert hundred_program(20,"A1 4.64 27.55 4.79 27.91 81101.00 33 30.00") is None
               recovered_shapes=collections.Counter()
               recovered_hundred=collections.Counter()
