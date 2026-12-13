@@ -287,7 +287,7 @@ jobs:
               subset=[x for x in joined if x["archiveRefundVerified"]]
               for x in subset:
                   proof=frozen[x["venue"],x["race"]]
-                  study_rows.append({"date":x["date"],"venue":x["venue"],"race":x["race"],"archiveRefundVerified":True,"rankedScores":proof["rankedScores"],"boats":[{"boat":b["boat"],"motor2":b["motor2"]} for b in x["boats"]],"finish":x["finish"],"payout":x["payout"]})
+                  study_rows.append({"date":x["date"],"venue":x["venue"],"race":x["race"],"archiveRefundVerified":True,"rankedScores":proof["rankedScores"],"boats":[{k:b[k] for k in ("boat","motor2","national","local","class","exhibition")} for b in x["boats"]],"finish":x["finish"],"payout":x["payout"]})
               found={(x["venue"],x["race"]) for x in subset}
               report={"date":date,"frozen":len(frozen),"matched":len(subset),"unmatched":[list(k) for k in sorted(set(frozen)-found)],"motor2SixPositive":sum(all(b["motor2"] is not None for b in x["boats"]) for x in subset),"motor2PositiveBoats":sum(b["motor2"] is not None for x in subset for b in x["boats"]),"motor2ZeroOrUnavailableBoats":sum(b["motor2"] is None for x in subset for b in x["boats"]),"motorNumberSix":sum(all(b["motorNo"]>0 for b in x["boats"]) for x in subset),"gradeHeaderTokensUnverified":{str(v):sorted(tokens) for v,tokens in header_candidates.items()},"gradeVerified":0,"motor3Available":0}
               reasons=collections.Counter()
@@ -311,6 +311,49 @@ jobs:
           emit("AXIS_PROGRAM_LIMITS","Public historical program values, not authenticated original morning capture. No grade assignment from header tokens or race labels. Actual course and race ST are not pre-race fields. No app credentials, no predictions or storage writes.")
           assert sum(x["matched"] for x in reports)>0, "no verified archive joins"
           assert len(study_rows)==sum(x["matched"] for x in reports)
+          # Separate official historical ability/exhibition audit; aggregate only.
+          # Exhibition values are from K result archives, not proof of pre-deadline capture.
+          ability_coverage=collections.Counter()
+          ability_groups={}
+          for row in study_rows:
+              period="early_03_08" if row["date"]<="20261208" else "late_09_12"
+              ability_coverage[period,"input"]+=1
+              boats=row["boats"]
+              motor_ok=all(b["motor2"] is not None and 0<b["motor2"]<=100 for b in boats)
+              national_ok=all(0<b["national"]<=10 for b in boats)
+              local_ok=all(0<b["local"]<=10 for b in boats)
+              class_ok=all(b["class"] in ("A1","A2","B1","B2") for b in boats)
+              exhibition_ok=all(5<=b["exhibition"]<=9 for b in boats)
+              for field,ok in (("motor",motor_ok),("national",national_ok),("local",local_ok),("class",class_ok),("exhibition",exhibition_ok)):
+                  ability_coverage[period,field]+=int(ok)
+              if not (motor_ok and national_ok and exhibition_ok): continue
+              ability_coverage[period,"complete"]+=1
+              cutoff=sorted(b["exhibition"] for b in boats)[1]
+              for b in boats:
+                  rank=row["finish"].index(b["boat"])+1
+                  rate=b["national"]
+                  band=("<4" if rate<4 else "4" if rate<5 else "5" if rate<6 else "6" if rate<7 else "7-7.49" if rate<7.5 else "7.5+")
+                  motor="40+" if b["motor2"]>=40 else "<40"
+                  fast="top2" if b["exhibition"]<=cutoff else "other"
+                  side="inner" if b["boat"]<=3 else "outer"
+                  for scope,venue,ability in (("ability","all",band),("venue",str(row["venue"]),"all"),("total","all","all")):
+                      key=(period,scope,venue,side,ability,motor,fast)
+                      g=ability_groups.setdefault(key,dict(zip(("period","scope","venue","side","ability","motor","exhibition"),key),n=0,first=0,secondThird=0))
+                      g["n"]+=1
+                      g["first"]+=int(rank==1)
+                      g["secondThird"]+=int(rank in (2,3))
+          coverage_rows=[dict(period=period,**{k:ability_coverage[period,k] for k in ("input","complete","motor","national","local","class","exhibition")}) for period in ("early_03_08","late_09_12")]
+          group_rows=[dict(g,top3=g["first"]+g["secondThird"],smallSample=g["n"]<30) for g in ability_groups.values()]
+          assert sum(g["input"] for g in coverage_rows)==len(study_rows)
+          for cov in coverage_rows:
+              for scope in ("ability","venue","total"):
+                  gg=[g for g in group_rows if g["period"]==cov["period"] and g["scope"]==scope]
+                  assert sum(g["n"] for g in gg)==6*cov["complete"]
+                  assert sum(g["first"] for g in gg)==cov["complete"]
+                  assert sum(g["secondThird"] for g in gg)==2*cov["complete"]
+          ability_study={"coverage":coverage_rows,"groups":group_rows,"limits":"Historical official B/K fields; exhibition timing not authenticated. National win rate zero excluded from complete cases; local zero not imputed. Descriptive only; no coefficients or predictions. Boat numbers not actual course; actual ST/course excluded."}
+          for cov in coverage_rows: emit("AXIS_ABILITY_EXHIBITION_COVERAGE",cov)
+          for g in group_rows: emit("AXIS_ABILITY_EXHIBITION_GROUP",g)
           with tempfile.TemporaryDirectory() as td:
               p=pathlib.Path(td)/"study-input.json"
               p.write_text(json.dumps(study_rows,allow_nan=False),encoding="utf-8")
@@ -325,7 +368,7 @@ jobs:
               assert sum(g["n"] for g in study["missingnessGroups"] if g["scope"]=="period")==len(study_rows)
               for group in study["missingnessGroups"]: emit("AXIS_MOTOR_MISSINGNESS_GROUP",group)
               output=pathlib.Path(os.environ["RUNNER_TEMP"])/"axis-motor-study-summary.json"
-              output.write_text(json.dumps({"coverage":reports,"study":study},ensure_ascii=False,indent=2),encoding="utf-8")
+              output.write_text(json.dumps({"coverage":reports,"study":study,"abilityStudy":ability_study},ensure_ascii=False,indent=2),encoding="utf-8")
           PY
       - name: Preserve aggregate coverage and research summary
         uses: actions/upload-artifact@v4
