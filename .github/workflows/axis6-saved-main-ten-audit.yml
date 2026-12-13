@@ -302,6 +302,34 @@ jobs:
                 const arms=['baseline','unified'];
                 const old=(x,k)=>k==='main'?x.oldMain:k==='upset'?x.oldUpset:x.oldChaos;
                 const summary={date,status:'ok',savedAt:u.savedAt,eligible:u.eligible,arms:{},beforeArms:{}};
+                const prefix=(orders,actual)=>{
+                  if(orders.some(x=>x.join('-')===actual.join('-')))return 'exact';
+                  if(orders.some(x=>x[0]===actual[0]&&x[1]===actual[1]))return 'third';
+                  if(orders.some(x=>x[0]===actual[0]))return 'second';
+                  return 'first';
+                };
+                const stages=()=>({first:0,second:0,third:0,exact:0});
+                const diagnostics=()=>({old:stages(),new:stages(),highOld:stages(),highNew:stages(),high:0,oldLargest:0,newLargest:0});
+                const addDiag=(d,oldOrders,newOrders,actual,pay)=>{
+                  const a=prefix(oldOrders,actual),b=prefix(newOrders,actual);
+                  d.old[a]++;d.new[b]++;
+                  if(Number.isSafeInteger(pay)&&pay>0){
+                    if(a==='exact')d.oldLargest=Math.max(d.oldLargest,pay);
+                    if(b==='exact')d.newLargest=Math.max(d.newLargest,pay);
+                    if(pay>=3000){d.high++;d.highOld[a]++;d.highNew[b]++;}
+                  }
+                };
+                const checkDiag=(d,n,oh,nh)=>{
+                  const sum=x=>Object.values(x).reduce((a,b)=>a+b,0);
+                  assert.equal(sum(d.old),n);assert.equal(sum(d.new),n);
+                  assert.equal(d.old.exact,oh);assert.equal(d.new.exact,nh);
+                  assert.equal(sum(d.highOld),d.high);assert.equal(sum(d.highNew),d.high);
+                };
+                const fixtureDiag=diagnostics();
+                addDiag(fixtureDiag,[[1,2,3]],[[1,4,3]],[1,2,3],3500);
+                addDiag(fixtureDiag,[[4,2,3]],[[1,2,4]],[1,2,3],null);
+                checkDiag(fixtureDiag,2,1,0);
+                assert.equal(fixtureDiag.old.first,1);assert.equal(fixtureDiag.new.second,1);assert.equal(fixtureDiag.new.third,1);assert.equal(fixtureDiag.oldLargest,3500);
                 const beforeCache=new Map();
                 async function getBefore(x,r){
                   const k=id(x);
@@ -320,7 +348,8 @@ jobs:
                   summary.arms[arm]={};summary.beforeArms[arm]={};
                   for(const k of keys){
                     const b={selected:group[k].length,invalid:0,pending:0,excluded:0,matched:0,oldHit:0,newHit:0,oldOnly:0,newOnly:0,bothHit:0,neither:0,payoutMissing:0,payoutMatched:0,oldReturnYen:0,newReturnYen:0,highPayout:0};
-                    const d={selected:group[k].length,morningInvalid:0,missing:0,invalid:0,read_error:0,saved:0,excluded:0,pending:0,matched:0,oldHit:0,newHit:0,oldOnly:0,newOnly:0,bothHit:0,neither:0,payoutMatched:0,payoutMissing:0,oldReturnYen:0,newReturnYen:0,morningOldHitOnPairs:0,morningNewHitOnPairs:0,morningOldReturnYenOnPairs:0,morningNewReturnYenOnPairs:0};
+                    b.diagnostics=diagnostics();
+                    const d={selected:group[k].length,morningInvalid:0,missing:0,invalid:0,read_error:0,saved:0,excluded:0,pending:0,matched:0,oldHit:0,newHit:0,oldOnly:0,newOnly:0,bothHit:0,neither:0,payoutMatched:0,payoutMissing:0,oldReturnYen:0,newReturnYen:0,morningOldHitOnPairs:0,morningNewHitOnPairs:0,morningOldReturnYenOnPairs:0,morningNewReturnYenOnPairs:0,diagnostics:diagnostics(),morningOnPairsDiagnostics:diagnostics()};
                     for(const x of group[k]){
                       const r=rows.get(id(x)),p=r?.morningG2,t=p?.tenTrial;
                       if(counts.get(id(x))!==1||!validRow(r,date)||r.collectionPhase!=='morning_08'||r.capturedAt!==x.capturedAt||r.deadlineAt!==x.deadlineAt||Date.parse(r.capturedAt)>stamp||stamp>=Date.parse(r.deadlineAt)||p?.capturedAt!==r.capturedAt||p.extensionVersion!=='g2_order_20_v1'||t?.version!=='g2_ten_selection_trial_v1'||t.phase!=='morning'||t.capturedAt!==r.capturedAt||!validOrder(x.unifiedOrders)||!validOrder({main:x.oldMain,upset:x.oldUpset,chaos:x.oldChaos})||!eq(x.oldMain,p.main)||!eq(x.oldUpset,p.upset)||!eq(x.oldChaos,t.chaos)||!eq(x.unifiedOrders,t.unifiedOrders)){b.invalid++;d.morningInvalid++;continue;}
@@ -332,15 +361,18 @@ jobs:
                       const actual=result.finishOrder.slice(0,3).join('-'),oh=old(x,k).some(t=>t.join('-')===actual),nh=x.unifiedOrders[k].some(t=>t.join('-')===actual);
                       b.matched++;b.oldHit+=+oh;b.newHit+=+nh;b.oldOnly+=+(oh&&!nh);b.newOnly+=+(nh&&!oh);b.bothHit+=+(nh&&oh);b.neither+=+(!nh&&!oh);
                       const pay=result.payouts?.length===1?result.payouts[0]:null;
+                      const actualTriple=result.finishOrder.slice(0,3),verifiedPay=pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0?pay.yen:null;
+                      addDiag(b.diagnostics,old(x,k),x.unifiedOrders[k],actualTriple,verifiedPay);
                       if(pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0){b.payoutMatched++;b.oldReturnYen+=oh?pay.yen:0;b.newReturnYen+=nh?pay.yen:0;b.highPayout+=+(pay.yen>=3000);}else b.payoutMissing++;
                       if(revised.status==='saved'){
+                        addDiag(d.diagnostics,revised.old[k],revised.new[k],actualTriple,verifiedPay);addDiag(d.morningOnPairsDiagnostics,old(x,k),x.unifiedOrders[k],actualTriple,verifiedPay);
                         const ro=revised.old[k].some(t=>t.join('-')===actual),rn=revised.new[k].some(t=>t.join('-')===actual);
                         d.matched++;d.oldHit+=+ro;d.newHit+=+rn;d.oldOnly+=+(ro&&!rn);d.newOnly+=+(rn&&!ro);d.bothHit+=+(ro&&rn);d.neither+=+(!ro&&!rn);d.morningOldHitOnPairs+=+oh;d.morningNewHitOnPairs+=+nh;
                         if(pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0){d.payoutMatched++;d.oldReturnYen+=ro?pay.yen:0;d.newReturnYen+=rn?pay.yen:0;d.morningOldReturnYenOnPairs+=oh?pay.yen:0;d.morningNewReturnYenOnPairs+=nh?pay.yen:0;}else d.payoutMissing++;
                       }
                     }
                     assert.equal(b.selected,b.invalid+b.pending+b.excluded+b.matched);assert.equal(b.matched,b.oldOnly+b.newOnly+b.bothHit+b.neither);
-                    assert.equal(d.selected,d.morningInvalid+d.missing+d.invalid+d.read_error+d.saved);assert.equal(d.saved,d.pending+d.excluded+d.matched);assert.equal(d.matched,d.oldOnly+d.newOnly+d.bothHit+d.neither);summary.arms[arm][k]=b;summary.beforeArms[arm][k]=d;
+                    assert.equal(d.selected,d.morningInvalid+d.missing+d.invalid+d.read_error+d.saved);assert.equal(d.saved,d.pending+d.excluded+d.matched);assert.equal(d.matched,d.oldOnly+d.newOnly+d.bothHit+d.neither);checkDiag(b.diagnostics,b.matched,b.oldHit,b.newHit);checkDiag(d.diagnostics,d.matched,d.oldHit,d.newHit);checkDiag(d.morningOnPairsDiagnostics,d.matched,d.morningOldHitOnPairs,d.morningNewHitOnPairs);summary.arms[arm][k]=b;summary.beforeArms[arm][k]=d;
                   }
                 }
                 summary.overlap=Object.fromEntries(keys.map(k=>[k,u.unified[k].filter(p=>u.baseline[k].some(q=>id(p)===id(q))).length]));
