@@ -234,3 +234,45 @@ console.log('AXIS_INVERSE_INTEGRATION passed: independent mass calculation, unch
  console.log('AXIS_TRACE_SOURCE_GATE_OK no request without permission, normal G2 preserved, outside-window request rejected');
  }finally{Date.now=priorNow;globalThis.fetch=priorFetch;}
  }
+
+
+ // Dec 14 unified selection: full freeze, delayed arrivals, immutable G2/G2改, result overlay.
+ {
+ const date='20261214',capturedAt='2026-12-13T23:30:00.000Z',deadlineAt='2026-12-14T01:00:00.000Z',at=Date.parse('2026-12-14T00:05:00.000Z'),beforeCapturedAt='2026-12-14T00:50:00.000Z',beforeSaved=Date.parse('2026-12-14T00:51:00.000Z');
+ const previousNow=Date.now;Date.now=()=>at;
+ try{
+ const make=i=>{const x={...structuredClone(row),date,venue:1+Math.floor(i/12),race:1+i%12,capturedAt,deadlineAt};x.morningG2=m.buildAxisG2Morning(x,date);return x;};
+ const records=Array.from({length:65},(_,i)=>make(i)),key='g2-morning-selection:v1:'+date,db=new Map([['morning:'+date,JSON.stringify({date,records})]]),writes=[];
+ const mock={get:async k=>db.get(k)??null,put:async(k,v)=>{writes.push(k);db.set(k,v);}};
+ assert.ok(records.every(x=>x.morningG2?.tenTrial?.unifiedOrders));
+ assert.equal(await m.freezeAxisG2MorningSelection({MORNING_KV:mock},date,()=>at),'saved');
+ const saved=db.get(key),snapshot=JSON.parse(saved),u=snapshot.unifiedSelection;
+ assert.equal(u.eligible,65);assert.equal(u.eligibleIds.length,65);
+ for(const a of ['baseline','unified']){assert.ok(Object.values(u[a]).every(x=>x.length===20));assert.equal(new Set(Object.values(u[a]).flat().map(x=>x.venue+':'+x.race)).size,60);}
+ assert.equal(await m.freezeAxisG2MorningSelection({MORNING_KV:mock},date,()=>at),'exists');assert.deepEqual(writes,[key]);
+ const read=async rr=>m.axisG2MorningDisplaySelection(mock,date,m.axisG2MorningRows(rr,date,null,Date.now()),{},[]);
+ assert.equal((await read(records)).g2UnifiedSelection.eligible,65);
+ const delayed=[...records,make(65)];
+ assert.equal((await read(delayed)).g2UnifiedSelection.eligible,65);
+ assert.equal((await read(delayed)).g2UnifiedCoverage.morningSaved,66);
+ assert.equal(db.get(key),saved);
+ assert.equal((await read(records.slice(1))).g2UnifiedCoverage.status,'invalid');
+ const old=structuredClone(snapshot);delete old.unifiedSelection.eligibleIds;db.set(key,JSON.stringify(old));
+ assert.equal((await read(delayed)).g2UnifiedSelection.verification,'selected_rows_only');
+ db.set(key,saved);
+ const r=records[0],before={date,venue:r.venue,race:r.race,capturedAt:beforeCapturedAt,deadlineAt,weather:{verified:true,windSpeed:4,waveHeight:3},start:{verified:true,rows:boats.map(boat=>({boat,course:boat,startTiming:.1+boat*.01}))},exhibition:{verified:true,rows:boats.map(boat=>({boat,name:'試験選手'+boat,exhibitionTime:6.6+boat*.03}))}};
+ Date.now=()=>beforeSaved;
+ assert.equal(await m.saveAxisG2BeforeSnapshot(mock,date,r,before,()=>beforeSaved),'saved');
+ const bkey='g2-before-frozen:v1:'+date+':1:1',raw=db.get(bkey),b=JSON.parse(raw);
+ assert.ok(b.prediction.tenTrial.unifiedOrders);
+ assert.equal(await m.saveAxisG2BeforeSnapshot(mock,date,r,before,()=>beforeSaved),'exists');assert.equal(db.get(bkey),raw);
+ Date.now=()=>Date.parse('2026-12-14T12:00:00.000Z');
+ const result={date,venue:1,race:1,verified:true,refundStatus:'none',finishOrder:boats,payouts:[{combination:'1-2-3',yen:3500}]},archive={date,records:{'1:1':result}};
+ const morning=m.axisG2MorningRows(delayed,date,archive,Date.now()),view=await m.axisG2MorningDisplaySelection(mock,date,morning,{},[]);
+ assert.equal(view.g2UnifiedSelection.eligible,65);
+ const settled=Object.values(view.g2UnifiedSelection.unified).flat().find(x=>x.venue===1&&x.race===1);assert.equal(settled.actual,'1-2-3');assert.equal(settled.payout,3500);
+ assert.ok(m.axisG2FrozenBefore(b,r,date,morning[0],Date.now()).tenTrial.unifiedOrders);
+ assert.deepEqual(writes,[key,bkey]);
+ console.log('AXIS_UNIFIED_SAVE_REGRESSION passed: 65-race frozen pool, delayed arrivals, no overwrite, before and after-result readback; mock KV only');
+ }finally{Date.now=previousNow;}
+ }
