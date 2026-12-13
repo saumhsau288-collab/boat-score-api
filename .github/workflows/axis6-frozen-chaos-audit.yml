@@ -15,14 +15,14 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
-      - name: Audit archived morning features against official outcomes only
+      - name: Validate fixed exhibition and average ST conditions on December 5 to 7
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          for(const date of ['20261208','20261209','20261210']){
+          for(const date of ['20261205','20261206','20261207']){
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
           assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET,'Existing service authentication unavailable');
           const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
@@ -32,7 +32,7 @@ jobs:
             const d=await r.json();assert.equal(d.date,date,'Response date mismatch');return {http:r.status,data:d};
           }
           const [s,m,f,o]=await Promise.all([read('/api/morning/snapshot',{memberCompact:'1'}),read('/api/research/morning-records',{ability:'1'}),read('/api/research/result-archive'),read('/api/research/before-observations')]);
-          const view=s.data.g2MorningView,at=Date.parse(view?.g2SelectionSavedAt),keys=['unclassified'];
+          const view=s.data.g2MorningView??{},at=Date.parse(view?.g2SelectionSavedAt),keys=['unclassified'];
           const id=p=>p.venue+':'+p.race;
           const day=t=>Number.isFinite(t)?new Date(t+9*3600000).toISOString().slice(0,10).replaceAll('-',''):null;
           const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
