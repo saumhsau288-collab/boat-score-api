@@ -15,7 +15,7 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
-      - name: Screen December 13 prospective research candidates from verified pre-deadline data
+      - name: Audit December 13 research screen coverage and separately settle closed observations
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
@@ -43,23 +43,39 @@ jobs:
           if(day(at)===date&&at<now&&['g2_relative_weights_frozen_v1','g2_outside_mass_frozen_v2'].includes(view.g2SelectionMethod)){
             for(const k of ['main','upset','chaos'])for(const p of view.g2Categories?.[k]||[])if(at<Date.parse(p.deadlineAt))cat.set(id(p),k);
           }
+          const closedRows=[],missingReasons={},windowCounts={within15:0,within15Verified:0,within15Missing:0,moreThan15:0};
           const counts={original:records.length,invalid:0,closed:0,open:0,openMissing:0,openNonmatch:0,openMatch:0,closedMissing:0,closedNonmatch:0,closedMatch:0,openAverageOuter:0,openAverageMissing:0};
           for(const [k,r] of morning){
             const c=Date.parse(r?.capturedAt),d=Date.parse(r?.deadlineAt);
             if(!r||r.date!==date||!Number.isInteger(r.venue)||r.venue<1||r.venue>24||!Number.isInteger(r.race)||r.race<1||r.race>12||day(c)!==date||day(d)!==date||!(c<d&&c<=now)||!perm(r.predictedOrder)||!Array.isArray(r.rankedScores)||!perm(r.rankedScores.map(x=>x.boat))||!r.rankedScores.every(x=>Number.isFinite(x.score))){counts.invalid++;continue;}
-            const phase=d>now?'open':'closed';counts[phase]++;
+            const phase=d>now?'open':'closed';counts[phase]++;if(phase==='open'){if(d-now<=900000)windowCounts.within15++;else windowCounts.moreThan15++;}
             const a=r.ability,stGood=Array.isArray(a)&&perm(a.map(z=>z.boat))&&a.every(z=>Number.isFinite(z.averageST)&&z.averageST>0&&z.averageST<=.5);
             const fastest=stGood?a.filter(z=>z.averageST===Math.min(...a.map(v=>v.averageST))).map(z=>z.boat):[];
             const S=!stGood?null:fastest.every(b=>b>=4);
             if(phase==='open'){if(S===true)counts.openAverageOuter++;if(S===null)counts.openAverageMissing++;}
             const verified=x=>x?.date===date&&id(x)===k&&x.data?.verified===true&&x.deadlineAt===r.deadlineAt&&c<=Date.parse(x.capturedAt)&&Date.parse(x.capturedAt)<=now&&Date.parse(x.capturedAt)<d&&d-Date.parse(x.capturedAt)<=900000&&perm(x.data.rows?.map(z=>z.boat));
             const e=ex.get(k),t=starts.get(k);
-            if(!verified(e)||!verified(t)||!perm(t.data.rows.map(z=>z.course))||!e.data.rows.every(z=>Number.isFinite(z.exhibitionTime)&&z.exhibitionTime>=5&&z.exhibitionTime<=9)){counts[phase+'Missing']++;continue;}
+            if(!verified(e)||!verified(t)||!perm(t.data.rows.map(z=>z.course))||!e.data.rows.every(z=>Number.isFinite(z.exhibitionTime)&&z.exhibitionTime>=5&&z.exhibitionTime<=9)){counts[phase+'Missing']++;const reason=!e&&!t?'bothAbsent':!e?'exhibitionAbsent':!t?'startAbsent':!verified(e)||!verified(t)?'unverifiedOrTiming':'invalidValues';const bucket=phase==='closed'?'closed':d-now<=900000?'within15':'moreThan15';const key=bucket+'/'+reason;missingReasons[key]=(missingReasons[key]||0)+1;if(bucket==='within15')windowCounts.within15Missing++;continue;}
+            if(phase==='open'&&d-now<=900000)windowCounts.within15Verified++;
             const course=new Map(t.data.rows.map(z=>[z.boat,z.course]));
             const inner=Math.min(...e.data.rows.filter(z=>course.get(z.boat)<=3).map(z=>z.exhibitionTime)),outer=Math.min(...e.data.rows.filter(z=>course.get(z.boat)>=4).map(z=>z.exhibitionTime));
             const gap=Math.round(100*(inner-outer))/100,T=gap>=.03;counts[phase+(T?'Match':'Nonmatch')]++;
+            if(phase==='closed')closedRows.push({k,venue:r.venue,race:r.race,deadline:r.deadlineAt,T,gap});
             if(T)console.log('AXIS_TODAY_RESEARCH_MATCH '+JSON.stringify({date,venue:r.venue,race:r.race,deadline:r.deadlineAt,phase,inner,outer,gap,averageOuter:S,fastestAverageBoats:fastest,legacyLeader:r.predictedOrder[0],category:cat.get(k)??null,exhibitionCapturedAt:e.capturedAt,startCapturedAt:t.capturedAt}));
           }
-          console.log('AXIS_TODAY_RESEARCH_SUMMARY '+JSON.stringify({date,checkedAt:new Date(now).toISOString(),counts,uniqueMorning:morning.size,frozenCategoryRows:cat.size,rule:'outer_min_exhibition_gap_gte_0.03',noResultSource:true}));
+          console.log('AXIS_TODAY_RESEARCH_SUMMARY '+JSON.stringify({date,checkedAt:new Date(now).toISOString(),counts,uniqueMorning:morning.size,frozenCategoryRows:cat.size,rule:'outer_min_exhibition_gap_gte_0.03',windowCounts,missingReasons,screenUsedNoResults:true}));
+          const f=await read('/api/research/result-archive');assert.equal(f.http,200);
+          const settled={match:{n:0,excluded:0,pending:0,known:0,high:0,man:0},nonmatch:{n:0,excluded:0,pending:0,known:0,high:0,man:0}};
+          for(const q of closedRows){
+            const z=settled[q.T?'match':'nonmatch'];z.n++;
+            const rr=f.data.records?.[q.k],ee=f.data.exclusions?.[q.k],identity=x=>x?.date===date&&x.venue===q.venue&&x.race===q.race;
+            if(identity(ee)||(identity(rr)&&rr.refundStatus==='yes')){z.excluded++;continue;}
+            if(!identity(rr)||rr.verified!==true||rr.refundStatus!=='none'||!perm(rr.finishOrder)){z.pending++;continue;}
+            const actual=rr.finishOrder.slice(0,3).join('-'),p=rr.payouts?.length===1?rr.payouts[0]:null;
+            const yen=p?.combination===actual&&Number.isSafeInteger(p.yen)&&p.yen>0?p.yen:null;
+            if(yen!==null){z.known++;z.high+=+(yen>=3000);z.man+=+(yen>=10000);}
+            if(q.T)console.log('AXIS_TODAY_CLOSED_OUTCOME '+JSON.stringify({date,venue:q.venue,race:q.race,actual,payout:yen,gap:q.gap,method:rr.raceTraits?.kimarite??null,retrospective:true}));
+          }
+          console.log('AXIS_TODAY_CLOSED_SUMMARY '+JSON.stringify({date,settled,retrospective:true}));
           }
           NODE
