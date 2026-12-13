@@ -152,7 +152,28 @@ jobs:
               assert test and test[7]=="32.50" and test[8]=="123"
               assert fused_program("1234 NAME 30A1 6.25 45.00 5.60 33.33 45 32.5012 41.25") is None
               assert fused_program("1234 NAME 30A1 6.25 45.00 5.60 33.33 45 132.50123 41.25") is None
+              # Residual audit found exactly three layouts, each with a literal 100.00 rate.
+              # Keep the same nine capture groups as the standard parser.
+              hundred_layouts={
+                  7:re.compile(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})(100\.00)\s+(\d{1,3})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})(?=\s|$)"),
+                  18:re.compile(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})\s+(\d{1,3})(100\.00)(?=\s|$)"),
+                  20:re.compile(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})(100\.00)\s+(\d{1,3})\s+(\d+\.\d{2})(?=\s|$)")
+              }
+              def hundred_program(venue,line):
+                  matches=list(hundred_layouts[venue].finditer(line))
+                  if len(matches)!=1:return None
+                  q=matches[0]
+                  if not (0<=float(q[2])<=10 and 0<=float(q[4])<=10 and all(0<=float(q[i])<=100 for i in (3,5,7,9)) and 1<=int(q[6])<=999 and 1<=int(q[8])<=999):return None
+                  return q
+              q=hundred_program(7,"A1 7.09 49.48 9.86100.00 12 25.00 77 30.30")
+              assert q and q[4]=="9.86" and q[5]=="100.00" and q[7]=="25.00"
+              q=hundred_program(18,"A1 7.26 49.55 7.08 52.63 61 37.60 33100.00")
+              assert q and q[8]=="33" and q[9]=="100.00" and q[7]=="37.60"
+              q=hundred_program(20,"A1 4.64 27.55 4.79 27.91 8100.00 33 30.00")
+              assert q and q[6]=="8" + "1" and q[7]=="100.00"
+              assert hundred_program(20,"A1 4.64 27.55 4.79 27.91 81101.00 33 30.00") is None
               recovered_shapes=collections.Counter()
+              recovered_hundred=collections.Counter()
               race = None
               old_v = None
               for v,line,raw in blocks(originals.get("B", []),"B"):
@@ -175,13 +196,16 @@ jobs:
                   if not q and v in (21,22):
                       q=fused_program(line)
                       if q: recovered_shapes[str(v)]+=1
+                  if not q and v in hundred_layouts:
+                      q=hundred_program(v,line)
+                      if q: recovered_hundred[str(v)]+=1
                   if not q:
                       bad_b.append({"venue":v,"race":race,"boat":int(m[1]),"shape":token_shape(line)})
                       continue
                   rate = float(q[7])
                   if not (0 <= rate <= 100): continue
                   program[v,race].append({"boat":int(m[1]),"reg":int(m[2]),"class":q[1],"national":float(q[2]),"local":float(q[4]),"motorNo":int(q[6]),"motor2":rate if rate>0 else None})
-              emit("AXIS_FUSED_PROGRAM_ROWS",{"date":date,"candidateRowsByVenue":dict(recovered_shapes)})
+              emit("AXIS_FUSED_PROGRAM_ROWS",{"date":date,"candidateRowsByVenue":dict(recovered_shapes),"hundredRateRowsByVenue":dict(recovered_hundred)})
               valid_b={k:rows for k,rows in program.items() if len(rows)==6 and {r["boat"] for r in rows}==set(range(1,7)) and len({r["reg"] for r in rows})==6}
               payouts=collections.defaultdict(list)
               result_headers={}
@@ -295,6 +319,7 @@ jobs:
               for group in study["groups"]: emit("AXIS_MOTOR_STUDY_GROUP",group)
               for group in study["positionGroups"]: emit("AXIS_MOTOR_POSITION_GROUP",group)
               for group in study["baselineGroups"]: emit("AXIS_SCORE_BASELINE_GROUP",group)
+              for group in study["controlledContrasts"]: emit("AXIS_MOTOR_CONTROLLED_CONTRAST",group)
               output=pathlib.Path(os.environ["RUNNER_TEMP"])/"axis-motor-study-summary.json"
               output.write_text(json.dumps({"coverage":reports,"study":study},ensure_ascii=False,indent=2),encoding="utf-8")
           PY
