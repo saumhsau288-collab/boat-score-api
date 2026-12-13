@@ -1,0 +1,74 @@
+name: AXIS archived score baseline audit (read only)
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - .github/workflows/axis6-score-baseline-audit.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Compare archived ability rank, boat one and fixed legacy reference
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET);
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
+          async function read(path,date){
+            const r=await fetch(base+path+'?'+new URLSearchParams({date}),{headers,redirect:'manual',signal:AbortSignal.timeout(60000)});
+            if(r.status!==200||!(r.headers.get('content-type')||'').includes('application/json'))throw Error(path+' '+date+' HTTP '+r.status);
+            const reader=r.body.getReader();let n=0;const chunks=[];
+            for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>16000000){await reader.cancel();throw Error('archive size limit');}chunks.push(Buffer.from(value));}
+            const a=JSON.parse(Buffer.concat(chunks).toString('utf8'));assert.equal(a.date,date);return a;
+          }
+          const perm=a=>Array.isArray(a)&&a.length===6&&a.every(Number.isInteger)&&[...a].sort((a,b)=>a-b).every((x,i)=>x===i+1);
+          const jst=t=>new Date(t+32400000).toISOString();
+          const dates=Array.from({length:10},(_,i)=>'202612'+String(i+3).padStart(2,'0'));
+          const groups=new Map(), daily=[];
+          function group(period,venue){
+            const k=period+'|'+venue;
+            if(!groups.has(k))groups.set(k,{period,venue,n:0,abilityFirst:0,boatOneFirst:0,legacyReferenceFirst:0,legacyReferenceBoatOne:0,abilityTopBoatOne:0,rankCounts:[0,0,0,0,0,0],methodCounts:{}});
+            return groups.get(k);
+          }
+          for(let i=0;i<dates.length;i+=2){
+            const pair=dates.slice(i,i+2);
+            const data=await Promise.all(pair.map(async date=>[date,...await Promise.all([read('/api/research/morning-records',date),read('/api/research/result-archive',date)])]));
+            for(const [date,m,r] of data){
+              const counts=new Map();let n=0;
+              for(const x of m.records||[]){const k=x.venue+':'+x.race;counts.set(k,(counts.get(k)||0)+1);}
+              for(const x of m.records||[]){
+                const v=x.venue,race=x.race,k=v+':'+race;
+                if(!Number.isInteger(v)||v<1||v>24||!Number.isInteger(race)||race<1||race>12||counts.get(k)!==1||x.date!==date||x.collectionPhase!=='morning_08')continue;
+                const c=Date.parse(x.capturedAt),d=Date.parse(x.deadlineAt);
+                if(!Number.isFinite(c)||!Number.isFinite(d)||c>=d||jst(c).slice(0,10).replaceAll('-','')!==date||jst(d).slice(0,10).replaceAll('-','')!==date||jst(c).slice(11,13)!=='08')continue;
+                const scores=x.rankedScores;
+                if(!Array.isArray(scores)||!perm(scores.map(y=>y?.boat))||!scores.every(y=>Number.isFinite(y.score))||!perm(x.predictedOrder))continue;
+                const sorted=[...scores].sort((a,b)=>b.score-a.score||a.boat-b.boat);
+                if(sorted.some((y,i)=>y.boat!==x.predictedOrder[i]))continue;
+                const z=r.records?.[k],p=z?.payouts;
+                if(!z||r.exclusions?.[k]||z.date!==date||z.venue!==v||z.race!==race||z.verified!==true||z.refundStatus!=='none'||!perm(z.finishOrder)||!Array.isArray(p)||p.length!==1||p[0].combination!==z.finishOrder.slice(0,3).join('-')||!Number.isInteger(p[0].yen)||p[0].yen<=0)continue;
+                const winner=z.finishOrder[0],top=sorted[0].boat,reference=[...scores].sort((a,b)=>(b.score+(b.boat===1?18:0))-(a.score+(a.boat===1?18:0))||a.boat-b.boat)[0].boat;
+                const method=['average_national_local_winrate70_motor30_unvalidated','national_winrate70_motor30_screening_unvalidated'].includes(x.method)?x.method:'other_or_unknown';
+                for(const period of ['all',date<='20261208'?'early':'late'])for(const venue of ['all',String(v)]){
+                  const g=group(period,venue);g.n++;g.abilityFirst+=Number(winner===top);g.boatOneFirst+=Number(winner===1);g.legacyReferenceFirst+=Number(winner===reference);g.legacyReferenceBoatOne+=Number(reference===1);g.abilityTopBoatOne+=Number(top===1);g.rankCounts[sorted.findIndex(y=>y.boat===winner)]++;g.methodCounts[method]=(g.methodCounts[method]||0)+1;
+                }
+                n++;
+              }
+              daily.push({date,n});console.log('AXIS_BASELINE_DAY '+JSON.stringify({date,n}));
+            }
+          }
+          assert.equal(daily.reduce((a,x)=>a+x.n,0),1095,'strict cohort drift: do not compare');
+          for(const g of groups.values())console.log('AXIS_BASELINE '+JSON.stringify({...g,smallSample:g.n<30}));
+          console.log('AXIS_BASELINE_LIMITS Ability rankings are not G2 predictions. +18 is a fixed retrospective reference, not a verified historical pick. No tuning or production writes.');
+          NODE
