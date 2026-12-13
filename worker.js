@@ -1926,17 +1926,19 @@ function axisSharedMorningDeadline(value,fallback='未確認'){const t=Date.pars
 function axisSharedMorningCategorySummary(rows,statusOf,research=false,g2=false){const counts={hit:0,miss:0};for(const item of rows){const status=statusOf(item);if(status==='hit'||status==='miss')counts[status]++;}const n=counts.hit+counts.miss;const summary=document.createElement('small');summary.style.display='block';summary.textContent=(g2?'朝G2（本命10点＋穴10点）：的中 ':research?'研究10通り：的中 ':'朝の保存方式（新14点／旧12点）：的中 ')+counts.hit+' / 照合 '+n+'R　的中率 '+(n?(100*counts.hit/n).toFixed(1)+'%':'未確認');return summary;}
 // Shared morning display boundary: role-specific API authorization remains unchanged.
 function axisSharedMorningG2Section(d,names){const g2section=document.createElement('details');const g2head=document.createElement('summary');g2head.textContent='G2 朝イチ暫定着順（検証用） '+(d.morningG2?.length||0)+'R';g2section.append(g2head);const g2note=document.createElement('p');g2note.textContent='M5の朝取得項目のみ。進入は艇番仮定、直前情報なし。独立検証前。';g2section.append(g2note);const grouped=new Map(),counts=new Map();for(const p of d.morningG2||[]){if(!Number.isInteger(p.venue)||p.venue<1||p.venue>24||!Number.isInteger(p.race)||p.race<1||p.race>12)continue;const id=p.venue+':'+p.race;counts.set(id,(counts.get(id)||0)+1);}for(const p of d.morningG2||[]){if(counts.get(p.venue+':'+p.race)!==1||!['match','different'].includes(p.status)||typeof p.actual!=='string'||!Array.isArray(p.order)||p.order.length!==3||new Set(p.order).size!==3||!p.order.every(b=>Number.isInteger(b)&&b>=1&&b<=6))continue;const actual=p.actual.split('-').map(Number);if(actual.length!==3||new Set(actual).size!==3||!actual.every(b=>Number.isInteger(b)&&b>=1&&b<=6)||((p.order.join('-')===p.actual)!==(p.status==='match')))continue;const q=grouped.get(p.venue)||{matched:0,exact:0};q.matched++;q.exact+=+(p.status==='match');grouped.set(p.venue,q);}const summary=document.createElement('details'),summaryHead=document.createElement('summary');summaryHead.textContent='開催場別・上位3着順の完全一致（朝G2）';summary.append(summaryHead);let matched=0,exact=0;for(const q of grouped.values()){matched+=q.matched;exact+=q.exact;}const total=document.createElement('p');total.textContent='全国：一致 '+exact+' / 照合 '+matched+'R'+(matched?' ／ '+(100*exact/matched).toFixed(1)+'%':' ／ 未確認');summary.append(total);for(const [v,q] of [...grouped.entries()].sort((a,b)=>a[0]-b[0])){const line=document.createElement('p');line.textContent=(names[v-1]||v+'場')+'：一致 '+q.exact+' / '+q.matched+'R ／ '+(100*q.exact/q.matched).toFixed(1)+'%';summary.append(line);}g2section.append(summary);for(const p of d.morningG2||[]){const line=document.createElement('p');line.textContent=(names[p.venue-1]||p.venue+'場')+' '+p.race+'R ／ '+axisSharedMorningDeadline(p.deadlineAt)+' ／ G2着順 '+p.order.join('-')+' ／ 実着順 '+axisSharedMorningActual(p)+' ／ '+({match:'一致',different:'不一致',excluded:'集計対象外',upcoming:'締切前',pending:'照合前'}[p.status]||'未確認');g2section.append(line);}return g2section;}
-function axisSharedG2CategoryStatus(p,key){
+function axisSharedG2CategoryStatus(p,key,display=false){
  if(!['main','upset','chaos'].includes(key)||!p?.g2Saved||!['hit','miss'].includes(p.status))return p?.status==='excluded'?'excluded':p?.status==='upcoming'?'upcoming':'pending';
  const valid=a=>Array.isArray(a)&&a.length===10&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(n=>Number.isInteger(n)&&n>=1&&n<=6));
  if(typeof p.actual!=='string'||!/^[1-6]-[1-6]-[1-6]$/.test(p.actual)||new Set(p.actual.split('-')).size!==3||!valid(p.main)||!valid(p.upset)||new Set([...p.main,...p.upset].map(a=>a.join('-'))).size!==20)return 'pending';
  const m=p.main.some(a=>a.join('-')===p.actual),u=p.upset.some(a=>a.join('-')===p.actual);
  if((m||u)!==(p.status==='hit'))return 'pending';
- return (key==='main'?m:key==='upset'?u:!m&&!u)?'hit':'miss';
+ return (key==='main'?m:key==='upset'||display?u:!m&&!u)?'hit':'miss';
 }
-function axisSharedG2CategoryLabel(key){return ({main:'本命予想レース',upset:'本命以外が来そうなレース',chaos:'荒れ予想レース（従来20点外）'}[key]||'1号艇1着期待度');}
-function axisSharedG2CategoryVerdict(p,key){const status=axisSharedG2CategoryStatus(p,key);return ({hit:'分類一致',miss:'分類不一致',excluded:'集計対象外',upcoming:'締切前',pending:'照合前'}[status]);}
-function axisSharedG2CategorySummary(rows,key){const counts={hit:0,miss:0};for(const p of rows){const status=axisSharedG2CategoryStatus(p,key);if(status==='hit'||status==='miss')counts[status]++;}const n=counts.hit+counts.miss,el=document.createElement('small');el.style.display='block';el.textContent=({main:'本命10点内',upset:'穴10点内',chaos:'20点全不一致'}[key])+'：分類一致 '+counts.hit+' / 照合 '+n+'R ／ 一致率 '+(n?(100*counts.hit/n).toFixed(1)+'%':'未確認');return el;}
+function axisSharedG2CategoryLabel(key,display=false){return ({main:'本命予想レース',upset:'本命以外が来そうなレース',chaos:display?'荒れ予想レース（穴10点）':'荒れ予想レース（従来20点外）'}[key]||'1号艇1着期待度');}
+function axisSharedG2CategoryVerdict(p,key,display=false){const status=axisSharedG2CategoryStatus(p,key,display);return (display?({hit:'的中',miss:'ハズレ',excluded:'集計対象外',upcoming:'締切前',pending:'照合前'}[status]):({hit:'分類一致',miss:'分類不一致',excluded:'集計対象外',upcoming:'締切前',pending:'照合前'}[status]));}
+function axisSharedG2CategorySummary(rows,key,display=false){const counts={hit:0,miss:0};for(const p of rows){const status=axisSharedG2CategoryStatus(p,key,display);if(status==='hit'||status==='miss')counts[status]++;}const n=counts.hit+counts.miss,el=document.createElement('small');el.style.display='block';el.textContent=(display?(key==='main'?'本命10点':'穴10点'):({main:'本命10点内',upset:'穴10点内',chaos:'20点全不一致'}[key]))+(display?'：的中 ':'：分類一致 ')+counts.hit+' / 照合 '+n+'R ／ '+(display?'的中率 ':'一致率 ')+(n?(100*counts.hit/n).toFixed(1)+'%':'未確認');return el;}
+function axisSharedG2DisplayOverall(p){const m=axisSharedG2CategoryStatus(p,'main',true),u=axisSharedG2CategoryStatus(p,'upset',true);return m==='hit'||u==='hit'?'的中 🎯':m==='miss'&&u==='miss'?'ハズレ':axisSharedMorningVerdict(m);}
+function axisSharedG2DisplayTickets(p,key){const nl=String.fromCharCode(10);if(!p?.g2Saved)return '朝G2の20点保存未確認';const main='本命10点：'+(p.main?.map(t=>t.join('-')).join('、')||'未確認'),hole='穴10点：'+(p.upset?.map(t=>t.join('-')).join('、')||'未確認');return key==='main'?main:key==='upset'||key==='chaos'?hole:main+nl+hole;}
 function axisSharedG2SelectionLabel(method){return ({g2_outside_mass_frozen_v2:'3分類試験・固定保存済み',g2_outside_mass_v2:'3分類試験・未固定',g2_relative_weights_frozen_v1:'旧選定・固定保存済み',g2_relative_weights_v1:'旧相対評価・未固定'}[method]||'従来選定順');}
 function axisSharedG2InverseSection(view,names,onSelect,trace=false){
  const selection=trace?view?.g2TraceSelection:view?.g2InverseSelection;
@@ -1977,20 +1979,20 @@ function axisSharedG2BeforeTenSection(view,names,onSelect){
 }
 function axisSharedG2MorningSelection(data,names,onSelect){
  const root=document.createElement('section'),view=data?.g2MorningView||data,head=document.createElement('h3'),note=document.createElement('p');
- head.textContent='朝イチ G2 保存予想';root.append(head,note);const legend=document.createElement('small');legend.textContent='レース枠：緑＝20点的中／赤＝不的中／白＝照合前／灰＝集計対象外。分類一致とは別。';root.append(legend);
+ head.textContent='朝イチ G2 保存予想';root.append(head,note);const legend=document.createElement('small');legend.textContent='レース枠・的中率：本命は本命10点、穴・荒れは穴10点。緑＝的中／赤＝ハズレ／白＝照合前／灰＝集計対象外。🎯は本命・穴の合計20点に含まれる場合のみ。';root.append(legend);
  const categories=view?.g2Categories;
  if(!categories){note.textContent='朝G2選定データ未確認';return root;}
  note.textContent=axisSharedG2SelectionLabel(view.g2SelectionMethod)+' ／ 本命 '+(categories.main?.length||0)+'/20R ／ 穴 '+(categories.upset?.length||0)+'/20R ／ 荒れ '+(categories.chaos?.length||0)+'/20R ／ 20点保存 '+(view.g2SavedCount||0)+'R・着順のみ保存 '+(view.g2OrderOnlyCount||0)+'R';
  for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ'],['boatOne','1号艇1着期待度']]){
   const rows=key==='boatOne'?(view.g2BoatOne||[]):(categories[key]||[]),section=document.createElement('details'),summary=document.createElement('summary');
-  summary.textContent=axisSharedG2CategoryLabel(key)+' '+rows.length+'/20R';section.append(summary);section.open=key==='main';
-  if(key!=='boatOne')section.append(axisSharedG2CategorySummary(rows,key));
+  summary.textContent=axisSharedG2CategoryLabel(key,true)+' '+rows.length+'/20R';section.append(summary);section.open=key==='main';
+  if(key!=='boatOne')section.append(axisSharedG2CategorySummary(rows,key,true));
   for(const [i,p] of rows.entries()){
    if(!Number.isInteger(p.venue)||p.venue<1||p.venue>24||!Number.isInteger(p.race)||p.race<1||p.race>12)continue;
    const button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),detail=document.createElement('p'),nl=String.fromCharCode(10);
    button.onclick=()=>onSelect(p,button);detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:4px 0 12px';
-   detail.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ '+(key==='boatOne'?axisSharedMorningVerdict(p.status):axisSharedG2CategoryVerdict(p,key)+' ／ 20点：'+axisSharedMorningVerdict(p.status))+nl+'評価点順：'+axisSharedMorningOrderText(p.predictedOrder,6)+nl+'予想着順：'+axisSharedMorningOrderText(p.g2PredictedOrder,6)+nl+(p.g2Saved?'本命10点：'+p.main.map(t=>t.join('-')).join('、')+nl+'穴10点：'+p.upset.map(t=>t.join('-')).join('、'):'朝G2の20点保存未確認')+nl+'公式着順：'+axisSharedMorningActual(p)+' ／ 払戻金：'+axisSharedMorningPayout(p.payout)+(p.exclusionReason?nl+'除外理由：'+p.exclusionReason:'');
-   const frame=axisSharedMorningRaceFrame(p.status);frame.append(button,detail);section.append(frame);
+   detail.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ '+(key==='boatOne'?axisSharedG2DisplayOverall(p):(key==='main'?'本命10点':'穴10点')+'：'+axisSharedG2CategoryVerdict(p,key,true)+' ／ 20点：'+axisSharedG2DisplayOverall(p))+nl+'評価点順：'+axisSharedMorningOrderText(p.predictedOrder,6)+nl+'予想着順：'+axisSharedMorningOrderText(p.g2PredictedOrder,6)+nl+axisSharedG2DisplayTickets(p,key)+nl+'公式着順：'+axisSharedMorningActual(p)+' ／ 払戻金：'+axisSharedMorningPayout(p.payout)+(p.exclusionReason?nl+'除外理由：'+p.exclusionReason:'');
+   const frame=axisSharedMorningRaceFrame(key==='boatOne'?p.status:axisSharedG2CategoryStatus(p,key,true));frame.append(button,detail);section.append(frame);
   }
   root.append(section);
  }
@@ -2141,19 +2143,20 @@ async function loadMemberMorning(){
   const g2View=d.g2Categories&&typeof d.g2Categories==='object';if(g2View){d.categories=d.g2Categories;d.boatOneRanking=d.g2BoatOne||[];d.researchSelection=false;}
   note.textContent=(g2View?'朝G2保存予想（'+axisSharedG2SelectionLabel(d.g2SelectionMethod)+'）：本命 ':'保存済み予想：本命 ')+(d.categories?.main?.length||0)+'/20R ／ 穴 '+(d.categories?.upset?.length||0)+'/20R ／ 荒れ '+(d.categories?.chaos?.length||0)+'/20R ／ 1号艇1着期待度 '+(d.boatOneRanking?.length||0)+'/20R';if(!d.boatOneRanking?.length&&!['main','upset','chaos'].some(k=>d.categories?.[k]?.length))note.textContent=g2View?'朝G2の20点保存済み選定なし。保存済み着順は下のG2暫定着順欄で確認できます。':'照合可能な朝予想がありません（未保存・検証不足）';if(g2View)note.textContent+=' ／ 20点保存 '+(d.g2SavedCount||0)+'R・着順のみ保存 '+(d.g2OrderOnlyCount||0)+'R';
   if(g2View&&['g2_relative_weights_v1','g2_relative_weights_frozen_v1','g2_outside_mass_v2','g2_outside_mass_frozen_v2'].includes(d.g2SelectionMethod))note.textContent+=' ／ G2選定対象 '+d.g2SelectionEligible+'R・相対評価は確率ではありません';
+  if(g2View)note.textContent+=' ／ 枠・的中率は本命10点／穴・荒れは穴10点。🎯は合計20点内。';
   note.textContent+='（取得 '+((performance.now()-started)/1000).toFixed(1)+'秒）';
   const renderStarted=performance.now();
   for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ'],['boatOne','1号艇1着期待度']]){
-   const source=key==='boatOne'?d.boatOneRanking:d.categories?.[key],rows=Array.isArray(source)?source:[],section=document.createElement('details'),head=document.createElement('summary');head.textContent=(g2View?axisSharedG2CategoryLabel(key):key==='chaos'&&d.researchSelection?'荒れて予想しにくいレース（研究10通り）':label)+' '+rows.length+'/20R';section.append(head);section.open=true;if(key!=='boatOne')section.append(g2View?axisSharedG2CategorySummary(rows,key):axisSharedMorningCategorySummary(rows,item=>item.status,key==='chaos'&&!!d.researchSelection,false));if(!rows.length){const empty=document.createElement('p');empty.className='member-note';empty.textContent='締切前の保存・検証済み候補なし';section.append(empty);}
+   const source=key==='boatOne'?d.boatOneRanking:d.categories?.[key],rows=Array.isArray(source)?source:[],section=document.createElement('details'),head=document.createElement('summary');head.textContent=(g2View?axisSharedG2CategoryLabel(key,true):key==='chaos'&&d.researchSelection?'荒れて予想しにくいレース（研究10通り）':label)+' '+rows.length+'/20R';section.append(head);section.open=true;if(key!=='boatOne')section.append(g2View?axisSharedG2CategorySummary(rows,key,true):axisSharedMorningCategorySummary(rows,item=>item.status,key==='chaos'&&!!d.researchSelection,false));if(!rows.length){const empty=document.createElement('p');empty.className='member-note';empty.textContent='締切前の保存・検証済み候補なし';section.append(empty);}
    const renderRows=()=>{
    if(token!==memberMorningGeneration||stopped||!authorized||controller.signal.aborted)return;
    const fragment=document.createDocumentFragment();
    for(const [i,p] of rows.entries()){
-    const resultStatus=key==='boatOne'&&!g2View?p.ticketStatus:p.status,article=axisSharedMorningRaceFrame(resultStatus),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),info=document.createElement('p');
+    const resultStatus=g2View&&key!=='boatOne'?axisSharedG2CategoryStatus(p,key,true):key==='boatOne'&&!g2View?p.ticketStatus:p.status,article=axisSharedMorningRaceFrame(resultStatus),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),info=document.createElement('p');
     button.onclick=()=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();};
 
      info.className='member-note';info.style.whiteSpace='pre-wrap';if(key==='boatOne'&&!g2View){const nl=String.fromCharCode(10);info.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ '+(p.status==='win'?'1号艇1着':p.status==='loss'?'1号艇以外1着':p.status==='excluded'?'集計対象外':'結果未確認')+nl+'G方式：'+axisSharedMorningVerdict(p.ticketStatus)+nl+'実着順：'+axisSharedMorningActual(p)+nl+'払戻金：'+axisSharedMorningPayout(p.payout)+nl+'G本命10点：'+(p.main?.map(x=>x.join('-')).join('、')||'保存なし')+nl+'G穴4点：'+(p.upset?.map(x=>x.join('-')).join('、')||'保存なし');}else info.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ '+axisSharedMorningVerdict(p.status)+String.fromCharCode(10)+'公式着順 '+axisSharedMorningActual(p)+' ／ 払戻金 '+axisSharedMorningPayout(p.payout)+String.fromCharCode(10)+(p.predictionMethod==='axis6_research_frozen_10_v1'?'研究10通り '+(p.main?.map(x=>x.join('-')).join('、')||'未確認'):'本命 '+(p.main?.map(x=>x.join('-')).join('、')||'未確認')+String.fromCharCode(10)+'穴 '+(p.upset?.map(x=>x.join('-')).join('、')||'未確認'));
-    if(g2View)info.textContent=(key!=='boatOne'?axisSharedG2CategoryVerdict(p,key)+'（20点の照合結果は下記）'+String.fromCharCode(10):'')+(p.g2Saved?'朝G2・本命10点／穴10点':'朝G2の20点保存未確認（旧方式への置換なし）')+String.fromCharCode(10)+'予想着順（4〜6着は暫定）：'+(p.g2PredictedOrder?.length===6?p.g2PredictedOrder.join(' → '):'未確認')+String.fromCharCode(10)+info.textContent;
+    if(g2View){const nl=String.fromCharCode(10);info.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+(key==='boatOne'?'':(key==='main'?'本命10点':'穴10点')+'：'+axisSharedG2CategoryVerdict(p,key,true)+nl)+'20点：'+axisSharedG2DisplayOverall(p)+nl+'予想着順（4〜6着は暫定）：'+(p.g2PredictedOrder?.length===6?p.g2PredictedOrder.join(' → '):'未確認')+nl+axisSharedG2DisplayTickets(p,key)+nl+'公式着順 '+axisSharedMorningActual(p)+' ／ 払戻金 '+axisSharedMorningPayout(p.payout)+(p.exclusionReason?nl+'除外理由：'+p.exclusionReason:'');}
     const rank=document.createElement('div');rank.style.cssText='display:flex;align-items:center;gap:3px;margin:4px 0;flex-wrap:nowrap';const researchOrder=p.predictionMethod==='axis6_research_frozen_10_v1';const label=document.createElement('small');label.textContent='評価点順';rank.append(label);
     const order=p.predictedOrder;if(Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)){for(const n of order){const b=document.createElement('span');b.textContent=String(n);b.style.cssText='display:inline-block;flex:1;max-width:32px;text-align:center;border:1px solid #888;border-radius:3px;font-weight:700;padding:2px 0';b.style.backgroundColor=['#fff','#222','#dc2626','#2563eb','#facc15','#15803d'][n-1];b.style.color=n===1||n===5?'#111':'#fff';rank.append(b);}}else{const missing=document.createElement('small');missing.textContent='保存順位未確認';rank.append(missing);}
     info.className='member-note';info.style.color='#ffffff';article.append(button,rank,info);fragment.append(article);
@@ -2276,6 +2279,8 @@ ${axisSharedG2CategoryStatus.toString()}
 ${axisSharedG2CategoryLabel.toString()}
 ${axisSharedG2CategoryVerdict.toString()}
 ${axisSharedG2CategorySummary.toString()}
+${axisSharedG2DisplayOverall.toString()}
+${axisSharedG2DisplayTickets.toString()}
 ${axisSharedG2InverseSection.toString()}
 ${axisSharedG2TenVerdict.toString()}
 ${axisSharedG2TenTrialSections.toString()}
@@ -4904,6 +4909,8 @@ ${axisSharedG2CategoryStatus.toString()}
 ${axisSharedG2CategoryLabel.toString()}
 ${axisSharedG2CategoryVerdict.toString()}
 ${axisSharedG2CategorySummary.toString()}
+${axisSharedG2DisplayOverall.toString()}
+${axisSharedG2DisplayTickets.toString()}
 ${axisSharedG2InverseSection.toString()}
 ${axisSharedG2TenVerdict.toString()}
 ${axisSharedG2TenTrialSections.toString()}
