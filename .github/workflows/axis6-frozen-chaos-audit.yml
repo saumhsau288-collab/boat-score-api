@@ -15,14 +15,14 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
-      - name: Recheck December 13 frozen results without changing features
+      - name: Audit original unclassified December 10 G2 cohort
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          for(const date of ['20261213']){
+          for(const date of ['20261210']){
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
           assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET,'Existing service authentication unavailable');
           const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
@@ -32,17 +32,18 @@ jobs:
             const d=await r.json();assert.equal(d.date,date,'Response date mismatch');return {http:r.status,data:d};
           }
           const [s,m,f,o]=await Promise.all([read('/api/morning/snapshot',{memberCompact:'1'}),read('/api/research/morning-records',{ability:'1'}),read('/api/research/result-archive'),read('/api/research/before-observations')]);
-          const view=s.data.g2MorningView,at=Date.parse(view?.g2SelectionSavedAt),keys=['main','upset','chaos'];
+          const view=s.data.g2MorningView,at=Date.parse(view?.g2SelectionSavedAt),keys=['unclassified'];
           const id=p=>p.venue+':'+p.race;
           const day=t=>Number.isFinite(t)?new Date(t+9*3600000).toISOString().slice(0,10).replaceAll('-',''):null;
           const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
           const orders=p=>p?.extensionVersion==='g2_order_20_v1'&&perm(p.predictedOrder,6)&&p.main?.length===10&&p.upset?.length===10&&[...p.main,...p.upset].every(a=>perm(a,3))&&new Set([...p.main,...p.upset].map(a=>a.join('-'))).size===20;
-          const categories=view?.g2Categories;
+          const categories={unclassified:(s.data.morningG2||[]).filter(orders)};
           const frozen=day(at)===date&&at<Date.now()&&['g2_relative_weights_frozen_v1','g2_outside_mass_frozen_v2'].includes(view?.g2SelectionMethod)&&keys.every(k=>Array.isArray(categories?.[k])&&categories[k].length<=20);
           console.log('AXIS_FROZEN_AUDIT_STATUS '+JSON.stringify({date,checkedAt:new Date().toISOString(),http:{snapshot:s.http,morning:m.http,result:f.http},frozen,selectionSavedAt:view?.g2SelectionSavedAt??null,selectionMethod:view?.g2SelectionMethod??null,selectionEligible:view?.g2SelectionEligible??null}));
-          if(!frozen||s.http!==200||m.http!==200||f.http!==200){console.log('AXIS_FROZEN_AUDIT_BLOCKED '+JSON.stringify({date,reason:'missing_verified_source_or_frozen_selection'}));continue;}
+          if(s.http!==200||m.http!==200||f.http!==200){console.log('AXIS_FROZEN_AUDIT_BLOCKED '+JSON.stringify({date,reason:'missing_verified_source_or_frozen_selection'}));continue;}
           const all=keys.flatMap(k=>categories[k]),eligible=view.g2SelectionEligible;
-          assert.ok(Number.isInteger(eligible)&&eligible>0&&all.length===Math.min(eligible,60)&&new Set(all.map(id)).size===all.length,'Invalid frozen classification');
+          assert.equal(new Set(all.map(id)).size,all.length,'Duplicate original G2 rows');
+          console.log('AXIS_UNCLASSIFIED_SOURCE '+JSON.stringify({date,originalG2Rows:(s.data.morningG2||[]).length,extendedRows:all.length,classification:'not evaluated'}));
           const index=a=>{const map=new Map();for(const x of a||[]){const k=id(x);map.set(k,map.has(k)?null:x);}return map;};
           const morning=index(m.data.records),g2=index(s.data.morningG2),before=index(view.g2BeforeTenRows);
           const exhibition=index((o.data.records||[]).filter(x=>x.kind==='exhibition')),starts=index((o.data.records||[]).filter(x=>x.kind==='start'));
@@ -62,7 +63,7 @@ jobs:
             const groups=[totals[category],bucket[category]],inc=name=>groups.forEach(x=>x[name]++);
             inc('selected');
             const c=Date.parse(r?.capturedAt),d=Date.parse(r?.deadlineAt);
-            if(!r||r.date!==date||r.collectionPhase!=='morning_08'||!orders(p)||day(c)!==date||day(d)!==date||!(c<=at&&at<d)||p.capturedAt!==r.capturedAt||p.deadlineAt!==r.deadlineAt||pick.capturedAt!==p.capturedAt||pick.deadlineAt!==p.deadlineAt||pick.g2Saved!==true||JSON.stringify([pick.main,pick.upset])!==JSON.stringify([p.main,p.upset])){inc('invalidPrediction');continue;}
+            if(!r||r.date!==date||r.collectionPhase!=='morning_08'||!orders(p)||day(c)!==date||day(d)!==date||!(c<d)||p.capturedAt!==r.capturedAt||p.deadlineAt!==r.deadlineAt||pick.capturedAt!==p.capturedAt||pick.deadlineAt!==p.deadlineAt||JSON.stringify([pick.main,pick.upset])!==JSON.stringify([p.main,p.upset])){inc('invalidPrediction');continue;}
             if(d>=Date.now()){inc('unsettled');continue;}
             const identity=x=>x?.date===date&&x.venue===pick.venue&&x.race===pick.race;
             const result=f.data.records?.[k],ex=f.data.exclusions?.[k];
@@ -159,7 +160,7 @@ jobs:
             }
           }
           for(const t of Object.values(totals)){assert.equal(t.selected,t.invalidPrediction+t.excluded+t.unsettled+t.matched);assert.equal(t.matched,t.main+t.upset+t.outside);}
-          console.log('AXIS_FROZEN_CATEGORY_RESULT '+JSON.stringify({date,totals,venues,notes:['G2 frozen only','G2 before subset requires exposed tenTrial; not all G2 revised','high/man denominator payoutKnown','no raw source or credentials logged','no write or deployment']}));
+          console.log('AXIS_FROZEN_CATEGORY_RESULT '+JSON.stringify({date,totals,venues,notes:['Original morning G2 rows only; no category evaluation','G2 before subset requires exposed tenTrial; not all G2 revised','high/man denominator payoutKnown','no raw source or credentials logged','no write or deployment']}));
           console.log('AXIS_FROZEN_FEATURE_SUMMARY '+JSON.stringify({date,features,methods,paired,notes:['legacy rankedScores not G2 evaluation scores','boat number not actual course','winning method is outcome not predictor','paired baseline subset with tenTrial only']}));
           }
           NODE
