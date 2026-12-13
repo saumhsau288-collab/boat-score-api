@@ -1,0 +1,96 @@
+name: AXIS new-date locked venue research (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-venue-new-date-replay.yml]
+  workflow_dispatch:
+    inputs:
+      audit_date:
+        description: 'JST YYYYMMDD, 20261214 or later; blank=current day'
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - name: Check later-date evidence with locked coefficients, no fitting
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          AUDIT_DATE: ${{ inputs.audit_date }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          // Preregistered coefficients from phase 14 commit 025827a. No fitting in this audit.
+          // Primary: equal vs equal_venue. Secondary: stage_prior vs stage_prior_venue.
+          // Replay after settlement from timestamp-matched saved evidence; not a stored pre-race forecast.
+          const models=[{"name":"equal","beta":[[0.9447678208285274,-0.2962325822920417,0.133464194767098,-0.08707376434182415,-0.3554331590876415,0.18696392747693172,0.3849977471620135,-0.1099062973792172,0.4640709880553183,0.1321100640938741,-0.3133737384320246,-0.3263896607189186,0.16388870958934823,0.0033269791185236565,0.035872988247386536],[0.21717640929870444,-0.04852436423562142,0.40598065567858477,-0.09319588811132165,0.1131578949806605,0.28395383513828504,0.4049973858436445,-0.005966142865955226,0.029281216546584606,-0.3620337657795759,0.09917828527205118,-0.12169850777701641,0.02023560419188586,0.026629653795296124,0.02423432664831613],[0.06411081836700944,0.3272012239971336,0.004920260854364381,0.3881676502374134,-0.2789454120634405,0.4366982484277072,0.16852633129860736,-0.2210115750824235,0.24874447725951362,-0.022876753274600214,-0.37556855986039006,-0.23151796164036398,-0.08150617157472428,-0.21739869170111586,0.09497425672148027]],"offset":{}},{"name":"equal_venue","beta":[[0.9447678208285274,-0.2962325822920417,0.133464194767098,-0.08707376434182415,-0.3554331590876415,0.18696392747693172,0.3849977471620135,-0.1099062973792172,0.4640709880553183,0.1321100640938741,-0.3133737384320246,-0.3263896607189186,0.16388870958934823,0.0033269791185236565,0.035872988247386536],[0.21717640929870444,-0.04852436423562142,0.40598065567858477,-0.09319588811132165,0.1131578949806605,0.28395383513828504,0.4049973858436445,-0.005966142865955226,0.029281216546584606,-0.3620337657795759,0.09917828527205118,-0.12169850777701641,0.02023560419188586,0.026629653795296124,0.02423432664831613],[0.06411081836700944,0.3272012239971336,0.004920260854364381,0.3881676502374134,-0.2789454120634405,0.4366982484277072,0.16852633129860736,-0.2210115750824235,0.24874447725951362,-0.022876753274600214,-0.37556855986039006,-0.23151796164036398,-0.08150617157472428,-0.21739869170111586,0.09497425672148027]],"offset":{"6":[[-0.010951180260289847,0.014567656932780783,-0.0038558415897817803,0.08546842256735446,-0.03825049407999028],[-0.06914425128719737,-0.007874646235913118,-0.055686696519310144,0.1450121460687836,-0.00948694650916235],[0.05251115321848011,0.021157156010866374,0.0432998886890389,0.020952811316447863,-0.06244390757751081]],"17":[[0.20149930768217228,-0.061222711835886096,-0.028757114073468083,-0.06492987831200102,-0.04069641175943449],[0.031986592550491744,0.017364287575252744,0.2352483854671472,-0.10455652927607041,-0.07022075313160317],[-0.034013532777691,0.11799396099447589,-0.05098263375352419,-0.05065822197811962,0.0073058857524147675]],"18":[[0.04711604846975171,-0.019689596738639428,0.03866505729857759,-0.02577763945590233,-0.016436243497908808],[0.052919400543212175,0.02385567136849508,-0.027408207444824056,-0.028256987087174695,0.014018225089256776],[0,-0.03637089166354556,-0.032608764898097595,0.14720962904480706,-0.02442417696209198]],"19":[[0.03368367303929027,-0.022166038234755478,0.04963391159285241,-0.01821047383627103,-0.014866671000759085],[0.05759573209806606,-0.04551485296700562,-0.04024305442010436,-0.03836411619309866,0.11361738922117422],[0,-0.00767274914645603,0.04287638398295316,0.014743762265816968,-0.006694996072505723]]}},{"name":"stage_prior","beta":[[0.9639166367935352,-0.2882672907263541,0.16086476387205262,-0.10514112874367561,-0.3759340320693055,0.15206379762393857,0.5968263904326678,-0.21384164909146533,0.35446171981564,0.12327382780653862,-0.17141625127122617,-0.174134043548047,0.13087199977913325,-0.005257034097899765,0.020173002855736984],[0.21288864742934907,-0.0673372599721104,0.42011787795873423,-0.09198705393518203,0.10404878467703005,0.2905531869031929,0.4024463563519275,0.004309144709480346,0.11137330462338485,-0.4956332048930395,0.10503279751867758,-0.1170127867263859,0.020858448865096416,0.023981618027472767,0.023382258488052598],[0.036129947241747645,0.28145870154834235,-0.03257525069505669,0.4116861244886941,-0.2533540481007379,0.4537051227964976,0.10816451488518332,-0.1783212025029879,0.3726179044928893,-0.06553184412619772,-0.6174051434675152,-0.36114710213509105,-0.07603728335578254,-0.2308028962059794,0.06979309058588493]],"offset":{}},{"name":"stage_prior_venue","beta":[[0.9639166367935352,-0.2882672907263541,0.16086476387205262,-0.10514112874367561,-0.3759340320693055,0.15206379762393857,0.5968263904326678,-0.21384164909146533,0.35446171981564,0.12327382780653862,-0.17141625127122617,-0.174134043548047,0.13087199977913325,-0.005257034097899765,0.020173002855736984],[0.21288864742934907,-0.0673372599721104,0.42011787795873423,-0.09198705393518203,0.10404878467703005,0.2905531869031929,0.4024463563519275,0.004309144709480346,0.11137330462338485,-0.4956332048930395,0.10503279751867758,-0.1170127867263859,0.020858448865096416,0.023981618027472767,0.023382258488052598],[0.036129947241747645,0.28145870154834235,-0.03257525069505669,0.4116861244886941,-0.2533540481007379,0.4537051227964976,0.10816451488518332,-0.1783212025029879,0.3726179044928893,-0.06553184412619772,-0.6174051434675152,-0.36114710213509105,-0.07603728335578254,-0.2308028962059794,0.06979309058588493]],"offset":{"6":[[-0.005375561409077904,0.016901436551125623,-0.0038787431664068102,0.08018512983936021,-0.04118058911887268],[-0.06986385337494172,-0.0084492008161275,-0.05545653635781935,0.1458690311141881,-0.008462559153241442],[0.04318903218125482,0.017759745050834972,0.04087582590084624,0.024626291175054216,-0.057282912344907115]],"17":[[0.2006219060676708,-0.06087939611160595,-0.02403342783762023,-0.06513329671724521,-0.04207477089359655],[0.0318036070385902,0.015667435558015422,0.23717416902110855,-0.1065762723205935,-0.07322584626327829],[-0.03339270895882792,0.1136658139431993,-0.05549585859196217,-0.05123220594459859,0.009281822821690587]],"18":[[0.047619417358711454,-0.021125646500400393,0.039247662088648154,-0.02480909240124504,-0.01800863711144531],[0.05288012052360877,0.022048955583436752,-0.025199138532156735,-0.02714679748057429,0.012153482831489343],[0,-0.03694346032267101,-0.034856801938785716,0.1472201837840602,-0.024274067247338386]],"19":[[0.03439423650649001,-0.020791123923775735,0.05262631548853589,-0.0195046209125775,-0.015118348382656672],[0.05701507035103163,-0.04748436602604716,-0.04008501691354969,-0.03790535356520136,0.11494272932861573],[0,-0.013587355734363933,0.04012896238198633,0.018917739936892903,-0.006431237927776734]]}}];
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev',id=r=>r.venue+':'+r.race;
+          const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const ten=a=>Array.isArray(a)&&a.length===10&&a.every(t=>perm(t,3))&&new Set(a.map(t=>t.join('-'))).size===10;
+          const picks=p=>p?.extensionVersion==='g2_order_20_v1'&&ten(p.main)&&ten(p.upset)&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===20;
+          const map=(a,key=id)=>{const m=new Map();for(const x of a??[]){const k=key(x);m.set(k,m.has(k)?null:x);}return m;};
+          const num=(v,lo,hi)=>typeof v==='number'&&Number.isFinite(v)&&v>=lo&&v<=hi?v:null;
+          const stamp=t=>Number.isFinite(t)?new Date(t+32400000).toISOString():null;
+          const jstDay=t=>stamp(t)?.slice(0,10).replaceAll('-','');
+          const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
+          const soft=z=>{const m=Math.max(...z),w=z.map(x=>Math.exp(x-m)),s=w.reduce((a,b)=>a+b,0);return w.map(x=>x/s);};
+          function feature(r,b){
+           const a=r.boats,mean=k=>a.reduce((n,t)=>n+t[k],0)/6,inner=a.find(t=>t.course===b.course-1),outer=b.course>=4,clip=x=>Math.max(-3,Math.min(3,x));
+           return [...[1,2,3,4,5].map(c=>+(b.course===c)),(b.national-mean('national'))/2,clip((mean('averageST')-b.averageST)/.03),inner?clip((inner.averageST-b.averageST)/.03):0,clip((mean('exhibition')-b.exhibition)/.1),inner?clip((inner.exhibition-b.exhibition)/.1):0,outer?Math.min(r.weather.wind,10)/5:0,outer?Math.min(r.weather.wave,10)/5:0,b.local===null?0:(b.local-b.national)/2,+(b.local===null),(b.score-mean('score'))/20];
+          }
+          function forecast(m,r){
+           const a=r.boats,z=(b,j)=>dot(m.beta[j],feature(r,b))+(m.offset[r.venue]?dot(m.offset[r.venue][j],feature(r,b).slice(0,5)):0),p0=soft(a.map(b=>z(b,0))),out=[];
+           for(let i=0;i<6;i++){const b=a.filter((_,j)=>j!==i),p1=soft(b.map(t=>z(t,1)));for(let j=0;j<5;j++){const c=b.filter((_,k)=>k!==j),p2=soft(c.map(t=>z(t,2)));for(let k=0;k<4;k++)out.push({order:[a[i].boat,b[j].boat,c[k].boat].join('-'),p:p0[i]*p1[j]*p2[k]});}}
+           assert.equal(out.length,120);assert.equal(new Set(out.map(t=>t.order)).size,120);assert.ok(Math.abs(out.reduce((n,t)=>n+t.p,0)-1)<1e-9);
+           return out.sort((x,y)=>y.p-x.p||x.order.localeCompare(y.order));
+          }
+          const fixture={venue:6,weather:{wind:3,wave:2},boats:[1,2,3,4,5,6].map(b=>({boat:b,course:b,national:5+b/5,averageST:.16,exhibition:6.7,score:60-b,local:b===1?null:5}))};
+          for(const m of models){const a=forecast(m,fixture),b=forecast(m,{...fixture,finish:[6,5,4,3,2,1],payout:9999});assert.deepEqual(a,b);assert.equal(a.slice(0,10).length,10);}
+          console.log('AXIS_NEW_DATE_REPLAY_FIXTURES passed');
+          const today=jstDay(Date.now()),date=process.env.AUDIT_DATE||today;
+          assert.match(date,/^20[0-9]{6}$/);assert.ok(date>='20261214'&&date<=today);assert.equal(jstDay(Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z')),date);
+          const {CF_ACCESS_CLIENT_ID,CF_ACCESS_CLIENT_SECRET}=process.env;assert.ok(CF_ACCESS_CLIENT_ID&&CF_ACCESS_CLIENT_SECRET);
+          async function read(path,extra=''){
+           const r=await fetch(base+path+'?date='+date+extra,{method:'GET',headers:{'CF-Access-Client-Id':CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':CF_ACCESS_CLIENT_SECRET,Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(60000)});
+           if(r.status===404)return null;assert.equal(r.status,200,path);assert.ok((r.headers.get('content-type')||'').includes('application/json'));const d=await r.json();assert.equal(d.date,date);return d;
+          }
+          const [s,m,a,o]=await Promise.all([read('/api/morning/snapshot','&memberCompact=1'),read('/api/research/morning-records','&ability=1'),read('/api/research/result-archive'),read('/api/research/before-observations')]);
+          const mm=map(m?.records),gm=map(s?.morningG2),bm=map(s?.g2MorningView?.g2BeforeTenRows),obs=map(o?.records,x=>id(x)+':'+x.kind);
+          const coverage={date,source:gm.size,matched:0,byReason:{},byVenue:{},motorKnown:0,gradeVerified:0};
+          function joined(k,g){
+           const x=mm.get(k),b=bm.get(k),c=Date.parse(x?.capturedAt),d=Date.parse(x?.deadlineAt),bc=Date.parse(b?.beforeCapturedAt),bs=Date.parse(b?.savedAt);
+           if(!x||x.date!==date||x.collectionPhase!=='morning_08'||jstDay(c)!==date||jstDay(d)!==date||stamp(c)?.slice(11,13)!=='08'||c>=d||!picks(g)||Date.parse(g.capturedAt)!==c||Date.parse(g.deadlineAt)!==d||!perm(x.rankedScores?.map(t=>t.boat),6)||!x.rankedScores.every(t=>Number.isFinite(t.score))||!perm(x.predictedOrder,6)||x.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(t=>t.boat).join()!==x.predictedOrder.join())return ['morning_invalid'];
+           if(Date.now()<d)return ['pending_deadline'];
+           if(a?.exclusions?.[k]||a?.records?.[k]?.refundStatus==='yes')return ['excluded'];
+           const z=a?.records?.[k];
+           if(z?.date!==date||id(z)!==k||z.verified!==true||z.refundStatus!=='none'||!perm(z.finishOrder,6))return ['pending_result'];
+           if(!picks(b)||b.frozenBefore!==true||b.referenceRecalculation!==false||b.method!=='axis_g2_before_m5_reference_v1'||Date.parse(b.capturedAt)!==c||Date.parse(b.deadlineAt)!==d||![bc,bs].every(Number.isFinite)||!(c<=bc&&bc<=bs&&bs<d&&d-bc<=900000))return ['before_not_verified'];
+           const ev={};for(const kind of ['exhibition','start','weather']){const e=obs.get(k+':'+kind);if(e?.date===date&&e.data?.verified===true&&Date.parse(e.capturedAt)===bc&&Date.parse(e.deadlineAt)===d)ev[kind]=e.data;}
+           const ex=ev.exhibition?.rows,st=ev.start?.rows,ab=x.ability,w=ev.weather;
+           if(![ex,st,ab].every(t=>Array.isArray(t)&&perm(t.map(b=>b.boat),6))||!perm(st.map(t=>t.course),6)||num(w?.windSpeed,0,60)===null||num(w?.waveHeight,0,500)===null)return ['observation_incomplete'];
+           const boats=x.rankedScores.map(t=>{const p=ab.find(q=>q.boat===t.boat),e=ex.find(q=>q.boat===t.boat),v=st.find(q=>q.boat===t.boat);return {boat:t.boat,course:v.course,score:t.score,national:num(p.national,.01,10),averageST:num(p.averageST,.0001,.5),local:num(p.local,.01,10),exhibition:num(e.exhibitionTime,5,9)};});
+           if(!boats.every(t=>[t.national,t.averageST,t.exhibition].every(Number.isFinite)))return ['core_incomplete'];
+           return ['matched',{venue:x.venue,race:x.race,boats,weather:{wind:w.windSpeed,wave:w.waveHeight}},z.finishOrder.slice(0,3).join('-'),b.main];
+          }
+          const names=models.map(m=>m.name);
+          const blank=()=>({n:0,models:Object.fromEntries(names.map(n=>[n,{hits:0,loss:0,better:0,worse:0}])),savedG2BeforeMain:0});
+          const all=blank(),byVenue={};
+          for(const [k,g] of gm){
+           const [reason,r,actual,baseline]=joined(k,g),v=coverage.byVenue[k.split(':')[0]]??={source:0,matched:0,byReason:{}};
+           v.source++;v.byReason[reason]=(v.byReason[reason]||0)+1;coverage.byReason[reason]=(coverage.byReason[reason]||0)+1;
+           if(reason!=='matched')continue;
+           coverage.matched++;v.matched++;
+           const out=models.map(m=>{const a=forecast(m,r);return {hit:a.slice(0,10).some(t=>t.order===actual),loss:-Math.log(a.find(t=>t.order===actual).p)};});
+           const t=byVenue[r.venue]??=blank();
+           for(const q of [all,t]){q.n++;q.savedG2BeforeMain+=+baseline.some(t=>t.join('-')===actual);for(let i=0;i<names.length;i++){const x=q.models[names[i]],y=out[i];x.hits+=+y.hit;x.loss+=y.loss;x.better+=+(y.hit&&!out[0].hit);x.worse+=+(!y.hit&&out[0].hit);}}
+          }
+          assert.equal(coverage.source,Object.values(coverage.byReason).reduce((n,v)=>n+v,0));assert.equal(coverage.matched,all.n);
+          for(const t of [all,...Object.values(byVenue)])for(const x of Object.values(t.models)){assert.ok(x.hits<=t.n);x.meanLogLoss=t.n?x.loss/t.n:null;delete x.loss;}
+          console.log('AXIS_NEW_DATE_REPLAY '+JSON.stringify({date,protocol:'phase14_locked_025827a',coverage,all,byVenue,limits:'post-result replay from saved predeadline evidence; not frozen new forecast; same denominator; no motor/grade; no training; pending excluded'}));
+          NODE
