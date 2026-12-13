@@ -25,13 +25,13 @@ jobs:
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
           assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET);
           const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
-          const days=['20261201','20261202','20261203','20261204','20261211','20261212'];
+          const days=['20261124','20261125','20261126','20261127','20261128','20261129'];
           const jst=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):'';
           const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
           const key=r=>r.venue+':'+r.race;
           const index=rows=>{const m=new Map();for(const x of rows||[]){const k=key(x);m.set(k,m.has(k)?null:x);}return m;};
           async function read(path,date,extra={}){const r=await fetch(base+path+'?'+new URLSearchParams({date,...extra}),{headers,redirect:'manual',signal:AbortSignal.timeout(60000)});if(r.status!==200||!(r.headers.get('content-type')||'').includes('application/json'))throw Error(path+' '+date+' HTTP '+r.status);const d=await r.json();assert.equal(d.date,date);return d;}
-          const rows=[];
+          const rows=[]; // Earlier archive-only date block; never fetch 20261213.
           for(const date of days){
            const results=await Promise.allSettled([read('/api/research/morning-records',date,{ability:'1'}),read('/api/research/before-observations',date),read('/api/research/result-archive',date)]);
            if(results.some(x=>x.status!=='fulfilled')){console.log('AXIS_COVERAGE_BLOCKED '+JSON.stringify({date,errors:results.map(x=>x.status==='rejected'?String(x.reason?.message||x.reason):null)}));continue;}
