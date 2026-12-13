@@ -15,14 +15,15 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
-      - name: Compare frozen December 11 categories against official archive
+      - name: Audit December 11 and 12 verified exhibition joins
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          const date='20261211',base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          for(const date of ['20261211','20261212']){
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
           assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET,'Existing service authentication unavailable');
           const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
           async function read(path,extra={}){
@@ -30,7 +31,7 @@ jobs:
             if(![200,404].includes(r.status)||!(r.headers.get('content-type')||'').includes('application/json'))throw Error(path+' HTTP '+r.status+' non-JSON or unavailable');
             const d=await r.json();assert.equal(d.date,date,'Response date mismatch');return {http:r.status,data:d};
           }
-          const [s,m,f]=await Promise.all([read('/api/morning/snapshot',{memberCompact:'1'}),read('/api/research/morning-records',{ability:'1'}),read('/api/research/result-archive')]);
+          const [s,m,f,o]=await Promise.all([read('/api/morning/snapshot',{memberCompact:'1'}),read('/api/research/morning-records',{ability:'1'}),read('/api/research/result-archive'),read('/api/research/before-observations')]);
           const view=s.data.g2MorningView,at=Date.parse(view?.g2SelectionSavedAt),keys=['main','upset','chaos'];
           const id=p=>p.venue+':'+p.race;
           const day=t=>Number.isFinite(t)?new Date(t+9*3600000).toISOString().slice(0,10).replaceAll('-',''):null;
@@ -39,11 +40,13 @@ jobs:
           const categories=view?.g2Categories;
           const frozen=day(at)===date&&at<Date.now()&&['g2_relative_weights_frozen_v1','g2_outside_mass_frozen_v2'].includes(view?.g2SelectionMethod)&&keys.every(k=>Array.isArray(categories?.[k])&&categories[k].length<=20);
           console.log('AXIS_FROZEN_AUDIT_STATUS '+JSON.stringify({date,http:{snapshot:s.http,morning:m.http,result:f.http},frozen,selectionSavedAt:view?.g2SelectionSavedAt??null,selectionMethod:view?.g2SelectionMethod??null,selectionEligible:view?.g2SelectionEligible??null}));
-          if(!frozen||s.http!==200||m.http!==200||f.http!==200){console.log('AXIS_FROZEN_AUDIT_BLOCKED '+JSON.stringify({date,reason:'missing_verified_source_or_frozen_selection'}));process.exit(0);}
+          if(!frozen||s.http!==200||m.http!==200||f.http!==200){console.log('AXIS_FROZEN_AUDIT_BLOCKED '+JSON.stringify({date,reason:'missing_verified_source_or_frozen_selection'}));continue;}
           const all=keys.flatMap(k=>categories[k]),eligible=view.g2SelectionEligible;
           assert.ok(Number.isInteger(eligible)&&eligible>0&&all.length===Math.min(eligible,60)&&new Set(all.map(id)).size===all.length,'Invalid frozen classification');
           const index=a=>{const map=new Map();for(const x of a||[]){const k=id(x);map.set(k,map.has(k)?null:x);}return map;};
           const morning=index(m.data.records),g2=index(s.data.morningG2),before=index(view.g2BeforeTenRows);
+          const exhibition=index((o.data.records||[]).filter(x=>x.kind==='exhibition')),starts=index((o.data.records||[]).filter(x=>x.kind==='start'));
+          console.log('AXIS_EXHIBITION_SOURCE '+JSON.stringify({date,http:o.http,exhibition:exhibition.size,start:starts.size}));
           const empty=()=>({selected:0,invalidPrediction:0,excluded:0,unsettled:0,matched:0,main:0,upset:0,outside:0,payoutKnown:0,high:0,man:0,beforeTrialMatched:0,bothOutsideTrialSubset:0});
           const totals=Object.fromEntries(keys.map(k=>[k,empty()])),venues={};
           const features={},methods={},paired=Object.fromEntries(keys.map(k=>[k,{n:0,morningOutside:0,beforeOutside:0,bothOutside:0,morningOnlyOutside:0,beforeOnlyOutside:0,neitherOutside:0}]));
@@ -91,6 +94,14 @@ jobs:
               fourVsOneST:stGood?(a4.averageST<a1.averageST?'fourFaster':a4.averageST===a1.averageST?'tie':'oneFaster'):'missing'
             };
             ftrs.stage96FixedRule=(!stGood||ftrs.national1==='missing'||ftrs.national4==='missing')?'missing':(a1.national<6&&a4.national>=5&&a4.averageST<a1.averageST)?'yes':'no';
+            const verifiedObs=x=>identity(x)&&x.data?.verified===true&&x.deadlineAt===r.deadlineAt&&c<=Date.parse(x.capturedAt)&&Date.parse(x.capturedAt)<d&&d-Date.parse(x.capturedAt)<=900000&&perm(x.data.rows?.map(z=>z.boat),6);
+            const e=exhibition.get(k), t=starts.get(k);
+            const exOK=verifiedObs(e)&&e.data.rows.every(z=>Number.isFinite(z.exhibitionTime)&&z.exhibitionTime>=5&&z.exhibitionTime<=9);
+            const courseOK=verifiedObs(t)&&perm(t.data.rows.map(z=>z.course),6);
+            const courseByBoat=courseOK?new Map(t.data.rows.map(z=>[z.boat,z.course])):null;
+            const fastGap=exOK&&courseOK?Math.round(100*(Math.min(...e.data.rows.filter(z=>courseByBoat.get(z.boat)<=3).map(z=>z.exhibitionTime))-Math.min(...e.data.rows.filter(z=>courseByBoat.get(z.boat)>=4).map(z=>z.exhibitionTime))))/100:null;
+            ftrs.outerExhibition03=fastGap===null?'missing':fastGap>=.03?'yes':'no';
+            ftrs.abilityAndExhibition=(ftrs.stage96FixedRule==='missing'||ftrs.outerExhibition03==='missing')?'missing':ftrs.stage96FixedRule==='yes'&&ftrs.outerExhibition03==='yes'?'both':ftrs.stage96FixedRule==='yes'?'abilityOnly':ftrs.outerExhibition03==='yes'?'exhibitionOnly':'neither';
             for(const [name,value] of Object.entries(ftrs))feature(name,value,pick.venue,out,yen);
             const method=result.raceTraits?.kimarite;
             const methodKnown=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(method);
@@ -106,4 +117,5 @@ jobs:
           for(const t of Object.values(totals)){assert.equal(t.selected,t.invalidPrediction+t.excluded+t.unsettled+t.matched);assert.equal(t.matched,t.main+t.upset+t.outside);}
           console.log('AXIS_FROZEN_CATEGORY_RESULT '+JSON.stringify({date,totals,venues,notes:['G2 frozen only','G2 before subset requires exposed tenTrial; not all G2 revised','high/man denominator payoutKnown','no raw source or credentials logged','no write or deployment']}));
           console.log('AXIS_FROZEN_FEATURE_SUMMARY '+JSON.stringify({date,features,methods,paired,notes:['legacy rankedScores not G2 evaluation scores','boat number not actual course','winning method is outcome not predictor','paired baseline subset with tenTrial only']}));
+          }
           NODE
