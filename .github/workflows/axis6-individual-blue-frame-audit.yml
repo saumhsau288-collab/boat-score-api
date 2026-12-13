@@ -1,0 +1,101 @@
+name: AXIS individual blue frame prospective audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-individual-blue-frame-audit.yml]
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'JST date YYYYMMDD, 20261214 onward; empty = today'
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct individual G2 frame eligibility using saved evidence only
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          AUDIT_DATE: ${{ inputs.date }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import vm from 'node:vm';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const now=Date.now(),today=new Date(now+9*3600000).toISOString().slice(0,10).replaceAll('-','');
+          const date=process.env.AUDIT_DATE||today;
+          const parsed=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
+          assert.ok(/^20[0-9]{6}$/.test(date)&&Number.isFinite(parsed)&&new Date(parsed).toISOString().slice(0,10).replaceAll('-','')===date&&date>='20261214'&&date<=today);
+          const source=readFileSync('worker.js','utf8');
+          const extract=name=>{const i=source.indexOf('function '+name+'('),j=source.indexOf('\n}',i)+2;assert.ok(i>=0&&j>i);return source.slice(i,j);};
+          const fit=vm.runInNewContext(['axisSharedG2VenueReference','axisIndividualG2Reference'].map(extract).join('\n')+'\naxisIndividualG2Reference');
+          const root='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET);
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
+          const read=async(path,extra='')=>{const r=await fetch(root+path+'?date='+date+extra,{headers,redirect:'manual',signal:AbortSignal.timeout(90000)});if(r.status===404)return null;assert.equal(r.status,200,path);const d=await r.json();assert.equal(d.date,date);return d;};
+          const [s,m,a]=await Promise.all([read('/api/morning/snapshot','&memberCompact=1'),read('/api/research/morning-records'),read('/api/research/result-archive')]);
+          const id=r=>r.venue+':'+r.race;
+          const unique=rows=>{const out=new Map();for(const r of rows??[]){const k=id(r);out.set(k,out.has(k)?null:r);}return out;};
+          const morning=unique(s?.morningG2),before=unique(s?.g2MorningView?.g2BeforeTenRows),original=unique(m?.records);
+          const order=(x,n)=>Array.isArray(x)&&x.length===n&&new Set(x).size===n&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+          const ten=x=>Array.isArray(x)&&x.length===10&&x.every(t=>order(t,3))&&new Set(x.map(t=>t.join('-'))).size===10;
+          const day=t=>Number.isFinite(t)?new Date(t+9*3600000).toISOString().slice(0,10).replaceAll('-',''):null;
+          const rows=[],coverage={original:original.size,strict:0,missingMorning:0,missingBefore:0,excluded:0,unsettled:0,settled:0};
+          for(const [k,x] of original){
+            if(!x||x.date!==date||x.collectionPhase!=='morning_08'||!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12)continue;
+            const c=Date.parse(x.capturedAt),d=Date.parse(x.deadlineAt);
+            if(day(c)!==date||day(d)!==date||c>=d||new Date(c+9*3600000).getUTCHours()!==8)continue;
+            coverage.strict++;
+            const g=morning.get(k),b=before.get(k),tickets=p=>p?.extensionVersion==='g2_order_20_v1'&&Date.parse(p.capturedAt)===c&&Date.parse(p.deadlineAt)===d&&ten(p.main)&&ten(p.upset)&&new Set([...p.main,...p.upset].map(t=>t.join('-'))).size===20;
+            if(!tickets(g)){coverage.missingMorning++;continue;}
+            const bc=Date.parse(b?.beforeCapturedAt),bs=Date.parse(b?.savedAt),bValid=tickets(b)&&b.frozenBefore===true&&b.referenceRecalculation===false&&b.method==='axis_g2_before_m5_reference_v1'&&c<=bc&&bc<=bs&&bs<d&&d-bc<=900000&&bs<=now;
+            if(!bValid)coverage.missingBefore++;
+            const z=a?.records?.[k],pay=z?.payouts;
+            if(a?.exclusions?.[k]||z?.refundStatus==='yes'||g.status==='excluded'){coverage.excluded++;continue;}
+            const settled=now>=d&&z?.date===date&&z.venue===x.venue&&z.race===x.race&&z.verified===true&&z.refundStatus==='none'&&order(z.finishOrder,6)&&pay?.length===1&&pay[0].combination===z.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(pay[0].yen)&&pay[0].yen>0;
+            coverage[settled?'settled':'unsettled']++;
+            const actual=settled?z.finishOrder.slice(0,3).join('-'):null;
+            for(const [key,p] of [['g2Comparison',g],['g2BeforeReference',bValid?b:null]]){
+              if(!p)continue;
+              const category=p.tenTrial?.category??null;
+              const unsupported=!['main','upset'].includes(category)||p.motorPolicy||p.stPolicy||p.interactiveReference||p.referenceRecalculation||p.manualCourseApplied;
+              // Pass only predeadline display inputs; never use the official outcome to decide colour.
+              const pre={extensionVersion:p.extensionVersion,main:p.main,upset:p.upset,tenTrial:{category},frozenBefore:p.frozenBefore,referenceRecalculation:p.referenceRecalculation,interactiveReference:p.interactiveReference,manualCourseApplied:p.manualCourseApplied,motorPolicy:p.motorPolicy,stPolicy:p.stPolicy,status:'upcoming',deadlineAt:x.deadlineAt};
+              const f=fit({venue:x.venue,deadlineAt:x.deadlineAt},pre,key,Math.min(now,d-1));
+              const color=f?'blue':unsupported?'unsupported':'white';
+              const hit=t=>actual===null?null:t.some(v=>v.join('-')===actual);
+              rows.push({date,venue:x.venue,race:x.race,method:key,category,color,settled,categoryHit:['main','upset'].includes(category)?hit(p[category]):null,eitherHit:hit([...p.main,...p.upset]),high3000:settled?pay[0].yen>=3000:null});
+            }
+          }
+          const summarize=a=>({total:a.length,settled:a.filter(r=>r.settled).length,categorySettled:a.filter(r=>r.categoryHit!==null).length,categoryHits:a.filter(r=>r.categoryHit===true).length,eitherHits:a.filter(r=>r.eitherHit===true).length});
+          const summary={};
+          for(const method of ['g2Comparison','g2BeforeReference'])for(const color of ['blue','white','unsupported'])for(const category of ['all','main','upset']){
+            summary[[method,color,category].join('/')]=summarize(rows.filter(r=>r.method===method&&r.color===color&&(category==='all'||r.category===category)));
+          }
+          const raceMap=new Map();for(const r of rows){const k=id(r),p=raceMap.get(k)??[];p.push(r);raceMap.set(k,p);}
+          const paired={n:0,blueHits:0,whiteHits:0,bothHit:0,blueOnly:0,whiteOnly:0,bothMiss:0};
+          for(const a of raceMap.values()){
+            if(a.length!==2||!a.every(r=>r.settled&&r.categoryHit!==null)||a[0].category!==a[1].category)continue;
+            const blue=a.find(r=>r.color==='blue'),white=a.find(r=>r.color==='white');if(!blue||!white)continue;
+            paired.n++;paired.blueHits+=+blue.categoryHit;paired.whiteHits+=+white.categoryHit;paired[blue.categoryHit?(white.categoryHit?'bothHit':'blueOnly'):(white.categoryHit?'whiteOnly':'bothMiss')]++;
+          }
+          assert.equal(paired.n,paired.bothHit+paired.blueOnly+paired.whiteOnly+paired.bothMiss);
+          console.log('AXIS_BLUE_FRAME_COVERAGE '+JSON.stringify({date,coverage}));
+          console.log('AXIS_BLUE_FRAME_SUMMARY '+JSON.stringify({date,summary,paired}));
+          writeFileSync(process.env.RUNNER_TEMP+'/axis-blue-frame.json',JSON.stringify({date,coverage,summary,paired,rows,limits:'Reconstructed eligibility, not actual UI exposure. Predeadline inputs only. No current date used to train frozen 12/12–13 table. White may include ties or insufficient venue evidence. G/G+ not assessed. No model, deployment or archive writes.'}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis-blue-frame-audit
+          path: ${{ runner.temp }}/axis-blue-frame.json
+          if-no-files-found: error
+          retention-days: 14
