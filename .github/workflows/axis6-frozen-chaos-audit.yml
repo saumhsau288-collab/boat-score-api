@@ -15,14 +15,14 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
-      - name: Validate fixed exhibition and average ST conditions on December 5 to 7
+      - name: Describe archived exhibition-time gaps December 5 to 10
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          for(const date of ['20261205','20261206','20261207']){
+          for(const date of ['20261205','20261206','20261207','20261208','20261209','20261210']){
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
           assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET,'Existing service authentication unavailable');
           const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
@@ -149,7 +149,7 @@ jobs:
             const method=result.raceTraits?.kimarite;
             const methodKnown=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(method);
             const mm=methods[category]??={};const ms=methodKnown?method:'unknown';const mt=mm[ms]??=cell();mt.n++;if(yen!==null){mt.payoutKnown++;mt.high+=+(yen>=3000);mt.man+=+(yen>=10000);}
-            console.log('AXIS_OUTCOME_ONLY_ROW '+JSON.stringify({date,venue:pick.venue,race:pick.race,category,outside:out,payout:yen,features:ftrs,adjacencyOutcome,courseOutcome,method:methodKnown?method:null}));
+            console.log('AXIS_OUTCOME_ONLY_ROW '+JSON.stringify({date,venue:pick.venue,race:pick.race,category,outside:out,payout:yen,features:ftrs,exhibitionGap:fastGap,adjacencyOutcome,courseOutcome,method:methodKnown?method:null}));
 
           }
           for(const t of Object.values(totals)){assert.equal(t.selected,t.invalidPrediction+t.excluded+t.unsettled+t.matched);assert.ok(t.payoutKnown<=t.matched);}
