@@ -1,0 +1,65 @@
+name: AXIS historical evidence coverage audit (read only)
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - .github/workflows/axis6-historical-coverage-audit.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Audit archived historical evidence only
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET);
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
+          const days=['20261205','20261206','20261207','20261208','20261209','20261210'];
+          const jst=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):'';
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const key=r=>r.venue+':'+r.race;
+          const index=rows=>{const m=new Map();for(const x of rows||[]){const k=key(x);m.set(k,m.has(k)?null:x);}return m;};
+          async function read(path,date,extra={}){const r=await fetch(base+path+'?'+new URLSearchParams({date,...extra}),{headers,redirect:'manual',signal:AbortSignal.timeout(60000)});if(r.status!==200||!(r.headers.get('content-type')||'').includes('application/json'))throw Error(path+' '+date+' HTTP '+r.status);const d=await r.json();assert.equal(d.date,date);return d;}
+          const rows=[];
+          for(const date of days){
+           const [m,o,f]=await Promise.all([read('/api/research/morning-records',date,{ability:'1'}),read('/api/research/before-observations',date),read('/api/research/result-archive',date)]);
+           const weather=index((o.records||[]).filter(x=>x.kind==='weather')),start=index((o.records||[]).filter(x=>x.kind==='start')),ex=index((o.records||[]).filter(x=>x.kind==='exhibition'));
+           for(const [k,r] of index((m.records||[]).filter(x=>x.collectionPhase==='morning_08'))){
+            if(!r||r.date!==date||!Number.isInteger(r.venue)||r.venue<1||r.venue>24||!Number.isInteger(r.race)||r.race<1||r.race>12)continue;
+            const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt);
+            if(jst(c)!==date||jst(d)!==date||c>=d||!perm(r.predictedOrder)||!Array.isArray(r.rankedScores)||!perm(r.rankedScores.map(x=>x.boat))||!r.rankedScores.every(x=>Number.isFinite(x.score)))continue;
+            const ranked=r.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);if(r.predictedOrder.join('-')!==ranked.map(x=>x.boat).join('-'))continue;
+            const z=f.records?.[k];if(f.exclusions?.[k]||z?.date!==date||key(z)!==k||z.verified!==true||z.refundStatus!=='none'||!perm(z.finishOrder))continue;
+            const p=z.payouts?.length===1?z.payouts[0]:null;if(!p||p.combination!==z.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(p.yen)||p.yen<=0)continue;
+            const valid=x=>x?.date===date&&key(x)===k&&x.data?.verified===true&&x.deadlineAt===r.deadlineAt&&c<=Date.parse(x.capturedAt)&&Date.parse(x.capturedAt)<d&&d-Date.parse(x.capturedAt)<=900000;
+            const w=weather.get(k),t=start.get(k),e=ex.get(k),a=r.ability;
+            const goodW=valid(w)&&Number.isFinite(w.data.windSpeed)&&w.data.windSpeed>=0&&w.data.windSpeed<=60&&Number.isFinite(w.data.waveHeight)&&w.data.waveHeight>=0&&w.data.waveHeight<=500;
+            const goodT=valid(t)&&perm(t.data.rows?.map(x=>x.boat))&&perm(t.data.rows?.map(x=>x.course));
+            const goodE=valid(e)&&perm(e.data.rows?.map(x=>x.boat))&&e.data.rows.every(x=>Number.isFinite(x.exhibitionTime)&&x.exhibitionTime>=5&&x.exhibitionTime<=9);
+            const courses=goodT?new Map(t.data.rows.map(x=>[x.boat,x.course])):null;
+            const T=goodT&&goodE?Math.round(100*(Math.min(...e.data.rows.filter(x=>courses.get(x.boat)<=3).map(x=>x.exhibitionTime))-Math.min(...e.data.rows.filter(x=>courses.get(x.boat)>=4).map(x=>x.exhibitionTime))))>=3:null;
+            const top=ranked.slice(0,3).map(x=>x.boat),wind=goodW?w.data.windSpeed:null,wave=goodW?w.data.waveHeight:null;
+            const style=goodT&&t.data.rows.every(x=>x.startStyleVerified===true&&['S','D'].includes(x.startStyle));
+            const ability=Array.isArray(a)&&perm(a.map(x=>x.boat));
+            const local=ability?a.filter(x=>Number.isFinite(x.local)&&x.local>0).length:0;
+            const national=ability?a.filter(x=>Number.isFinite(x.national)&&x.national>0).length:0;
+            rows.push({date,venue:r.venue,race:r.race,payout:p.yen,top:top.slice().sort((a,b)=>a-b).join('-'),outer:top.filter(x=>x>=4).length,gap23:ranked[1].score-ranked[2].score,wind,wave,direction:goodW&&w.data.windDirectionVerified===true&&typeof w.data.windDirection==='string'?w.data.windDirection:null,T,course:goodT,style:!!style,national,local,motorField:ability&&a.some(x=>Object.hasOwn(x,'motor')),gradeField:Object.hasOwn(r,'grade')});
+           }
+          }
+          assert.equal(new Set(rows.map(r=>r.date+'/'+key(r))).size,rows.length);
+          for(const r of rows)console.log('AXIS_COVERAGE_ROW '+JSON.stringify(r));
+          const sum=a=>({n:a.length,high:a.filter(r=>r.payout>=3000).length,mid:a.filter(r=>r.payout>=5000).length,man:a.filter(r=>r.payout>=10000).length});
+          const by=fn=>{const g={};for(const r of rows)(g[fn(r)]??=[]).push(r);return Object.fromEntries(Object.entries(g).map(([k,v])=>[k,sum(v)]));};
+          console.log('AXIS_COVERAGE_SUMMARY '+JSON.stringify({overall:sum(rows),coverage:{weather:rows.filter(r=>r.wind!==null).length,direction:rows.filter(r=>r.direction!==null).length,course:rows.filter(r=>r.course).length,style:rows.filter(r=>r.style).length,local:rows.filter(r=>r.local===6).length,national:rows.filter(r=>r.national===6).length,motorField:rows.filter(r=>r.motorField).length,gradeField:rows.filter(r=>r.gradeField).length},top:by(r=>r.top),outer:by(r=>r.outer),wind:by(r=>r.wind===null?'missing':r.wind<3?'0-2':r.wind<5?'3-4':'5plus'),wave:by(r=>r.wave===null?'missing':r.wave<3?'0-2':r.wave<5?'3-4':'5plus'),date:by(r=>r.date),T:by(r=>String(r.T))}));
+          NODE
