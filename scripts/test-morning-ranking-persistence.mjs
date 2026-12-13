@@ -1276,10 +1276,12 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  {
   const a=src.indexOf('function axisRenderSharedVenueRates('),b=src.indexOf('\n}',a)+2;
   const c=src.indexOf('function axisSharedG2Cards('),d=src.indexOf('\n}',c)+2;
-  function node(){return {style:{},textContent:'',children:[],append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x}};}
-  const document={createElement:node};
+  function node(){return {style:{},dataset:{},textContent:'',children:[],append(...xs){for(const x of xs){x.parentNode=this;this.children.push(x);}},replaceChildren(...xs){this.children=[];this.append(...xs);},querySelector(sel){return sel==='[data-individual-fit]'?this.children.find(x=>x.dataset?.individualFit):null;},remove(){if(this.parentNode){this.parentNode.children=this.parentNode.children.filter(x=>x!==this);this.parentNode=null;}}};}
+  const document={createElement:node},timers=[];
   const read=n=>[n.textContent,...n.children.flatMap(x=>[read(x)])].join(' ');
-  const {rates,cards}=vm.runInNewContext(src.slice(a,b)+'\n'+src.slice(c,d)+'\n({rates:axisRenderSharedVenueRates,cards:axisSharedG2Cards})',{document});
+  const extract=name=>{const start=src.indexOf('function '+name+'('),end=src.indexOf('\n}',start)+2;assert.ok(start>=0&&end>start,name);return src.slice(start,end);};
+  const helpers=['axisSharedG2VenueReference','axisIndividualFitFrame','axisIndividualG2Reference'].map(extract).join('\n');
+  const {rates,cards,fit,frame}=vm.runInNewContext(src.slice(a,b)+'\n'+helpers+'\n'+src.slice(c,d)+'\n({rates:axisRenderSharedVenueRates,cards:axisSharedG2Cards,fit:axisIndividualG2Reference,frame:axisIndividualFitFrame})',{document,setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;}});
   const row={matched:10,morningEitherHits:6,eitherHits:7},nation={matched:20,morningEitherHits:11,eitherHits:12};
   const box=node();rates(box,{g2Frozen:{selectedDay:{venues:{7:row},nation}}},'7');
   const display=read(box);
@@ -1296,6 +1298,26 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const shared=vm.runInNewContext(src.slice(p,q)+'\naxisSharedG2Data;',{axisG2MorningRows:()=>[{order:[1,2,5],actual:'1-3-6',status:'different'}],axisG2Projection:()=>projection,axisG2FrozenBefore:()=>null});
   const g=shared({date:'20261210',records:[{venue:7,race:1}]},'20261210',7,1,null,null).g2Comparison;
   assert.ok(g.referenceExtension&&!g.main&&!g.upset&&!g.hit);
+  // Fixed timestamps avoid depending on test runner's current day.
+  const now=Date.parse('2026-12-14T10:00:00+09:00'),cutoff=now+60000,deadlineAt=new Date(cutoff).toISOString();
+  const perms=[];for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)perms.push([i,j,k]);
+  const saved={extensionVersion:'g2_order_20_v1',main:perms.slice(0,10),upset:perms.slice(20,30),order:[1,2,3],tenTrial:{category:'main'},deadlineAt,status:'upcoming'};
+  const data={venue:19,deadlineAt,g2Comparison:saved};
+  assert.equal(fit(data,saved,'g2Comparison',now),null,'inferior method stays white');
+  assert.equal(fit(data,{...saved,frozenBefore:true},'g2BeforeReference',now)?.cutoff,cutoff);
+  for(const patch of [{status:'excluded'},{interactiveReference:true},{referenceRecalculation:true},{manualCourseApplied:true},{motorPolicy:'missing'},{stPolicy:'missing'},{tenTrial:{category:'chaos'}},{tenTrial:null}]){
+   assert.equal(fit(data,{...saved,frozenBefore:true,...patch},'g2BeforeReference',now),null,'ineligible evidence stays white');
+  }
+  assert.equal(fit(data,saved,'g2BeforeReference',now),null,'before snapshot must be frozen');
+  assert.equal(fit({...data,venue:17},{...saved,frozenBefore:true},'g2BeforeReference',now),null,'tie stays white');
+  assert.equal(fit({...data,venue:23},{...saved,frozenBefore:true},'g2BeforeReference',now),null,'insufficient venue evidence stays white');
+  assert.equal(fit({...data,manualEntry:true},{...saved,frozenBefore:true},'g2BeforeReference',now),null);
+  assert.equal(fit(data,{...saved,frozenBefore:true},'g2BeforeReference',cutoff),null,'cutoff expires');
+  const panel=node();frame(panel,'fixture fit',cutoff,now);assert.equal(panel.style.borderColor,'#60a5fa');assert.equal(panel.children.length,1);assert.equal(timers.at(-1).ms,60000);
+  const oldTimer=timers.at(-1);frame(panel,'new fit',cutoff+5000,now);oldTimer.fn();assert.equal(panel.style.borderColor,'#60a5fa','stale timer cannot clear new fit');
+  timers.at(-1).fn();assert.equal(panel.style.borderColor,'#ffffff');assert.equal(panel.children.length,0);
+  frame(panel,'fixture fit',cutoff,now);frame(panel,null,0,now);assert.equal(panel.style.borderColor,'#ffffff');assert.equal(panel.children.length,0);
+  console.log('Individual prediction blue-frame: superior/inferior, tie, missing evidence, manual input, expiry and stale timer checks passed.');
   console.log('Compact venue rates and historical G2 reference display passed.');
  }
 
