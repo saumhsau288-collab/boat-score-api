@@ -89,6 +89,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: axis-frozen-before-paired-${{ matrix.period }}
-          path: ${{ runner.temp }}/axis-ten-endpoints.json
+          path: ${{ runner.temp }}/axis-frozen-before-paired.json
           if-no-files-found: error
           retention-days: 14
