@@ -27,7 +27,7 @@ jobs:
           command -v 7z
           python3 - <<'PY'
           import hashlib, json, pathlib, subprocess, tempfile, urllib.request, re, unicodedata, collections
-          import os, datetime
+          import os, datetime, concurrent.futures
           base="https://boat-score-2-preview.saumh-sau-288.workers.dev"
           # Use the same authorized Node fetch transport as the successful feature audit.
           node_read = r"""
@@ -53,7 +53,7 @@ jobs:
           def perm(a):
               return isinstance(a,list) and len(a)==6 and all(type(x)==int for x in a) and sorted(a)==list(range(1,7))
           def proof_rows(date):
-              m=read("/api/research/morning-records",date,"&ability=1")
+              m=read("/api/research/morning-records",date)
               r=read("/api/research/result-archive",date)
               counts=collections.Counter((x.get("venue"),x.get("race")) for x in m.get("records",[]))
               result=[]
@@ -75,7 +75,9 @@ jobs:
                   result.append({"date":date,"venue":v,"race":n,"payout":p[0]["yen"],"finish":z["finishOrder"],"rankedScores":[{"boat":y["boat"],"score":y["score"]} for y in scores]})
               return result
           dates=tuple("202612"+str(i).zfill(2) for i in range(3,13))
-          all_proofs=[x for date in dates for x in proof_rows(date)]
+          # Bounded parallelism: at most two archive GETs in flight; preserve date order.
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+              all_proofs=[x for day_rows in pool.map(proof_rows,dates) for x in day_rows]
           assert len(all_proofs)==1095,"strict cohort drift; investigate before reporting"
           reports = []
           study_rows = []
@@ -320,6 +322,8 @@ jobs:
               for group in study["positionGroups"]: emit("AXIS_MOTOR_POSITION_GROUP",group)
               for group in study["baselineGroups"]: emit("AXIS_SCORE_BASELINE_GROUP",group)
               for group in study["controlledContrasts"]: emit("AXIS_MOTOR_CONTROLLED_CONTRAST",group)
+              assert sum(g["n"] for g in study["missingnessGroups"] if g["scope"]=="period")==len(study_rows)
+              for group in study["missingnessGroups"]: emit("AXIS_MOTOR_MISSINGNESS_GROUP",group)
               output=pathlib.Path(os.environ["RUNNER_TEMP"])/"axis-motor-study-summary.json"
               output.write_text(json.dumps({"coverage":reports,"study":study},ensure_ascii=False,indent=2),encoding="utf-8")
           PY
