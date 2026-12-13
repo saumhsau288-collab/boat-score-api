@@ -1,0 +1,78 @@
+name: AXIS historical feature source gap audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-historical-source-gap.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: axis-historical-official-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - name: Audit stored source coverage without writes
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key,date){
+            const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});
+            if(r.status===404)return null;
+            if(!r.ok)throw Error('KV HTTP '+r.status);
+            const x=await r.json();assert.equal(x.date,date);return x;
+          }
+          const dates=['20261126','20261127','20261128','20261129','20261130',...Array.from({length:12},(_,i)=>'202612'+String(i+1).padStart(2,'0'))];
+          const arr=x=>Array.isArray(x)?x:[];
+          const obj=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{};
+          const inc=(o,k)=>o[k]=(o[k]||0)+1;
+          const keys=(o,x)=>Object.keys(obj(x)).forEach(k=>inc(o,k));
+          const reason=x=>{const v=typeof x==='string'?x:x?.reason??x?.outcome;return typeof v==='string'&&/^[a-zA-Z0-9_]{1,100}$/.test(v)?v:'unknown';};
+          const time=x=>Date.parse(x||'');
+          const day=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):'';
+          const reports=[];
+          for(const date of dates){
+            const [m,b,r]=await Promise.all([read('morning:'+date,date),read('before-archive:v1:'+date,date),read('morning-recovery:v1:'+date,date)]);
+            const full=obj(b?.records),partial=obj(b?.partialRecords),deadlines=obj(b?.deadlines);
+            const report={date,cohort:date<='20261129'?'historical':'later_coverage_only',sourceExists:{morning:!!m,before:!!b,recovery:!!r},morning:arr(m?.records).length,recovery:arr(r?.records).length,full:Object.keys(full).length,partial:Object.keys(partial).length,discovered:Object.keys(deadlines).length,phaseCounts:{},morningFields:{},abilityFields:{},beforeFields:{},weatherFields:{},startFields:{},exhibitionFields:{},failureReasons:{},discoveryReasons:{},coverage:{full:0,partialOnly:0,neither:0,deadlineMismatch:0,validMorningTime:0},verifiedDirection:0};
+            for(const x of arr(m?.records)){
+              const k=x.venue+':'+x.race;keys(report.morningFields,x);
+              inc(report.phaseCounts,String(x.collectionPhase??'unknown'));
+              for(const a of arr(x.ability))keys(report.abilityFields,a);
+              const c=time(x.capturedAt),d=time(x.deadlineAt);
+              if(day(c)===date&&day(d)===date&&c<d)report.coverage.validMorningTime++;
+              const y=full[k]??partial[k];
+              if(full[k])report.coverage.full++;else if(partial[k])report.coverage.partialOnly++;else report.coverage.neither++;
+              if(y&&Number.isFinite(time(y.deadlineAt))&&Number.isFinite(d)&&time(y.deadlineAt)!==d)report.coverage.deadlineMismatch++;
+            }
+            for(const y of Object.values(full)){
+              keys(report.beforeFields,y);keys(report.weatherFields,y.weather);keys(report.startFields,y.start);keys(report.exhibitionFields,y.exhibition);
+              if(y.weather?.windDirectionVerified===true)report.verifiedDirection++;
+            }
+            for(const x of Object.values(obj(b?.failures)))inc(report.failureReasons,reason(x));
+            for(const x of Object.values(obj(b?.discoveryFailures)))inc(report.discoveryReasons,reason(x));
+            reports.push(report);
+            console.log('AXIS_HISTORICAL_SOURCE_GAP '+JSON.stringify(report));
+          }
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/axis-historical-source-gap.json',JSON.stringify(reports,null,2));
+          console.log('AXIS_SOURCE_GAP_LIMITS aggregate archived state; not a causal event log; later dates are not validated holdout; field presence is not validity; GET only');
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis-historical-source-gap
+          path: ${{ runner.temp }}/axis-historical-source-gap.json
+          retention-days: 30
