@@ -80,17 +80,38 @@ jobs:
           }
           const names=models.map(m=>m.name);
           const blank=()=>({n:0,models:Object.fromEntries(names.map(n=>[n,{hits:0,loss:0,better:0,worse:0}])),savedG2BeforeMain:0});
-          const all=blank(),byVenue={};
+          const all=blank(),byVenue={},pairedRows=[];
+          const pairs=[['equal','equal_venue'],['stage_prior','stage_prior_venue'],['savedG2BeforeMain','equal']];
+          const pairSummary=rows=>Object.fromEntries(pairs.map(([a,b])=>{
+            const out={n:rows.length,both:0,oldOnly:0,newOnly:0,neither:0,deltaPP:null,exactMcNemarP:null};
+            for(const r of rows){const x=r.hits[a],y=r.hits[b];assert.equal(typeof x,'boolean');assert.equal(typeof y,'boolean');out[x?(y?'both':'oldOnly'):(y?'newOnly':'neither')]++;}
+            if(out.n){out.deltaPP=100*(out.newOnly-out.oldOnly)/out.n;
+              const n=out.oldOnly+out.newOnly,k=Math.min(out.oldOnly,out.newOnly);
+              let term=2**(-n),sum=term;for(let i=1;i<=k;i++){term*=(n-i+1)/i;sum+=term;}
+              out.exactMcNemarP=Math.min(1,2*sum);}
+            assert.equal(out.n,out.both+out.oldOnly+out.newOnly+out.neither);return [a+'__'+b,out];
+          }));
+          const fake=Array.from({length:6},(_,i)=>({hits:{equal:false,equal_venue:true,stage_prior:i<3,stage_prior_venue:i>=3,savedG2BeforeMain:false}}));
+          assert.equal(pairSummary(fake).equal__equal_venue.exactMcNemarP,.03125);
+          assert.equal(pairSummary(fake).stage_prior__stage_prior_venue.exactMcNemarP,1);
+          assert.equal(pairSummary([]).equal__equal_venue.exactMcNemarP,null);
+          console.log('AXIS_NEW_DATE_PAIR_FIXTURES passed');
           for(const [k,g] of gm){
            const [reason,r,actual,baseline]=joined(k,g),v=coverage.byVenue[k.split(':')[0]]??={source:0,matched:0,byReason:{}};
            v.source++;v.byReason[reason]=(v.byReason[reason]||0)+1;coverage.byReason[reason]=(coverage.byReason[reason]||0)+1;
            if(reason!=='matched')continue;
            coverage.matched++;v.matched++;
            const out=models.map(m=>{const a=forecast(m,r);return {hit:a.slice(0,10).some(t=>t.order===actual),loss:-Math.log(a.find(t=>t.order===actual).p)};});
+           const savedHit=baseline.some(t=>t.join('-')===actual);
+           pairedRows.push({date,venue:r.venue,race:r.race,hits:{savedG2BeforeMain:savedHit,...Object.fromEntries(names.map((n,i)=>[n,out[i].hit]))},loss:Object.fromEntries(names.map((n,i)=>[n,out[i].loss])),hasVenueOffset:!!models.find(m=>m.name==='equal_venue').offset[r.venue]});
            const t=byVenue[r.venue]??=blank();
            for(const q of [all,t]){q.n++;q.savedG2BeforeMain+=+baseline.some(t=>t.join('-')===actual);for(let i=0;i<names.length;i++){const x=q.models[names[i]],y=out[i];x.hits+=+y.hit;x.loss+=y.loss;x.better+=+(y.hit&&!out[0].hit);x.worse+=+(!y.hit&&out[0].hit);}}
           }
           assert.equal(coverage.source,Object.values(coverage.byReason).reduce((n,v)=>n+v,0));assert.equal(coverage.matched,all.n);
           for(const t of [all,...Object.values(byVenue)])for(const x of Object.values(t.models)){assert.ok(x.hits<=t.n);x.meanLogLoss=t.n?x.loss/t.n:null;delete x.loss;}
+          assert.equal(new Set(pairedRows.map(r=>r.date+':'+id(r))).size,all.n);
+          for(const r of pairedRows)console.log('AXIS_NEW_DATE_PAIR_ROW '+JSON.stringify(r));
+          const comparisons={all:pairSummary(pairedRows),byVenue:Object.fromEntries(Object.keys(byVenue).map(v=>[v,{hasVenueOffset:pairedRows.some(r=>r.venue===Number(v)&&r.hasVenueOffset),pairs:pairSummary(pairedRows.filter(r=>r.venue===Number(v))),reviewStatus:'single_date_not_eligible_for_adoption'}]))};
+          console.log('AXIS_NEW_DATE_PAIRED_COMPARISON '+JSON.stringify({date,comparisons,limits:'descriptive unadjusted paired tests; single-day replay; never automatic promotion; unchanged coefficients; future multi-day aggregation must deduplicate date/venue/race'}));
           console.log('AXIS_NEW_DATE_REPLAY '+JSON.stringify({date,protocol:'phase14_locked_025827a',coverage,all,byVenue,limits:'post-result replay from saved predeadline evidence; not frozen new forecast; same denominator; no motor/grade; no training; pending excluded'}));
           NODE
