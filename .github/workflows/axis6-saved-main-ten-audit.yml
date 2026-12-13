@@ -301,27 +301,46 @@ jobs:
                 const validOrder=x=>keys.every(k=>validPicks(x?.[k],10))&&new Set(keys.flatMap(k=>x[k].map(t=>t.join('-')))).size===30;
                 const arms=['baseline','unified'];
                 const old=(x,k)=>k==='main'?x.oldMain:k==='upset'?x.oldUpset:x.oldChaos;
-                const summary={date,status:'ok',savedAt:u.savedAt,eligible:u.eligible,arms:{}};
+                const summary={date,status:'ok',savedAt:u.savedAt,eligible:u.eligible,arms:{},beforeArms:{}};
+                const beforeCache=new Map();
+                async function getBefore(x,r){
+                  const k=id(x);
+                  if(!beforeCache.has(k))beforeCache.set(k,(async()=>{
+                    let v;try{v=await read('g2-before-frozen:v1:'+date+':'+k);}catch{return {status:'read_error'};}
+                    if(!v)return {status:'missing'};
+                    const p=v.prediction,t=p?.tenTrial,cap=Date.parse(v.beforeCapturedAt),saved=Date.parse(v.savedAt),end=Date.parse(r.deadlineAt),morning=Date.parse(r.capturedAt);
+                    if(v.version!==1||v.date!==date||id(v)!==k||v.deadlineAt!==r.deadlineAt||v.morningCapturedAt!==r.capturedAt||![cap,saved,end,morning].every(Number.isFinite)||cap<morning||cap>saved||saved>=end||end-cap>900000||saved>Date.now()||p?.method!=='axis_g2_before_m5_reference_v1'||p.extensionVersion!=='g2_order_20_v1'||p.capturedAt!==r.capturedAt||p.beforeCapturedAt!==v.beforeCapturedAt||p.referenceRecalculation===true||p.manualCourseApplied||p.motorPolicy||p.stPolicy||t?.version!=='g2_ten_selection_trial_v1'||t.phase!=='before'||t.capturedAt!==v.beforeCapturedAt||!validOrder({main:p.main,upset:p.upset,chaos:t.chaos})||t.unifiedOrders?.version!=='axis6_unified_order_v1'||!validOrder(t.unifiedOrders))return {status:'invalid'};
+                    return {status:'saved',old:{main:p.main,upset:p.upset,chaos:t.chaos},new:t.unifiedOrders};
+                  })());
+                  return beforeCache.get(k);
+                }
                 for(const arm of arms){
                   const group=u[arm],all=keys.flatMap(k=>group?.[k]||[]);
                   if(!keys.every(k=>Array.isArray(group?.[k])&&group[k].length<=20)||new Set(all.map(id)).size!==all.length||all.length!==Math.min(u.eligible,60))throw Error('Unified selection invalid');
-                  summary.arms[arm]={};
+                  summary.arms[arm]={};summary.beforeArms[arm]={};
                   for(const k of keys){
                     const b={selected:group[k].length,invalid:0,pending:0,excluded:0,matched:0,oldHit:0,newHit:0,oldOnly:0,newOnly:0,bothHit:0,neither:0,payoutMissing:0,payoutMatched:0,oldReturnYen:0,newReturnYen:0,highPayout:0};
+                    const d={selected:group[k].length,morningInvalid:0,missing:0,invalid:0,read_error:0,saved:0,excluded:0,pending:0,matched:0,oldHit:0,newHit:0,oldOnly:0,newOnly:0,bothHit:0,neither:0,payoutMatched:0,payoutMissing:0,oldReturnYen:0,newReturnYen:0,morningOldHitOnPairs:0,morningNewHitOnPairs:0,morningOldReturnYenOnPairs:0,morningNewReturnYenOnPairs:0};
                     for(const x of group[k]){
                       const r=rows.get(id(x)),p=r?.morningG2,t=p?.tenTrial;
-                      if(counts.get(id(x))!==1||!validRow(r,date)||r.collectionPhase!=='morning_08'||r.capturedAt!==x.capturedAt||r.deadlineAt!==x.deadlineAt||Date.parse(r.capturedAt)>stamp||stamp>=Date.parse(r.deadlineAt)||p?.capturedAt!==r.capturedAt||p.extensionVersion!=='g2_order_20_v1'||t?.version!=='g2_ten_selection_trial_v1'||t.phase!=='morning'||t.capturedAt!==r.capturedAt||!validOrder(x.unifiedOrders)||!validOrder({main:x.oldMain,upset:x.oldUpset,chaos:x.oldChaos})||!eq(x.oldMain,p.main)||!eq(x.oldUpset,p.upset)||!eq(x.oldChaos,t.chaos)||!eq(x.unifiedOrders,t.unifiedOrders)){b.invalid++;continue;}
+                      if(counts.get(id(x))!==1||!validRow(r,date)||r.collectionPhase!=='morning_08'||r.capturedAt!==x.capturedAt||r.deadlineAt!==x.deadlineAt||Date.parse(r.capturedAt)>stamp||stamp>=Date.parse(r.deadlineAt)||p?.capturedAt!==r.capturedAt||p.extensionVersion!=='g2_order_20_v1'||t?.version!=='g2_ten_selection_trial_v1'||t.phase!=='morning'||t.capturedAt!==r.capturedAt||!validOrder(x.unifiedOrders)||!validOrder({main:x.oldMain,upset:x.oldUpset,chaos:x.oldChaos})||!eq(x.oldMain,p.main)||!eq(x.oldUpset,p.upset)||!eq(x.oldChaos,t.chaos)||!eq(x.unifiedOrders,t.unifiedOrders)){b.invalid++;d.morningInvalid++;continue;}
+                      const revised=await getBefore(x,r);d[revised.status]++;
                       const result=results?.date===date?results.records?.[id(x)]:null,ex=results?.date===date?results.exclusions?.[id(x)]:null;
-                      if(Date.now()<Date.parse(x.deadlineAt)){b.pending++;continue;}
-                      if(ex||result?.refundStatus==='yes'){b.excluded++;continue;}
-                      if(result?.verified!==true||result.date!==date||id(result)!==id(x)||result.refundStatus!=='none'||!six(result.finishOrder)){b.pending++;continue;}
+                      if(Date.now()<Date.parse(x.deadlineAt)){b.pending++;if(revised.status==='saved')d.pending++;continue;}
+                      if(ex||result?.refundStatus==='yes'){b.excluded++;if(revised.status==='saved')d.excluded++;continue;}
+                      if(result?.verified!==true||result.date!==date||id(result)!==id(x)||result.refundStatus!=='none'||!six(result.finishOrder)){b.pending++;if(revised.status==='saved')d.pending++;continue;}
                       const actual=result.finishOrder.slice(0,3).join('-'),oh=old(x,k).some(t=>t.join('-')===actual),nh=x.unifiedOrders[k].some(t=>t.join('-')===actual);
                       b.matched++;b.oldHit+=+oh;b.newHit+=+nh;b.oldOnly+=+(oh&&!nh);b.newOnly+=+(nh&&!oh);b.bothHit+=+(nh&&oh);b.neither+=+(!nh&&!oh);
                       const pay=result.payouts?.length===1?result.payouts[0]:null;
                       if(pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0){b.payoutMatched++;b.oldReturnYen+=oh?pay.yen:0;b.newReturnYen+=nh?pay.yen:0;b.highPayout+=+(pay.yen>=3000);}else b.payoutMissing++;
+                      if(revised.status==='saved'){
+                        const ro=revised.old[k].some(t=>t.join('-')===actual),rn=revised.new[k].some(t=>t.join('-')===actual);
+                        d.matched++;d.oldHit+=+ro;d.newHit+=+rn;d.oldOnly+=+(ro&&!rn);d.newOnly+=+(rn&&!ro);d.bothHit+=+(ro&&rn);d.neither+=+(!ro&&!rn);d.morningOldHitOnPairs+=+oh;d.morningNewHitOnPairs+=+nh;
+                        if(pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0){d.payoutMatched++;d.oldReturnYen+=ro?pay.yen:0;d.newReturnYen+=rn?pay.yen:0;d.morningOldReturnYenOnPairs+=oh?pay.yen:0;d.morningNewReturnYenOnPairs+=nh?pay.yen:0;}else d.payoutMissing++;
+                      }
                     }
                     assert.equal(b.selected,b.invalid+b.pending+b.excluded+b.matched);assert.equal(b.matched,b.oldOnly+b.newOnly+b.bothHit+b.neither);
-                    summary.arms[arm][k]=b;
+                    assert.equal(d.selected,d.morningInvalid+d.missing+d.invalid+d.read_error+d.saved);assert.equal(d.saved,d.pending+d.excluded+d.matched);assert.equal(d.matched,d.oldOnly+d.newOnly+d.bothHit+d.neither);summary.arms[arm][k]=b;summary.beforeArms[arm][k]=d;
                   }
                 }
                 summary.overlap=Object.fromEntries(keys.map(k=>[k,u.unified[k].filter(p=>u.baseline[k].some(q=>id(p)===id(q))).length]));
