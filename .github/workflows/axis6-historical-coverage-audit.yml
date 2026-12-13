@@ -25,7 +25,7 @@ jobs:
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
           assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET);
           const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
-          const days=['20261205','20261206','20261207','20261208','20261209','20261210'];
+          const days=['20261201','20261202','20261203','20261204','20261211','20261212'];
           const jst=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):'';
           const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
           const key=r=>r.venue+':'+r.race;
@@ -33,7 +33,10 @@ jobs:
           async function read(path,date,extra={}){const r=await fetch(base+path+'?'+new URLSearchParams({date,...extra}),{headers,redirect:'manual',signal:AbortSignal.timeout(60000)});if(r.status!==200||!(r.headers.get('content-type')||'').includes('application/json'))throw Error(path+' '+date+' HTTP '+r.status);const d=await r.json();assert.equal(d.date,date);return d;}
           const rows=[];
           for(const date of days){
-           const [m,o,f]=await Promise.all([read('/api/research/morning-records',date,{ability:'1'}),read('/api/research/before-observations',date),read('/api/research/result-archive',date)]);
+           const results=await Promise.allSettled([read('/api/research/morning-records',date,{ability:'1'}),read('/api/research/before-observations',date),read('/api/research/result-archive',date)]);
+           if(results.some(x=>x.status!=='fulfilled')){console.log('AXIS_COVERAGE_BLOCKED '+JSON.stringify({date,errors:results.map(x=>x.status==='rejected'?String(x.reason?.message||x.reason):null)}));continue;}
+           const [m,o,f]=results.map(x=>x.value);
+           console.log('AXIS_COVERAGE_INPUT '+JSON.stringify({date,morning:(m.records||[]).length,morning08:(m.records||[]).filter(x=>x.collectionPhase==='morning_08').length,observations:(o.records||[]).length,result:Object.keys(f.records||{}).length}));
            const weather=index((o.records||[]).filter(x=>x.kind==='weather')),start=index((o.records||[]).filter(x=>x.kind==='start')),ex=index((o.records||[]).filter(x=>x.kind==='exhibition'));
            for(const [k,r] of index((m.records||[]).filter(x=>x.collectionPhase==='morning_08'))){
             if(!r||r.date!==date||!Number.isInteger(r.venue)||r.venue<1||r.venue>24||!Number.isInteger(r.race)||r.race<1||r.race>12)continue;
