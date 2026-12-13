@@ -11,7 +11,7 @@ permissions:
 jobs:
   format-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Probe public historical archives without app credentials
         shell: bash
@@ -20,152 +20,153 @@ jobs:
           command -v 7z
           python3 - <<'PY'
           import hashlib, json, pathlib, subprocess, tempfile, urllib.request, re, unicodedata, collections
-          date = "20261126"
-          originals = {}
-          for kind in ("B", "K"):
-              url = f"https://www1.mbrace.or.jp/od2/{kind}/{date[:6]}/{kind.lower()}{date[2:]}.lzh"
-              info = {"date": date, "kind": kind, "source": url}
-              try:
-                  with urllib.request.urlopen(url, timeout=25) as response:
-                      if response.geturl() != url:
-                          raise ValueError("unexpected redirect")
-                      data = response.read(4_000_001)
-                  if not (0 < len(data) <= 4_000_000):
-                      raise ValueError("archive size outside bound")
-                  info.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
-                  with tempfile.TemporaryDirectory() as td:
-                      p = pathlib.Path(td) / "sample.lzh"
-                      p.write_bytes(data)
-                      result = subprocess.run(["7z", "e", "-so", str(p)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20, check=True)
-                      raw = result.stdout
-                  if not (0 < len(raw) <= 10_000_000):
-                      raise ValueError("decoded size outside bound")
-                  decoded = raw.decode("cp932", errors="strict")
-                  lines = decoded.splitlines()
-                  originals[kind] = lines
-                  info.update(status="decoded", decodedBytes=len(raw), lines=len(lines), markers={k:sum(k in x for x in lines) for k in ["番組表","競走成績","モーター","３連単","三連単","締切","返還","展示"]})
-                  print("AXIS_OFFICIAL_DOWNLOAD " + json.dumps(info, ensure_ascii=False))
-                  print("AXIS_OFFICIAL_LAYOUT " + json.dumps({"kind":kind,"head":[x[:180] for x in lines[:18]],"sample":[x[:180] for x in lines[18:30]]}, ensure_ascii=False))
-              except Exception as e:
-                  info.update(status="blocked", reason=type(e).__name__+":"+str(e)[:160])
-                  print("AXIS_OFFICIAL_DOWNLOAD " + json.dumps(info, ensure_ascii=False))
+          all_proofs = [{"date":"20261126","venue":3,"race":6,"payout":7440},{"date":"20261126","venue":3,"race":9,"payout":5560},{"date":"20261126","venue":5,"race":5,"payout":4040},{"date":"20261126","venue":5,"race":6,"payout":27550},{"date":"20261126","venue":5,"race":7,"payout":5620},{"date":"20261126","venue":8,"race":3,"payout":1370},{"date":"20261126","venue":8,"race":7,"payout":20380},{"date":"20261126","venue":10,"race":6,"payout":51510},{"date":"20261126","venue":10,"race":10,"payout":3110},{"date":"20261126","venue":11,"race":6,"payout":5170},{"date":"20261126","venue":11,"race":7,"payout":3490},{"date":"20261126","venue":11,"race":8,"payout":17720},{"date":"20261126","venue":12,"race":5,"payout":930},{"date":"20261126","venue":12,"race":8,"payout":11350},{"date":"20261126","venue":15,"race":6,"payout":1880},{"date":"20261126","venue":15,"race":9,"payout":1150},{"date":"20261126","venue":17,"race":6,"payout":1320},{"date":"20261126","venue":17,"race":7,"payout":1550},{"date":"20261126","venue":17,"race":8,"payout":2900},{"date":"20261126","venue":18,"race":4,"payout":14080},{"date":"20261126","venue":18,"race":7,"payout":6390},{"date":"20261126","venue":19,"race":5,"payout":1110},{"date":"20261126","venue":19,"race":9,"payout":4650},{"date":"20261126","venue":20,"race":5,"payout":380},{"date":"20261126","venue":20,"race":8,"payout":1110},{"date":"20261126","venue":20,"race":9,"payout":1960},{"date":"20261126","venue":23,"race":5,"payout":550},{"date":"20261126","venue":23,"race":8,"payout":11680},{"date":"20261127","venue":2,"race":9,"payout":14560},{"date":"20261127","venue":2,"race":11,"payout":900},{"date":"20261127","venue":8,"race":1,"payout":24160},{"date":"20261127","venue":11,"race":3,"payout":20140},{"date":"20261127","venue":11,"race":4,"payout":640},{"date":"20261127","venue":13,"race":1,"payout":3150},{"date":"20261127","venue":15,"race":8,"payout":31700},{"date":"20261127","venue":15,"race":9,"payout":770},{"date":"20261127","venue":17,"race":11,"payout":5950},{"date":"20261127","venue":18,"race":1,"payout":113010},{"date":"20261127","venue":18,"race":3,"payout":22330},{"date":"20261127","venue":18,"race":8,"payout":1580},{"date":"20261127","venue":18,"race":9,"payout":3530},{"date":"20261127","venue":18,"race":11,"payout":1280},{"date":"20261127","venue":20,"race":1,"payout":3210},{"date":"20261127","venue":20,"race":3,"payout":2430},{"date":"20261127","venue":20,"race":4,"payout":3000},{"date":"20261127","venue":20,"race":6,"payout":2580},{"date":"20261127","venue":20,"race":12,"payout":1650},{"date":"20261127","venue":23,"race":2,"payout":2360},{"date":"20261127","venue":23,"race":3,"payout":9640},{"date":"20261127","venue":23,"race":4,"payout":1180},{"date":"20261127","venue":23,"race":5,"payout":1150},{"date":"20261127","venue":23,"race":9,"payout":4720},{"date":"20261127","venue":23,"race":11,"payout":8980},{"date":"20261127","venue":24,"race":3,"payout":1110},{"date":"20261127","venue":24,"race":8,"payout":2200},{"date":"20261127","venue":24,"race":10,"payout":6250},{"date":"20261128","venue":1,"race":5,"payout":1690},{"date":"20261128","venue":1,"race":9,"payout":9090},{"date":"20261128","venue":2,"race":4,"payout":7030},{"date":"20261128","venue":2,"race":7,"payout":2280},{"date":"20261128","venue":2,"race":8,"payout":18970},{"date":"20261128","venue":2,"race":10,"payout":1680},{"date":"20261128","venue":3,"race":12,"payout":37310},{"date":"20261128","venue":6,"race":10,"payout":2660},{"date":"20261128","venue":7,"race":3,"payout":1250},{"date":"20261128","venue":7,"race":4,"payout":12350},{"date":"20261128","venue":7,"race":5,"payout":2820},{"date":"20261128","venue":7,"race":11,"payout":2280},{"date":"20261128","venue":8,"race":2,"payout":1230},{"date":"20261128","venue":13,"race":2,"payout":470},{"date":"20261128","venue":13,"race":6,"payout":940},{"date":"20261128","venue":13,"race":8,"payout":3770},{"date":"20261128","venue":13,"race":9,"payout":1300},{"date":"20261128","venue":13,"race":10,"payout":3560},{"date":"20261128","venue":14,"race":2,"payout":1300},{"date":"20261128","venue":14,"race":6,"payout":980},{"date":"20261128","venue":17,"race":1,"payout":630},{"date":"20261128","venue":17,"race":7,"payout":2270},{"date":"20261128","venue":18,"race":2,"payout":2220},{"date":"20261128","venue":18,"race":3,"payout":14320},{"date":"20261128","venue":18,"race":5,"payout":810},{"date":"20261128","venue":18,"race":6,"payout":11460},{"date":"20261128","venue":23,"race":2,"payout":1640},{"date":"20261128","venue":23,"race":6,"payout":1250},{"date":"20261129","venue":1,"race":5,"payout":4860},{"date":"20261129","venue":1,"race":12,"payout":380},{"date":"20261129","venue":2,"race":6,"payout":910},{"date":"20261129","venue":2,"race":10,"payout":1220},{"date":"20261129","venue":2,"race":11,"payout":2500},{"date":"20261129","venue":3,"race":7,"payout":5950},{"date":"20261129","venue":3,"race":12,"payout":7620},{"date":"20261129","venue":6,"race":7,"payout":1510},{"date":"20261129","venue":7,"race":5,"payout":810},{"date":"20261129","venue":7,"race":11,"payout":1950},{"date":"20261129","venue":7,"race":12,"payout":12020},{"date":"20261129","venue":8,"race":1,"payout":14950},{"date":"20261129","venue":8,"race":6,"payout":2460},{"date":"20261129","venue":8,"race":10,"payout":4340},{"date":"20261129","venue":15,"race":7,"payout":3180},{"date":"20261129","venue":15,"race":10,"payout":1370},{"date":"20261129","venue":15,"race":12,"payout":850},{"date":"20261129","venue":17,"race":1,"payout":750},{"date":"20261129","venue":17,"race":9,"payout":97500},{"date":"20261129","venue":17,"race":12,"payout":1860},{"date":"20261129","venue":19,"race":2,"payout":2480},{"date":"20261129","venue":19,"race":7,"payout":2210},{"date":"20261129","venue":20,"race":5,"payout":2860},{"date":"20261129","venue":20,"race":11,"payout":540},{"date":"20261129","venue":23,"race":2,"payout":470},{"date":"20261129","venue":23,"race":3,"payout":1210},{"date":"20261129","venue":23,"race":9,"payout":5590},{"date":"20261129","venue":24,"race":1,"payout":2910},{"date":"20261126","venue":3,"race":7,"payout":1230},{"date":"20261126","venue":5,"race":8,"payout":2600},{"date":"20261126","venue":8,"race":8,"payout":940},{"date":"20261126","venue":10,"race":7,"payout":820},{"date":"20261126","venue":11,"race":9,"payout":9140},{"date":"20261126","venue":12,"race":9,"payout":770},{"date":"20261126","venue":15,"race":5,"payout":4400},{"date":"20261126","venue":17,"race":5,"payout":1490},{"date":"20261126","venue":18,"race":6,"payout":5770},{"date":"20261126","venue":19,"race":4,"payout":1610},{"date":"20261126","venue":20,"race":4,"payout":1320},{"date":"20261126","venue":23,"race":7,"payout":780},{"date":"20261127","venue":3,"race":1,"payout":2540},{"date":"20261127","venue":17,"race":6,"payout":17600},{"date":"20261127","venue":17,"race":7,"payout":1010},{"date":"20261127","venue":1,"race":7,"payout":1770},{"date":"20261127","venue":3,"race":3,"payout":11100},{"date":"20261127","venue":7,"race":5,"payout":470},{"date":"20261127","venue":8,"race":9,"payout":5090},{"date":"20261127","venue":13,"race":3,"payout":1070},{"date":"20261127","venue":14,"race":6,"payout":780},{"date":"20261127","venue":15,"race":10,"payout":9900},{"date":"20261127","venue":20,"race":2,"payout":6160},{"date":"20261127","venue":24,"race":2,"payout":1550},{"date":"20261128","venue":1,"race":12,"payout":1010},{"date":"20261128","venue":3,"race":3,"payout":1790},{"date":"20261128","venue":3,"race":5,"payout":2180},{"date":"20261128","venue":3,"race":6,"payout":108830},{"date":"20261128","venue":3,"race":7,"payout":4940},{"date":"20261128","venue":3,"race":9,"payout":550},{"date":"20261128","venue":3,"race":10,"payout":3090},{"date":"20261128","venue":17,"race":8,"payout":2280},{"date":"20261128","venue":17,"race":9,"payout":5300},{"date":"20261128","venue":17,"race":10,"payout":2870},{"date":"20261128","venue":6,"race":7,"payout":5910},{"date":"20261128","venue":14,"race":12,"payout":1070},{"date":"20261129","venue":2,"race":9,"payout":2010},{"date":"20261129","venue":2,"race":12,"payout":3500},{"date":"20261129","venue":3,"race":2,"payout":5790},{"date":"20261129","venue":3,"race":3,"payout":7370},{"date":"20261129","venue":3,"race":5,"payout":3450},{"date":"20261129","venue":5,"race":3,"payout":850},{"date":"20261129","venue":5,"race":5,"payout":2170},{"date":"20261129","venue":5,"race":6,"payout":11980},{"date":"20261129","venue":14,"race":3,"payout":2080},{"date":"20261129","venue":14,"race":4,"payout":3420},{"date":"20261129","venue":14,"race":11,"payout":960},{"date":"20261129","venue":17,"race":5,"payout":2960},{"date":"20261129","venue":23,"race":4,"payout":6670},{"date":"20261129","venue":23,"race":5,"payout":4480}]
+          for date in ("20261126","20261127","20261128","20261129"):
+              originals = {}
+              for kind in ("B", "K"):
+                  url = f"https://www1.mbrace.or.jp/od2/{kind}/{date[:6]}/{kind.lower()}{date[2:]}.lzh"
+                  info = {"date": date, "kind": kind, "source": url}
+                  try:
+                      with urllib.request.urlopen(url, timeout=25) as response:
+                          if response.geturl() != url:
+                              raise ValueError("unexpected redirect")
+                          data = response.read(4_000_001)
+                      if not (0 < len(data) <= 4_000_000):
+                          raise ValueError("archive size outside bound")
+                      info.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+                      with tempfile.TemporaryDirectory() as td:
+                          p = pathlib.Path(td) / "sample.lzh"
+                          p.write_bytes(data)
+                          result = subprocess.run(["7z", "e", "-so", str(p)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20, check=True)
+                          raw = result.stdout
+                      if not (0 < len(raw) <= 10_000_000):
+                          raise ValueError("decoded size outside bound")
+                      decoded = raw.decode("cp932", errors="strict")
+                      lines = decoded.splitlines()
+                      originals[kind] = lines
+                      info.update(status="decoded", decodedBytes=len(raw), lines=len(lines), markers={k:sum(k in x for x in lines) for k in ["番組表","競走成績","モーター","３連単","三連単","締切","返還","展示"]})
+                      print("AXIS_OFFICIAL_DOWNLOAD " + json.dumps(info, ensure_ascii=False))
+                      print("AXIS_OFFICIAL_LAYOUT " + json.dumps({"kind":kind,"head":[x[:180] for x in lines[:18]],"sample":[x[:180] for x in lines[18:30]]}, ensure_ascii=False))
+                  except Exception as e:
+                      info.update(status="blocked", reason=type(e).__name__+":"+str(e)[:160])
+                      print("AXIS_OFFICIAL_DOWNLOAD " + json.dumps(info, ensure_ascii=False))
 
-          def norm(x):
-              return unicodedata.normalize("NFKC", x)
-          def emit(tag, value):
-              print(tag+" "+json.dumps(value, ensure_ascii=False))
-          def blocks(lines, kind):
-              venue = race = None
-              for raw in lines:
-                  line = norm(raw)
-                  m = re.fullmatch(r"\s*(\d{2})"+kind+r"BGN\s*",line)
-                  if m:
-                      venue, race = int(m[1]), None
-                  elif re.fullmatch(r"\s*\d{2}"+kind+r"END\s*",line):
-                      venue = race = None
-                  if venue is not None:
-                      yield venue, line, raw
-          program = collections.defaultdict(list)
-          program_deadline = {}
-          bad_b = []
-          race = None
-          old_v = None
-          for v,line,raw in blocks(originals.get("B", []),"B"):
-              if v != old_v:
-                  race = None
-                  old_v = v
-              h = re.match(r"^\s*(\d{1,2})R\b.*?電話投票締切予定\s*(\d{2}:\d{2})",line)
-              if h:
-                  race=int(h[1])
-                  program_deadline[v,race]=h[2]
-                  continue
-              if race is None: continue
-              m = re.match(r"^\s*([1-6])\s+(\d{4})(?=\D)",line)
-              if not m: continue
-              # Eight numeric fields follow the explicitly printed class, not the name.
-              q = re.search(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})(?=\s|$)",line)
-              if not q:
-                  bad_b.append({"venue":v,"race":race,"boat":int(m[1]),"shape":line[:100]})
-                  continue
-              rate = float(q[7])
-              if not (0 <= rate <= 100): continue
-              program[v,race].append({"boat":int(m[1]),"reg":int(m[2]),"class":q[1],"national":float(q[2]),"local":float(q[4]),"motorNo":int(q[6]),"motor2":rate if rate>0 else None})
-          valid_b={k:rows for k,rows in program.items() if len(rows)==6 and {r["boat"] for r in rows}==set(range(1,7)) and len({r["reg"] for r in rows})==6}
-          payouts=collections.defaultdict(list)
-          result_headers={}
-          detail=collections.defaultdict(list)
-          race=None
-          old_v=None
-          for v,line,raw in blocks(originals.get("K", []),"K"):
-              if v != old_v:
-                  race=None
-                  old_v=v
-              p=re.match(r"^\s*(\d{1,2})R\s+([1-6]-[1-6]-[1-6])\s+([0-9,]+)\s+([1-6]-[1-6]-[1-6])\s+",line)
-              if p and race is None:
-                  payouts[v,int(p[1])].append({"combo":p[2],"yen":int(p[3].replace(",",""))})
-              h=re.match(r"^\s*(\d{1,2})R\s+.*?H\s*\d+m\s+.*?風\s*(.*?)\s*(\d+)m\s+波\s*(\d+)cm",line)
-              if h:
-                  race=int(h[1])
-                  result_headers[v,race]={"direction":h[2].strip(),"wind":int(h[3]),"wave":int(h[4])}
-                  continue
-              if race is None: continue
-              # Keep shape samples for the fixed-width result-row parser, including nonfinish rows.
-              if re.match(r"^\s*(?:[0-9]{1,2}|[FL]|欠|転|落|失|妨|不)\s+[1-6]\s+\d{4}",line):
-                  detail[v,race].append(line)
-          valid_p={k:rows[0] for k,rows in payouts.items() if len(rows)==1 and len(set(rows[0]["combo"].split("-")))==3 and rows[0]["yen"]>0}
-          emit("AXIS_OFFICIAL_PARSE_SUMMARY",{"date":date,"programHeaders":len(program_deadline),"programSixBoats":len(valid_b),"programBoats":sum(map(len,valid_b.values())),"motorPositive":sum(r["motor2"] is not None for rows in valid_b.values() for r in rows),"badProgramRows":len(bad_b),"resultPayoutUnique":len(valid_p),"weatherHeaders":len(result_headers),"resultDetailCandidates":len(detail),"resultDetailSix":sum(len(x)==6 for x in detail.values()),"programPayoutJoin":len(set(valid_b)&set(valid_p))})
-          emit("AXIS_OFFICIAL_PARSE_EXAMPLES",{"program": [{"venue":k[0],"race":k[1],"rows":valid_b[k]} for k in sorted(valid_b)[:1]],"badProgram":bad_b[:3],"resultExamples":[{"venue":k[0],"race":k[1],"weather":result_headers.get(k),"rows":detail[k][:6],"payout":valid_p.get(k)} for k in sorted(detail)[:2]],"nonstandardResultExamples":[{"venue":k[0],"race":k[1],"rows":r[:6]} for k,r in detail.items() if len(r)!=6][:3]})
+              def norm(x):
+                  return unicodedata.normalize("NFKC", x)
+              def emit(tag, value):
+                  print(tag+" "+json.dumps(value, ensure_ascii=False))
+              def blocks(lines, kind):
+                  venue = race = None
+                  for raw in lines:
+                      line = norm(raw)
+                      m = re.fullmatch(r"\s*(\d{2})"+kind+r"BGN\s*",line)
+                      if m:
+                          venue, race = int(m[1]), None
+                      elif re.fullmatch(r"\s*\d{2}"+kind+r"END\s*",line):
+                          venue = race = None
+                      if venue is not None:
+                          yield venue, line, raw
+              program = collections.defaultdict(list)
+              program_deadline = {}
+              bad_b = []
+              race = None
+              old_v = None
+              for v,line,raw in blocks(originals.get("B", []),"B"):
+                  if v != old_v:
+                      race = None
+                      old_v = v
+                  h = re.match(r"^\s*(\d{1,2})R\b.*?電話投票締切予定\s*(\d{2}:\d{2})",line)
+                  if h:
+                      race=int(h[1])
+                      program_deadline[v,race]=h[2]
+                      continue
+                  if race is None: continue
+                  m = re.match(r"^\s*([1-6])\s+(\d{4})(?=\D)",line)
+                  if not m: continue
+                  # Eight numeric fields follow the explicitly printed class, not the name.
+                  q = re.search(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})(?=\s|$)",line)
+                  if not q:
+                      bad_b.append({"venue":v,"race":race,"boat":int(m[1]),"shape":line[:100]})
+                      continue
+                  rate = float(q[7])
+                  if not (0 <= rate <= 100): continue
+                  program[v,race].append({"boat":int(m[1]),"reg":int(m[2]),"class":q[1],"national":float(q[2]),"local":float(q[4]),"motorNo":int(q[6]),"motor2":rate if rate>0 else None})
+              valid_b={k:rows for k,rows in program.items() if len(rows)==6 and {r["boat"] for r in rows}==set(range(1,7)) and len({r["reg"] for r in rows})==6}
+              payouts=collections.defaultdict(list)
+              result_headers={}
+              detail=collections.defaultdict(list)
+              race=None
+              old_v=None
+              for v,line,raw in blocks(originals.get("K", []),"K"):
+                  if v != old_v:
+                      race=None
+                      old_v=v
+                  p=re.match(r"^\s*(\d{1,2})R\s+([1-6]-[1-6]-[1-6])\s+([0-9,]+)\s+([1-6]-[1-6]-[1-6])\s+",line)
+                  if p and race is None:
+                      payouts[v,int(p[1])].append({"combo":p[2],"yen":int(p[3].replace(",",""))})
+                  h=re.match(r"^\s*(\d{1,2})R\s+.*?H\s*\d+m\s+.*?風\s*(.*?)\s*(\d+)m\s+波\s*(\d+)cm",line)
+                  if h:
+                      race=int(h[1])
+                      result_headers[v,race]={"direction":h[2].strip(),"wind":int(h[3]),"wave":int(h[4])}
+                      continue
+                  if race is None: continue
+                  # Keep shape samples for the fixed-width result-row parser, including nonfinish rows.
+                  if re.match(r"^\s*(?:[0-9]{1,2}|[FL]|欠|転|落|失|妨|不)\s+[1-6]\s+\d{4}",line):
+                      detail[v,race].append(line)
+              valid_p={k:rows[0] for k,rows in payouts.items() if len(rows)==1 and len(set(rows[0]["combo"].split("-")))==3 and rows[0]["yen"]>0}
+              emit("AXIS_OFFICIAL_PARSE_SUMMARY",{"date":date,"programHeaders":len(program_deadline),"programSixBoats":len(valid_b),"programBoats":sum(map(len,valid_b.values())),"motorPositive":sum(r["motor2"] is not None for rows in valid_b.values() for r in rows),"badProgramRows":len(bad_b),"resultPayoutUnique":len(valid_p),"weatherHeaders":len(result_headers),"resultDetailCandidates":len(detail),"resultDetailSix":sum(len(x)==6 for x in detail.values()),"programPayoutJoin":len(set(valid_b)&set(valid_p))})
+              emit("AXIS_OFFICIAL_PARSE_EXAMPLES",{"program": [{"venue":k[0],"race":k[1],"rows":valid_b[k]} for k in sorted(valid_b)[:1]],"badProgram":bad_b[:3],"resultExamples":[{"venue":k[0],"race":k[1],"weather":result_headers.get(k),"rows":detail[k][:6],"payout":valid_p.get(k)} for k in sorted(detail)[:2]],"nonstandardResultExamples":[{"venue":k[0],"race":k[1],"rows":r[:6]} for k,r in detail.items() if len(r)!=6][:3]})
 
-          # Strict retrospective row join. Actual race entry/ST is not exhibition entry/ST.
-          verified_pages = [{"venue":3,"race":6,"payout":7440},{"venue":3,"race":9,"payout":5560},{"venue":5,"race":5,"payout":4040},{"venue":5,"race":6,"payout":27550},{"venue":5,"race":7,"payout":5620},{"venue":8,"race":3,"payout":1370},{"venue":8,"race":7,"payout":20380},{"venue":10,"race":6,"payout":51510},{"venue":10,"race":10,"payout":3110},{"venue":11,"race":6,"payout":5170},{"venue":11,"race":7,"payout":3490},{"venue":11,"race":8,"payout":17720},{"venue":12,"race":5,"payout":930},{"venue":12,"race":8,"payout":11350},{"venue":15,"race":6,"payout":1880},{"venue":15,"race":9,"payout":1150},{"venue":17,"race":6,"payout":1320},{"venue":17,"race":7,"payout":1550},{"venue":17,"race":8,"payout":2900},{"venue":18,"race":4,"payout":14080},{"venue":18,"race":7,"payout":6390},{"venue":19,"race":5,"payout":1110},{"venue":19,"race":9,"payout":4650},{"venue":20,"race":5,"payout":380},{"venue":20,"race":8,"payout":1110},{"venue":20,"race":9,"payout":1960},{"venue":23,"race":5,"payout":550},{"venue":23,"race":8,"payout":11680},{"venue":3,"race":7,"payout":1230},{"venue":5,"race":8,"payout":2600},{"venue":8,"race":8,"payout":940},{"venue":10,"race":7,"payout":820},{"venue":11,"race":9,"payout":9140},{"venue":12,"race":9,"payout":770},{"venue":15,"race":5,"payout":4400},{"venue":17,"race":5,"payout":1490},{"venue":18,"race":6,"payout":5770},{"venue":19,"race":4,"payout":1610},{"venue":20,"race":4,"payout":1320},{"venue":23,"race":7,"payout":780}]
-          page_payout={(x["venue"],x["race"]):x["payout"] for x in verified_pages}
-          result_re = re.compile(r"^\s*0?([1-6])\s+([1-6])\s+(\d{4})\s+(.+?)\s+(\d{1,3})\s+(\d{1,3})\s+(\d\.\d{2})\s+([1-6])\s+(\d\.\d{2})(?:\s|$)")
-          exclusions=collections.Counter()
-          joined=[]
-          for k in sorted(set(valid_b)&set(valid_p)):
-              if len(detail[k])!=6:
-                  exclusions["detail_count"]+=1
-                  continue
-              parsed=[result_re.match(x) for x in detail[k]]
-              if not all(parsed):
-                  exclusions["detail_layout"]+=1
-                  continue
-              rr=[{"rank":int(m[1]),"boat":int(m[2]),"reg":int(m[3]),"motorNo":int(m[5]),"exhibition":float(m[7]),"course":int(m[8]),"raceST":float(m[9])} for m in parsed]
-              if any({x[field] for x in rr}!=set(range(1,7)) for field in ("rank","boat","course")):
-                  exclusions["permutation"]+=1
-                  continue
-              if not all(5<=x["exhibition"]<=9 and 0<=x["raceST"]<=1 for x in rr):
-                  exclusions["range"]+=1
-                  continue
-              bb={x["boat"]:x for x in valid_b[k]}
-              if any((x["reg"],x["motorNo"])!=(bb[x["boat"]]["reg"],bb[x["boat"]]["motorNo"]) for x in rr):
-                  exclusions["identity_or_motor"]+=1
-                  continue
-              finish=sorted(rr,key=lambda x:x["rank"])
-              if "-".join(str(x["boat"]) for x in finish[:3])!=valid_p[k]["combo"]:
-                  exclusions["payout_order"]+=1
-                  continue
-              # Full numeric finish alone is NOT proof of no refund.
-              if k in page_payout and page_payout[k]!=valid_p[k]["yen"]:
-                  exclusions["page_payout_mismatch"]+=1
-                  continue
-              boats=[dict(bb[x["boat"]],**{a:b for a,b in x.items() if a not in bb[x["boat"]]}) for x in rr]
-              joined.append({"date":date,"venue":k[0],"race":k[1],"payout":valid_p[k]["yen"],"finish":[x["boat"] for x in finish],"pageRefundVerified":k in page_payout,"weather":result_headers.get(k),"boats":boats})
-          emit("AXIS_OFFICIAL_JOIN_SUMMARY",{"date":date,"joined":len(joined),"excluded":dict(exclusions),"pageVerified":sum(x["pageRefundVerified"] for x in joined),"pageExpected":len(page_payout),"motorPositive":sum(b["motor2"] is not None for x in joined for b in x["boats"])})
-          for row in joined:
-              if row["pageRefundVerified"]:
-                  emit("AXIS_OFFICIAL_VERIFIED_JOIN_ROW",row)
-          # Confirmed no-refund sample only; motor-positive boats only; retrospective exhibition comparisons.
-          subset=[x for x in joined if x["pageRefundVerified"]]
-          for row in subset:
-              times=sorted(b["exhibition"] for b in row["boats"])
-              for b in row["boats"]:
-                  b["exFast"]=b["exhibition"]<=times[1]
-          for boat_group in ("all","outer"):
-              groups=collections.defaultdict(list)
+              # Strict retrospective row join. Actual race entry/ST is not exhibition entry/ST.
+              verified_pages = [x for x in all_proofs if x['date']==date]
+              page_payout={(x["venue"],x["race"]):x["payout"] for x in verified_pages}
+              result_re = re.compile(r"^\s*0?([1-6])\s+([1-6])\s+(\d{4})\s+(.+?)\s+(\d{1,3})\s+(\d{1,3})\s+(\d\.\d{2})\s+([1-6])\s+(\d\.\d{2})(?:\s|$)")
+              exclusions=collections.Counter()
+              joined=[]
+              for k in sorted(set(valid_b)&set(valid_p)):
+                  if len(detail[k])!=6:
+                      exclusions["detail_count"]+=1
+                      continue
+                  parsed=[result_re.match(x) for x in detail[k]]
+                  if not all(parsed):
+                      exclusions["detail_layout"]+=1
+                      continue
+                  rr=[{"rank":int(m[1]),"boat":int(m[2]),"reg":int(m[3]),"motorNo":int(m[5]),"exhibition":float(m[7]),"course":int(m[8]),"raceST":float(m[9])} for m in parsed]
+                  if any({x[field] for x in rr}!=set(range(1,7)) for field in ("rank","boat","course")):
+                      exclusions["permutation"]+=1
+                      continue
+                  if not all(5<=x["exhibition"]<=9 and 0<=x["raceST"]<=1 for x in rr):
+                      exclusions["range"]+=1
+                      continue
+                  bb={x["boat"]:x for x in valid_b[k]}
+                  if any((x["reg"],x["motorNo"])!=(bb[x["boat"]]["reg"],bb[x["boat"]]["motorNo"]) for x in rr):
+                      exclusions["identity_or_motor"]+=1
+                      continue
+                  finish=sorted(rr,key=lambda x:x["rank"])
+                  if "-".join(str(x["boat"]) for x in finish[:3])!=valid_p[k]["combo"]:
+                      exclusions["payout_order"]+=1
+                      continue
+                  # Full numeric finish alone is NOT proof of no refund.
+                  if k in page_payout and page_payout[k]!=valid_p[k]["yen"]:
+                      exclusions["page_payout_mismatch"]+=1
+                      continue
+                  boats=[dict(bb[x["boat"]],**{a:b for a,b in x.items() if a not in bb[x["boat"]]}) for x in rr]
+                  joined.append({"date":date,"venue":k[0],"race":k[1],"payout":valid_p[k]["yen"],"finish":[x["boat"] for x in finish],"pageRefundVerified":k in page_payout,"weather":result_headers.get(k),"boats":boats})
+              emit("AXIS_OFFICIAL_JOIN_SUMMARY",{"date":date,"joined":len(joined),"excluded":dict(exclusions),"pageVerified":sum(x["pageRefundVerified"] for x in joined),"pageExpected":len(page_payout),"motorPositive":sum(b["motor2"] is not None for x in joined for b in x["boats"])})
+              for row in joined:
+                  if row["pageRefundVerified"]:
+                      emit("AXIS_OFFICIAL_VERIFIED_JOIN_ROW",row)
+              # Confirmed no-refund sample only; motor-positive boats only; retrospective exhibition comparisons.
+              subset=[x for x in joined if x["pageRefundVerified"]]
               for row in subset:
+                  times=sorted(b["exhibition"] for b in row["boats"])
                   for b in row["boats"]:
-                      if b["motor2"] is None or (boat_group=="outer" and b["boat"]<4): continue
-                      groups[(b["motor2"]>=40,b["exFast"])].append(b)
-              emit("AXIS_OFFICIAL_MOTOR_EXHIBITION",{"group":boat_group,"sampleR":len(subset),"groups":[{"motor40":k[0],"fastest2":k[1],"n":len(v),"first":sum(x["rank"]==1 for x in v),"secondThird":sum(x["rank"] in (2,3) for x in v),"top3":sum(x["rank"]<=3 for x in v)} for k,v in sorted(groups.items())]})
+                      b["exFast"]=b["exhibition"]<=times[1]
+              for boat_group in ("all","outer"):
+                  groups=collections.defaultdict(list)
+                  for row in subset:
+                      for b in row["boats"]:
+                          if b["motor2"] is None or (boat_group=="outer" and b["boat"]<4): continue
+                          groups[(b["motor2"]>=40,b["exFast"])].append(b)
+                  emit("AXIS_OFFICIAL_MOTOR_EXHIBITION",{"group":boat_group,"sampleR":len(subset),"groups":[{"motor40":k[0],"fastest2":k[1],"n":len(v),"first":sum(x["rank"]==1 for x in v),"secondThird":sum(x["rank"] in (2,3) for x in v),"top3":sum(x["rank"]<=3 for x in v)} for k,v in sorted(groups.items())]})
           PY
