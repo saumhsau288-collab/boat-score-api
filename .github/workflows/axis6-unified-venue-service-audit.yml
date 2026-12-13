@@ -63,6 +63,33 @@ jobs:
           }
           assert.equal(preflight.baseline,preflight.newOrders+preflight.motorOmitted+preflight.stOmitted+preflight.otherMissing);
           console.log('AXIS_UNIFIED_MORNING_COVERAGE '+JSON.stringify(preflight));
+          // Read-only coverage of original 08:00 evidence, even when a G2 row was not generated.
+          const rawCounts=new Map(),g2Counts=new Map(),g2Index=new Map();
+          for(const x of m?.records??[])rawCounts.set(id(x),(rawCounts.get(id(x))||0)+1);
+          for(const x of s?.morningG2??[]){const k=id(x);g2Counts.set(k,(g2Counts.get(k)||0)+1);g2Index.set(k,x);}
+          const input={date,original:0,invalidOrDuplicate:0,valid08:0,byVenue:{},stEvidence:{complete:0,missing:0,unknown:0},prediction:{newOrders:0,baselineOnly:0,noBaseline:0},missingBoatCounts:{},stPolicyMismatch:0};
+          for(const x of m?.records??[]){
+            input.original++;
+            const c=Date.parse(x.capturedAt),d=Date.parse(x.deadlineAt),k=id(x);
+            if(x.date!==date||rawCounts.get(k)!==1||x.collectionPhase!=='morning_08'||!Number.isFinite(c)||!Number.isFinite(d)||c>=d||stamp(c).slice(0,10).replaceAll('-','')!==date||stamp(c).slice(11,13)!=='08'||stamp(d).slice(0,10).replaceAll('-','')!==date||!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12){input.invalidOrDuplicate++;continue;}
+            input.valid08++;
+            const v=input.byVenue[x.venue]??={valid08:0,complete:0,missing:0,unknown:0,newOrders:0,baselineOnly:0,noBaseline:0};
+            v.valid08++;
+            const a=x.ability;
+            const missing=Array.isArray(a)&&perm(a.map(b=>b.boat),6)?a.filter(b=>typeof b.averageST!=='number'||!Number.isFinite(b.averageST)||b.averageST<=0||b.averageST>.5).map(b=>b.boat):null;
+            const evidence=missing===null?'unknown':missing.length?'missing':'complete';
+            input.stEvidence[evidence]++;v[evidence]++;
+            if(missing?.length)input.missingBoatCounts[missing.length]=(input.missingBoatCounts[missing.length]||0)+1;
+            const g=g2Index.get(k),valid=g2Counts.get(k)===1&&g?.capturedAt===x.capturedAt&&g?.deadlineAt===x.deadlineAt&&g?.extensionVersion==='g2_order_20_v1'&&ten(g.main)&&ten(g.upset)&&new Set([...g.main,...g.upset].map(t=>t.join('-'))).size===20;
+            const fresh=valid&&g.tenTrial?.unifiedOrders?.version==='axis6_unified_order_v1'&&orders(g.tenTrial.unifiedOrders);
+            const p=fresh?'newOrders':valid?'baselineOnly':'noBaseline';
+            input.prediction[p]++;v[p]++;
+            if(valid&&g.stPolicy&&evidence==='complete')input.stPolicyMismatch++;
+          }
+          assert.equal(input.original,input.valid08+input.invalidOrDuplicate);
+          assert.equal(input.valid08,Object.values(input.stEvidence).reduce((a,b)=>a+b,0));
+          assert.equal(input.valid08,Object.values(input.prediction).reduce((a,b)=>a+b,0));
+          console.log('AXIS_UNIFIED_ORIGINAL_COVERAGE '+JSON.stringify(input));
           const at=Date.parse(u?.savedAt);
           if(!u||u.version!=='axis6_unified_selection_order_v1'||u.date!==date||u.verification!=='frozen_pool'||!Number.isFinite(at)||at>Date.now()||stamp(at).slice(0,10).replaceAll('-','')!==date||stamp(at).slice(11,13)!=='09'||Number(stamp(at).slice(14,16))>=15||!Number.isInteger(u.eligible)||u.eligible<1||u.eligible>288||!Array.isArray(u.eligibleIds)||new Set(u.eligibleIds).size!==u.eligible||u.eligibleIds.length!==u.eligible){
            console.log('AXIS_UNIFIED_SERVICE_COMPARISON '+JSON.stringify({date,status:'no_verified_frozen_pool',coverage:coverage??null,beforeCoverage:view?.g2BeforeTenCoverage??null}));process.exit(0);
