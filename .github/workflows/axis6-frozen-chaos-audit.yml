@@ -15,7 +15,7 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
-      - name: Audit December 11 and 12 ranked pair positions
+      - name: Audit December 11 and 12 adjacent boat evidence
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
@@ -110,11 +110,23 @@ jobs:
             ftrs.exhibitionCoursePair=topPair&&courseOK?topPair.map(x=>courseByBoat.get(x)).sort((a,b)=>a-b).join('-'):'missing';
             ftrs.topPairScoreTie=topPair?(ranked[0].score===ranked[1].score?'yes':'no'):'missing';
             ftrs.secondThirdTie=topPair?(ranked[1].score===ranked[2].score?'yes':'no'):'missing';
+            const scoreByBoat=new Map(ranked.map(x=>[x.boat,x.score]));
+            const abilityByBoat=new Map(goodAbility?ability.map(x=>[x.boat,x]):[]);
+            const inner=lead>1?lead-1:null,outer=lead<6?lead+1:null;
+            const validST=x=>Number.isFinite(x)&&x>0&&x<=.5;
+            const stOf=x=>abilityByBoat.get(x)?.averageST;
+            const innerGap=goodScores&&inner!==null?scoreByBoat.get(lead)-scoreByBoat.get(inner):null;
+            const outerGap=goodScores&&outer!==null?scoreByBoat.get(lead)-scoreByBoat.get(outer):null;
+            ftrs.leaderInnerGap=innerGap===null?'missingOrNoNeighbor':innerGap>=5?'5plus':'under5';
+            ftrs.leaderOuterGap=outerGap===null?'missingOrNoNeighbor':outerGap>=5?'5plus':'under5';
+            ftrs.leaderVsInnerST=inner===null||!validST(stOf(lead))||!validST(stOf(inner))?'missingOrNoNeighbor':stOf(lead)<stOf(inner)?'faster':stOf(lead)>stOf(inner)?'slower':'tie';
+            ftrs.leaderVsOuterST=outer===null||!validST(stOf(lead))||!validST(stOf(outer))?'missingOrNoNeighbor':stOf(lead)<stOf(outer)?'faster':stOf(lead)>stOf(outer)?'slower':'tie';
+            const adjacencyOutcome={leader:lead??null,inner,outer,leaderPlace:goodScores?result.finishOrder.indexOf(lead)+1:null,innerPlace:inner===null?null:result.finishOrder.indexOf(inner)+1,outerPlace:outer===null?null:result.finishOrder.indexOf(outer)+1,innerGap,outerGap,leaderCourse:courseOK&&goodScores?courseByBoat.get(lead):null};
             for(const [name,value] of Object.entries(ftrs))feature(name,value,pick.venue,out,yen);
             const method=result.raceTraits?.kimarite;
             const methodKnown=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(method);
             const mm=methods[category]??={};const ms=methodKnown?method:'unknown';const mt=mm[ms]??=cell();mt.n++;mt.outside+=+out;if(yen!==null){mt.payoutKnown++;mt.high+=+(yen>=3000);mt.man+=+(yen>=10000);}
-            console.log('AXIS_FROZEN_FEATURE_ROW '+JSON.stringify({date,venue:pick.venue,race:pick.race,category,outside:out,payout:yen,features:ftrs,method:methodKnown?method:null}));
+            console.log('AXIS_FROZEN_FEATURE_ROW '+JSON.stringify({date,venue:pick.venue,race:pick.race,category,outside:out,payout:yen,features:ftrs,adjacencyOutcome,method:methodKnown?method:null}));
             const bt=Date.parse(b?.beforeCapturedAt),st=Date.parse(b?.savedAt);
             if(b?.frozenBefore===true&&b.referenceRecalculation===false&&b.capturedAt===p.capturedAt&&b.deadlineAt===p.deadlineAt&&c<=bt&&bt<=st&&st<d&&d-bt<=900000&&orders(b)){
               inc('beforeTrialMatched');
