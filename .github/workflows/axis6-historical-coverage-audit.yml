@@ -53,8 +53,18 @@ jobs:
             const style=goodT&&t.data.rows.every(x=>x.startStyleVerified===true&&['S','D'].includes(x.startStyle));
             const ability=Array.isArray(a)&&perm(a.map(x=>x.boat));
             const local=ability?a.filter(x=>Number.isFinite(x.local)&&x.local>0).length:0;
+            const validRate=x=>Number.isFinite(x)&&x>0&&x<=10;
+            const six=ability&&a.every(x=>validRate(x.national)&&validRate(x.local));
+            const aa=ability?new Map(a.map(x=>[x.boat,x])):new Map();
+            const one=aa.get(1),lead=aa.get(top[0]);
+            const delta=x=>validRate(x?.national)&&validRate(x?.local)?Math.round((x.local-x.national)*100)/100:null;
+            const topLocal=six?top.reduce((v,b)=>v+aa.get(b).local-aa.get(b).national,0)/3:null;
+            const localLeader=six?a.slice().sort((x,y)=>y.local-x.local||x.boat-y.boat)[0].boat:null;
+            const nationalLeader=six?a.slice().sort((x,y)=>y.national-x.national||x.boat-y.boat)[0].boat:null;
+            const localDelta={one:delta(one),lead:delta(lead),top:topLocal,localLeader,nationalLeader};
+            
             const national=ability?a.filter(x=>Number.isFinite(x.national)&&x.national>0).length:0;
-            rows.push({date,venue:r.venue,race:r.race,payout:p.yen,top:top.slice().sort((a,b)=>a-b).join('-'),outer:top.filter(x=>x>=4).length,gap23:ranked[1].score-ranked[2].score,wind,wave,direction:goodW&&w.data.windDirectionVerified===true&&typeof w.data.windDirection==='string'?w.data.windDirection:null,T,course:goodT,style:!!style,national,local,motorField:ability&&a.some(x=>Object.hasOwn(x,'motor')),gradeField:Object.hasOwn(r,'grade')});
+            rows.push({date,venue:r.venue,race:r.race,payout:p.yen,top:top.slice().sort((a,b)=>a-b).join('-'),outer:top.filter(x=>x>=4).length,gap23:ranked[1].score-ranked[2].score,wind,wave,direction:goodW&&w.data.windDirectionVerified===true&&typeof w.data.windDirection==='string'?w.data.windDirection:null,T,course:goodT,style:!!style,national,local,localDelta,motorField:ability&&a.some(x=>Object.hasOwn(x,'motor')),gradeField:Object.hasOwn(r,'grade')});
            }
           }
           assert.equal(new Set(rows.map(r=>r.date+'/'+key(r))).size,rows.length);
