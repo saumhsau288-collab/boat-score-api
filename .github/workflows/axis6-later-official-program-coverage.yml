@@ -275,6 +275,8 @@ jobs:
               assert study["valid"]==sum(x["motor2SixPositive"] for x in reports)
               emit("AXIS_MOTOR_STUDY_TOTAL",{k:study[k] for k in ("input","valid","excluded","limits")})
               for group in study["groups"]: emit("AXIS_MOTOR_STUDY_GROUP",group)
+              for group in study["positionGroups"]: emit("AXIS_MOTOR_POSITION_GROUP",group)
+              for group in study["baselineGroups"]: emit("AXIS_SCORE_BASELINE_GROUP",group)
               output=pathlib.Path(os.environ["RUNNER_TEMP"])/"axis-motor-study-summary.json"
               output.write_text(json.dumps({"coverage":reports,"study":study},ensure_ascii=False,indent=2),encoding="utf-8")
           PY
