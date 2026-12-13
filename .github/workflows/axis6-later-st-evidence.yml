@@ -1,0 +1,97 @@
+name: AXIS later ST evidence and fallback coverage audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-later-st-evidence.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - name: Audit start timing formats and average ST fallback evidence
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET);
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
+          async function read(p,date,extra={}){const r=await fetch(base+p+'?'+new URLSearchParams({date,...extra}),{headers,redirect:'manual',signal:AbortSignal.timeout(30000)});if(r.status!==200||!(r.headers.get('content-type')||'').includes('application/json'))throw Error(p+' HTTP '+r.status);const x=await r.json();assert.equal(x.date,date);return x;}
+          const key=x=>x.venue+':'+x.race;
+          const arr=x=>Array.isArray(x)?x:[];
+          const time=x=>Date.parse(x||'');
+          const day=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):'';
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const index=a=>{const m=new Map();for(const x of a){const k=key(x);m.set(k,m.has(k)?null:x);}return m;};
+          const rate=x=>typeof x==='number'&&Number.isFinite(x)&&x>0&&x<=10;
+          const avg=x=>typeof x==='number'&&Number.isFinite(x)&&x>0&&x<1;
+          const st=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<1||typeof x==='string'&&/^(?:0?\.\d{1,3})$/.test(x);
+          const classify=v=>{
+            if(v===null||v===undefined||typeof v==='string'&&v.trim()==='')return 'missing';
+            if(st(v))return 'numeric';
+            if(typeof v==='string'&&/^F(?:\s*0?\.\d{1,3})?$/i.test(v.trim()))return 'F';
+            if(typeof v==='string'&&/^L(?:\s*0?\.\d{1,3})?$/i.test(v.trim()))return 'L';
+            if(typeof v==='string'&&st(v.trim()))return 'numeric_trimmed';
+            return 'unknown';
+          };
+          const days=['20261130',...Array.from({length:12},(_,i)=>'202612'+String(i+1).padStart(2,'0'))];
+          const reports=[],eligible=[];
+          for(const date of days){
+            const [m,o,f]=await Promise.all([read('/api/research/morning-records',date,{ability:'1'}),read('/api/research/before-observations',date),read('/api/research/result-archive',date)]);
+            const si=index(arr(o.records).filter(x=>x.kind==='start')),ei=index(arr(o.records).filter(x=>x.kind==='exhibition')),wi=index(arr(o.records).filter(x=>x.kind==='weather'));
+            const out={date,morning:0,legacy:0,strict:0,settled:0,strictSettled:0,legacySettled:0,strictStartEx:0,strictNumericST:0,strictWeather:0,strictFull:0,strictAverageST:0,strictNationalLocal:0,strictSD:0,strictDirection:0,strictTilt:0,stTypes:{},stKinds:{},stRaceKinds:{},fOnlyRecovered:0,stWithF:0,fullWithF:0,fullAverageOnly:0,unresolvedAfterF:0,rejects:{}};
+            for(const [k,x] of index(arr(m.records))){
+              const reject=r=>out.rejects[r]=(out.rejects[r]||0)+1;
+              if(!x||x.date!==date||!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12){reject('identity');continue;}
+              const c=time(x.capturedAt),d=time(x.deadlineAt),rs=arr(x.rankedScores);
+              if(day(c)!==date||day(d)!==date||c>=d||!perm(x.predictedOrder)||!perm(rs.map(y=>y.boat))||!rs.every(y=>Number.isFinite(y.score))||rs.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(y=>y.boat).join('-')!==x.predictedOrder.join('-')){reject('morning');continue;}
+              out.morning++;
+              const at8=new Date(c+32400000).getUTCHours()===8;
+              const strict=x.collectionPhase==='morning_08'&&at8,legacy=!x.collectionPhase&&at8;
+              out.strict+=+strict;out.legacy+=+legacy;
+              const z=f.records?.[k],p=z?.payouts?.length===1?z.payouts[0]:null;
+              if(!z||z.date!==date||key(z)!==k||z.verified!==true||z.refundStatus!=='none'||f.exclusions?.[k]||!perm(z.finishOrder)||p?.combination!==z.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(p.yen)||p.yen<=0){reject('settlement');continue;}
+              out.settled++;out.strictSettled+=+strict;out.legacySettled+=+legacy;
+              if(!strict)continue;
+              const valid=y=>y?.date===date&&key(y)===k&&y.data?.verified===true&&time(y.deadlineAt)===d&&time(y.capturedAt)>=c&&time(y.capturedAt)<d&&d-time(y.capturedAt)<=900000;
+              const s=si.get(k),e=ei.get(k),w=wi.get(k);
+              const sr=arr(s?.data?.rows),er=arr(e?.data?.rows),ab=arr(x.ability);
+              const se=valid(s)&&valid(e)&&perm(sr.map(y=>y.boat))&&perm(sr.map(y=>y.course))&&perm(er.map(y=>y.boat))&&er.every(y=>Number.isFinite(y.exhibitionTime)&&y.exhibitionTime>=5&&y.exhibitionTime<=9);
+              const weather=valid(w)&&Number.isFinite(w.data.windSpeed)&&w.data.windSpeed>=0&&Number.isFinite(w.data.waveHeight)&&w.data.waveHeight>=0;
+              const numericST=se&&sr.every(y=>st(y.startTiming));
+              if(se)for(const y of sr){const k=typeof y.startTiming;out.stTypes[k]=(out.stTypes[k]||0)+1;}
+              const average=perm(ab.map(y=>y.boat))&&ab.every(y=>avg(y.averageST));
+              const ability=perm(ab.map(y=>y.boat))&&ab.every(y=>rate(y.national)&&rate(y.local));
+              if(se){
+                const aa=new Map(ab.map(y=>[y.boat,y.averageST]));
+                const kinds=sr.map(y=>classify(y.startTiming));
+                for(const kind of kinds)out.stKinds[kind]=(out.stKinds[kind]||0)+1;
+                for(const kind of new Set(kinds))out.stRaceKinds[kind]=(out.stRaceKinds[kind]||0)+1;
+                const usable=sr.every(y=>['numeric','numeric_trimmed'].includes(classify(y.startTiming))||(classify(y.startTiming)==='F'&&avg(aa.get(y.boat))));
+                const fRecovery=usable&&!numericST&&kinds.includes('F');
+                out.fOnlyRecovered+=+fRecovery;out.stWithF+=+usable;out.fullWithF+=+(usable&&weather&&average&&ability);out.fullAverageOnly+=+(weather&&average&&ability);out.unresolvedAfterF+=+!usable;
+              }
+              out.strictStartEx+=+se;out.strictNumericST+=+numericST;out.strictWeather+=+weather;out.strictFull+=+(numericST&&weather&&average&&ability);out.strictAverageST+=+average;out.strictNationalLocal+=+ability;out.strictSD+=+(se&&sr.every(y=>y.startStyleVerified===true&&['S','D'].includes(y.startStyle)));out.strictDirection+=+(weather&&w.data.windDirectionVerified===true&&typeof w.data.windDirection==='string'&&w.data.windDirection.length>0);out.strictTilt+=+(se&&er.every(y=>typeof y.tilt==='number'&&Number.isFinite(y.tilt)));
+              eligible.push({date,venue:x.venue,race:x.race,se,numericST,weather,average,ability});
+            }
+            reports.push(out);console.log('AXIS_LATER_ST_EVIDENCE '+JSON.stringify(out));
+            fs.writeFileSync(process.env.RUNNER_TEMP+'/axis-later-st-evidence.json',JSON.stringify({reports,eligible},null,2));
+          }
+          assert.equal(new Set(eligible.map(x=>x.date+'/'+key(x))).size,eligible.length);
+          console.log('AXIS_ST_EVIDENCE_TOTAL '+JSON.stringify(Object.fromEntries(['morning','strict','legacy','settled','strictSettled','legacySettled','strictStartEx','strictNumericST','strictWeather','strictFull','strictAverageST','strictNationalLocal','strictSD','strictDirection','strictTilt','fOnlyRecovered','stWithF','fullWithF','fullAverageOnly','unresolvedAfterF'].map(k=>[k,reports.reduce((n,x)=>n+x[k],0)]))));
+          console.log('AXIS_LIMITS archive-only coverage, not independent performance evidence; F separately classified; average ST replacement coverage only; L and missing not filled; no inferred S/D or bearing; no predictions or changes');
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis-later-st-evidence
+          path: ${{ runner.temp }}/axis-later-st-evidence.json
+          retention-days: 30
