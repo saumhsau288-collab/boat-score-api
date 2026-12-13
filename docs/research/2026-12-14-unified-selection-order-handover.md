@@ -1,0 +1,19 @@
+# AXIS6 selection and finish-order integration (shadow v1)
+Base 13cf30b381f5c3aa5f9f63b7fe7b26543940f109. Research branch only. No worker, UI, deployment, archive or established G2 coefficients changed.
+
+## Implementation
+research/axis6-unified-selection.mjs combines the existing frozen G2 and G2改 main10/upset10 with the existing independent tenTrial outside10 and exact category scores. Morning 09:00–09:14 JST, select up to 20 per category, in the existing main/upset/chaos round-robin allocation with no duplicate venue/race. Compare legacy relative mass and integrated category-specific tenTrial scores on the same eligible pool. Scores are ranking inputs, not validated probabilities. No threshold changes; daily quotas are not the individual tenTrial category threshold. Insufficient eligible data produces shortfall, not fabricated picks.
+
+Category main = main10, upset = upset10. Chaos research endpoint = tenTrial outside10, disjoint from main/upset. The existing UI chaos category remains upset10 for its hit/miss and combined20 for the 🎯 mark. The research outside10 must never be silently included in combined20. Both display10 and research10 are returned separately. Payout >=3000 and outside20 are different targets. No monetary return claim.
+
+## Integration interface
+1. In a trusted read-only research harness, derive morning rows with worker.js axisG2MorningRows(records,date,null,freezeTime) using the validated original morning archive. Call selectDaily(rows,date,freezeTime). Persist output separately, never backdate it. Comparison is prospective only if actually frozen then; reconstruction explicitly labeled retrospective.
+2. For a selected morning race, obtain original validated pre-deadline axisG2FrozenBefore output with its original savedAt, join original venue/race/deadlineAt, and call pair(selectedMorningRow,beforeRow,asOf). The morning category remains fixed; the individual before category is a distinct diagnostic. Persist separately prior to cutoff.
+3. After cutoff, pass verified official result with matching date/venue/race and six-place finishOrder to settle. Supply explicit exclusion for accidents, F, refunds per existing archive policy. Pending/unverified results do not count as misses. Report display10, research10, main10, upset10, combined20, outside20 and high payout separately, by phase/date/venue/category; also report coverage, shortfalls and missing payout. Compare morning vs before on same race and same frozen category. Compare selection arms on matched common candidate pool, including overlap and different selections.
+4. Preserve provenance and code SHA; do not use actual course, ST, payout or finish as selection features.
+
+## Evidence policy
+The integrated review found repeated association for outer boat numbers 4–6 (two or more of top three ability ranks and boat1 not top three), and exhibition outer course + high ability and average ST for placement. These are different outcomes and not established prospective improvements. Hold as separate audit strata rather than adding unvalidated coefficients. Retain existing venue offsets already in tenTrial; no extra venue/grade/motor/weather bonus until independent evidence. Missing motor/ST and unsupported variants are excluded from this complete-case trial, with coverage reported. G/G+ is not substituted for G2/G2改.
+
+## Tests and remaining work
+12 synthetic assertions passed in the JS execution environment before committing module; equivalent Node test is saved at research/axis6-unified-selection.test.mjs (node research/axis6-unified-selection.test.mjs). These are synthetic regression tests, not historical hit-rate results. The module is not wired into worker or a scheduled capture; actual 12/14+ independent saved predictions and outcomes not yet available in this implementation. Next is trusted read-only adapter/capture and paired outcome audit before any application change.
