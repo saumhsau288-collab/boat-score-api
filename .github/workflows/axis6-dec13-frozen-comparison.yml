@@ -1,0 +1,85 @@
+name: AXIS Dec13 frozen cohort settlement comparison (read only)
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - .github/workflows/axis6-dec13-frozen-comparison.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Compare original fixed groups without reselection
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {writeFileSync} from 'node:fs';
+          const date='20261213', base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          // Fixed before deadlines, handover stages 114–115, runs 49051743241 and 49052129934.
+          const original='11:2 9:3 11:4 16:3 9:4 16:4 22:5 8:7 22:6 6:7 22:7 16:7 15:2 20:3 22:12 15:5 15:6 15:7 15:9 12:11'.split(' ');
+          const research='9:3 8:4 11:4 22:3 21:8 22:4 22:5 22:6 9:7 11:8 9:8 9:10 20:1 15:1 9:11 20:2 15:2 20:3 15:4 15:5'.split(' ');
+          const union=[...new Set([...original,...research])];
+          assert.equal(new Set(original).size,20);assert.equal(new Set(research).size,20);assert.equal(union.length,33);
+          assert.ok(process.env.CF_ACCESS_CLIENT_ID&&process.env.CF_ACCESS_CLIENT_SECRET);
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
+          async function read(path,extra=''){
+            const r=await fetch(base+path+'?date='+date+extra,{headers,redirect:'manual',signal:AbortSignal.timeout(60000)});
+            assert.equal(r.status,200,path);assert.ok((r.headers.get('content-type')||'').includes('application/json'));
+            const d=await r.json();assert.equal(d.date,date);return d;
+          }
+          const [snapshot,archive]=await Promise.all([read('/api/morning/snapshot','&memberCompact=1'),read('/api/research/result-archive')]);
+          const view=snapshot.g2MorningView??{},id=x=>x.venue+':'+x.race;
+          const at=Date.parse(view.g2SelectionSavedAt);
+          assert.equal(view.g2SelectionMethod,'g2_outside_mass_frozen_v2');
+          assert.equal(new Date(at).toISOString(),'2026-12-13T00:00:08.415Z');
+          const chaos=view.g2Categories?.chaos??[];
+          assert.deepEqual(chaos.map(id).sort(),[...original].sort(),'original cohort drift');
+          const predictions=new Map();
+          for(const p of snapshot.morningG2??[]){
+            const k=id(p);predictions.set(k,predictions.has(k)?null:p);
+          }
+          const rows=[];
+          for(const k of union){
+            const [venue,race]=k.split(':').map(Number);
+            const row={venue,race,original:original.includes(k),research:research.includes(k),status:'pending',payout:null,g2:null};
+            const z=archive.records?.[k], ex=archive.exclusions?.[k];
+            if(ex){row.status='excluded';rows.push(row);continue;}
+            const p=z?.payouts;
+            if(z?.date!==date||z.venue!==venue||z.race!==race||z.verified!==true||z.refundStatus!=='none'||!Array.isArray(z.finishOrder)||z.finishOrder.length!==6||[...z.finishOrder].sort((a,b)=>a-b).some((b,i)=>b!==i+1)||!Array.isArray(p)||p.length!==1||p[0].combination!==z.finishOrder.slice(0,3).join('-')||!Number.isInteger(p[0].yen)||p[0].yen<=0){rows.push(row);continue;}
+            row.status='verified';row.payout=p[0].yen;row.finish=z.finishOrder.slice(0,3);
+            const g=predictions.get(k), c=Date.parse(g?.capturedAt),d=Date.parse(g?.deadlineAt);
+            if(g&&g.extensionVersion==='g2_order_20_v1'&&c<=at&&at<d&&Array.isArray(g.main)&&Array.isArray(g.upset)&&g.main.length===10&&g.upset.length===10){
+              const picks=[...g.main,...g.upset];
+              if(picks.every(a=>Array.isArray(a)&&a.length===3&&new Set(a).size===3&&a.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set(picks.map(a=>a.join('-'))).size===20){
+                const official=chaos.find(x=>id(x)===k);
+                if(!official||JSON.stringify([official.main,official.upset])===JSON.stringify([g.main,g.upset])){
+                  const combo=row.finish.join('-');
+                  row.g2=g.main.some(a=>a.join('-')===combo)?'main':g.upset.some(a=>a.join('-')===combo)?'upset':'outside';
+                }
+              }
+            }
+            rows.push(row);
+          }
+          const summaries={};
+          for(const [name,f] of Object.entries({original:r=>r.original,research:r=>r.research,common:r=>r.original&&r.research,originalOnly:r=>r.original&&!r.research,researchOnly:r=>r.research&&!r.original})){
+            const a=rows.filter(f),v=a.filter(r=>r.status==='verified');
+            summaries[name]={n:a.length,verified:v.length,excluded:a.filter(r=>r.status==='excluded').length,pending:a.filter(r=>r.status==='pending').length,high3000:v.filter(r=>r.payout>=3000).length,high5000:v.filter(r=>r.payout>=5000).length,high10000:v.filter(r=>r.payout>=10000).length,g2Known:v.filter(r=>r.g2!==null).length,g2Outside:v.filter(r=>r.g2==='outside').length};
+          }
+          const result={date,savedAt:view.g2SelectionSavedAt,summaries,rows,limits:'Fixed cohorts, no reselection. Verified archive results only; pending/excluded not misses. G2 outside differs from high payout. No G2-kai or profit inference.'};
+          console.log('AXIS_DEC13_FIXED_COMPARISON '+JSON.stringify(result));
+          writeFileSync(process.env.RUNNER_TEMP+'/axis-dec13-comparison.json',JSON.stringify(result,null,2));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis-dec13-comparison
+          path: ${{ runner.temp }}/axis-dec13-comparison.json
+          if-no-files-found: error
+          retention-days: 14
