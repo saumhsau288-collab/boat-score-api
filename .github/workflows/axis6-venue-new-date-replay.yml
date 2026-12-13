@@ -9,6 +9,10 @@ on:
         description: 'JST YYYYMMDD, 20261214 or later; blank=current day'
         required: false
         type: string
+      start_date:
+        description: 'Optional JST start date; at most 7 days inclusive through audit_date'
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -16,13 +20,14 @@ jobs:
     if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Check later-date evidence with locked coefficients, no fitting
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           AUDIT_DATE: ${{ inputs.audit_date }}
+          START_DATE: ${{ inputs.start_date }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -53,8 +58,47 @@ jobs:
           const fixture={venue:6,weather:{wind:3,wave:2},boats:[1,2,3,4,5,6].map(b=>({boat:b,course:b,national:5+b/5,averageST:.16,exhibition:6.7,score:60-b,local:b===1?null:5}))};
           for(const m of models){const a=forecast(m,fixture),b=forecast(m,{...fixture,finish:[6,5,4,3,2,1],payout:9999});assert.deepEqual(a,b);assert.equal(a.slice(0,10).length,10);}
           console.log('AXIS_NEW_DATE_REPLAY_FIXTURES passed');
-          const today=jstDay(Date.now()),date=process.env.AUDIT_DATE||today;
-          assert.match(date,/^20[0-9]{6}$/);assert.ok(date>='20261214'&&date<=today);assert.equal(jstDay(Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z')),date);
+          const pairs=[['equal','equal_venue'],['stage_prior','stage_prior_venue'],['savedG2BeforeMain','equal']];
+          const pairSummary=rows=>Object.fromEntries(pairs.map(([a,b])=>{
+            const out={n:rows.length,both:0,oldOnly:0,newOnly:0,neither:0,deltaPP:null,exactMcNemarP:null};
+            for(const r of rows){const x=r.hits[a],y=r.hits[b];assert.equal(typeof x,'boolean');assert.equal(typeof y,'boolean');out[x?(y?'both':'oldOnly'):(y?'newOnly':'neither')]++;}
+            if(out.n){out.deltaPP=100*(out.newOnly-out.oldOnly)/out.n;
+              const n=out.oldOnly+out.newOnly,k=Math.min(out.oldOnly,out.newOnly);
+              let logTerm=-n*Math.LN2,logSum=logTerm;
+              for(let i=1;i<=k;i++){logTerm+=Math.log(n-i+1)-Math.log(i);const m=Math.max(logSum,logTerm);logSum=m+Math.log(Math.exp(logSum-m)+Math.exp(logTerm-m));}
+              out.exactMcNemarP=Math.min(1,2*Math.exp(logSum));}
+            assert.equal(out.n,out.both+out.oldOnly+out.newOnly+out.neither);return [a+'__'+b,out];
+          }));
+          const fake=Array.from({length:6},(_,i)=>({hits:{equal:false,equal_venue:true,stage_prior:i<3,stage_prior_venue:i>=3,savedG2BeforeMain:false}}));
+          assert.ok(Math.abs(pairSummary(fake).equal__equal_venue.exactMcNemarP-.03125)<1e-12);
+          assert.ok(Math.abs(pairSummary(fake).stage_prior__stage_prior_venue.exactMcNemarP-1)<1e-12);
+          assert.equal(pairSummary([]).equal__equal_venue.exactMcNemarP,null);
+          console.log('AXIS_NEW_DATE_PAIR_FIXTURES passed');
+          const today=jstDay(Date.now()),last=process.env.AUDIT_DATE||today,first=process.env.START_DATE||last;
+          function dateRange(a,b){
+            const ms=d=>{assert.match(d,/^20[0-9]{6}$/);const t=Date.parse(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)+'T00:00:00Z');assert.equal(jstDay(t),d);return t;};
+            const lo=ms(a),hi=ms(b);assert.ok(a>='20261214'&&b<=today&&lo<=hi&&hi-lo<=6*86400000,'Range must be 1–7 distinct JST dates from Dec14 through today');
+            return Array.from({length:(hi-lo)/86400000+1},(_,i)=>jstDay(lo+i*86400000));
+          }
+          function aggregate(days){
+            const rows=days.flatMap(d=>d.rows),keys=rows.map(r=>r.date+':'+id(r));assert.equal(new Set(keys).size,rows.length,'Duplicate matched race');
+            assert.equal(new Set(days.map(d=>d.date)).size,days.length,'Duplicate date');
+            const venues=Object.fromEntries(Array.from({length:24},(_,i)=>{
+              const venue=i+1,a=rows.filter(r=>r.venue===venue),dates=[...new Set(a.map(r=>r.date))].sort();
+              const offset=!!models.find(m=>m.name==='equal_venue').offset[venue];
+              const status=!offset?'national_fallback_only':a.length>=30&&dates.length>=3?'initial_review_threshold_met_not_approved':'insufficient_independent_dates_or_races';
+              return [venue,{matched:a.length,matchedDates:dates,hasVenueOffset:offset,reviewStatus:status,pairs:pairSummary(a),daily:dates.map(date=>({date,pairs:pairSummary(a.filter(r=>r.date===date))})),meanLogLoss:Object.fromEntries(models.map(m=>[m.name,a.length?a.reduce((n,r)=>n+r.loss[m.name],0)/a.length:null]))}];
+            }));
+            return {dates:days.map(d=>d.date),source:days.reduce((n,d)=>n+d.coverage.source,0),matched:rows.length,coverage:days.map(d=>d.coverage),all:pairSummary(rows),venues,limits:'window replay only, no fitted updates, not automatic promotion; dates and races deduplicated; no saved prospective research forecast'};
+          }
+          const stub={date:'20261214',coverage:{source:1},rows:[]};assert.equal(aggregate([stub]).matched,0);assert.equal(aggregate([stub]).venues[6].reviewStatus,'insufficient_independent_dates_or_races');assert.equal(aggregate([stub]).venues[1].reviewStatus,'national_fallback_only');
+          assert.throws(()=>aggregate([stub,stub]));
+          const synthetic=Array.from({length:1200},(_,i)=>({hits:{equal:i<600,equal_venue:i>=600,stage_prior:false,stage_prior_venue:true,savedG2BeforeMain:false}}));
+          assert.ok(pairSummary(synthetic).equal__equal_venue.exactMcNemarP>.999999);
+          const dates=dateRange(first,last);
+          console.log('AXIS_NEW_DATE_WINDOW_FIXTURES passed');
+          const days=[];
+          for(const date of dates){
           const {CF_ACCESS_CLIENT_ID,CF_ACCESS_CLIENT_SECRET}=process.env;assert.ok(CF_ACCESS_CLIENT_ID&&CF_ACCESS_CLIENT_SECRET);
           async function read(path,extra=''){
            const r=await fetch(base+path+'?date='+date+extra,{method:'GET',headers:{'CF-Access-Client-Id':CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':CF_ACCESS_CLIENT_SECRET,Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(60000)});
@@ -81,21 +125,6 @@ jobs:
           const names=models.map(m=>m.name);
           const blank=()=>({n:0,models:Object.fromEntries(names.map(n=>[n,{hits:0,loss:0,better:0,worse:0}])),savedG2BeforeMain:0});
           const all=blank(),byVenue={},pairedRows=[];
-          const pairs=[['equal','equal_venue'],['stage_prior','stage_prior_venue'],['savedG2BeforeMain','equal']];
-          const pairSummary=rows=>Object.fromEntries(pairs.map(([a,b])=>{
-            const out={n:rows.length,both:0,oldOnly:0,newOnly:0,neither:0,deltaPP:null,exactMcNemarP:null};
-            for(const r of rows){const x=r.hits[a],y=r.hits[b];assert.equal(typeof x,'boolean');assert.equal(typeof y,'boolean');out[x?(y?'both':'oldOnly'):(y?'newOnly':'neither')]++;}
-            if(out.n){out.deltaPP=100*(out.newOnly-out.oldOnly)/out.n;
-              const n=out.oldOnly+out.newOnly,k=Math.min(out.oldOnly,out.newOnly);
-              let term=2**(-n),sum=term;for(let i=1;i<=k;i++){term*=(n-i+1)/i;sum+=term;}
-              out.exactMcNemarP=Math.min(1,2*sum);}
-            assert.equal(out.n,out.both+out.oldOnly+out.newOnly+out.neither);return [a+'__'+b,out];
-          }));
-          const fake=Array.from({length:6},(_,i)=>({hits:{equal:false,equal_venue:true,stage_prior:i<3,stage_prior_venue:i>=3,savedG2BeforeMain:false}}));
-          assert.equal(pairSummary(fake).equal__equal_venue.exactMcNemarP,.03125);
-          assert.equal(pairSummary(fake).stage_prior__stage_prior_venue.exactMcNemarP,1);
-          assert.equal(pairSummary([]).equal__equal_venue.exactMcNemarP,null);
-          console.log('AXIS_NEW_DATE_PAIR_FIXTURES passed');
           for(const [k,g] of gm){
            const [reason,r,actual,baseline]=joined(k,g),v=coverage.byVenue[k.split(':')[0]]??={source:0,matched:0,byReason:{}};
            v.source++;v.byReason[reason]=(v.byReason[reason]||0)+1;coverage.byReason[reason]=(coverage.byReason[reason]||0)+1;
@@ -114,4 +143,7 @@ jobs:
           const comparisons={all:pairSummary(pairedRows),byVenue:Object.fromEntries(Object.keys(byVenue).map(v=>[v,{hasVenueOffset:pairedRows.some(r=>r.venue===Number(v)&&r.hasVenueOffset),pairs:pairSummary(pairedRows.filter(r=>r.venue===Number(v))),reviewStatus:'single_date_not_eligible_for_adoption'}]))};
           console.log('AXIS_NEW_DATE_PAIRED_COMPARISON '+JSON.stringify({date,comparisons,limits:'descriptive unadjusted paired tests; single-day replay; never automatic promotion; unchanged coefficients; future multi-day aggregation must deduplicate date/venue/race'}));
           console.log('AXIS_NEW_DATE_REPLAY '+JSON.stringify({date,protocol:'phase14_locked_025827a',coverage,all,byVenue,limits:'post-result replay from saved predeadline evidence; not frozen new forecast; same denominator; no motor/grade; no training; pending excluded'}));
+          days.push({date,coverage,rows:pairedRows});
+          }
+          console.log('AXIS_NEW_DATE_WINDOW '+JSON.stringify(aggregate(days)));
           NODE
