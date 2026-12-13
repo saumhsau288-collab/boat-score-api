@@ -26,17 +26,21 @@ jobs:
           import hashlib, json, pathlib, subprocess, tempfile, urllib.request, re, unicodedata, collections
           import os, datetime
           base="https://boat-score-2-preview.saumh-sau-288.workers.dev"
-          headers={"CF-Access-Client-Id":os.environ["CF_ACCESS_CLIENT_ID"],"CF-Access-Client-Secret":os.environ["CF_ACCESS_CLIENT_SECRET"],"Accept":"application/json"}
-          class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self,*args,**kwargs):return None
-          opener=urllib.request.build_opener(NoRedirect)
+          # Use the same authorized Node fetch transport as the successful feature audit.
+          node_read = r"""
+          const [url, path, date] = process.argv.slice(1);
+          if (!process.env.CF_ACCESS_CLIENT_ID || !process.env.CF_ACCESS_CLIENT_SECRET) throw Error('Missing service credentials');
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
+          const r=await fetch(url,{headers,redirect:'manual',signal:AbortSignal.timeout(60000)});
+          if(r.status!==200 || !(r.headers.get('content-type')||'').includes('application/json')) throw Error(path+' '+date+' HTTP '+r.status);
+          const reader=r.body.getReader(); let n=0; const chunks=[];
+          for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>16000000){await reader.cancel();throw Error('Archive size limit');}chunks.push(Buffer.from(value));}
+          process.stdout.write(Buffer.concat(chunks));
+          """
           def read(path,date,extra=""):
-              req=urllib.request.Request(base+path+"?date="+date+extra,headers=headers)
-              with opener.open(req,timeout=30) as res:
-                  if res.status!=200 or res.headers.get_content_type()!="application/json":raise ValueError("archive response invalid")
-                  raw=res.read(16000001)
-              if len(raw)>16000000:raise ValueError("archive response too large")
-              a=json.loads(raw)
+              print("AXIS_ARCHIVE_READ "+json.dumps({"date":date,"path":path}),flush=True)
+              result=subprocess.run(["node","--input-type=module","-e",node_read,base+path+"?date="+date+extra,path,date],stdout=subprocess.PIPE,timeout=70,check=True)
+              a=json.loads(result.stdout)
               assert a["date"]==date
               return a
           def day(t):
