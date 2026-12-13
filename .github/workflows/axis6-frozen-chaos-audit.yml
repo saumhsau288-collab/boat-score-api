@@ -15,7 +15,7 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 5
     steps:
-      - name: Audit December 11 and 12 adjacent boat evidence
+      - name: Audit December 11 and 12 average versus exhibition ST
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
@@ -122,6 +122,13 @@ jobs:
             ftrs.leaderVsInnerST=inner===null||!validST(stOf(lead))||!validST(stOf(inner))?'missingOrNoNeighbor':stOf(lead)<stOf(inner)?'faster':stOf(lead)>stOf(inner)?'slower':'tie';
             ftrs.leaderVsOuterST=outer===null||!validST(stOf(lead))||!validST(stOf(outer))?'missingOrNoNeighbor':stOf(lead)<stOf(outer)?'faster':stOf(lead)>stOf(outer)?'slower':'tie';
             const adjacencyOutcome={leader:lead??null,inner,outer,leaderPlace:goodScores?result.finishOrder.indexOf(lead)+1:null,innerPlace:inner===null?null:result.finishOrder.indexOf(inner)+1,outerPlace:outer===null?null:result.finishOrder.indexOf(outer)+1,innerGap,outerGap,leaderCourse:courseOK&&goodScores?courseByBoat.get(lead):null};
+            const startByBoat=new Map(courseOK?t.data.rows.map(z=>[z.boat,z]):[]);
+            const validExST=z=>typeof z?.startTiming==='number'&&Number.isFinite(z.startTiming)&&z.startTiming>=0&&z.startTiming<=1;
+            const cmpST=(a,b)=>!validExST(a)||!validExST(b)?'missing':a.startTiming<b.startTiming?'faster':a.startTiming>b.startTiming?'slower':'tie';
+            ftrs.leaderVsInnerExST=inner===null?'noNeighbor':cmpST(startByBoat.get(lead),startByBoat.get(inner));
+            ftrs.leaderVsOuterExST=outer===null?'noNeighbor':cmpST(startByBoat.get(lead),startByBoat.get(outer));
+            ftrs.averageExSTPair=lead>=4&&innerGap>=5?[ftrs.leaderVsInnerST,ftrs.leaderVsInnerExST].join('/'):'outsideCohort';
+            ftrs.leaderInnerCourseAdjacent=courseOK&&inner!==null?(courseByBoat.get(lead)-courseByBoat.get(inner)===1?'yes':'no'):'missing';
             for(const [name,value] of Object.entries(ftrs))feature(name,value,pick.venue,out,yen);
             const method=result.raceTraits?.kimarite;
             const methodKnown=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(method);
