@@ -1313,6 +1313,17 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(status({...p,status:'excluded'},'chaos'),'excluded');assert.equal(status({...p,status:'upcoming'},'chaos'),'upcoming');
  assert.match(summary([p,hole,outside,{...p,status:'pending'}],'chaos').textContent,/分類一致 1 \/ 照合 3R/);
  assert.match(label('g2_outside_mass_frozen_v2'),/固定保存済み/);
+ const display=vm.runInNewContext(src.slice(a,b)+'\n({status:axisSharedG2CategoryStatus,summary:axisSharedG2CategorySummary,verdict:axisSharedG2CategoryVerdict,overall:axisSharedG2DisplayOverall,tickets:axisSharedG2DisplayTickets});',{document:{createElement:()=>({style:{}})},axisSharedMorningVerdict:s=>s});
+ assert.equal(display.status(p,'main',true),'hit');assert.equal(display.status(p,'upset',true),'miss');assert.equal(display.status(p,'chaos',true),'miss');
+ assert.equal(display.status(hole,'main',true),'miss');assert.equal(display.status(hole,'upset',true),'hit');assert.equal(display.status(hole,'chaos',true),'hit');
+ assert.equal(display.status(outside,'chaos',true),'miss');
+ assert.equal(display.overall(p),'的中 🎯');assert.equal(display.overall(hole),'的中 🎯');assert.equal(display.overall(outside),'ハズレ');
+ for(const status of ['excluded','pending','upcoming']){assert.equal(display.status({...p,status},'chaos',true),status);assert.ok(!display.overall({...p,status}).includes('🎯'));}
+ assert.equal(display.status({...p,upset:p.main},'chaos',true),'pending');assert.ok(!display.overall({...p,upset:p.main}).includes('🎯'));
+ assert.match(display.summary([p,hole,outside,{...p,status:'pending'}],'chaos',true).textContent,/穴10点：的中 1 \/ 照合 3R ／ 的中率 33.3%/);
+ assert.match(display.tickets(p,'chaos'),/^穴10点：/);assert.ok(!display.tickets(p,'chaos').includes('本命10点'));
+ assert.match(display.tickets(p,'main'),/^本命10点：/);assert.ok(!display.tickets(p,'main').includes('穴10点'));
+ assert.equal(display.verdict(p,'chaos',true),'ハズレ');
  console.log('G2 three outcome categories: disjoint result classification and denominators passed.');
 }
 
