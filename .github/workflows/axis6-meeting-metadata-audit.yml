@@ -1,0 +1,84 @@
+name: AXIS official meeting metadata evidence audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-meeting-metadata-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Inspect explicit grade markers on official daily schedule
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, datetime, re, json, hashlib, os, pathlib
+          from html.parser import HTMLParser
+          from collections import defaultdict
+          class Schedule(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.depth=0
+                  self.current=None
+                  self.groups=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='tbody':
+                      if self.depth==0:self.current={'venues':set(),'markers':set(),'texts':[]}
+                      self.depth+=1
+                  if not self.current:return
+                  if tag=='a':
+                      u=urllib.parse.urlparse(a.get('href',''))
+                      q=urllib.parse.parse_qs(u.query)
+                      if '/race/' in u.path and q.get('jcd') and re.fullmatch(r'\d{1,2}',q['jcd'][0]):
+                          v=int(q['jcd'][0])
+                          if 1<=v<=24:self.current['venues'].add(v)
+                  for k in ('class','src','alt','title','aria-label'):
+                      v=a.get(k,'') or ''
+                      if re.search(r'grade|グレード|(?:^|[-_/ ])(?:sg|g[123]|pg1)(?:$|[-_/. ])',v,re.I):
+                          self.current['markers'].add((tag,k,v[:180]))
+              def handle_endtag(self,tag):
+                  if tag=='tbody' and self.depth:
+                      self.depth-=1
+                      if self.depth==0:
+                          self.groups.append(self.current)
+                          self.current=None
+              def handle_data(self,data):
+                  if self.current:
+                      text=data.strip()
+                      if text:self.current['texts'].append(text[:180])
+          reports=[]
+          for i in range(17):
+              day=datetime.date(2026,11,26)+datetime.timedelta(days=i)
+              date=day.strftime('%Y%m%d')
+              url='https://www.boatrace.jp/owpc/pc/race/index?hd='+date
+              report={'date':date,'url':url,'status':'unavailable','venues':[]}
+              try:
+                  with urllib.request.urlopen(url,timeout=15) as r:
+                      if r.geturl()!=url:raise ValueError('redirect')
+                      raw=r.read(2000001)
+                  if not 100<len(raw)<=2000000:raise ValueError('invalid size')
+                  parser=Schedule()
+                  parser.feed(raw.decode('utf-8',errors='strict'))
+                  by=defaultdict(list)
+                  for g in parser.groups:
+                      if len(g['venues'])==1:
+                          v=next(iter(g['venues']))
+                          by[v].append({'markers':sorted(g['markers']),'dayText':[t for t in g['texts'] if re.fullmatch(r'[0-9０-９]+日目|初日|最終日',t)]})
+                  report.update(status='retrieved',sha256=hashlib.sha256(raw).hexdigest(),venues=[{'venue':v,'blocks':b,'gradeVerified':False} for v,b in sorted(by.items())],multiVenueBlocks=sum(len(g['venues'])>1 for g in parser.groups))
+              except Exception as e:
+                  report['reason']=type(e).__name__+':'+str(e)[:120]
+              reports.append(report)
+              print('AXIS_MEETING_METADATA '+json.dumps(report,ensure_ascii=False),flush=True)
+          pathlib.Path(os.environ['RUNNER_TEMP'],'axis-meeting-metadata.json').write_text(json.dumps(reports,ensure_ascii=False,indent=2),encoding='utf-8')
+          print('AXIS_MEETING_LIMITS candidate HTML markers only; no grade assignments, no app credentials or writes')
+          assert any(x['venues'] for x in reports),'no uniquely identified meeting blocks'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis-meeting-metadata
+          path: ${{ runner.temp }}/axis-meeting-metadata.json
+          retention-days: 30
