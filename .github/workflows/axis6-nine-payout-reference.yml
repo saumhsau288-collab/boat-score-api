@@ -1,0 +1,52 @@
+name: AXIS nine-slot historical payout reference
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['scripts/axis6-nine-payout-reference.mjs', '.github/workflows/axis6-nine-payout-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: pinned-history
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare reference 477R from pinned archive
+        run: |
+          python3 - <<'PY'
+          import runpy, pathlib, json, os
+          L=runpy.run_path('scripts/axis6-racer-combined-profiles-90d.py')
+          races,_=L['load'](pathlib.Path('pinned-history/research-data'))
+          rows=[]
+          for (date,v,n),g in sorted(races.items()):
+              if g['source']!='service' or not '20261205'<=date<='20261208':continue
+              rr=g['rows']
+              assert len(set(x['capturedAt'] for x in rr))==len(set(x['deadlineAt'] for x in rr))==1
+              rows.append(dict(date=date,venue=v,race=n,capturedAt=rr[0]['capturedAt'],deadlineAt=rr[0]['deadlineAt'],scores=[{k:r[k] for k in ('boat','score')} for r in rr],averageST=[{k:r[k] for k in ('boat','averageST')} for r in rr],actual=[r['boat'] for r in sorted(rr,key=lambda x:x['finish'])]))
+          assert len(rows)==477
+          pathlib.Path(os.environ['RUNNER_TEMP'],'nine-payout-input.json').write_text(json.dumps(rows))
+          PY
+      - name: Read approved archives and compare available model slots
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: node scripts/axis6-nine-payout-reference.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nine-payout-reference
+          path: ${{ runner.temp }}/nine-payout-reference.json
+          retention-days: 90
+          if-no-files-found: error
