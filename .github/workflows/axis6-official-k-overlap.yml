@@ -1,0 +1,72 @@
+name: AXIS 6 preserve official K overlap evidence
+on:
+  push:
+    branches: [research/official-k-overlap]
+    paths: ['.github/workflows/axis6-official-k-overlap.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: axis6-official-k-overlap
+  cancel-in-progress: false
+jobs:
+  preserve:
+    if: github.ref == 'refs/heads/research/official-k-overlap'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/official-k-overlap
+      - uses: actions/checkout@v4
+        with:
+          ref: 3ff9f1786c0f4787be60eade2c7a493a92ca7b40
+          path: audit-code
+          persist-credentials: false
+      - name: Preserve source and separate previously unmatched candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16710708517/zip" > "$RUNNER_TEMP/overlap.zip"
+          echo '2a313703cdc3588c75dea898445c36d750e47dfc055a7fac231a4ce390972c8a  '"$RUNNER_TEMP/overlap.zip" | sha256sum -c -
+          python3 - "$RUNNER_TEMP/overlap.zip" <<'PY'
+          import pathlib as P, json, zipfile, hashlib, importlib.util, sys, collections as C
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def put(p,b):
+              if p.exists():assert p.read_bytes()==b,'immutable path conflict'
+              else:p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b)
+          def encode(x):return json.dumps(x,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()+b'\n'
+          spec=importlib.util.spec_from_file_location('reconcile','audit-code/scripts/axis6-compare-k-racer-history.py')
+          m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);m.self_test()
+          root=P.Path('research-data/official-k-overlap/v1')
+          f=P.Path(sys.argv[1])
+          with zipfile.ZipFile(f) as z:
+              assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+              assert all(not P.PurePosixPath(n).is_absolute() and '..' not in P.PurePosixPath(n).parts for n in z.namelist())
+              k=json.loads(z.read('venue-profiles.json'))
+              assert k['dates']==['20261130','20261201','20261202'] and k['accepted']==393 and k['rejected']==27
+              idx=m.index_k(k);svc,conflicts=m.index_service(P.Path('research-data/racer-history/v1/daily'))
+              assert not conflicts and len(svc)==9402
+              fresh=m.compare(idx,svc,conflicts)
+              old=json.loads(z.read('service-reconciliation.json'))
+              assert fresh==old and fresh['overlapCompleteRaces']==312 and fresh['overlapPartialRaces']==0 and fresh['differingRaces']==0 and fresh['kOnlyStarts']==486
+              shared=set(idx)&set(svc)
+              extra=set(idx)-set(svc)
+              group=C.Counter(k[:3] for k in extra)
+              assert len(group)==81 and set(group.values())=={6}
+              records=[r for r in k['raceRecords'] if (r['date'],r['venue'],r['race']) in group]
+              assert len(records)==81
+              put(root/'original.zip',f.read_bytes())
+              put(root/'reconciliation.json',encode(fresh))
+              put(root/'k-only-candidates.json',encode(dict(promotionAllowed=False,sourceRun=49198423740,artifactId=16710708517,races=81,starts=486,raceRecords=records)))
+              put(root/'manifest.json',encode(dict(promotionAllowed=False,artifactSha256=sha(f.read_bytes()),sourceRun=49198423740,parserCommit='3ff9f1786c0f4787be60eade2c7a493a92ca7b40',dates=k['dates'],officialRaces=393,overlapRaces=312,kOnlyRaces=81,rejected=27)))
+              print('AXIS_OVERLAP_PRESERVED 393 official races; 312 matched; 81 separately retained; no promotion')
+          PY
+          git add -- research-data/official-k-overlap
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Preserve official K overlap artifact and isolate 81 unmatched race candidates'
+            git push origin HEAD:refs/heads/research/official-k-overlap
+          fi
+          git fetch origin research/official-k-overlap
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
+          git show FETCH_HEAD:research-data/official-k-overlap/v1/original.zip | sha256sum | grep -F '2a313703cdc3588c75dea898445c36d750e47dfc055a7fac231a4ce390972c8a'
