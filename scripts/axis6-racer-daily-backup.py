@@ -83,11 +83,124 @@ def validate(files, baseline):
             "multiVersionDates":sorted(k for k,v in by_date.items() if len(v)>1),
             "firstDate":min(by_date),"lastDate":max(by_date)}
 
+
+# Descriptive profiles only. Do not infer that archived outcomes were available
+# at an earlier prediction cutoff. Conflicting daily versions are held out.
+METHODS = ("逃げ","差し","まくり","まくり差し","抜き","恵まれ")
+def course(n):
+    return type(n) is int and 1 <= n <= 6
+
+def valid_st(n):
+    return type(n) in (int,float) and 0 <= n <= .5
+
+def blank_racer():
+    return {"runs":0,"wins":0,"top3":0,"outerRuns":0,"outerCourseKnown":0,
+            "outerInward":0,"outerTo123":0,"actualSTKnown":0,"actualSTSum":0,
+            "relativeSTKnown":0,"relativeSTSum":0,"slowBy05":0,"winMethodKnown":0,
+            "methods":dict.fromkeys(METHODS,0),"entryMatrix":{},"byCourse":{},"byVenue":{}}
+
+def count_row(p,r,group):
+    p["runs"]+=1
+    p["wins"]+=int(r["finish"]==1)
+    p["top3"]+=int(r["finish"]<=3)
+    ac=r.get("actualCourse")
+    if r["boat"]>=4:
+        p["outerRuns"]+=1
+        if course(ac):
+            p["outerCourseKnown"]+=1
+            p["outerInward"]+=int(ac<r["boat"])
+            p["outerTo123"]+=int(ac<=3)
+    if course(ac):
+        key=f'{r["boat"]}:{ac}'
+        p["entryMatrix"][key]=p["entryMatrix"].get(key,0)+1
+        x=p["byCourse"].setdefault(str(ac),{"runs":0,"wins":0,"top3":0})
+        x["runs"]+=1;x["wins"]+=int(r["finish"]==1);x["top3"]+=int(r["finish"]<=3)
+    x=p["byVenue"].setdefault(str(r["venue"]),{"runs":0,"wins":0,"top3":0})
+    x["runs"]+=1;x["wins"]+=int(r["finish"]==1);x["top3"]+=int(r["finish"]<=3)
+    st=r.get("actualST")
+    if valid_st(st):
+        p["actualSTKnown"]+=1;p["actualSTSum"]+=st
+    if all(valid_st(x.get("actualST")) for x in group):
+        delta=st-sum(x["actualST"] for x in group if x["boat"]!=r["boat"])/5
+        p["relativeSTKnown"]+=1;p["relativeSTSum"]+=delta
+        p["slowBy05"]+=int(delta>=.05-1e-9)
+    if r["finish"]==1 and r.get("kimarite") in METHODS:
+        p["winMethodKnown"]+=1;p["methods"][r["kimarite"]]+=1
+
+def rolling_profiles(files,end):
+    from datetime import timedelta
+    end_day=datetime.strptime(end,"%Y%m%d").date()
+    versions=defaultdict(list)
+    for path,data in sorted(files.items()):
+        if path.startswith("daily/"):
+            obj=json.loads(data)
+            versions[obj["date"]].append((path,data,obj["records"]))
+    windows={}
+    for days in (30,90,180,365):
+        start=(end_day-timedelta(days=days-1)).strftime("%Y%m%d")
+        profiles={}
+        used=[]
+        conflicts=[]
+        race_count=0
+        for date,items in sorted(versions.items()):
+            if not start<=date<=end:
+                continue
+            if len(items)!=1:
+                conflicts.append(date);continue
+            path,data,rows=items[0]
+            used.append({"date":date,"sha256":digest(data),"rows":len(rows)})
+            groups=defaultdict(list)
+            for row in rows:
+                groups[(row["venue"],row["race"])].append(row)
+            for group in groups.values():
+                check(len(group)==6,"invalid group")
+                race_count+=1
+                for row in group:
+                    count_row(profiles.setdefault(row["racerId"],blank_racer()),row,group)
+        starts=sum(p["runs"] for p in profiles.values())
+        check(starts==race_count*6,"rolling count mismatch")
+        check(sum(p["wins"] for p in profiles.values())==race_count,"rolling win mismatch")
+        check(sum(p["top3"] for p in profiles.values())==race_count*3,"rolling top3 mismatch")
+        for p in profiles.values():
+            check(sum(p["methods"].values())==p["winMethodKnown"]<=p["wins"],"method count mismatch")
+            check(sum(p["entryMatrix"].values())==sum(x["runs"] for x in p["byCourse"].values())<=p["runs"],"course count mismatch")
+            check(sum(x["runs"] for x in p["byVenue"].values())==p["runs"],"venue count mismatch")
+        summary={"start":start,"end":end,"calendarDays":days,"observedDates":len(used),
+                 "unrepresentedDates":days-len(used)-len(conflicts),"conflictingDates":conflicts,
+                 "races":race_count,"starts":starts,"racers":len(profiles),
+                 "runs10":sum(p["runs"]>=10 for p in profiles.values()),
+                 "outerKnown10":sum(p["outerCourseKnown"]>=10 for p in profiles.values()),
+                 "winMethod5":sum(p["winMethodKnown"]>=5 for p in profiles.values())}
+        windows[str(days)]={"coverage":summary,"sources":used,"profiles":profiles}
+    return {"schema":"axis6_racer_rolling_descriptive_v1","end":end,
+            "limits":"Normal matched historical records only, not complete official history. ST over .5 absent by source policy. Overlapping windows are not additive. Not a prediction-time feature snapshot or calibrated probability.",
+            "windows":windows}
+
+def test_rolling_profiles():
+    def day(d,outer=True):
+        rows=[{"date":d,"venue":1,"race":1,"racerId":str(4000+i),"boat":i,
+               "actualCourse":(3 if i==6 else 6 if i==3 else i) if outer else i,
+               "actualST":.20 if i==6 else .10,"finish":i,"kimarite":"逃げ" if i==1 else None}
+              for i in range(1,7)]
+        return json.dumps({"date":d,"records":rows}).encode()
+    files={"daily/old":day("20261113"),"daily/boundary":day("20261114"),
+           "daily/last":day("20261213"),"daily/future":day("20261214")}
+    r=rolling_profiles(files,"20261213")["windows"]
+    check(r["30"]["coverage"]["starts"]==12 and r["90"]["coverage"]["starts"]==18,"date boundary")
+    p=r["30"]["profiles"]["4006"]
+    check(p["outerInward"]==2 and p["slowBy05"]==2,"racer traits")
+    files["daily/conflict"]=day("20261213",False)
+    r=rolling_profiles(files,"20261213")["windows"]["30"]
+    check(r["coverage"]["starts"]==6 and r["coverage"]["conflictingDates"]==["20261213"],"conflicting version guard")
+    print("AXIS_RACER_ROLLING_SELF_TEST passed")
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("archive",type=Path)
     p.add_argument("baseline",type=Path)
     p.add_argument("output",type=Path)
+    p.add_argument('--profiles',type=Path)
+    p.add_argument('--end',help='Last historical date YYYYMMDD; defaults to latest archive date')
     args=p.parse_args()
     files=read_tree(args.archive)
     baseline=read_tree(args.baseline)
@@ -119,5 +232,12 @@ def main():
         with args.output.open("xb") as f:
             f.write(archive.read_bytes())
     print("AXIS_RACER_DAILY_RESTORE passed",json.dumps(summary,sort_keys=True))
+    if args.profiles:
+        test_rolling_profiles()
+        report=rolling_profiles(files,args.end or summary["lastDate"])
+        with args.profiles.open("x",encoding="utf-8") as f:
+            json.dump(report,f,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+        for days,window in report["windows"].items():
+            print("AXIS_RACER_ROLLING",days,json.dumps(window["coverage"],sort_keys=True))
 if __name__=="__main__":
     main()

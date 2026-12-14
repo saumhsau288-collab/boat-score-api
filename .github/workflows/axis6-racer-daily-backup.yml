@@ -31,10 +31,16 @@ jobs:
           set -euo pipefail
           git -C archive-current rev-parse HEAD
           test "$(git -C archive-baseline rev-parse HEAD)" = c643973882408f71231d39654ecac493deaaaee4
-          python3 scripts/axis6-racer-daily-backup.py archive-current/research-data/racer-history/v1 archive-baseline/research-data/racer-history/v1 "$RUNNER_TEMP/racer-daily-archive.zip"
+          python3 scripts/axis6-racer-daily-backup.py archive-current/research-data/racer-history/v1 archive-baseline/research-data/racer-history/v1 "$RUNNER_TEMP/racer-daily-archive.zip" --profiles "$RUNNER_TEMP/racer-rolling-profiles.json"
       - uses: actions/upload-artifact@v4
         with:
           name: racer-daily-archive-backup
           path: ${{ runner.temp }}/racer-daily-archive.zip
+          retention-days: 90
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-rolling-descriptive-profiles
+          path: ${{ runner.temp }}/racer-rolling-profiles.json
           retention-days: 90
           if-no-files-found: error
