@@ -1,0 +1,90 @@
+name: AXIS top-three set and finish permutation audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-position-set-permutation-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Add aggregate-only comparison in ephemeral checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/axis6-g2-position-replay.mjs')
+          s=p.read_text()
+          anchor='  const norm=Object.fromEntries(Object.entries(q.valid).map(([k,v])=>[k,normalizeModel(v)]));'
+          assert s.count(anchor)==1
+          injection=r'''
+            {
+             const names=['G',...METHODS.slice(0,4)];
+             if(names.every(n=>q.valid[n])){
+              const part=row.date<bundle.cut?'train':'test',C=coverage.setAudit??={};
+              const actual=key(q.actual),setKey=o=>o.slice().sort((a,b)=>a-b).join(''),actualSet=setKey(q.actual);
+              const g=rankMixNine(q.valid,['G','G','G']),main=new Set(g.slice(0,10).map(key));
+              const normLocal=Object.fromEntries(names.map(n=>[n,normalizeModel(q.valid[n])]));
+              const mix=['G2改・統合','G','G'];
+              const base=normalizedRank(q.valid,normLocal,mix);
+              const score=o=>o.reduce((s,b,j)=>s+normLocal[mix[j]].map[b][j],0);
+              const vmax=Math.max(...base.map(score)),mass={};
+              for(const o of base){const k=setKey(o);mass[k]=(mass[k]??0)+Math.exp(score(o)-vmax);}
+              const sets=Object.keys(mass).sort((a,b)=>mass[b]-mass[a]||a.localeCompare(b));
+              const setRank=sets.indexOf(actualSet)+1,within=base.filter(o=>setKey(o)===actualSet).findIndex(o=>key(o)===actual)+1;
+              const diag=C[part+'|diagnostic']??={n:0,setTop1:0,setTop3:0,setTop5:0,withinTop1:0,withinTop2:0,withinTop3:0,mainSetCovered:0,mainOrderMiss:0,unionSetCovered:0,unionOrderMiss:0};
+              diag.n++;diag.setTop1+=+(setRank<=1);diag.setTop3+=+(setRank<=3);diag.setTop5+=+(setRank<=5);
+              diag.withinTop1+=+(within<=1);diag.withinTop2+=+(within<=2);diag.withinTop3+=+(within<=3);
+              const bm=base.slice(0,10),bu=[...g.slice(0,10),...base.filter(o=>!main.has(key(o))).slice(0,10)];
+              for(const [tag,orders] of [['main',bm],['union',bu]]){const c=orders.some(o=>setKey(o)===actualSet),h=orders.some(o=>key(o)===actual);diag[tag+'SetCovered']+=+c;diag[tag+'OrderMiss']+=+(c&&!h);}
+              function select(rank,cap,exclude){
+               const allowed=rank.filter(o=>!exclude.has(key(o))),counts={},out=[];
+               for(const o of allowed){const k=setKey(o);if((counts[k]??0)>=cap)continue;out.push(o);counts[k]=(counts[k]??0)+1;if(out.length===10)break;}
+               assert.equal(out.length,10);return out;
+              }
+              for(const bonus of [0,0.25,0.5,1])for(const cap of [2,3,4,6]){
+               const rank=bonus===0?base:base.slice().sort((a,b)=>score(b)+bonus*Math.log(mass[setKey(b)])-score(a)-bonus*Math.log(mass[setKey(a)])||key(a).localeCompare(key(b)));
+               const mm=select(rank,cap,new Set()),hh=select(rank,cap,main),hit=mm.some(o=>key(o)===actual),hole=hh.some(o=>key(o)===actual),gh=main.has(actual);
+               const t=C[part+'|bonus'+bonus+'_cap'+cap]??={n:0,main:0,hole:0,union:0,mainSet:0,holeSet:0,high2:0,high3:0,hole2:0,hole3:0};
+               t.n++;t.main+=+hit;t.hole+=+hole;t.union+=+(gh||hole);t.mainSet+=+mm.some(o=>setKey(o)===actualSet);t.holeSet+=+hh.some(o=>setKey(o)===actualSet);
+               t.high2+=+(q.pay!==null&&q.pay>=2000);t.high3+=+(q.pay!==null&&q.pay>=3000);t.hole2+=+(hole&&q.pay!==null&&q.pay>=2000);t.hole3+=+(hole&&q.pay!==null&&q.pay>=3000);
+              }
+             }
+            }
+          '''
+          p.write_text(s.replace(anchor,injection+'\n'+anchor))
+          p=Path('scripts/axis6-position-archive-readonly.mjs')
+          s=p.read_text()
+          start=s.index(" const baseline='G2-G2-G2';")
+          end=s.index('}finally{',start)
+          s=s[:start]+''' console.log('AXIS_COMPLEMENT_MIX_COVERAGE '+JSON.stringify({days,accepted:result.coverage.accepted,methods:result.coverage.methods,byReason:result.coverage.byReason,legacyByReason:result.coverage.legacyByReason}));
+           const c=result.coverage.setAudit??{};
+           for(const [k,t] of Object.entries(c))console.log('AXIS_SET_AUDIT '+JSON.stringify({key:k,...t}));
+           const train=Object.entries(c).filter(([k,t])=>k.startsWith('train|bonus')&&t.n>=40);
+           for(const target of ['main','hole','hole2','hole3']){
+            const best=train.slice().sort((a,b)=>b[1][target]-a[1][target]||a[0].localeCompare(b[0]))[0];if(!best)continue;
+            const [k,t]=best,label=k.slice(6);
+            console.log('AXIS_SET_SELECTED '+JSON.stringify({target,label,train:t,test:c['test|'+label]}));
+           }
+          '''+s[end:]
+          p.write_text(s)
+          PY
+          node --check scripts/axis6-g2-position-replay.mjs
+          node --check scripts/axis6-position-archive-readonly.mjs
+          node scripts/axis6-g2-position-replay.mjs --self-test
+      - name: Read approved predeadline archives and compare same races
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          POSITION_START: '20261210'
+          POSITION_CUT: '20261213'
+          POSITION_END: '20261214'
+        run: node scripts/axis6-position-archive-readonly.mjs
