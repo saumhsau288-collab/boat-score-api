@@ -91,6 +91,25 @@ jobs:
           assert.equal(input.valid08,Object.values(input.prediction).reduce((a,b)=>a+b,0));
           console.log('AXIS_UNIFIED_ORIGINAL_COVERAGE '+JSON.stringify(input));
           const at=Date.parse(u?.savedAt);
+          function freezeCoverage(snapshot,g2,at){
+            const result={savedAt:snapshot?.savedAt??null,eligible:snapshot?.eligible??null,verification:snapshot?.verification??null,byVenue:{},eligibleIds:0,selected:{baseline:{},unified:{}},newOrdersOutsideFrozenPool:0};
+            if(!snapshot||!Number.isFinite(at)||!Array.isArray(snapshot.eligibleIds))return result;
+            const set=new Set(snapshot.eligibleIds);result.eligibleIds=set.size;
+            const venue=v=>result.byVenue[v]??={eligible:0,baselineSelected:0,unifiedSelected:0,newOrdersOutsideFrozenPool:0,closedAtFreeze:0,capturedAfterFreeze:0,otherOutside:0};
+            for(const k of set)venue(k.split(':')[0]).eligible++;
+            for(const arm of ['baseline','unified'])for(const k of keys){
+              const group=Array.isArray(snapshot[arm]?.[k])?snapshot[arm][k]:[];result.selected[arm][k]=group.length;
+              for(const x of group)venue(x.venue)[arm+'Selected']++;
+            }
+            for(const x of g2??[]){
+              if(set.has(id(x))||!orders(x.tenTrial?.unifiedOrders)||x.tenTrial?.unifiedOrders?.version!=='axis6_unified_order_v1')continue;
+              const v=venue(x.venue);result.newOrdersOutsideFrozenPool++;v.newOrdersOutsideFrozenPool++;
+              if(Date.parse(x.deadlineAt)<=at)v.closedAtFreeze++;else if(Date.parse(x.capturedAt)>at)v.capturedAfterFreeze++;else v.otherOutside++;
+            }
+            return result;
+          }
+          const freeze=freezeCoverage(u,s?.morningG2,at);
+          console.log('AXIS_UNIFIED_FREEZE_COVERAGE '+JSON.stringify({date,...freeze}));
           if(!u||u.version!=='axis6_unified_selection_order_v1'||u.date!==date||u.verification!=='frozen_pool'||!Number.isFinite(at)||at>Date.now()||stamp(at).slice(0,10).replaceAll('-','')!==date||stamp(at).slice(11,13)!=='09'||Number(stamp(at).slice(14,16))>=15||!Number.isInteger(u.eligible)||u.eligible<1||u.eligible>288||!Array.isArray(u.eligibleIds)||new Set(u.eligibleIds).size!==u.eligible||u.eligibleIds.length!==u.eligible){
            console.log('AXIS_UNIFIED_SERVICE_COMPARISON '+JSON.stringify({date,status:'no_verified_frozen_pool',coverage:coverage??null,beforeCoverage:view?.g2BeforeTenCoverage??null}));process.exit(0);
           }
@@ -103,6 +122,8 @@ jobs:
            const c=Date.parse(x.capturedAt),d=Date.parse(x.deadlineAt),bc=Date.parse(b?.beforeCapturedAt),bs=Date.parse(b?.savedAt),t=b?.tenTrial;
            return b?.frozenBefore===true&&b.referenceRecalculation===false&&b.method==='axis_g2_before_m5_reference_v1'&&b.extensionVersion==='g2_order_20_v1'&&b.capturedAt===x.capturedAt&&b.deadlineAt===x.deadlineAt&&[bc,bs].every(Number.isFinite)&&c<=bc&&bc<=bs&&bs<d&&d-bc<=900000&&bs<=Date.now()&&!b.motorPolicy&&!b.stPolicy&&t?.version==='g2_ten_selection_trial_v1'&&t.phase==='before'&&t.capturedAt===b.beforeCapturedAt&&orders({main:b.main,upset:b.upset,chaos:t.chaos})&&orders(t.unifiedOrders)&&t.unifiedOrders.version==='axis6_unified_order_v1';
           }
+          assert.equal(freeze.eligibleIds,u.eligible);
+          for(const arm of ['baseline','unified'])for(const k of keys)assert.ok(u[arm]?.[k]?.every(x=>u.eligibleIds.includes(id(x))),'Selected race outside frozen pool');
           const summary={date,status:'ok',savedAt:u.savedAt,eligible:u.eligible,verification:u.verification,arms:{},beforeArms:{},byVenue:{},overlap:{}};
           const outcome=x=>{if(Date.now()<Date.parse(x.deadlineAt))return ['pending'];const k=id(x),z=a?.records?.[k];if(a?.exclusions?.[k]||z?.refundStatus==='yes')return ['excluded'];if(z?.date!==date||id(z)!==k||z.verified!==true||z.refundStatus!=='none'||!perm(z.finishOrder,6))return ['pending'];return ['matched',z];};
           for(const arm of ['baseline','unified']){
