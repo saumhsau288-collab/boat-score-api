@@ -2296,6 +2296,32 @@ function axisRenderSharedVenueRates(box,data,selected){
  if(!data.g2&&!data.g2Frozen&&!data.g2Before&&(data.status!=='ok'||data.legacyAvailable===false))line(box,'未取得');
  line(box,'—：照合なし');
 }
+function axisSharedScenarioSource(){return String.raw`function enumerateScenarioOrders(fixed){
+ if(!Array.isArray(fixed)||fixed.length!==3||!fixed.every(x=>Array.isArray(x)&&new Set(x).size===x.length&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6)))return null;
+ const orders=[];
+ for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++){
+  const order=[a,b,c];
+  if(new Set(order).size===3&&fixed.every((x,i)=>!x.length||x.includes(order[i])))orders.push(order);
+ }
+ return orders;
+}
+function rankScenarioCombinations(rows,fixed){
+ const six=Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score));
+ if(!six)return {ready:false,reason:'scores'};
+ const orders=enumerateScenarioOrders(fixed);
+ if(!orders)return {ready:false,reason:'invalid'};
+ if(!fixed.some(x=>x.length)||!orders.length)return {ready:false,reason:'conditions'};
+ const scores=new Map(rows.map(x=>[x.boat,x.score]));
+ const combinations=orders.map(order=>({order,strength:scores.get(order[0])*.56+scores.get(order[1])*.29+scores.get(order[2])*.15}));
+ combinations.sort((a,b)=>b.strength-a.strength||a.order.join('').localeCompare(b.order.join('')));
+ const main=combinations.slice(0,6).map(x=>x.order);
+ const used=new Set(main.map(x=>x.join('-')));
+ const remaining=combinations.filter(x=>!used.has(x.order.join('-')));
+ // Under a fixed inner winner the usual outer-winner definition cannot apply.
+ // Prefer outer winners if allowed, then remaining ranked combinations.
+ const alternatives=[...remaining.filter(x=>x.order[0]>=4),...remaining.filter(x=>x.order[0]<4)];
+ return {ready:true,total:combinations.length,main,upset:alternatives.slice(0,6).map(x=>x.order)};
+}`;}
 function axisMemberPage(preview=false,adminCommon=false,publicReadOnly=false){
  let html=String.raw`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS 6</title><link rel="manifest" href="/axis6.webmanifest"><style>body{background:#0b1424;color:#e5f0ff;font:14px system-ui,sans-serif;max-width:720px;margin:auto;padding:18px}section{background:#17253b;padding:18px;border-radius:14px;margin:14px 0;box-shadow:0 2px 9px #172a4212}h2{font-size:18px;margin:4px 0 8px} @media(max-width:759px){body{padding:8px}section{padding:10px}}p{margin:6px 0}select,button{font:inherit;padding:8px;max-width:100%;margin:4px 0}#venue,#race{width:100%;min-width:0}#memberVenueRates{font-size:12px;overflow-wrap:anywhere}nav{display:flex;gap:5px}nav button{flex:1}button{background:#1768a6;color:white;border:0;border-radius:8px}h1{color:#70c8ff}pre{white-space:pre-wrap;overflow-wrap:anywhere}*{box-sizing:border-box}.member-scroll{overflow-x:auto}.member-table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}.member-table th,.member-table td{padding:7px 5px;text-align:center;border:1px solid #52647c}.member-table th{background:#243650}.member-table th:nth-child(1),.member-table td:nth-child(1){position:sticky;left:0;z-index:1;background:#17253b}.member-table th:nth-child(2),.member-table td:nth-child(2){position:sticky;left:28px;z-index:1;background:#17253b}.member-table th:first-child,.member-table td:first-child{width:28px;min-width:28px;max-width:28px;padding:7px 2px}.member-table th:nth-child(2),.member-table td:nth-child(2){min-width:74px}.member-table th:nth-child(-n+2){background:#243650}.member-table-controls{display:flex;gap:8px;margin:6px 0}.member-table-controls button{flex:1;min-height:44px}.member-panels:focus-visible,.member-scroll:focus-visible{outline:2px solid #70c8ff;outline-offset:2px}.member-panels{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity}.member-panels article{flex:0 0 calc((100% - 8px)/2);min-width:0;border:2px solid #e5e7eb;border-radius:8px;padding:7px 5px;scroll-snap-align:start;overflow-wrap:anywhere}.member-panels article.blue{border-color:#3b82f6}.member-panels article.yellow{border-color:#facc15}.member-picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;font-size:clamp(11px,3.1vw,15px);white-space:nowrap}.member-picks span{padding:3px;text-align:center;border:1px solid #52647c;border-radius:4px}.member-note{font-size:12px;color:#cbd5e1}.member-morning-card{border:1px solid #52647c;border-radius:8px;padding:7px;margin:8px 0;min-width:0}.member-morning-card p{overflow-wrap:anywhere}.member-morning-card[data-result="hit"]{border-color:#4ade80}.member-morning-card[data-result="miss"]{border-color:#f87171}.member-morning-card[data-result="excluded"]{border-color:#94a3b8}.member-morning-card .member-morning-result{color:#fff}.member-morning-card[data-result="hit"] .member-morning-result{color:#86efac}.member-morning-card[data-result="miss"] .member-morning-result{color:#fca5a5}</style>${axisLegacyBrandHeader(false)}<p id="expiry" role="status"></p><p id="memberRoleNotice" class="member-note">利用権限確認中</p><nav aria-label="共通画面メニュー" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px"><button type="button" onclick="document.getElementById('venue').scrollIntoView()">レース・予想</button><button type="button" onclick="document.getElementById('memberComparisons').scrollIntoView()">予想比較</button><button type="button" onclick="document.getElementById('memberScenario').scrollIntoView()">展開指定</button><button type="button" onclick="document.getElementById('morningMember').scrollIntoView()">朝8時一覧</button></nav><p id="trialRemaining" aria-live="off"></p><section><h2>開催場・レースをまとめて選択</h2><label for="day">開催日</label><input id="day" type="date"><br><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);gap:8px;align-items:start"><div style="min-width:0"><label for="venue">競艇場</label>${axisLegacyRaceSelect('venue')}</div>${axisLegacyVenueRatePanel(true)}</div><label for="race">レース</label>${axisLegacyRaceSelect('race')}<br><fieldset id="memberFormation" style="min-width:0;padding:8px;margin:6px 0;border:1px solid #64748b;border-radius:8px"><legend>進入・S/D手動設定</legend><div id="memberFormationRows" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px"></div><small>横ドラッグ、または2艇をタップして交換。S/Dは未選択でも可。締切後は変更不可。</small><p id="memberFormationOrder" class="member-note" style="margin:4px 0"></p><br><button type="button" id="memberResetFormation" style="font-size:13px;padding:8px">初期配置に戻す</button> <button type="button" id="memberApplyFormation" style="font-size:13px;padding:8px">予想に反映</button><p id="memberFormationStatus">未反映</p></fieldset><button id="load" style="width:100%;min-height:44px;font-weight:700">このレースを予想</button><p id="status" role="status"></p><p class="member-note">選手比較表：横に指で動かすか、下のボタンで移動できます。</p><div class="member-table-controls"><button type="button" id="memberTableLeft">◀ 左へ</button><button type="button" id="memberTableRight">右へ ▶</button></div><div id="memberTableScroll" class="member-scroll" role="region" aria-label="出走選手比較表（左右スクロール可能）" tabindex="0"><table class="member-table" aria-label="出走表"><thead><tr><th>艇</th><th>選手</th><th>全国</th><th>当地</th><th>全国<br>2連率%</th><th>全国<br>3連率%</th><th>当地<br>2連率%</th><th>当地<br>3連率%</th><th>モーター<br>2連率%</th><th>モーター<br>3連率%</th><th>平均ST</th><th>展示</th><th>展示ST</th><th>進入</th><th>チルト</th><th>朝評価点</th><th>直前評価点<br>（参考）</th></tr></thead><tbody id="memberRacers"><tr><td colspan="17">レース選択後に表示</td></tr></tbody></table></div><p class="member-note" id="memberEvidence"></p><pre id="out"></pre></section><section id="memberComparisons"><h2>予想比較</h2><p class="member-note">保存予想の反映・振り返り</p><p class="member-note">白枠：通常／場別適合の青枠は照合資料がある方式のみ（参考）</p><p class="member-note">左右にスワイプ、またはボタンで移動</p><div class="member-table-controls"><button type="button" id="memberMethodLeft" aria-controls="memberMethods">◀ 左へ</button><button type="button" id="memberMethodRight" aria-controls="memberMethods">右へ ▶</button></div><div id="memberMethods" class="member-panels" role="region" aria-label="予想方式の横スクロール比較" tabindex="0"><article><h3>G方式</h3><p>レース選択後に表示</p></article><article><h3>G方式＋直前</h3><p>レース選択後に表示</p></article></div></section><section id="memberG2Comparison"><h2>G2系比較（研究用）</h2><p class="member-note">左右にスワイプして比較。保存済みの方式と参考再計算を区別し、未実装の方式は保留します。</p><div class="member-table-controls"><button type="button" id="memberG2Left" aria-controls="memberG2Methods">◀ 左へ</button><button type="button" id="memberG2Right" aria-controls="memberG2Methods">右へ ▶</button></div><div id="memberG2Methods" class="member-panels" role="region" aria-label="G2系研究方式の横スクロール比較" tabindex="0"></div></section><section id="memberScenario" style="padding:12px"><h2 style="font-size:18px;margin:4px 0 8px">展開指定予想</h2><p class="member-note" style="margin:4px 0 8px">複数選択可・指定なしは全艇対象</p><div id="memberScenarioRows"></div><button type="button" id="memberScenarioRun">指定条件で予想</button> <button type="button" id="memberScenarioClear">指定解除</button><p id="memberScenarioStatus" role="status"></p><div id="memberScenarioResult"></div></section><section id="morningMember"><h2>朝8時の全国レース予想ランキング</h2><p id="memberMorningStatus">保存データ確認中</p><p class="member-note">公開版：<a style="color:#72c8ff" href="https://axis6.saumh-sau-288.workers.dev/">AXIS 6 公開版を開く</a></p><button type="button" id="memberMorningRefresh">一覧更新</button><p class="member-note">本命・穴・荒れ各20R／1号艇1着期待度20R。G2の20点保存済み候補のみ表示。候補不足時は実数を表示。</p><div id="memberMorningRows" aria-label="朝8時の全国ランキング"></div></section><p>分析情報は参考情報であり、的中・利益を保証しません。無理な舟券購入はお控えください。</p><footer style="font-size:12px;color:#a9b9ce">AXIS 6は、競艇データを独自に分析し、買い目選びの参考情報を提供するアプリです。開催場別の成績を継続分析し、予想精度の向上を目指しています。<br>運営：AXIS ／ © 2026 AXIS</footer><script>
 function __name(target,value){return Object.defineProperty(target,'name',{value,configurable:true});}
@@ -2409,32 +2435,7 @@ function resetMemberFormation(){memberManual=null;memberCutoff=null;memberSelect
 document.getElementById('memberApplyFormation').onclick=()=>{if(stopped||!authorized||loading||memberFormation.disabled||!Number.isFinite(memberCutoff)||Date.now()>=memberCutoff)return;if(!/^S*D*$/.test(memberSD.filter(Boolean).join(''))){memberFormationStatus.textContent='S/Dの順序を確認してください';return;}memberManual={boats:memberBoats.join('-'),styles:memberSD.map(x=>x||'?').join('')};memberFormationStatus.textContent='反映確認中';load.click();};
 document.getElementById('memberResetFormation').onclick=()=>{if(stopped||loading||memberFormation.disabled||!Number.isFinite(memberCutoff)||Date.now()>=memberCutoff)return;const cutoff=memberCutoff;generation++;resetMemberFormation();memberCutoff=cutoff;memberFormation.disabled=!Number.isFinite(cutoff)||Date.now()>=cutoff;clearMemberMethods();out.textContent='';status.textContent='手動設定解除・再予想が必要です';};
 renderMemberFormation();
-function enumerateScenarioOrders(fixed){
- if(!Array.isArray(fixed)||fixed.length!==3||!fixed.every(x=>Array.isArray(x)&&new Set(x).size===x.length&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6)))return null;
- const orders=[];
- for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++){
-  const order=[a,b,c];
-  if(new Set(order).size===3&&fixed.every((x,i)=>!x.length||x.includes(order[i])))orders.push(order);
- }
- return orders;
-}
-function rankScenarioCombinations(rows,fixed){
- const six=Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score));
- if(!six)return {ready:false,reason:'scores'};
- const orders=enumerateScenarioOrders(fixed);
- if(!orders)return {ready:false,reason:'invalid'};
- if(!fixed.some(x=>x.length)||!orders.length)return {ready:false,reason:'conditions'};
- const scores=new Map(rows.map(x=>[x.boat,x.score]));
- const combinations=orders.map(order=>({order,strength:scores.get(order[0])*.56+scores.get(order[1])*.29+scores.get(order[2])*.15}));
- combinations.sort((a,b)=>b.strength-a.strength||a.order.join('').localeCompare(b.order.join('')));
- const main=combinations.slice(0,6).map(x=>x.order);
- const used=new Set(main.map(x=>x.join('-')));
- const remaining=combinations.filter(x=>!used.has(x.order.join('-')));
- // Under a fixed inner winner the usual outer-winner definition cannot apply.
- // Prefer outer winners if allowed, then remaining ranked combinations.
- const alternatives=[...remaining.filter(x=>x.order[0]>=4),...remaining.filter(x=>x.order[0]<4)];
- return {ready:true,total:combinations.length,main,upset:alternatives.slice(0,6).map(x=>x.order)};
-}
+${axisSharedScenarioSource()}
 let memberScenarioScores=null,memberScenarioData=null;
 const scenarioRows=document.getElementById('memberScenarioRows'),scenarioStatus=document.getElementById('memberScenarioStatus'),scenarioResult=document.getElementById('memberScenarioResult'),scenarioChecks=[[],[],[]];
 for(let i=0;i<3;i++){const row=document.createElement('div'),label=document.createElement('strong');label.textContent=(i+1)+'着 ';row.style.cssText='display:grid;grid-template-columns:2.1em repeat(6,minmax(0,1fr));align-items:center;gap:3px;margin:5px 0';label.style.cssText='font-size:13px;white-space:nowrap';row.append(label);for(let n=1;n<=6;n++){const wrap=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=String(n);input.setAttribute('aria-label',(i+1)+'着 '+n+'号艇');wrap.style.cssText='display:flex;align-items:center;justify-content:center;gap:2px;padding:5px 0;min-width:0;min-height:34px;font-size:13px;border:1px solid #64748b;border-radius:4px;white-space:nowrap';input.style.cssText='width:12px;height:12px;margin:0;flex:none';wrap.style.background=['#fff','#222','#dc2626','#2563eb','#eab308','#16a34a'][n-1];wrap.style.color=[1,5].includes(n)?'#111':'#fff';input.onchange=()=>{scenarioResult.replaceChildren();scenarioStatus.textContent='条件変更・未計算';};wrap.append(input,String(n));row.append(wrap);scenarioChecks[i].push(input);}scenarioRows.append(row);}
@@ -5392,32 +5393,7 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  }catch(e){if(generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value)for(const el of [...targets,...yellow,gEl,blueResearchEl])if(el)el.textContent='選択レースの予想取得失敗／再取得してください';}
 }
 // Independent constrained ranking. The existing four prediction panels are not modified.
-function enumerateScenarioOrders(fixed){
- if(!Array.isArray(fixed)||fixed.length!==3||!fixed.every(x=>Array.isArray(x)&&new Set(x).size===x.length&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6)))return null;
- const orders=[];
- for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++){
-  const order=[a,b,c];
-  if(new Set(order).size===3&&fixed.every((x,i)=>!x.length||x.includes(order[i])))orders.push(order);
- }
- return orders;
-}
-function rankScenarioCombinations(rows,fixed){
- const six=Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score));
- if(!six)return {ready:false,reason:'scores'};
- const orders=enumerateScenarioOrders(fixed);
- if(!orders)return {ready:false,reason:'invalid'};
- if(!fixed.some(x=>x.length)||!orders.length)return {ready:false,reason:'conditions'};
- const scores=new Map(rows.map(x=>[x.boat,x.score]));
- const combinations=orders.map(order=>({order,strength:scores.get(order[0])*.56+scores.get(order[1])*.29+scores.get(order[2])*.15}));
- combinations.sort((a,b)=>b.strength-a.strength||a.order.join('').localeCompare(b.order.join('')));
- const main=combinations.slice(0,6).map(x=>x.order);
- const used=new Set(main.map(x=>x.join('-')));
- const remaining=combinations.filter(x=>!used.has(x.order.join('-')));
- // Under a fixed inner winner the usual outer-winner definition cannot apply.
- // Prefer outer winners if allowed, then remaining ranked combinations.
- const alternatives=[...remaining.filter(x=>x.order[0]>=4),...remaining.filter(x=>x.order[0]<4)];
- return {ready:true,total:combinations.length,main,upset:alternatives.slice(0,6).map(x=>x.order)};
-}
+${axisSharedScenarioSource()}
 // Research-only conditional model. No changes to the original scenario scores or picks.
 function rankInnerWinnerCourseTrial(base,fixed,evidence,recentRows,officialPositionAdjustments=null){
  if(!Array.isArray(fixed)||fixed[0]?.length!==1||fixed[0][0]!==1)return {ready:false,reason:'1号艇1着のみ固定すると比較できます。'};

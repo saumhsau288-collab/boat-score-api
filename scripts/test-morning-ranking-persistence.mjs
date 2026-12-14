@@ -219,10 +219,16 @@ console.log('Daily archive inventory distinguishes verified full, partial, missi
 
 // Multi-selection is constrained to permitted boats at each position,
 // never repeats a boat within an order, and never changes the original scores.
-const scenarioStart=src.lastIndexOf('function enumerateScenarioOrders(');
+const scenarioHelperStart=src.indexOf('function axisSharedScenarioSource(');
+const scenarioHelperEnd=src.indexOf('\nfunction axisMemberPage(',scenarioHelperStart);
+assert.ok(scenarioHelperStart>=0&&scenarioHelperEnd>scenarioHelperStart);
+const scenarioShared=vm.runInNewContext(src.slice(scenarioHelperStart,scenarioHelperEnd)+'\naxisSharedScenarioSource();');
+const scenarioStart=src.indexOf('function rankInnerWinnerCourseTrial(');
 const scenarioEnd=src.indexOf('\n(function(){',scenarioStart);
 assert.ok(scenarioStart>=0&&scenarioEnd>scenarioStart);
-const {scenarioRank,enumerate}=vm.runInNewContext(src.slice(scenarioStart,scenarioEnd)+'\n({scenarioRank:rankScenarioCombinations,enumerate:enumerateScenarioOrders});');
+assert.equal(src.split('${axisSharedScenarioSource()}').length-1,2,'Both UI scripts must use the same scenario source');
+const scenarioSource=scenarioShared+'\n'+src.slice(scenarioStart,scenarioEnd);
+const {scenarioRank,enumerate}=vm.runInNewContext(scenarioSource+'\n({scenarioRank:rankScenarioCombinations,enumerate:enumerateScenarioOrders});');
 const originalScores=JSON.stringify(boats);
 for(const [fixed,expected] of [
  [[[1],[],[]],20],[[[],[4],[]],20],[[[],[],[6]],20],
@@ -250,7 +256,7 @@ assert.equal(scenarioRank(boats.slice(0,5),[[1],[],[]]).ready,false);
 assert.equal(JSON.stringify(boats),originalScores);
 console.log('Independent scenario multi-selection: valid overlap, impossible conditions, candidate counts and no mutation passed.');
 
-const courseTrial=vm.runInNewContext(src.slice(scenarioStart,scenarioEnd)+'\nrankInnerWinnerCourseTrial;');
+const courseTrial=vm.runInNewContext(scenarioSource+'\nrankInnerWinnerCourseTrial;');
 const courseStarts=[1,2,3,4,5,6].map((boat,i)=>({boat,course:boat,st:[.12,.14,.15,.12,.08,.04][i]}));
 const courseEx=[1,2,3,4,5,6].map(boat=>({boat,time:6.8}));
 const positionRecent=[1,2,3,4,5,6].map(boat=>({boat,secondPoints:boat,thirdPoints:7-boat}));
@@ -277,7 +283,7 @@ assert.equal(constrained.upset.length,0);
 assert.equal(JSON.stringify(boats),originalScores);
 console.log('Conditional course research trial: position-specific recent points, numeric ST gates, fixed constraints and no mutation passed.');
 
-const makeScenarioRecord=vm.runInNewContext(src.slice(scenarioStart,scenarioEnd)+'\nbuildScenarioResearchRecord;');
+const makeScenarioRecord=vm.runInNewContext(scenarioSource+'\nbuildScenarioResearchRecord;');
 const recordInput={date:'20261126',venue:12,race:1,rankedScores:boats,method:'average_national_local_winrate70_motor30_unvalidated',scenarioEvidence:{generatedAt:'2026-11-26T01:00:00Z',deadlineAt:'2026-11-26T01:05:00Z',start:courseStarts,exhibition:courseEx},startAdjustmentApplied:true,exhibitionAdjustmentApplied:true};
 const recordConditions=[[1],[],[]],recordPicks=scenarioRank(boats,recordConditions);
 const goodRecord=makeScenarioRecord(recordInput,recordConditions,recordPicks,ctrial,boats,positionRecent,'2026-11-26T01:00:02Z');
@@ -293,8 +299,8 @@ assert.equal(makeScenarioRecord(recordInput,recordConditions,recordPicks,ctrial,
 assert.equal(makeScenarioRecord({...recordInput,date:'20261125'},recordConditions,recordPicks,ctrial,boats,null,'2026-11-26T01:00:02Z').serverResponseBeforeDeadline,false);
 console.log('Scenario research record: timing provenance, missing deadline, late record and date mismatch checks passed.');
 
-const auditSelect=vm.runInNewContext(src.slice(scenarioStart,scenarioEnd)+'\nselectScenarioAuditRecords;');
-const auditSummarize=vm.runInNewContext(src.slice(scenarioStart,scenarioEnd)+'\nsummarizeScenarioAudit;');
+const auditSelect=vm.runInNewContext(scenarioSource+'\nselectScenarioAuditRecords;');
+const auditSummarize=vm.runInNewContext(scenarioSource+'\nsummarizeScenarioAudit;');
 const newRecord={...goodRecord,generatedAt:'2026-11-26T01:01:00Z',recordedAt:'2026-11-26T01:01:02Z'};
 const secondRecord={...goodRecord,race:2};
 const thirdRecord={...goodRecord,race:3};
@@ -361,7 +367,7 @@ assert.equal(summarizeOne('20261126',{...oneMorning,boatOneRanking:[oneSelected[
 assert.equal(summarizeOne('20261126',oneMorning,{...oneArchive,date:'20261125'}).matched,0);
 console.log('Morning boat-one audit: saved ranking only, cutoff timing, official results, duplicates and separate comparison group passed.');
 
-const officialPosition=vm.runInNewContext(src.slice(scenarioStart,scenarioEnd)+'\nrankOfficialPositionTrial;');
+const officialPosition=vm.runInNewContext(scenarioSource+'\nrankOfficialPositionTrial;');
 const courseEvidence={start:courseStarts,exhibition:courseEx,courseStats:{ready:true,courseBasis:'verified_exhibition_course',rows:courseStarts.map(x=>({boat:x.boat,course:x.course,racerId:String(4000+x.boat),status:'available',normalFinishes:20,priorStrength:20,pooledRates:[.2,.2,.2],smoothedRates:[.2,x.boat===2?.3:.2,x.boat===3?.3:.2]}))}};
 const newOfficial=officialPosition(boats,recordConditions,courseEvidence,positionRecent);
 assert.equal(newOfficial.ready,true);
