@@ -1,0 +1,95 @@
+name: AXIS saved position service audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-position-service-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - name: Compare approved saved G2 and TRACE views
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const root='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const names=['G2','G2改','G2＋TRACE','G2改＋TRACE'];
+          const id=x=>x.venue+':'+x.race,eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+          const perm=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+          const ten=a=>Array.isArray(a)&&a.length===10&&a.every(x=>perm(x,3))&&new Set(a.map(x=>x.join('-'))).size===10;
+          const ts=x=>Date.parse(x),jst=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const sameDay=(x,date)=>Number.isFinite(ts(x))&&jst(ts(x))===date;
+          const map=a=>{const m=new Map();for(const x of a??[]){const k=id(x);m.set(k,m.has(k)?null:x);}return m;};
+          function valid(p,r,date,phase,trace,now){
+           if(!p||p.referenceRecalculation===true||p.interactiveReference===true||p.manualCourseApplied||p.motorPolicy||p.stPolicy||p.extensionVersion!=='g2_order_20_v1'||p.capturedAt!==r.capturedAt||!sameDay(r.capturedAt,date)||!sameDay(r.deadlineAt,date)||ts(r.capturedAt)>=ts(r.deadlineAt)||ts(r.deadlineAt)>now||!perm(p.order,3)||!ten(p.main)||!ten(p.upset)||!eq(p.order,p.main[0])||new Set([...p.main,...p.upset].map(x=>x.join('-'))).size!==20||p.upset.some(x=>x[0]===p.order[0]))return false;
+           if(trace?(p.traceTrial!==true||p.traceVersion!=='g2_trace_rank_v1'):p.traceTrial===true)return false;
+           if(phase==='before')return p.frozenBefore===true&&p.method==='axis_g2_before_m5_reference_v1'&&sameDay(p.beforeCapturedAt,date)&&sameDay(p.savedAt,date)&&ts(r.capturedAt)<=ts(p.beforeCapturedAt)&&ts(p.beforeCapturedAt)<=ts(p.savedAt)&&ts(p.savedAt)<ts(r.deadlineAt)&&ts(r.deadlineAt)-ts(p.beforeCapturedAt)<=900000;
+           return p.method==='axis_g2_morning_m5_projection_v1';
+          }
+          function actual(r,z,date,now){
+           if(!r||ts(r.deadlineAt)>now||!z||z.date!==date||id(z)!==id(r)||z.verified!==true||z.refundStatus!=='none'||!perm(z.finishOrder,6))return null;
+           return z.finishOrder.slice(0,3);
+          }
+          const blank=()=>({n:0,first:0,second:0,third:0,exact:0,top3Set:0,wrongOrder:0,main10:0,upset10:0,highN:0,highFirst:0,highSecond:0,highThird:0,highExact:0,highMain10:0});
+          function add(q,p,a,high){
+           q.n++;const pos=a.map((b,i)=>+(b===p.order[i]));q.first+=pos[0];q.second+=pos[1];q.third+=pos[2];const exact=+(pos.every(Boolean)),set=+(a.every(b=>p.order.includes(b))),main=+p.main.some(x=>eq(x,a));q.exact+=exact;q.top3Set+=set;q.wrongOrder+=set-exact;q.main10+=main;q.upset10+=+p.upset.some(x=>eq(x,a));if(high){q.highN++;q.highFirst+=pos[0];q.highSecond+=pos[1];q.highThird+=pos[2];q.highExact+=exact;q.highMain10+=main;}
+          }
+          function check(q){assert.equal(q.top3Set,q.exact+q.wrongOrder);assert.ok(q.main10+q.upset10<=q.n);assert.ok(q.exact<=q.main10);assert.ok(q.highMain10<=q.highN);}
+          const matrices=()=>Object.fromEntries(names.map(n=>[n,blank()]));
+          const buckets=()=>({all:matrices(),byVenue:{},n:0});
+          function count(q,models,a,high,venue){q.n++;for(const [k,p] of Object.entries(models)){add(q.all[k],p,a,high);add((q.byVenue[venue]??=matrices())[k],p,a,high);}}
+          const pairs=()=>Object.fromEntries(names.flatMap((a,i)=>names.slice(i+1).map(b=>[a+'/'+b,{n:0,methods:{[a]:blank(),[b]:blank()}}])));
+          const summary=()=>({available:buckets(),commonFour:buckets(),pairs:pairs(),masks:{},source:0,matched:0,excluded:0,pending:0,invalid:0,missingOriginal:0});
+          function aggregate(q,models,a,high,venue){
+           count(q.available,models,a,high,venue);
+           const mask=names.map(n=>models[n]?'1':'0').join('');q.masks[mask]=(q.masks[mask]||0)+1;
+           if(names.every(n=>models[n]))count(q.commonFour,models,a,high,venue);
+           for(const [k,t] of Object.entries(q.pairs)){const ns=Object.keys(t.methods);if(ns.every(n=>models[n])){t.n++;for(const n of ns)add(t.methods[n],models[n],a,high);}}
+          }
+          const a=[1,2,3],p={order:[1,3,2],main:[[1,3,2]],upset:[[2,1,3]]};const f=blank();add(f,p,a,true);check(f);assert.equal(f.first,1);assert.equal(f.wrongOrder,1);assert.equal(f.second,0);
+          const {CF_ACCESS_CLIENT_ID,CF_ACCESS_CLIENT_SECRET}=process.env;assert.ok(CF_ACCESS_CLIENT_ID&&CF_ACCESS_CLIENT_SECRET);
+          async function read(path,date,extra=''){
+           const res=await fetch(root+path+'?date='+date+extra,{method:'GET',headers:{'CF-Access-Client-Id':CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':CF_ACCESS_CLIENT_SECRET,Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(60000)});
+           if(res.status===404)return null;
+           assert.equal(res.status,200,path+' '+date);assert.ok((res.headers.get('content-type')||'').includes('application/json'));const d=await res.json();assert.equal(d.date,date);return d;
+          }
+          const now=Date.now(),today=jst(now);
+          const dates=['20261210','20261211','20261212','20261213','20261214'].filter(d=>d<=today);
+          const reports={train:summary(),test:summary()};
+          for(const date of dates){
+           const [s,r,a]=await Promise.all([read('/api/morning/snapshot',date,'&memberCompact=1'),read('/api/research/morning-records',date),read('/api/research/result-archive',date)]);
+           const d=summary(),g=map(s?.morningG2),o=map(r?.records),b=map(s?.g2MorningView?.g2BeforeTenRows),bt=map(s?.g2MorningView?.g2BeforeTenTraceRows);
+           const period=date<'20261213'?'train':'test';
+           const combined=reports[period];
+           for(const p of s?.morningG2??[]){
+            d.source++;combined.source++;const key=id(p),orig=o.get(key);
+            if(!orig||orig.date!==date||orig.collectionPhase!=='morning_08'||orig.capturedAt!==p.capturedAt||orig.deadlineAt!==p.deadlineAt){d.missingOriginal++;combined.missingOriginal++;continue;}
+            if(!g.get(key)||!Number.isInteger(p.venue)||p.venue<1||p.venue>24||!Number.isInteger(p.race)||p.race<1||p.race>12||!sameDay(orig.capturedAt,date)||!sameDay(orig.deadlineAt,date)||ts(orig.capturedAt)>=ts(orig.deadlineAt)){d.invalid++;combined.invalid++;continue;}
+            const z=a?.records?.[key];if(a?.exclusions?.[key]||z?.refundStatus==='yes'){d.excluded++;combined.excluded++;continue;}
+            const order=actual(orig,z,date,now);if(!order){d.pending++;combined.pending++;continue;}
+            d.matched++;combined.matched++;
+            const pay=z.payouts?.length===1?z.payouts[0]:null,high=pay?.combination===order.join('-')&&Number.isSafeInteger(pay.yen)&&pay.yen>=3000;
+            const models={};
+            for(const [i,m] of [p,b.get(key),p.traceComparison,bt.get(key)].entries()){
+             if(valid(m,orig,date,i%2?'before':'morning',i>=2,now)&&m.actual===order.join('-'))models[names[i]]=m;
+            }
+            aggregate(d,models,order,high,p.venue);aggregate(combined,models,order,high,p.venue);
+           }
+           console.log('AXIS_POSITION_SERVICE_DAY '+JSON.stringify({date,source:d.source,matched:d.matched,missingOriginal:d.missingOriginal,invalid:d.invalid,excluded:d.excluded,pending:d.pending,availability:d.masks,beforeCoverage:s?.g2MorningView?.g2BeforeTenCoverage??null,available:d.available.all,commonFour:d.commonFour.all,pairs:d.pairs}));
+          }
+          for(const [period,q] of Object.entries(reports)){
+           assert.equal(q.source,q.missingOriginal+q.invalid+q.excluded+q.pending+q.matched);
+           assert.equal(Object.values(q.masks).reduce((n,x)=>n+x,0),q.matched);
+           for(const b of [q.available,q.commonFour])for(const v of Object.values(b.all))check(v);
+           for(const t of Object.values(q.pairs))for(const v of Object.values(t.methods)){check(v);assert.equal(v.n,t.n);}
+           console.log('AXIS_POSITION_SERVICE_SUMMARY '+JSON.stringify({period,...q,limits:'Saved top-order and 10+10 only. Four methods where available, not cross-method full 120 ranking; commonFour and pairs use identical races. No new coefficients. Earlier dates may have no before ten rows. High payout retrospective only.'}));
+          }
+          NODE
