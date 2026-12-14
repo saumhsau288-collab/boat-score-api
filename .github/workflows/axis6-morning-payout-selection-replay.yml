@@ -1,0 +1,114 @@
+name: AXIS morning payout selection replay
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-morning-payout-selection-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Classify morning races without finish predictions (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          cat > .axis-morning-payout-selection-replay.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {loadResearchWorker} from './scripts/axis6-g2-position-mix-fixture.mjs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const m=await loadResearchWorker(fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const key=o=>o.join('-'),id=p=>p.venue+':'+p.race;
+          async function read(k){
+            const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/'+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;if(!r.ok)throw Error('archive read HTTP '+r.status);return r.json();
+          }
+          const bands=['lt1000','1000to1999','2000to2999','3000to4999','5000to9999','ge10000'];
+          const empty=()=>({n:0,high2:0,high3:0,bands:Object.fromEntries(bands.map(k=>[k,0]))});
+          const plus=(t,o)=>{t.n++;t.high2+=+(o>=2000);t.high3+=+(o>=3000);t.bands[bands[o<1000?0:o<2000?1:o<3000?2:o<5000?3:o<10000?4:5]]++;};
+          const patterns=(p,scores,venue)=>{
+            const [a,b,c]=p,outer=p.slice(0,3).filter(x=>x>=4).length,one=p.indexOf(1)+1;
+            const zone=one===1?'first':one<=3?'second_third':'fourth_sixth';
+            const base=zone+'|outer'+outer,byBoat=new Map(scores.map(q=>[q.boat,q.score]));
+            const gap=(i,j)=>byBoat.get(p[i])-byBoat.get(p[j]);
+            const band=x=>x<5?'lt5':x<10?'5to10':'ge10';
+            const adj=Math.abs(b-a)===1?(b<a?'inside_adjacent':'outside_adjacent'):'separate';
+            const leadGap=band(gap(0,1)),cutGap=band(gap(2,3));
+            const oneGap=band(byBoat.get(a)-byBoat.get(1));
+            const shape=(a<=3?'inner':'outer')+'|'+adj;
+            return {'type_lead_gap':base+'|'+leadGap,'type_cut_gap':base+'|'+cutGap,'type_neighbor':base+'|'+shape,'type_venue':base+'|venue'+venue,'lead_gap':leadGap,'cut_gap':cutGap,'one_gap':oneGap,'venue':String(venue),'type_one_gap':base+'|'+oneGap,'type_leader':base+'|lead'+a,'nine_type':base,'leader':String(a),'boat1_rank':String(one),'outer_count':String(outer),'top3_set':key(p.slice(0,3).sort((a,b)=>a-b)),'rank12':a+'-'+b,'leader_neighbor':(a<=3?'inner':'outer')+'|'+(Math.abs(b-a)===1?(b<a?'inside_adjacent':'outside_adjacent'):'separate')};
+          };
+          const data=[],coverage=[];
+          for(const date of ['20261210','20261211','20261212','20261213','20261214']){
+            const [morning,results]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+            const rows=morning?.date===date&&Array.isArray(morning.records)?morning.records:[];
+            const counts=new Map();for(const r of rows)counts.set(id(r),(counts.get(id(r))||0)+1);
+            const at=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T09:15:00+09:00');
+            const d={date,source:rows.length,eligible:0,settled:0,excluded:0,pending:0};
+            for(const r of rows){
+              const c=Date.parse(r.capturedAt),end=Date.parse(r.deadlineAt),k=id(r);
+              if(counts.get(k)!==1||r.collectionPhase!=='morning_08'||!m.validSavedMorningRecord(r,date)||new Date(c+32400000).getUTCHours()!==8||c>at||end<=at)continue;
+              const p={date,venue:r.venue,race:r.race,features:patterns(r.predictedOrder,r.rankedScores,r.venue),outcome:null};d.eligible++;
+              const f=results?.date===date?results.records?.[k]:null,ex=results?.date===date?results.exclusions?.[k]:null;
+              if(ex||f?.refundStatus==='yes'){d.excluded++;p.status='excluded';}
+              else if(f?.verified===true&&f.refundStatus==='none'&&f.date===date&&f.venue===r.venue&&f.race===r.race&&Array.isArray(f.finishOrder)&&f.finishOrder.length===6&&new Set(f.finishOrder).size===6&&f.finishOrder.every(x=>Number.isInteger(x)&&x>=1&&x<=6)&&end<=Date.now()){
+                const a=key(f.finishOrder.slice(0,3)),pay=f.payouts?.length===1?f.payouts[0]:null;
+                if(pay?.combination===a&&Number.isSafeInteger(pay.yen)&&pay.yen>0){
+                  p.outcome=pay.yen;p.status='settled';d.settled++;
+                }
+              }
+              if(!p.status){p.status='pending';d.pending++;}
+              data.push(p);
+            }
+            coverage.push(d);
+          }
+          const cut='20261213',train=data.filter(p=>p.date<cut&&p.outcome),test=data.filter(p=>p.date>=cut&&p.outcome);
+          function table(rows){
+            const all=empty(),by={};
+            for(const p of rows){plus(all,p.outcome);for(const [family,type] of Object.entries(p.features))plus((by[family]??={})[type]??=empty(),p.outcome);}
+            for(const t of Object.values(by))assert.equal(Object.values(t).reduce((n,v)=>n+v.n,0),all.n);
+            return {all,by};
+          }
+          const a=table(train),b=table(test);
+          assert.ok(a.all.n>0&&b.all.n>0);
+          console.log('AXIS_TYPE_COVERAGE '+JSON.stringify({cut,coverage,train:a.all,test:b.all}));
+          // Development-only replay; these dates have already been inspected.
+          // Fit all rates from earlier settled records; select from all morning candidates.
+          const targets=['low','mid','high2','high3'];
+          const count=(t,k)=>k==='low'?t.n-t.high2:k==='mid'?t.high2-t.high3:t[k];
+          const families=['nine_type','leader','boat1_rank','outer_count','leader_neighbor','type_lead_gap','type_cut_gap','type_neighbor','type_one_gap','type_leader'];
+          const rate=(p,k,f)=>{const t=a.by[f]?.[p.features[f]]??empty();return (count(t,k)+20*count(a.all,k)/a.all.n)/(t.n+20);};
+          const score=(p,k,method)=>{
+            if(method==='nine')return rate(p,k,'nine_type');
+            const fs=method==='venue'?[...families,'venue','type_venue']:families;
+            return fs.reduce((n,f)=>n+rate(p,k,f),0)/fs.length;
+          };
+          const groups=['low','high2','high3'];
+          const summarize=(rows)=>{const t=empty();let pending=0,excluded=0;for(const p of rows){if(p.outcome)plus(t,p.outcome);else if(p.status==='excluded')excluded++;else pending++;}return {selected:rows.length,excluded,pending,...t};};
+          for(const method of ['nine','subtypes','venue'])for(const mid of [false,true])for(const order of ['round_robin','high3_first']){
+            const all={low:[],high2:[],high3:[]};
+            for(const date of ['20261213','20261214']){
+              const pool=data.filter(p=>p.date===date),used=new Set(),chosen={low:[],high2:[],high3:[]};
+              const ranks=Object.fromEntries(groups.map(k=>[k,pool.slice().sort((x,y)=>score(y,k==='high2'&&mid?'mid':k,method)-score(x,k==='high2'&&mid?'mid':k,method)||x.venue-y.venue||x.race-y.race)]));
+              const take=k=>{const p=ranks[k].find(x=>!used.has(id(x)));if(p){used.add(id(p));chosen[k].push(p);}};
+              if(order==='round_robin'){for(let i=0;i<20;i++)for(const k of ['high3','low','high2'])take(k);}
+              else{for(const k of ['high3','low','high2'])for(let i=0;i<20;i++)take(k);}
+              assert.equal(used.size,Math.min(pool.length,60));for(const k of groups)all[k].push(...chosen[k]);
+              console.log('AXIS_PAYOUT_SELECTION_DAY '+JSON.stringify({method,mid,order,date,eligible:pool.length,groups:Object.fromEntries(groups.map(k=>[k,summarize(chosen[k])]))}));
+            }
+            console.log('AXIS_PAYOUT_SELECTION_TOTAL '+JSON.stringify({method,mid,order,groups:Object.fromEntries(groups.map(k=>[k,summarize(all[k])]))}));
+          }
+          JS
+          node --check .axis-morning-payout-selection-replay.mjs
+          node .axis-morning-payout-selection-replay.mjs
