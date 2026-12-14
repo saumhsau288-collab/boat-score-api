@@ -1,0 +1,139 @@
+name: AXIS 6 official K 30 day descriptive audit
+on:
+  push:
+    branches: [research/official-k-archive]
+    paths: ['.github/workflows/axis6-official-k-30day-audit.yml']
+permissions:
+  contents: write
+concurrency:
+  group: axis6-official-k-preserve
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/research/official-k-archive'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/official-k-archive
+      - uses: actions/checkout@v4
+        with:
+          ref: 3ff9f1786c0f4787be60eade2c7a493a92ca7b40
+          path: audit-code
+          persist-credentials: false
+      - name: Inspect rejected results and compute descriptive racer profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C, datetime as D, hashlib, importlib.util, json, pathlib as P, re, unicodedata
+          def load(name,file):
+              spec=importlib.util.spec_from_file_location(name,'audit-code/scripts/'+file)
+              m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+          parser=load('k','axis6-parse-k-archive.py')
+          service=load('service','axis6-compare-k-racer-history.py')
+          backup=load('backup','axis6-racer-daily-backup.py')
+          parser.self_test();service.self_test();backup.test_rolling_profiles()
+          root=P.Path('research-data/official-k-history/v1')
+          manifest=json.loads((root/'runs/49198055254/manifest.json').read_text())
+          def digest(b):return hashlib.sha256(b).hexdigest()
+          assert digest((root/'runs/49198055254/original.zip').read_bytes())==manifest['artifactSha256']
+          rejected=[]; audits=[]; kgroups={}; dates=set()
+          for item in manifest['days']:
+              iso=item['date']; day=iso.replace('-',''); name='k'+day[2:]
+              p=root/'daily'/iso
+              raw=(p/(name+'.txt')).read_bytes()
+              assert digest(raw)==item['decodedSha256'] and digest((p/(name+'.lzh')).read_bytes())==item['lzhSha256']
+              candidate=(p/'candidate.json').read_bytes()
+              assert digest(candidate)==item['candidateSha256']
+              saved=json.loads(candidate); txt=raw.decode('cp932')
+              races,bad=parser.parse(txt,day)
+              assert json.loads(json.dumps(races))==saved['raceRecords'] and len(bad)==item['rejected']
+              dates.add(day)
+              # Audit independently located venue sections and race headers; keep raw evidence for exclusions.
+              blocks={}; venue=None; key=None
+              for line in txt.splitlines():
+                  n=unicodedata.normalize('NFKC',line)
+                  m=re.fullmatch(r'\s*(\d{2})KBGN\s*',n)
+                  if m: venue=int(m[1]);key=None;continue
+                  if re.fullmatch(r'\s*\d{2}KEND\s*',n):venue=None;key=None;continue
+                  m=re.match(r'^\s*(\d{1,2})R\s+.*H\d{3,4}m',n)
+                  if m:
+                      key=(venue,int(m[1]));assert key not in blocks;blocks[key]=[]
+                  if key is not None:blocks[key].append(n)
+              assert len(blocks)==len(races)+len(bad)
+              date_patterns=[]
+              for line in txt.splitlines():
+                  n=unicodedata.normalize('NFKC',line)
+                  for m in re.finditer(r'(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日',n):
+                      date_patterns.append(f'{int(m[1]):04d}{int(m[2]):02d}{int(m[3]):02d}')
+              date_status='matched' if date_patterns and set(date_patterns)=={day} else 'conflicting' if date_patterns else 'not_recognized'
+              assert date_status!='conflicting'
+              for b in bad:
+                  lines=blocks[(b['venue'],b['race'])]
+                  rows=[x.strip() for x in lines if re.match(r'^\s*\S{1,5}\s+[1-6]\s+\d{4}\s+',x)]
+                  flags=sorted({x.split()[0] for x in rows if not re.fullmatch(r'0[1-6]',x.split()[0])})
+                  reason='nonstandard_finish_token' if flags else 'row_count_or_format_unresolved' if b['rows']!=6 else 'six_row_integrity_or_method_unresolved'
+                  rejected.append(dict(date=day,**b,reason=reason,finishTokens=flags,rawEntrantLines=rows))
+              fixed=0
+              for r in races:
+                  key=(day,r['venue'],r['race']);assert key not in kgroups
+                  fixed+=int(r['entryFixed'])
+                  metrics={m['boat']:m for m in r['postRaceMetrics']}
+                  kgroups[key]=[dict(date=day,venue=r['venue'],race=r['race'],boat=boat,finish=finish,racerId=rid,actualCourse=course,actualST=metrics[boat]['actualST'],exhibitionTime=metrics[boat]['exhibitionTime'],kimarite=r['method'] if finish==1 else None,entryFixed=r['entryFixed']) for finish,boat,course,rid in r['rows']]
+              audits.append(dict(date=day,accepted=len(races),rejected=len(bad),internalDateStatus=date_status,fixedRaces=fixed))
+          assert len(kgroups)==2202 and len(rejected)==181
+          svcroot=P.Path('research-data/racer-history/v1')
+          files=backup.read_tree(svcroot);backup.validate(files,files)
+          idx,conflicts=service.index_service(svcroot/'daily')
+          assert not conflicts and len(idx)==9402
+          sgroups=C.defaultdict(list)
+          for key,r in idx.items():sgroups[key[:3]].append(r)
+          assert not set(kgroups)&set(sgroups) and len(sgroups)==1567
+          assert len(dates|{k[0] for k in sgroups})==30
+          def profiles(groups):
+              result={}; coverage=C.Counter()
+              for key,g in sorted(groups.items()):
+                  assert len(g)==6 and {r['boat'] for r in g}=={1,2,3,4,5,6} and {r['finish'] for r in g}=={1,2,3,4,5,6}
+                  for r in g:
+                      p=result.setdefault(r['racerId'],backup.blank_racer())
+                      backup.count_row(p,r,g)
+                      ac=r.get('actualCourse'); st=r.get('actualST')
+                      fixed=r.get('entryFixed')
+                      coverage['stMissing']+=not backup.valid_st(st)
+                      coverage['exhibitionMissing']+=not (type(r.get('exhibitionTime')) in (int,float) and 5<=r['exhibitionTime']<=9)
+                      coverage['fixedUnknownStarts']+=type(fixed) is not bool
+                      if r['boat']>=4 and backup.course(ac) and fixed is False:
+                          p['freeOuterKnown']=p.get('freeOuterKnown',0)+1
+                          p['freeOuterInward']=p.get('freeOuterInward',0)+int(ac<r['boat'])
+                      # Per course ST and winning technique denominators.
+                      if backup.course(ac):
+                          x=p.setdefault('courseDetails',{}).setdefault(str(ac),{'starts':0,'stKnown':0,'stSum':0,'methods':{}})
+                          x['starts']+=1
+                          if backup.valid_st(st):x['stKnown']+=1;x['stSum']+=st
+                          if r['finish']==1 and r.get('kimarite') in backup.METHODS:
+                              m=r['kimarite'];x['methods'][m]=x['methods'].get(m,0)+1
+              assert sum(p['runs'] for p in result.values())==len(groups)*6
+              assert sum(p['wins'] for p in result.values())==len(groups)
+              assert sum(p['top3'] for p in result.values())==len(groups)*3
+              summary=dict(races=len(groups),starts=len(groups)*6,racers=len(result),runs10=sum(p['runs']>=10 for p in result.values()),runs30=sum(p['runs']>=30 for p in result.values()),freeOuter10=sum(p.get('freeOuterKnown',0)>=10 for p in result.values()),winMethod5=sum(p['winMethodKnown']>=5 for p in result.values()),missing=dict(coverage))
+              return dict(summary=summary,profiles=result)
+          out={'promotionAllowed':False,'scope':'descriptive only; normal finish selected sample; free entry requires explicit false; raw outer counts include unknown/fixed and are not free-entry estimates','period':['20261114','20261213'],'official':profiles(kgroups),'service':profiles(sgroups),'combined':profiles({**kgroups,**sgroups})}
+          out['audit']=dict(days=audits,rejected=rejected,reasons=dict(C.Counter(x['reason'] for x in rejected)),finishTokens=dict(C.Counter(t for x in rejected for t in x['finishTokens'])))
+          for k in ('official','service','combined'):print('AXIS_30DAY',k,json.dumps(out[k]['summary'],ensure_ascii=False))
+          print('AXIS_REJECT_AUDIT',json.dumps({k:out['audit'][k] for k in ('reasons','finishTokens','days')},ensure_ascii=False))
+          p=P.Path('research-data/official-k-history/audits/2026-12-14-30day-v1.json')
+          p.parent.mkdir(parents=True,exist_ok=True)
+          data=json.dumps(out,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()+b'\n'
+          if p.exists():assert p.read_bytes()==data
+          else:p.write_bytes(data)
+          PY
+          git add -- research-data/official-k-history/audits/2026-12-14-30day-v1.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Audit K exclusions and preserve 30-day descriptive racer profiles'
+            git push origin HEAD:refs/heads/research/official-k-archive
+          fi
+          git fetch origin research/official-k-archive
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
+          echo "AXIS_30DAY_REMOTE $(git rev-parse HEAD)"
