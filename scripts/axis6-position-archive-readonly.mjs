@@ -57,7 +57,10 @@ try{
  assert.equal(run.status,0,'offline evaluator failed; no raw data emitted');
  const result=JSON.parse(fs.readFileSync(output,'utf8'));
  const baseline='G2-G2-G2';
- console.log('AXIS_POSITION_ARCHIVE_COVERAGE '+JSON.stringify({days,coverage:result.coverage,cut:result.cut,workerSha256,limits:result.limits}));
+ const {mixAudit,...omissionReplay}=result.coverage.omissionReplay;
+ const coverage={...result.coverage,omissionReplay};
+ console.log('AXIS_POSITION_ARCHIVE_COVERAGE '+JSON.stringify({days,coverage,cut:result.cut,workerSha256,limits:result.limits}));
+ for(const [mode,a] of Object.entries(mixAudit??{}))for(const [stratum,summary] of Object.entries(a.summary??{}))console.log('AXIS_OMISSION_MIX '+JSON.stringify({mode,stratum,...summary}));
  for(const g of result.report){
   const k=g.selectedFromEarlier;
   const native=Object.fromEntries(g.names.map(name=>{const id=[name,name,name].join('-');return [name,{train:g.train[id],test:g.test[id]}];}));
