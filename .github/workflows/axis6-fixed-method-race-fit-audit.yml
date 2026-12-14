@@ -63,6 +63,10 @@ jobs:
                 const oneST=avg(1),otherST=p.filter(b=>b!==1).map(avg);
                 const st=oneST===null||otherST.some(x=>x===null)?'missing':bin(oneST-Math.min(...otherST),.02);
                 const features={type,lead,cut,st,venue:String(row.venue),typeLead:type+'|'+lead,typeCut:type+'|'+cut,typeVenue:type+'|'+row.venue};
+                features.outerRanks=p.slice(0,3).map(b=>b>=4?'O':'I').join('');
+                features.rank12=p.slice(0,2).join('-');
+                features.stRank=avg(p[0])===null||p.some(b=>avg(b)===null)?'missing':String(p.slice().sort((a,b)=>avg(a)-avg(b)||a-b).indexOf(p[0])+1);
+
                 const posModels=Object.fromEntries(names.map(n=>[n,nm[n].map]));
                 (coverage.orderOnlyRows??=[]).push({part,venue:row.venue,race:row.race,date:row.date,main,hole:hole.map(key),groups:data,actual:key(actual),pay:q.pay,native,features,posModels,evalOrder:p.slice(),variantHits:{}});
                }
@@ -328,6 +332,30 @@ jobs:
            }
            coverage.payoutRankAudit={groups:rankAudit,classification:Object.fromEntries(Object.entries(venuePaid).map(([v,x])=>[v,{n:x.n,median:x.median,group:groupFor({venue:v})}])),limits:'Historical venue median frozen from train only; outcome bands diagnostics only; evaluation ranks from predeadline rankedScores; small outcome-filtered retrospective cohort.'};
 
+           // Frozen layout hypotheses: payout frequency, exact evaluated finish ranks,
+           // and fixed prediction methods on the same cohort. No test outcomes used to fit.
+           const layoutAudit={train:{},test:{}};
+           const layoutFresh=()=>({n:0,known:0,high2:0,high3:0,rankWins:Array(6).fill(0),ranks3:Array.from({length:3},()=>Array(6).fill(0)),high3Ranks:Array.from({length:3},()=>Array(6).fill(0)),methods:{},payoutSum:0});
+           for(const [part,rows] of [['train',earlier],['test',later]])for(const r of rows){
+            const g=groupFor(r),f=r.features,actual=r.actual.split('-').map(Number),ranks=actual.map(b=>r.evalOrder.indexOf(b)+1);
+            const a=f.type==='fourth_sixth|outer2',b=f.type==='first|outer2';
+            const keys=['all','type:'+f.type];
+            if(a||b){
+             const family=a?'low_one_outer2':'top_one_outer2';keys.push(family,family+'|layout:'+f.outerRanks,family+'|lead:'+f.lead,family+'|cut:'+f.cut,family+'|st:'+f.st,family+'|stRank:'+f.stRank);
+            }
+            for(const group of ['all',g])for(const k of keys){
+             const t=((layoutAudit[part][group]??={})[k]??=layoutFresh());t.n++;t.known+=+paid(r);t.high2+=+(paid(r)&&r.pay>=2000);t.high3+=+(paid(r)&&r.pay>=3000);t.payoutSum+=paid(r)?r.pay:0;
+             t.rankWins[ranks[0]-1]++;for(let j=0;j<3;j++){t.ranks3[j][ranks[j]-1]++;if(paid(r)&&r.pay>=3000)t.high3Ranks[j][ranks[j]-1]++;}
+             const methods={...Object.fromEntries(Object.entries(r.native).map(([m,x])=>['main:'+m,x.top10])),...Object.fromEntries(['baseline','any132','321_231_one','all_two'].map(m=>['hole:'+m,r.variantHits[m]]))};
+             for(const [m,h] of Object.entries(methods)){const z=t.methods[m]??={hit:0,hit2:0,hit3:0};z.hit+=+h;z.hit2+=+(h&&paid(r)&&r.pay>=2000);z.hit3+=+(h&&paid(r)&&r.pay>=3000);}
+            }
+           }
+           for(const part of Object.values(layoutAudit))for(const group of Object.values(part))for(const t of Object.values(group)){
+            assert.ok(t.ranks3.every(x=>x.reduce((a,b)=>a+b,0)===t.n));
+            assert.ok(t.high3Ranks.every(x=>x.reduce((a,b)=>a+b,0)===t.high3));
+           }
+           coverage.payoutLayoutAudit={groups:layoutAudit,limits:'Two exploratory layout hypotheses; same retrospective evidence rows, reused dates, raw rank patterns and fixed-method counts only; not live selection or deployment.'};
+
            // Position-specific venue calibration. Boat numbers only, not inferred entry courses.
            // Learn position-wise residuals on earlier dates and shrink local differences to zero.
            const positionVenue={};
@@ -386,6 +414,8 @@ jobs:
             }
            }
            const d=result.coverage.orderOnlySensitivity;
+           const layout=result.coverage.payoutLayoutAudit;
+           for(const [part,groups] of Object.entries(layout.groups))for(const [group,rows] of Object.entries(groups))console.log('AXIS_PAYOUT_LAYOUT_AUDIT '+JSON.stringify({part,group,rows,limits:layout.limits}));
            console.log('AXIS_PAYOUT_RANK_AUDIT '+JSON.stringify(result.coverage.payoutRankAudit));
            console.log('AXIS_PAYOUT_VENUE_AUDIT '+JSON.stringify({audit:result.coverage.payoutVenueAudit,limits:'Earlier-only payout rates and capped mean, fixed retrospective quotas on outcome-filtered evidence cohort; no live selection or deployment.'}));
            console.log('AXIS_POSITION_VENUE_AUDIT '+JSON.stringify({methods:result.coverage.positionVenueAudit,limits:'Five native methods, normalized additive ranking control; native parity reported, boat number not actual entry course, earlier-only shrunk residuals, retrospective evidence cohort, no app change.'}));
