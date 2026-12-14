@@ -221,6 +221,40 @@ jobs:
               out[selector]={cross:Object.fromEntries(target.names.map(k=>[k,pack(measure(picks.map(r=>({r,k}))))])),byDate};
              }
             }
+            // Research-only: shrink venue residuals toward the type-only baseline.
+            // Freeze weights before evaluating later dates; no outcomes in ranking.
+            const venueAudit={};
+            for(const k of target.id==='main10'?target.names:['baseline','all_two']){
+             const residual={venue:{},typeVenue:{}};
+             for(const r of earlier)for(const f of Object.keys(residual)){
+              const t=residual[f][r.features[f]]??={n:0,sum:0};
+              t.n++;t.sum+=outcome(r,k)-score(r,k,'type');
+             }
+             const adj=(r,f)=>{const q=residual[f][r.features[f]];return q?q.sum/(q.n+20):0;};
+             const schemes={type:r=>score(r,k,'type'),
+              venue25:r=>score(r,k,'type')+.25*adj(r,'venue'),
+              venue50:r=>score(r,k,'type')+.5*adj(r,'venue'),
+              interaction25:r=>score(r,k,'type')+.25*(adj(r,'venue')+adj(r,'typeVenue'))/2,
+              interaction50:r=>score(r,k,'type')+.5*(adj(r,'venue')+adj(r,'typeVenue'))/2};
+             const out=venueAudit[k]={};
+             for(const quota of quotas){
+              const qout=out[quota]={};
+              for(const [mode,sc] of Object.entries(schemes)){
+               const picks=[],byDate={},byVenue={};let changed=0;
+               for(const date of [...new Set(later.map(r=>r.date))].sort()){
+                const pool=later.filter(r=>r.date===date);
+                const choose=fn=>pool.slice().sort((a,b)=>fn(b)-fn(a)||a.venue-b.venue||a.race-b.race).slice(0,quota);
+                const selected=choose(sc),control=new Set(choose(schemes.type).map(r=>r.venue+':'+r.race));
+                assert.equal(new Set(selected.map(r=>r.venue+':'+r.race)).size,selected.length);
+                changed+=selected.filter(r=>!control.has(r.venue+':'+r.race)).length;
+                picks.push(...selected);byDate[date]=pack(measure(selected.map(r=>({r,k}))));
+               }
+               for(const v of [...new Set(picks.map(r=>r.venue))])byVenue[v]=pack(measure(picks.filter(r=>r.venue===v).map(r=>({r,k}))));
+               qout[mode]={total:pack(measure(picks.map(r=>({r,k})))),byDate,changed,byVenue};
+              }
+             }
+            }
+            report.venueAudit=venueAudit;
             raceFit[target.id]=report;
            }
            const selected=variants.reduce((best,v)=>(summary.train[v.name]?.hole??0)>(summary.train[best.name]?.hole??0)?v:best,variants[0]).name;
@@ -243,6 +277,7 @@ jobs:
             }
            }
            const d=result.coverage.orderOnlySensitivity;
+           console.log('AXIS_VENUE_RESIDUAL_AUDIT '+JSON.stringify({targets:Object.fromEntries(Object.entries(d.raceFit).map(([k,r])=>[k,r.venueAudit])),columns:['n','hit','target','high2','high3','hit2','hit3'],limits:'Retrospective outcome-filtered cohort; same fixed prediction method and daily quota; training-only shrunk venue residuals; no deployment.'}));
            const compact=Object.fromEntries(Object.entries(d.raceFit).map(([k,r])=>[k,{trainN:r.trainN,testN:r.testN,trainBase:r.trainBase,fixed:r.fixed,strata:r.strata}]));
            console.log('AXIS_FIXED_METHOD_FIT '+JSON.stringify({raceFit:compact,columns:['n','hit','target','high2','high3','hit2','hit3'],limits:'Same selected retrospective races across methods. Selection based only on earlier rates and predeadline features; outcome-filtered common evidence cohort, reused dates, independent quotas, no live selection or app change.'}));
           '''+s[end:]
