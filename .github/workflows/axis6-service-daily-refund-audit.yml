@@ -1,0 +1,36 @@
+name: AXIS service daily refund marker audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - scripts/axis6-service-daily-refund-audit.py
+      - .github/workflows/axis6-service-daily-refund-audit.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: combined-90d-pinned
+          persist-credentials: false
+      - name: Compare published daily refund marks
+        run: |
+          set -euo pipefail
+          test "$(git -C combined-90d-pinned rev-parse HEAD)" = 202d7adb41188e39a8c29d65e09f17c3442e1213
+          python3 scripts/axis6-service-daily-refund-audit.py --self-test
+          python3 scripts/axis6-service-daily-refund-audit.py --root combined-90d-pinned/research-data --out "$RUNNER_TEMP/service-daily-refund-audit.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: service-daily-refund-audit
+          path: ${{ runner.temp }}/service-daily-refund-audit.json
+          retention-days: 90
+          if-no-files-found: error
