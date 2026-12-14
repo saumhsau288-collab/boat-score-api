@@ -168,8 +168,8 @@ export async function evaluate(bundle,source){
  assert.equal(bundle.workerSha256,crypto.createHash('sha256').update(source).digest('hex'),'source version mismatch');
  const asOf=Date.parse(bundle.asOf);assert.ok(Number.isFinite(asOf)&&asOf<=Date.now());
  assert.ok(Array.isArray(bundle.records)&&bundle.records.length<=30000);
- const m=await loadResearchWorker(source+'\nexport {axisG2MorningRows,axisG2FrozenBefore,axisG2TracePredictionValid,axisG2FrozenIntegratedTrace};\n');
- const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},evidence:{all:{},accepted:{},byDate:{},legacyMismatch:{}},officialByReason:{},traceStatus:{},baselineParityFields:{all:{},byDate:{}},methods:Object.fromEntries(researchMethods.map(k=>[k,0]))};
+ const m=await loadResearchWorker(source+'\nexport {axisG2MorningRows,axisG2FrozenBefore,axisG2TracePredictionValid,axisG2FrozenIntegratedTrace,validSavedMorningRecord};\n');
+ const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},evidence:{all:{},accepted:{},byDate:{},legacyMismatch:{}},officialByReason:{},traceStatus:{},baselineParityFields:{all:{},byDate:{}},morningInvalidFields:{all:{},byDate:{}},savedOnlyExcluded:{all:empty(),byDate:{},byPolicy:{}},methods:Object.fromEntries(researchMethods.map(k=>[k,0]))};
  const normalizedFamilies=families.filter(f=>['five_available','six_official_separate','eight_without_joint_trace','nine'].includes(f.name)).map(f=>({...f,name:f.name+'_pooled_sd',normalized:true}));
  const groups=[...families,...normalizedFamilies].map(f=>{const names=f.indices.map(i=>researchMethods[i]);const mixes=mixList(names);return {...f,names,mixes,records:[],position:{train:Object.fromEntries(names.map(k=>[k,positionBucket()])),test:Object.fromEntries(names.map(k=>[k,positionBucket()]))},train:Object.fromEntries(mixes.map(x=>[key(x),empty()])),test:Object.fromEntries(mixes.map(x=>[key(x),empty()]))};});
  for(const entry of bundle.records){
@@ -177,6 +177,36 @@ export async function evaluate(bundle,source){
   const status=traceStatus(row),day=coverage.traceStatus[row.date]??={};day[status]=(day[status]||0)+1;
   const flags=evidenceFlags(entry);countEvidence(coverage.evidence.all,flags);countEvidence(coverage.evidence.byDate[row.date]??={},flags);
   const q=prepare(m,entry,asOf);if(q.reason){
+   if(q.reason==='morning_or_result_invalid'){
+    const p=row.morningG2,perm=(x,n)=>Array.isArray(x)&&x.length===n&&new Set(x).size===n&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+    const fields=[];
+    if(row.collectionPhase!=='morning_08')fields.push('collection_phase');
+    if(!m.validSavedMorningRecord(row,row.date))fields.push('base_record_invalid');
+    if(!p)fields.push('missing_prediction');
+    else {
+     if(p.method!=='axis_g2_morning_m5_projection_v1')fields.push('method');
+     if(p.capturedAt!==row.capturedAt)fields.push('capture');
+     if(!perm(p.order,3)||!perm(p.predictedOrder,6)||!perm(p.evaluationOrder,6))fields.push('order');
+     if(p.extensionVersion!=='g2_order_20_v1')fields.push('version');
+     if(!Array.isArray(p.main)||!Array.isArray(p.upset)||p.main.length!==10||p.upset.length!==10||![...p.main,...p.upset].every(x=>perm(x,3))||new Set([...p.main,...p.upset].map(key)).size!==20)fields.push('tickets');
+    }
+    if(!perm(entry.result?.finishOrder,6))fields.push('result_order');
+    for(const bucket of [coverage.morningInvalidFields.all,coverage.morningInvalidFields.byDate[row.date]??={}]){
+     bucket.n=(bucket.n||0)+1;for(const k of fields.length?fields:['other_validator'])bucket[k]=(bucket[k]||0)+1;
+    }
+   }
+   // Original archived predictions only, segregated from every model-replay group.
+   if(q.reason==='baseline_parity_failed'){
+    const rid=row.venue+':'+row.race;
+    const frozen=m.axisG2MorningRows([row],row.date,{date:row.date,records:{[rid]:entry.result},exclusions:{}},asOf)[0];
+    if(frozen?.hit&&frozen.actual&&frozen.main?.length===10&&frozen.upset?.length===10){
+     const actual=entry.result.finishOrder.slice(0,3),h=[+frozen.hit.main,+frozen.hit.upset,+(frozen.hit.main||frozen.hit.upset),+(key(frozen.order)===key(actual)),...actual.map((v,j)=>+(frozen.order[j]===v)),...actual.map((v,j)=>+frozen.main.some(o=>o[j]===v)),...orderDiagnostics(frozen.order,actual)];
+     const pay=Number.isSafeInteger(frozen.payout)&&frozen.payout>0?frozen.payout:null;
+     const p=row.morningG2,policy=p.motorPolicy&&p.stPolicy?'both_flags':p.motorPolicy?'motor_flag':p.stPolicy?'st_flag':'no_flags';
+     const t=coverage.savedOnlyExcluded;
+     for(const bucket of [t.all,t.byDate[row.date]??=empty(),t.byPolicy[policy]??=empty()]){add(bucket,h,h,pay);assertOrderTotals(bucket);}
+    }
+   }
    coverage.byReason[q.reason]=(coverage.byReason[q.reason]||0)+1;
    if(q.reason==='baseline_parity_failed'){
     const fields=q.parityReasons?.length?q.parityReasons:['unknown'];
@@ -285,7 +315,7 @@ async function selfTest(){
   const wrongPlus=structuredClone(allGood);[wrongPlus.legacyPair.snapshots[1].researchGPlus.main[1],wrongPlus.legacyPair.snapshots[1].researchGPlus.main[2]]=[wrongPlus.legacyPair.snapshots[1].researchGPlus.main[2],wrongPlus.legacyPair.snapshots[1].researchGPlus.main[1]];
   const rejected=await evaluate({...bundle,records:[wrongPlus]},source);assert.equal(rejected.coverage.legacyByReason.legacy_plus_parity_failed,1);assert.equal(rejected.coverage.methods.G,1);assert.equal(rejected.coverage.methods['G＋'],0);
   const wrong=structuredClone(good);[wrong.row.morningG2.main[1],wrong.row.morningG2.main[2]]=[wrong.row.morningG2.main[2],wrong.row.morningG2.main[1]];
-  const mismatch=await evaluate({...bundle,records:[wrong]},source);assert.equal(mismatch.coverage.byReason.baseline_parity_failed,1);
+  const mismatch=await evaluate({...bundle,records:[wrong]},source);assert.equal(mismatch.coverage.byReason.baseline_parity_failed,1);assert.equal(mismatch.coverage.savedOnlyExcluded.all.n,1);assert.equal(mismatch.coverage.savedOnlyExcluded.all.hits.main10,1);assert.equal(mismatch.coverage.accepted,0);
   const late=structuredClone(good);late.snapshot.savedAt=deadlineAt;
   const lateResult=await evaluate({...bundle,records:[late]},source);assert.equal(lateResult.coverage.methods[METHODS[1]],0);assert.ok(lateResult.report.every(g=>g.test[base].n===0));
   const unknown=structuredClone(good);unknown.result.refundStatus='unknown';
