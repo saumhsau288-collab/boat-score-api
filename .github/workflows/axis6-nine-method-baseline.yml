@@ -1,0 +1,35 @@
+name: AXIS nine method saved baseline
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - scripts/axis6-nine-method-baseline.mjs
+      - .github/workflows/axis6-nine-method-baseline.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/axis6-nine-method-baseline.mjs --self-test
+      - name: Read approved saved comparison
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: node scripts/axis6-nine-method-baseline.mjs "$RUNNER_TEMP/nine-method-baseline.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nine-method-baseline
+          path: ${{ runner.temp }}/nine-method-baseline.json
+          retention-days: 90
+          if-no-files-found: error
