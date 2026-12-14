@@ -2060,30 +2060,53 @@ function axisSharedG2VenueOutline(frame,venue,deadlineAt,method,category,status)
  frame.style.outline='2px solid #60a5fa';frame.style.outlineOffset='2px';
  const small=document.createElement('small');small.style.cssText='display:block;color:#93c5fd;margin:4px 0;overflow-wrap:anywhere';small.textContent='青枠：'+ref.label;frame.append(small);
 }
-function axisSharedG2UnifiedSection(view,names,onSelect){
+function axisSharedG2UnifiedSection(view,names,onSelect,endpoint='/api/morning/snapshot',date=view?.date){
  const s=view?.g2UnifiedSelection;if(!s){const c=view?.g2UnifiedCoverage;if(!c)return null;const p=document.createElement('p');p.textContent='新統合予想：'+({not_saved:'固定保存未確認',invalid:'固定保存の検証不一致',unavailable:'保存情報取得不可'}[c.status]||'未確認')+' ／ 朝の新着順保存 '+c.morningSaved+'/'+c.morningBaseline+'R';return p;}
  const root=document.createElement('details'),h=document.createElement('summary'),note=document.createElement('p'),keys=['main','upset','chaos'],labels={main:'本命',upset:'本命以外',chaos:'荒れ'};
  h.textContent='新・統合着順＋レース選定（朝固定・比較試験） '+s.eligible+'R';root.append(h,note);root.open=true;
- note.textContent='旧・新を同一候補から各20Rまで選定。固定 '+axisSharedMorningDeadline(s.savedAt)+'。新着順は逆算モデルによる未校正試験。従来20点は変更なし。荒れ専用10点は別研究。';
- const valid=p=>['hit','miss'].includes(p.status)&&typeof p.actual==='string'&&/^[1-6]-[1-6]-[1-6]$/.test(p.actual)&&new Set(p.actual.split('-')).size===3;
+ note.textContent='旧・新を同一候補から各20Rまで選定。固定 '+axisSharedMorningDeadline(s.savedAt)+'。新着順は逆算モデルによる未校正試験。従来20点は変更なし。荒れ専用10点は別研究。締切済みの未照合結果は公式情報を自動確認します。';
+ const triple=a=>Array.isArray(a)&&a.length===3&&new Set(a).size===3&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+ const valid=p=>['hit','miss'].includes(p.status)&&typeof p.actual==='string'&&/^[1-6]-[1-6]-[1-6]$/.test(p.actual)&&triple(p.actual.split('-').map(Number));
  const old=(p,k)=>k==='main'?p.oldMain:k==='upset'?p.oldUpset:p.oldChaos;
- const hits=(p,a)=>a.some(x=>x.join('-')===p.actual);
+ const hits=(p,a)=>Array.isArray(a)&&a.some(x=>x.join('-')===p.actual);
  const rate=(n,d)=>n+'/'+d+'R'+(d?' '+(100*n/d).toFixed(1)+'%':'');
+ const verdict=(p,a)=>p.status==='excluded'?'excluded':valid(p)&&Array.isArray(a)&&a.length===10&&a.every(triple)&&new Set(a.map(x=>x.join('-'))).size===10?(hits(p,a)?'hit':'miss'):Date.parse(p.deadlineAt)>Date.now()?'upcoming':'pending';
+ const verdictText=(p,a)=>{const v=verdict(p,a);return v==='hit'?'的中 🎯':v==='miss'?'ハズレ':v==='excluded'?'集計対象外':v==='upcoming'?'締切前':'結果確認待ち';};
+ const id=p=>p.venue+':'+p.race,all=new Map(),updates=[];
+ const remember=p=>{const key=id(p);if(!all.has(key))all.set(key,[]);all.get(key).push(p);};
  for(const k of keys){
-  const a=s.baseline[k]||[],b=s.unified[k]||[],av=a.filter(valid),bv=b.filter(valid),g=document.createElement('details'),title=document.createElement('summary'),sub=document.createElement('p');
+  const a=(s.baseline[k]||[]).map(p=>({...p})),b=(s.unified[k]||[]).map(p=>({...p})),g=document.createElement('details'),title=document.createElement('summary'),sub=document.createElement('p');
+  a.forEach(remember);b.forEach(remember);
   title.textContent=labels[k]+' 新 '+b.length+'/20R';g.append(title,sub);g.open=k==='main';
-  sub.textContent='旧選定・旧10点 '+rate(av.filter(p=>hits(p,old(p,k))).length,av.length)+' ／ 新選定・新10点 '+rate(bv.filter(p=>hits(p,p.unifiedOrders[k])).length,bv.length)+' ／ 同じ新選定Rの旧10点 '+rate(bv.filter(p=>hits(p,old(p,k))).length,bv.length);
-  if(k==='chaos')sub.textContent+='（荒れ専用10点の比較。現行表示の穴10点・🎯とは別）';
+  const summary=()=>{const av=a.filter(valid),bv=b.filter(valid);sub.textContent='旧選定・旧10点 '+rate(av.filter(p=>hits(p,old(p,k))).length,av.length)+' ／ 新選定・新10点 '+rate(bv.filter(p=>hits(p,p.unifiedOrders[k])).length,bv.length)+' ／ 同じ新選定Rの旧10点 '+rate(bv.filter(p=>hits(p,old(p,k))).length,bv.length)+(k==='chaos'?'（荒れ専用10点の比較。現行表示の穴10点・🎯とは別）':'');};updates.push(summary);
   for(const [i,p] of b.entries()){
-   const frame=axisSharedMorningRaceFrame(p.status==='excluded'?'excluded':valid(p)?hits(p,p.unifiedOrders[k])?'hit':'miss':p.status),btn=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p');btn.onclick=()=>onSelect(p,btn);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';
-   d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+String.fromCharCode(10)+'新10点：'+p.unifiedOrders[k].map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'旧10点：'+old(p,k).map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'実着順 '+axisSharedMorningActual(p)+' ／ 払戻 '+axisSharedMorningPayout(p.payout);frame.append(btn,d);g.append(frame);
-  }root.append(g);
- }return root;
+   const frame=axisSharedMorningRaceFrame(verdict(p,p.unifiedOrders[k])),btn=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p'),result=document.createElement('p');btn.onclick=()=>onSelect(p,btn);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';result.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-weight:700';
+   const paint=()=>{axisSharedMorningRaceFrame(verdict(p,p.unifiedOrders[k]),frame);d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+String.fromCharCode(10)+'新10点：'+p.unifiedOrders[k].map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'旧10点：'+old(p,k).map(x=>x.join('-')).join('、')+String.fromCharCode(10)+'実着順 '+axisSharedMorningActual(p)+' ／ 払戻 '+axisSharedMorningPayout(p.payout);result.textContent='新10点：'+verdictText(p,p.unifiedOrders[k])+' ／ 旧10点：'+verdictText(p,old(p,k));};updates.push(paint);paint();frame.append(btn,d,result);g.append(frame);
+  }summary();root.append(g);
+ }
+ // Read-only live settlement, at most two concurrent requests. Never recalculate frozen orders.
+ if(typeof window!=='undefined'&&/^20[0-9]{6}$/.test(date||'')){
+  let busy=false,timer=null,disposed=false;const tried=new Map();
+  const dispose=()=>{disposed=true;if(timer!==null)window.clearTimeout(timer);document.removeEventListener('visibilitychange',resume);};
+  const schedule=ms=>{if(!disposed){if(timer!==null)window.clearTimeout(timer);timer=window.setTimeout(tick,ms);}};
+  const resume=()=>{if(!document.hidden)schedule(0);};
+  async function tick(){
+   if(disposed)return;if(!root.isConnected){dispose();return;}
+   if(document.hidden||busy){schedule(60000);return;}
+   const now=Date.now(),due=[...all.entries()].filter(([key,rows])=>{const p=rows[0],cutoff=Date.parse(p.deadlineAt||'');return Number.isFinite(cutoff)&&now>=cutoff&&(!['hit','miss','excluded'].includes(p.status)||(!Number.isSafeInteger(p.payout)&&p.status!=='excluded'))&&now-(tried.get(key)||0)>=120000;}).sort((a,b)=>(tried.get(a[0])||0)-(tried.get(b[0])||0)||Date.parse(a[1][0].deadlineAt)-Date.parse(b[1][0].deadlineAt)).slice(0,4);
+   if(!due.length){updates.forEach(fn=>fn());schedule(60000);return;}
+   busy=true;
+   try{for(let i=0;i<due.length;i+=2){if(!root.isConnected||document.hidden)break;await Promise.allSettled(due.slice(i,i+2).map(async([key,rows])=>{tried.set(key,Date.now());const p=rows[0];const res=await fetch(endpoint+'?'+new URLSearchParams({date,settlementRace:key}),{cache:'no-store',signal:AbortSignal.timeout(18000)});if(!res.ok||!root.isConnected||document.hidden)return;const q=await res.json();if(q.date!==date||q.venue!==p.venue||q.race!==p.race||q.deadlineAt!==p.deadlineAt||!['settled','excluded','pending'].includes(q.status))return;const actual=typeof q.actual==='string'&&/^[1-6]-[1-6]-[1-6]$/.test(q.actual)&&triple(q.actual.split('-').map(Number))?q.actual:null;if(q.status==='settled'&&!actual)return;for(const x of rows){if(x.status==='excluded'&&q.status!=='excluded')continue;if(valid(x)&&actual&&x.actual!==actual)continue;if(q.status==='pending'&&valid(x))continue;if(actual)x.actual=actual;if(Number.isSafeInteger(q.payout)&&q.payout>0)x.payout=q.payout;if(q.status==='excluded')x.status='excluded';else if(q.status==='settled')x.status=hits(x,x.oldMain)||hits(x,x.oldUpset)?'hit':'miss';}}));updates.forEach(fn=>fn());}}
+   finally{busy=false;if(!root.isConnected)dispose();else schedule(due.length===4?5000:60000);}
+  }
+  document.addEventListener('visibilitychange',resume);schedule(0);
+ }
+ return root;
 }
 function axisSharedG2MorningSelection(data,names,onSelect){
  const root=document.createElement('section'),view=data?.g2MorningView||data,head=document.createElement('h3'),note=document.createElement('p');
  head.textContent='朝イチ G2 保存予想';root.append(head,note);const legend=document.createElement('small');legend.textContent='レース枠・的中率：本命は本命10点、穴・荒れは穴10点。緑＝的中／赤＝ハズレ／白＝照合前／灰＝集計対象外。青の外枠＝開催場別10点の過去比較（少数参考、的中保証なし）。🎯は本命・穴の合計20点に含まれる場合のみ。';root.append(legend);
- const unified=axisSharedG2UnifiedSection(view,names,onSelect);if(unified)root.append(unified);
+ const unified=axisSharedG2UnifiedSection(view,names,onSelect,'/api/morning/snapshot',data?.date);if(unified)root.append(unified);
  const categories=view?.g2Categories;
  if(!categories){note.textContent='朝G2選定データ未確認';return root;}
  note.textContent=axisSharedG2SelectionLabel(view.g2SelectionMethod)+' ／ 本命 '+(categories.main?.length||0)+'/20R ／ 穴 '+(categories.upset?.length||0)+'/20R ／ 荒れ '+(categories.chaos?.length||0)+'/20R ／ 20点保存 '+(view.g2SavedCount||0)+'R・着順のみ保存 '+(view.g2OrderOnlyCount||0)+'R';
@@ -2362,7 +2385,7 @@ async function loadMemberMorning(){
   if(g2View)note.textContent+=' ／ 枠・的中率は本命10点／穴・荒れは穴10点。青外枠は場別過去比較（少数参考）。🎯は合計20点内。';
   note.textContent+='（取得 '+((performance.now()-started)/1000).toFixed(1)+'秒）';
   const renderStarted=performance.now();
-  const unified=axisSharedG2UnifiedSection(d,names,p=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();});if(unified)host.append(unified);
+  const unified=axisSharedG2UnifiedSection(d,names,p=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();},'/api/member/morning',date);if(unified)host.append(unified);
   for(const [key,label] of [['main','本命'],['upset','穴'],['chaos','荒れ'],['boatOne','1号艇1着期待度']]){
    const source=key==='boatOne'?d.boatOneRanking:d.categories?.[key],rows=Array.isArray(source)?source:[],section=document.createElement('details'),head=document.createElement('summary');head.textContent=(g2View?axisSharedG2CategoryLabel(key,true):key==='chaos'&&d.researchSelection?'荒れて予想しにくいレース（研究10通り）':label)+' '+rows.length+'/20R';section.append(head);section.open=true;if(key!=='boatOne')section.append(g2View?axisSharedG2CategorySummary(rows,key,true):axisSharedMorningCategorySummary(rows,item=>item.status,key==='chaos'&&!!d.researchSelection,false));if(!rows.length){const empty=document.createElement('p');empty.className='member-note';empty.textContent='締切前の保存・検証済み候補なし';section.append(empty);}
    const renderRows=()=>{
@@ -2777,10 +2800,43 @@ async function axisG2SupplementView(kv,date,view,now=Date.now()){
   return {...output,status:'reference_only',categories:picked,candidateCount:pool.length,referenceAt:new Date().toISOString()};
  }catch{return output;}
 }
+// Interactive result lookup is read-only and limited to a verified saved pre-cutoff race.
+async function axisMorningLiveSettlement(request,env,date,key){
+ const m=/^([1-9]|1[0-9]|2[0-4]):([1-9]|1[0-2])$/.exec(key||''),base=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
+ if(!m||!/^20[0-9]{6}$/.test(date)||!Number.isFinite(base)||new Date(base).toISOString().slice(0,10).replaceAll('-','')!==date||date>jstDateFromUtc(new Date())||!env?.MORNING_KV)return reply(request,{error:'Invalid settlement request'},400);
+ const venue=Number(m[1]),race=Number(m[2]),identity={date,venue,race};
+ try{
+  const [saved,raw]=await Promise.all(['morning:'+date,'result-archive:v1:'+date].map(k=>env.MORNING_KV.get(k)));
+  const state=JSON.parse(saved||'null'),archive=JSON.parse(raw||'null');
+  const rows=state?.date===date&&Array.isArray(state.records)?state.records.filter(r=>r.venue===venue&&r.race===race):[];
+  if(rows.length!==1||!validSavedMorningRecord(rows[0],date)||rows[0].collectionPhase!=='morning_08')return reply(request,{...identity,status:'pending',reason:'saved_prediction_unverified'});
+  const deadlineAt=rows[0].deadlineAt,cutoff=Date.parse(deadlineAt),pending={...identity,deadlineAt,status:'pending',actual:null,payout:null};
+  if(!Number.isFinite(cutoff)||Date.now()<cutoff)return reply(request,pending);
+  const same=r=>r?.date===date&&r.venue===venue&&r.race===race;
+  const full=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
+  const existing=archive?.date===date?archive.records?.[key]:null,ex=archive?.date===date?archive.exclusions?.[key]:null;
+  const present=(r,excluded=false)=>{const actual=excluded?excludedDisplayOrder(r,date,venue,race):r?.verified===true&&full(r.finishOrder)?r.finishOrder.slice(0,3).join('-'):null;const pay=r?.payouts?.length===1?r.payouts[0]:null;return {...pending,status:excluded?'excluded':actual&&r.refundStatus==='none'?'settled':'pending',actual,payout:actual&&pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0?pay.yen:null};};
+  if(same(ex))return reply(request,present(ex,true));
+  const archived=same(existing)?present(existing,existing.refundStatus==='yes'):pending;
+  if(archived.status==='excluded'||archived.status==='settled'&&archived.payout!==null)return reply(request,archived);
+  try{
+   const source='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
+   const res=await fetch(source,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(12000)});
+   if(!res.ok)return reply(request,archived);
+   const html=await res.text();if(html.length>1000000)return reply(request,archived);
+   const result=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html),excluded=settlement.refundStatus==='yes'||result.reason==='official_nonfinish_excluded'&&!!result.excludedBoats?.length;
+   const fresh=present({...identity,...result,...settlement},excluded);
+   if(archived.actual&&fresh.actual&&archived.actual!==fresh.actual)return reply(request,archived);
+   if(fresh.status==='excluded'||fresh.status==='settled')return reply(request,{...fresh,actual:fresh.actual||archived.actual,payout:fresh.payout??archived.payout});
+   return reply(request,archived.status==='settled'?archived:{...fresh,actual:fresh.actual||archived.actual,payout:fresh.payout??archived.payout});
+  }catch{return reply(request,archived);}
+ }catch{return reply(request,{...identity,status:'pending',reason:'result_read_failed'},503);}
+}
 async function axisMemberMorning(request,env){
  const date=new URL(request.url).searchParams.get('date')||'',base=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
  if(!/^20[0-9]{6}$/.test(date)||!Number.isFinite(base)||new Date(base).toISOString().slice(0,10).replaceAll('-','')!==date||date>jstDateFromUtc(new Date()))return reply(request,{error:'Invalid date'},400);
  if(env.AXIS_MEMBER_DATA_APPROVED!=='1'&&env.AXIS_MEMBER_MORNING_APPROVED!=='1')return reply(request,{date,status:'approval_pending',categories:{}});
+ const settlementRace=new URL(request.url).searchParams.get('settlementRace');if(settlementRace!==null)return axisMorningLiveSettlement(request,env,date,settlementRace);
  try{
   const url=new URL('/api/morning/snapshot',request.url);url.searchParams.set('date',date);url.searchParams.set('memberCompact','1');
   const [res,recovery]=await Promise.all([workerHandler.fetch(new Request(url),env,axisAccessInternal),axisMemberRecoveryRead(date,env)]);
@@ -4460,6 +4516,7 @@ if (u.pathname === '/api/morning/snapshot') {
   const date=u.searchParams.get('date')||'';
   if(!/^20[0-9]{6}$/.test(date))return reply(request,{error:'Invalid YYYYMMDD date'},400);
   if(!env?.MORNING_KV)return reply(request,{date,status:'not_configured',message:'Scheduled storage is not configured'},503);
+  const settlementRace=u.searchParams.get('settlementRace');if(settlementRace!==null)return axisMorningLiveSettlement(request,env,date,settlementRace);
   let saved,state;
   try{saved=await env.MORNING_KV.get('morning:'+date);if(saved)state=JSON.parse(saved);}catch(error){console.error('morning_snapshot_read_failed',date,String(error?.message||error));return reply(request,{date,status:'archive_read_failed',message:'保存データにアクセスできません。利用上限または一時的な障害の可能性があります。保存の有無は未確認です。'},503);}
   if(!saved)return reply(request,{date,status:'not_available',message:'No saved morning snapshot'},404);
