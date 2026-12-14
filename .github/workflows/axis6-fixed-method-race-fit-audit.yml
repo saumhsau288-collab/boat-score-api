@@ -4,6 +4,15 @@ on:
     branches: [fix-boat-score-2-syntax-20261115]
     paths: ['.github/workflows/axis6-fixed-method-race-fit-audit.yml']
   workflow_dispatch:
+    inputs:
+      window:
+        description: 'Research window (forward window only after all results are archived)'
+        type: choice
+        options:
+          - retrospective
+          - forward_20261215
+          - forward_20261215_16
+        default: retrospective
 permissions:
   contents: read
 jobs:
@@ -487,6 +496,17 @@ jobs:
             }
            }
            const d=result.coverage.orderOnlySensitivity;
+           // Archive coverage must be visible alongside the narrower research cohort.
+           const testDays=days.filter(x=>x.date>=POSITION_CUT);
+           const coverageCheck={window:{start:POSITION_START,cut:POSITION_CUT,end:POSITION_END},days,trainN:summary.train.baseline.n,testN:summary.test.baseline.n,testSource:testDays.reduce((a,x)=>a+x.source,0),testReadCandidates:testDays.reduce((a,x)=>a+x.readCandidates,0),testPending:testDays.reduce((a,x)=>a+x.pending,0),testMissingArchive:testDays.reduce((a,x)=>a+x.missingResultArchive,0)};
+           console.log('AXIS_RESEARCH_COHORT_COVERAGE '+JSON.stringify(coverageCheck));
+           if(POSITION_CUT==='20261215'){
+            const jstToday=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-','');
+            assert.ok(POSITION_END<jstToday,'forward window must be completed before comparison');
+            assert.ok(testDays.every(x=>x.source>0&&x.pending===0&&x.missingResultArchive===0),'forward source incomplete');
+            assert.ok(coverageCheck.testN>0,'no forward evidence');
+           }
+
            console.log('AXIS_PAYOUT_INCREMENTAL_AUDIT '+JSON.stringify({audit:result.coverage.payoutIncrementalAudit,limits:'Same-three-boats one replacement versus existing swap reference; fixed hole10, earlier-only priors, exploratory reused dates, no deployment.'}));
            console.log('AXIS_PAYOUT_RANK_PRIOR_AUDIT '+JSON.stringify({audit:result.coverage.payoutRankPriorAudit,limits:'Exploratory earlier-only marginal rank priors; 110 non-main orders, fixed hole10, reused outcome-filtered cohort; no deployment.'}));
            const layout=result.coverage.payoutLayoutAudit;
@@ -509,6 +529,6 @@ jobs:
           TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
           POSITION_START: '20261210'
-          POSITION_CUT: '20261213'
-          POSITION_END: '20261214'
+          POSITION_CUT: ${{ inputs.window == 'forward_20261215' && '20261215' || inputs.window == 'forward_20261215_16' && '20261215' || '20261213' }}
+          POSITION_END: ${{ inputs.window == 'forward_20261215' && '20261215' || inputs.window == 'forward_20261215_16' && '20261216' || '20261214' }}
         run: node scripts/axis6-position-archive-readonly.mjs
