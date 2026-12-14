@@ -1,0 +1,88 @@
+name: AXIS historical evaluation-position cohort audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-g-complement-position-cohort.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Add aggregate-only comparison in ephemeral checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/axis6-g2-position-replay.mjs')
+          s=p.read_text()
+          anchor='  const norm=Object.fromEntries(Object.entries(q.valid).map(([k,v])=>[k,normalizeModel(v)]));'
+          assert s.count(anchor)==1
+          injection=r'''
+            const names=['G',...METHODS.slice(0,4)];
+            if(names.every(n=>q.valid[n])){
+             const scores=row.rankedScores;
+             if(Array.isArray(scores)&&scores.length===6&&new Set(scores.map(x=>x.boat)).size===6&&scores.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))){
+              const e=[...scores].sort((a,b)=>b.score-a.score||a.boat-b.boat),[a,b,c]=e.map(x=>x.boat),top=[a,b,c];
+              const g=rankMixNine(q.valid,['G','G','G']),actual=key(q.actual),main=new Set(g.slice(0,10).map(key));
+              const part=row.date<bundle.cut?'train':'test';
+              const high=q.pay!==null&&q.pay>=3000,gh=main.has(actual);
+              const base=['all','leader_'+(a===1?'1':a<=3?'2_3':'4_6'),'outer_top3_'+top.filter(x=>x>=4).length,'one_rank_'+(e.findIndex(x=>x.boat===1)<3?'top3':'bottom3'),'top2_'+(Math.abs(a-b)===1?'adjacent':'nonadjacent'),'gap_'+(e[0].score-e[1].score>=5?'ge5':'lt5'),'leader_'+(a<=3?'inner':'outer')+'_second_'+(b<=3?'inner':'outer')];
+              const C=coverage.positionComplement??={};
+              for(const name of names){
+               const r=rankMixNine(q.valid,[name,name,name]),outside=r.filter(o=>!main.has(key(o))).slice(0,10),native=r.slice(10).filter(o=>o[0]!==r[0][0]).slice(0,10);
+               assert.equal(outside.length,10);assert.equal(native.length,10);
+               assert.ok(outside.every(o=>!main.has(key(o))));
+               const first=outside[0][0],pr=e.findIndex(x=>x.boat===first)+1;
+               const f=[...base,'outside_first_eval_'+(pr===1?'1':pr<=3?'2_3':'4_6'),'outside_first_side_'+(first<=3?'inner':'outer'),'outside_top3set_'+(outside[0].every(x=>top.includes(x))?'same':'different'),'outside_first_vs_G_'+(first===g[0][0]?'same':'different')];
+               const h=outside.some(o=>key(o)===actual),u=native.some(o=>key(o)===actual),w=r.slice(10,20).some(o=>key(o)===actual);
+               for(const rule of new Set(f)){
+                const t=C[[name,rule,part].join('|')]??={n:0,high:0,hit:0,highHit:0,nativeHit:0,nativeHighHit:0,rawHit:0,rawHighHit:0,gMiss:0,highGMiss:0,gMain:0,gHigh:0,g11Hit:0,g11HighHit:0,unionHit:0,unionHighHit:0};
+                const g11=g.slice(10,20).some(o=>key(o)===actual);
+                t.n++;t.high+=+high;t.hit+=+h;t.highHit+=+(h&&high);t.nativeHit+=+u;t.nativeHighHit+=+(u&&high);t.rawHit+=+w;t.rawHighHit+=+(w&&high);t.gMiss+=+!gh;t.highGMiss+=+(high&&!gh);t.gMain+=+gh;t.gHigh+=+(gh&&high);t.g11Hit+=+g11;t.g11HighHit+=+(g11&&high);t.unionHit+=+(h||gh);t.unionHighHit+=+((h||gh)&&high);
+               }
+              }
+             }
+            }
+          '''
+          p.write_text(s.replace(anchor,injection+'\n'+anchor))
+          p=Path('scripts/axis6-position-archive-readonly.mjs')
+          s=p.read_text()
+          start=s.index(" const baseline='G2-G2-G2';")
+          end=s.index('}finally{',start)
+          s=s[:start]+''' console.log('AXIS_POSITION_COHORT_COVERAGE '+JSON.stringify({days,accepted:result.coverage.accepted,methods:result.coverage.methods,byReason:result.coverage.byReason,legacyByReason:result.coverage.legacyByReason}));
+           const stats=result.coverage.positionComplement??{};
+           const entries=Object.entries(stats);
+           for(const [key,t] of entries)console.log('AXIS_POSITION_COHORT_ROW '+JSON.stringify({key,...t}));
+           const choices=entries.filter(([k,t])=>k.endsWith('|train')&&!k.includes('|all|')&&t.n>=20&&t.high>=8);
+           // Prioritize joint high-payout exact agreement per selected race, with fixed shrinkage.
+           const value=t=>(t.highHit+1)/(t.n+10);
+           const select=xs=>xs.sort((a,b)=>value(b[1])-value(a[1])||b[1].n-a[1].n||a[0].localeCompare(b[0]))[0];
+           const methods=[...new Set(entries.map(([k])=>k.split('|')[0]))];
+           for(const name of [...methods,'GLOBAL']){
+            const best=select(choices.filter(([k])=>name==='GLOBAL'||k.startsWith(name+'|')));
+            if(!best)continue;
+            const [k,train]=best,[method,rule]=k.split('|');
+            console.log('AXIS_POSITION_COHORT_SELECTED '+JSON.stringify({name,method,rule,train,test:stats[method+'|'+rule+'|test']??null,baseTrain:stats[method+'|all|train'],baseTest:stats[method+'|all|test']}));
+           }
+          '''+s[end:]
+          p.write_text(s)
+          PY
+          node --check scripts/axis6-g2-position-replay.mjs
+          node --check scripts/axis6-position-archive-readonly.mjs
+          node scripts/axis6-g2-position-replay.mjs --self-test
+      - name: Read approved predeadline archives and compare same races
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          POSITION_START: '20261210'
+          POSITION_CUT: '20261213'
+          POSITION_END: '20261214'
+        run: node scripts/axis6-position-archive-readonly.mjs
