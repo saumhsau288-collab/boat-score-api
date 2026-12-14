@@ -6,12 +6,31 @@ import crypto from 'node:crypto';
 import {METHODS,loadResearchWorker,extract,rankMix} from './axis6-g2-position-mix-fixture.mjs';
 const key=x=>x.join('-'),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),dateOK=d=>typeof d==='string'&&/^20\d{6}$/.test(d)&&new Date(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)+'T00:00:00Z').toISOString().slice(0,10).replaceAll('-','')===d;
 const id=x=>x.date+':'+x.venue+':'+x.race;
-const metrics=['main10','upset10','either20','top1Exact','first','second','third','firstCoverage10','secondCoverage10','thirdCoverage10'];
+const orderPatterns=['123','132','213','321','231','312'];
+const orderMetrics=['top3SetMatch','top3SetWrongOrder',...orderPatterns.map(k=>'orderPattern'+k),'top3Overlap0','top3Overlap1','top3Overlap2','top3Overlap3'];
+const metrics=['main10','upset10','either20','top1Exact','first','second','third','firstCoverage10','secondCoverage10','thirdCoverage10',...orderMetrics];
+// Classify the actual order relative to the predicted top-three positions.
+// A pattern is assigned only when the same three distinct boats are present.
+export function orderDiagnostics(predicted,actual){
+ const valid=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+ assert.ok(valid(predicted)&&valid(actual),'invalid top three');
+ const overlap=actual.filter(b=>predicted.includes(b)).length;
+ const pattern=overlap===3?actual.map(b=>predicted.indexOf(b)+1).join(''):null;
+ return [+(overlap===3),+(overlap===3&&pattern!=='123'),...orderPatterns.map(k=>+(pattern===k)),...[0,1,2,3].map(n=>+(overlap===n))];
+}
+function assertOrderTotals(t){
+ const h=t.hits;
+ assert.equal(h.top3SetMatch,h.top3Overlap3);
+ assert.equal(h.top3SetMatch,h.top1Exact+h.top3SetWrongOrder);
+ assert.equal(h.orderPattern123,h.top1Exact);
+ assert.equal(orderPatterns.reduce((n,k)=>n+h['orderPattern'+k],0),h.top3SetMatch);
+ assert.equal([0,1,2,3].reduce((n,k)=>n+h['top3Overlap'+k],0),t.n);
+}
 const empty=()=>({n:0,high:0,payoutKnown:0,mainYen:0,upsetYen:0,hits:Object.fromEntries(metrics.map(k=>[k,0])),gain:0,loss:0});
 function score(rank,actual){
  const main=rank.slice(0,10),upset=rank.slice(10).filter(o=>o[0]!==rank[0][0]).slice(0,10),a=key(actual),m=main.some(o=>key(o)===a),u=upset.some(o=>key(o)===a);
  assert.equal(upset.length,10);assert.equal(new Set([...main,...upset].map(key)).size,20);
- return [+m,+u,+(m||u),+(key(rank[0])===a),...actual.map((b,i)=>+(rank[0][i]===b)),...actual.map((b,i)=>+main.some(o=>o[i]===b))];
+ return [+m,+u,+(m||u),+(key(rank[0])===a),...actual.map((b,i)=>+(rank[0][i]===b)),...actual.map((b,i)=>+main.some(o=>o[i]===b)),...orderDiagnostics(rank[0],actual)];
 }
 function add(t,s,base,pay){t.n++;for(const [i,k] of metrics.entries())t.hits[k]+=s[i];t.gain+=+(s[0]>base[0]);t.loss+=+(s[0]<base[0]);if(pay!==null){t.payoutKnown++;t.high+=+(pay>=3000);t.mainYen+=s[0]*pay;t.upsetYen+=s[1]*pay;}}
 const families=[{name:'G2_pair',indices:[0,1]},{name:'G2_four',indices:[0,1,2,3]},{name:'G2_six',indices:[0,1,2,3,4,5]},{name:'G2_seven',indices:[0,1,2,3,4,5,6]}];
@@ -64,7 +83,10 @@ export async function evaluate(bundle,source){
   const byVenue={},high={base:empty(),selected:empty()},low={base:empty(),selected:empty()};
   for(const r of g.records){const q=byVenue[r.venue]??={base:empty(),selected:empty()};add(q.base,r.b,r.b,r.pay);add(q.selected,r.rows[chosen],r.b,r.pay);
    if(r.pay!==null){const t=r.pay>=3000?high:low;add(t.base,r.b,r.b,r.pay);add(t.selected,r.rows[chosen],r.b,r.pay);}}
-  for(const part of ['train','test'])for(const t of Object.values(g[part]))assert.equal(t.hits.main10-g[part][baseline].hits.main10,t.gain-t.loss);
+  for(const part of ['train','test'])for(const t of Object.values(g[part])){
+   assert.equal(t.hits.main10-g[part][baseline].hits.main10,t.gain-t.loss);assertOrderTotals(t);
+  }
+  for(const cohort of [high,low,...Object.values(byVenue)])for(const t of Object.values(cohort))assertOrderTotals(t);
   return {name:g.name,names:g.names,mixes:g.mixes.length,selectedFromEarlier:chosen,train:g.train,test:g.test,byVenue,high,low};
  });
  return {scope:'retrospective_score_reconstruction_with_saved_ticket_parity',coverage,cut:bundle.cut,report,promotionAllowed:false,limits:'No historical raw score persistence: matching saved tickets and timestamps is necessary, not proof of original numerical score identity. Source approval/provenance must be independently checked. Reused dates are not fresh validation. No G/Gplus. No forecast advice.'};
@@ -76,6 +98,13 @@ async function selfTest(){
  await assert.rejects(()=>evaluate({...b,workerSha256:'bad'},source));
  const a=[1,2,3,4,5,6],r=a.flatMap(x=>a.filter(y=>y!==x).flatMap(y=>a.filter(z=>z!==x&&z!==y).map(z=>[x,y,z])));
  assert.deepEqual(score(r,[1,2,3]).slice(0,7),[1,0,1,1,1,1,1]);assert.equal(score(r,[2,1,3])[1],1);
+ // Exhaustive synthetic classification: 120 valid triples, six permutations
+ // of the selected set; overlap distribution is 6,54,54,6 for 0..3.
+ const diagnostic=empty();for(const actual of r){const v=score(r,actual);add(diagnostic,v,v,null);}
+ assertOrderTotals(diagnostic);assert.equal(diagnostic.hits.top3SetMatch,6);assert.equal(diagnostic.hits.top3SetWrongOrder,5);
+ assert.deepEqual([0,1,2,3].map(k=>diagnostic.hits['top3Overlap'+k]),[6,54,54,6]);
+ for(const k of orderPatterns)assert.equal(diagnostic.hits['orderPattern'+k],1);
+ assert.throws(()=>orderDiagnostics([1,1,3],[1,2,3]));
  const e={row:{date:'20261212',venue:1,race:1},exclusion:{reason:'refund'}};const x=await evaluate({...b,records:[e]},source);assert.equal(x.coverage.byReason.excluded,1);
  await assert.rejects(()=>evaluate({...b,records:[e,e]},source));
  // Test the non-empty successful path, using synthetic records only.
@@ -94,7 +123,7 @@ async function selfTest(){
   const good={row,before,snapshot,result,exclusion:null};
   const bundle={...b,start:'20261214',cut:date,end:date,asOf,records:[good]};
   const positive=await evaluate(bundle,source);assert.equal(positive.coverage.accepted,1);assert.ok(Object.values(positive.coverage.methods).every(n=>n===1));
-  const base=key(Array(3).fill(METHODS[0]));for(const g of positive.report){assert.equal(g.test[base].n,1);assert.equal(g.test[base].hits.main10,1);assert.equal(g.test[base].mainYen,3500);assert.equal(g.high.selected.n,1);}
+  const base=key(Array(3).fill(METHODS[0]));for(const g of positive.report){assert.equal(g.test[base].n,1);assert.equal(g.test[base].hits.main10,1);assert.equal(g.test[base].hits.top3SetMatch,1);assert.equal(g.test[base].hits.orderPattern123,1);assert.equal(g.test[base].mainYen,3500);assert.equal(g.high.selected.n,1);}
   const wrong=structuredClone(good);[wrong.row.morningG2.main[1],wrong.row.morningG2.main[2]]=[wrong.row.morningG2.main[2],wrong.row.morningG2.main[1]];
   const mismatch=await evaluate({...bundle,records:[wrong]},source);assert.equal(mismatch.coverage.byReason.baseline_parity_failed,1);
   const late=structuredClone(good);late.snapshot.savedAt=deadlineAt;
