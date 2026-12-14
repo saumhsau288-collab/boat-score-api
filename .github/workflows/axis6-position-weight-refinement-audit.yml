@@ -1,0 +1,96 @@
+name: AXIS finish position weighting refinement
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-position-weight-refinement-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Add aggregate-only comparison in ephemeral checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/axis6-g2-position-replay.mjs')
+          s=p.read_text()
+          anchor='  const norm=Object.fromEntries(Object.entries(q.valid).map(([k,v])=>[k,normalizeModel(v)]));'
+          assert s.count(anchor)==1
+          injection=r'''
+            {
+             const names=['G',...METHODS.slice(0,4)];
+             if(names.every(n=>q.valid[n])){
+              const actual=key(q.actual),g=rankMixNine(q.valid,['G','G','G']),main=new Set(g.slice(0,10).map(key));
+              const part=row.date<bundle.cut?'train':'test',C=coverage.refinement??={positions:{},mixes:{}};
+              const normLocal=Object.fromEntries(names.map(n=>[n,normalizeModel(q.valid[n])]));
+              for(const n of names){
+               const t=C.positions[part+'|'+n]??={n:0,first:[0,0,0],top2:[0,0,0],conditionalFirst:[0,0,0],conditionalTop2:[0,0,0]};
+               t.n++;
+               for(let j=0;j<3;j++){
+                const order=boats.slice().sort((a,b)=>q.valid[n].map[b][j]-q.valid[n].map[a][j]||a-b);
+                const a=order.indexOf(q.actual[j]),b=order.filter(x=>!q.actual.slice(0,j).includes(x)).indexOf(q.actual[j]);
+                t.first[j]+=+(a===0);t.top2[j]+=+(a<2);t.conditionalFirst[j]+=+(b===0);t.conditionalTop2[j]+=+(b<2);
+               }
+              }
+              function record(label,rank){
+               assert.equal(rank.length,120);assert.equal(new Set(rank.map(key)).size,120);
+               const hit=rank.slice(0,10).some(o=>key(o)===actual),hole=rank.filter(o=>!main.has(key(o))).slice(0,10).some(o=>key(o)===actual),gh=main.has(actual);
+               const t=C.mixes[part+'|'+label]??={n:0,main:0,hole:0,union:0,high2:0,high3:0,hole2:0,hole3:0,first:[0,0,0],top2:[0,0,0],top3set:0};
+               t.n++;t.main+=+hit;t.hole+=+hole;t.union+=+(gh||hole);
+               t.high2+=+(q.pay!==null&&q.pay>=2000);t.high3+=+(q.pay!==null&&q.pay>=3000);
+               t.hole2+=+(hole&&q.pay!==null&&q.pay>=2000);t.hole3+=+(hole&&q.pay!==null&&q.pay>=3000);
+               for(let j=0;j<3;j++){t.first[j]+=+(rank[0][j]===q.actual[j]);t.top2[j]+=+new Set(rank.slice(0,2).map(o=>o[j])).has(q.actual[j]);}
+               t.top3set+=+(rank[0].slice().sort().join('')===q.actual.slice().sort().join(''));
+              }
+              for(const n of names)record('native:'+n,rankMixNine(q.valid,[n,n,n]));
+              for(const a of names)for(const b of names)for(const c of names){
+               const mix=[a,b,c],tag=mix.join('/');
+               for(const w of [[1,1,1],[1.5,1,1],[1,1.5,1],[1,1,1.5]]){
+                const rank=w.every(x=>x===1)?normalizedRank(q.valid,normLocal,mix):allOrders.map(o=>({o,v:o.reduce((s,b,j)=>s+w[j]*normLocal[mix[j]].map[b][j],0)})).sort((a,b)=>b.v-a.v||key(a.o).localeCompare(key(b.o))).map(x=>x.o);
+                record('mix:'+tag+':'+w.join('/'),rank);
+               }
+              }
+             }
+            }
+          '''
+          p.write_text(s.replace(anchor,injection+'\n'+anchor))
+          p=Path('scripts/axis6-position-archive-readonly.mjs')
+          s=p.read_text()
+          start=s.index(" const baseline='G2-G2-G2';")
+          end=s.index('}finally{',start)
+          s=s[:start]+''' console.log('AXIS_COMPLEMENT_MIX_COVERAGE '+JSON.stringify({days,accepted:result.coverage.accepted,methods:result.coverage.methods,byReason:result.coverage.byReason,legacyByReason:result.coverage.legacyByReason}));
+           const c=result.coverage.refinement??{positions:{},mixes:{}};
+           for(const [k,t] of Object.entries(c.positions))console.log('AXIS_REFINE_POSITION '+JSON.stringify({key:k,...t}));
+           const entries=Object.entries(c.mixes),train=entries.filter(([k,t])=>k.startsWith('train|')&&t.n>=40);
+           for(const target of ['main','hole','hole2','hole3']){
+            for(const family of ['native','equal','weighted']){
+             const xs=train.filter(([k])=>family==='native'?k.includes('|native:'):family==='equal'?k.endsWith(':1/1/1'):k.includes('|mix:'));
+             const best=xs.sort((a,b)=>b[1][target]-a[1][target]||a[0].localeCompare(b[0]))[0];if(!best)continue;
+             const [k,t]=best,label=k.slice(6);
+             console.log('AXIS_REFINE_SELECTED '+JSON.stringify({target,family,label,train:t,test:c.mixes['test|'+label]}));
+            }
+           }
+           for(const [k,t] of entries)if(k.startsWith('test|native:')||k==='test|mix:G2改・統合/G/G:1/1/1')console.log('AXIS_REFINE_BASE '+JSON.stringify({key:k,...t}));
+          '''+s[end:]
+          p.write_text(s)
+          PY
+          node --check scripts/axis6-g2-position-replay.mjs
+          node --check scripts/axis6-position-archive-readonly.mjs
+          node scripts/axis6-g2-position-replay.mjs --self-test
+      - name: Read approved predeadline archives and compare same races
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          POSITION_START: '20261210'
+          POSITION_CUT: '20261213'
+          POSITION_END: '20261214'
+        run: node scripts/axis6-position-archive-readonly.mjs
