@@ -113,3 +113,67 @@ jobs:
           }
           console.log('AXIS_INDEPENDENT_TRACE_LIMITS Separate evidence discovery only; no original prediction parity or source permission inferred; no upstream requests or archive writes; later captures not original morning evidence.');
           NODE
+
+      - name: Audit legacy morning prediction shape and missing-input gates
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN || secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){
+            const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;
+            assert.equal(r.status,200,'archive read HTTP');return r.json();
+          }
+          const perm=(x,n)=>Array.isArray(x)&&x.length===n&&new Set(x).size===n&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+          const metric=(v,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=max?Number(v):null;
+          const inc=(obj,k)=>{obj[k]=(obj[k]||0)+1;};
+          function inputGate(row){
+            const s=row.raceCard?.statsByBoat;
+            if(!Array.isArray(s)||!perm(s.map(x=>x?.boat),6))return 'stats_missing';
+            if(s.some(x=>!(metric(x.nationwide?.winRate,10)>0)))return 'national_missing';
+            const st=s.some(x=>!(metric(x.averageST,.5)>0)),motor=s.some(x=>!(metric(x.motor?.secondPlaceRate,100)>0));
+            return st&&motor?'both_missing':st?'st_missing':motor?'motor_missing':'complete';
+          }
+          function shape(p){
+            if(!p)return 'missing';
+            const base=p.method==='axis_g2_morning_m5_projection_v1';
+            const main=Array.isArray(p.main)?p.main:[],upset=Array.isArray(p.upset)?p.upset:[];
+            const full=base&&p.extensionVersion==='g2_order_20_v1'&&perm(p.order,3)&&perm(p.predictedOrder,6)&&perm(p.evaluationOrder,6)&&p.predictedOrder.slice(0,3).join('-')===p.order.join('-')&&main.length===10&&upset.length===10&&[...main,...upset].every(x=>perm(x,3))&&new Set([...main,...upset].map(x=>x.join('-'))).size===20&&main[0].join('-')===p.order.join('-')&&upset.every(x=>x[0]!==p.order[0]);
+            if(full)return 'current_shape';
+            if(base&&perm(p.order,3))return 'legacy_order_only_or_partial';
+            return 'other_shape';
+          }
+          assert.equal(inputGate({}),'stats_missing');
+          const fixture={raceCard:{statsByBoat:Array.from({length:6},(_,i)=>({boat:i+1,nationwide:{winRate:5},motor:{secondPlaceRate:30},averageST:.15}))}};
+          assert.equal(inputGate(fixture),'complete');fixture.raceCard.statsByBoat[0].averageST=null;assert.equal(inputGate(fixture),'st_missing');
+          assert.equal(shape(null),'missing');assert.equal(shape({method:'axis_g2_morning_m5_projection_v1',order:[1,2,3]}),'legacy_order_only_or_partial');
+          for(const date of ['20261210','20261211']){
+            const [m,r]=await Promise.all(['morning:','result-archive:v1:'].map(k=>read(k+date)));
+            const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],freq=new Map();
+            for(const x of rows){const id=x.venue+':'+x.race;freq.set(id,(freq.get(id)||0)+1);}
+            const out={date,source:rows.length,eligible:0,shape:{},missingInputGate:{},legacyInputGate:{},legacyFields:{},legacyExactOrder:{n:0,exact:0},missingWithBaseOrder:0};
+            for(const row of rows){
+              const id=row.venue+':'+row.race,f=r?.date===date?r.records?.[id]:null;
+              if(row.date!==date||freq.get(id)!==1||!Number.isInteger(row.venue)||row.venue<1||row.venue>24||!Number.isInteger(row.race)||row.race<1||row.race>12||!r?.exclusions||r.exclusions[id]||f?.date!==date||f.venue!==row.venue||f.race!==row.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder,6)||!(Date.parse(row.deadlineAt)<=Date.now()))continue;
+              out.eligible++;const p=row.morningG2,s=shape(p);inc(out.shape,s);
+              if(s==='missing'){inc(out.missingInputGate,inputGate(row));out.missingWithBaseOrder+=+perm(row.predictedOrder,6);continue;}
+              if(s==='current_shape')continue;
+              inc(out.legacyInputGate,inputGate(row));
+              for(const k of ['order','predictedOrder','evaluationOrder','main','upset','extensionVersion','capturedAt'])if(p[k]!==undefined&&p[k]!==null)inc(out.legacyFields,k);
+              if(s==='legacy_order_only_or_partial'&&row.collectionPhase==='morning_08'&&row.ready===true&&row.officialVerified===true&&row.statsVerified===true&&p.capturedAt===row.capturedAt&&Number.isFinite(Date.parse(p.capturedAt))&&Date.parse(p.capturedAt)<Date.parse(row.deadlineAt)){
+                out.legacyExactOrder.n++;out.legacyExactOrder.exact+=+(p.order.join('-')===f.finishOrder.slice(0,3).join('-'));
+              }
+            }
+            assert.equal(Object.values(out.shape).reduce((a,b)=>a+b,0),out.eligible);
+            assert.equal(Object.values(out.missingInputGate).reduce((a,b)=>a+b,0),out.shape.missing||0);
+            console.log('AXIS_LEGACY_MORNING_AUDIT '+JSON.stringify(out));
+          }
+          console.log('AXIS_LEGACY_MORNING_LIMITS Shape and current source input gates only; legacy exact order diagnostic is not a 10-ticket hit rate; no reconstructed predictions or archive writes.');
+          NODE
