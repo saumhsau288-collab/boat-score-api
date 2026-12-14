@@ -9,6 +9,7 @@ on:
       - 'scripts/axis6-racer-combined-profiles-90d.py'
       - 'scripts/axis6-racer-chronological-replay-90d.py'
       - 'scripts/axis6-entry-chronological-audit.py'
+      - 'scripts/axis6-racer-method-venue-audit.py'
       - '.github/workflows/axis6-racer-daily-backup.yml'
   workflow_dispatch:
 permissions:
@@ -107,5 +108,16 @@ jobs:
         with:
           name: entry-chronological-audit
           path: ${{ runner.temp }}/entry-chronological-audit.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: Audit descriptive winning techniques by course and venue
+        run: |
+          set -euo pipefail
+          python3 scripts/axis6-racer-method-venue-audit.py --self-test
+          python3 scripts/axis6-racer-method-venue-audit.py --root combined-90d-pinned/research-data --out "$RUNNER_TEMP/racer-method-venue-audit.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-method-venue-descriptive-audit
+          path: ${{ runner.temp }}/racer-method-venue-audit.json
           retention-days: 90
           if-no-files-found: error
