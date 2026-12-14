@@ -1,0 +1,115 @@
+name: AXIS fixed-set retrospective permutation sensitivity
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-finish-permutation-sensitivity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Add aggregate-only comparison in ephemeral checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/axis6-g2-position-replay.mjs')
+          s=p.read_text()
+          anchor='  const norm=Object.fromEntries(Object.entries(q.valid).map(([k,v])=>[k,normalizeModel(v)]));'
+          assert s.count(anchor)==1
+          injection=r'''
+          
+              {
+               const names=['G',...METHODS.slice(0,4)];
+               if(names.every(n=>q.valid[n])){
+                const part=row.date<bundle.cut?'train':'test';
+                const g=rankMixNine(q.valid,['G','G','G']),main=g.slice(0,10).map(key),mainSet=new Set(main);
+                const nm=Object.fromEntries(names.map(n=>[n,normalizeModel(q.valid[n])]));
+                const mix=['G2改・統合','G','G'],base=normalizedRank(q.valid,nm,mix);
+                const score=o=>o.reduce((s,b,j)=>s+nm[mix[j]].map[b][j],0);
+                const sk=o=>o.slice().sort((a,b)=>a-b).join('');
+                const allowed=base.filter(o=>!mainSet.has(key(o))),hole=allowed.slice(0,10),groups=new Map();
+                for(const o of hole){const k=sk(o);if(!groups.has(k))groups.set(k,{count:0,orders:[]});groups.get(k).count++;}
+                for(const o of allowed)if(groups.has(sk(o)))groups.get(sk(o)).orders.push(o);
+                const lookup=(rows,b)=>Array.isArray(rows)?rows.find(x=>Number(x.boat)===b):null;
+                const finite=x=>typeof x==='number'&&Number.isFinite(x)?x:null;
+                const diff=(a,b)=>a===null||b===null?null:a-b;
+                const bin=(x,t)=>x===null?'missing':x<-t?'low':x<t?'mid':'high';
+                const avg=b=>finite(lookup(row.raceCard?.statsByBoat,b)?.averageST);
+                const evalScore=b=>finite(lookup(row.rankedScores,b)?.score);
+                const data=[...groups.values()].map(({count,orders})=>{
+                 const r=orders[0],features=['avg12:'+bin(diff(avg(r[0]),avg(r[1])),.02),'score23:'+bin(diff(evalScore(r[1]),evalScore(r[2])),5)];
+                 return {count,features,orders:orders.map(o=>({k:key(o),p:o.map(b=>r.indexOf(b)+1).join(''),s:score(o)}))};
+                });
+                (coverage.orderOnlyRows??=[]).push({part,main,hole:hole.map(key),groups:data,actual:key(q.actual),pay:q.pay});
+               }
+              }
+          
+          '''
+          s=s.replace(anchor,injection+'\n'+anchor)
+          end_anchor=' const report=groups.map(g=>{'
+          assert s.count(end_anchor)==1
+          finish=r'''
+          
+           const rr=coverage.orderOnlyRows??[];delete coverage.orderOnlyRows;
+           const patterns=['123','132','213','231','312','321'];
+           const freq={};
+           for(const r of rr.filter(x=>x.part==='train'))for(const g of r.groups){
+            const actual=g.orders.find(o=>o.k===r.actual);
+            if(!actual)continue;
+            for(const f of ['global',...g.features]){
+             const t=freq[f]??=Object.fromEntries(patterns.map(p=>[p,0]));
+             t[actual.p]++;
+            }
+           }
+           const prob=(f,p)=>{
+            const t=freq[f]??{},n=Object.values(t).reduce((a,b)=>a+b,0);
+            return ((t[p]??0)+3)/(n+18);
+           };
+           const variants=[{name:'baseline',w:0,mode:'global'},...['global','features'].flatMap(mode=>[.25,.5,1].map(w=>({name:mode+'_'+w,w,mode})))];
+           const summary={train:{},test:{}};
+           for(const r of rr)for(const v of variants){
+            const orders=r.groups.flatMap(g=>g.orders.slice().sort((a,b)=>{
+             const adjusted=o=>o.s+v.w*(v.mode==='global'?Math.log(prob('global',o.p)):g.features.reduce((s,f)=>s+Math.log(prob(f,o.p)),0)/g.features.length);
+             return adjusted(b)-adjusted(a)||a.k.localeCompare(b.k);
+            }).slice(0,g.count).map(o=>o.k));
+            assert.equal(orders.length,10);assert.equal(new Set([...r.main,...orders]).size,20);
+            if(v.w===0)assert.deepEqual(orders.slice().sort(),r.hole.slice().sort());
+            const t=summary[r.part][v.name]??={n:0,main:0,hole:0,union:0,gain:0,loss:0,high2:0,high3:0,hole2:0,hole3:0};
+            const m=r.main.includes(r.actual),h=orders.includes(r.actual),b=r.hole.includes(r.actual);
+            t.n++;t.main+=+m;t.hole+=+h;t.union+=+(m||h);t.gain+=+(h&&!b);t.loss+=+(b&&!h);
+            t.high2+=+(r.pay!==null&&r.pay>=2000);t.high3+=+(r.pay!==null&&r.pay>=3000);
+            t.hole2+=+(h&&r.pay!==null&&r.pay>=2000);t.hole3+=+(h&&r.pay!==null&&r.pay>=3000);
+           }
+           const selected=variants.reduce((best,v)=>(summary.train[v.name]?.hole??0)>(summary.train[best.name]?.hole??0)?v:best,variants[0]).name;
+           coverage.orderOnlySensitivity={summary,selected,trainingN:rr.filter(x=>x.part==='train').length,testN:rr.filter(x=>x.part==='test').length,limits:'Retrospective reused dates; training fit and selection same earlier cohort, no independent validation. Research only.'};
+          
+          '''
+          p.write_text(s.replace(end_anchor,finish+'\n'+end_anchor))
+          p=Path('scripts/axis6-position-archive-readonly.mjs')
+          s=p.read_text()
+          start=s.index(" const baseline='G2-G2-G2';")
+          end=s.index('}finally{',start)
+          s=s[:start]+''' console.log('AXIS_ORDER_ONLY '+JSON.stringify(result.coverage.orderOnlySensitivity));
+          '''+s[end:]
+          p.write_text(s)
+          PY
+          node --check scripts/axis6-g2-position-replay.mjs
+          node --check scripts/axis6-position-archive-readonly.mjs
+          node scripts/axis6-g2-position-replay.mjs --self-test
+      - name: Read approved predeadline archives and compare same races
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          POSITION_START: '20261210'
+          POSITION_CUT: '20261213'
+          POSITION_END: '20261214'
+        run: node scripts/axis6-position-archive-readonly.mjs
