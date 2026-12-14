@@ -1,0 +1,40 @@
+name: AXIS racer daily archive integrity and restore
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - 'scripts/axis6-racer-daily-backup.py'
+      - '.github/workflows/axis6-racer-daily-backup.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: research/racer-history-archive
+          path: archive-current
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c643973882408f71231d39654ecac493deaaaee4
+          path: archive-baseline
+          persist-credentials: false
+      - name: Verify hashes, manifest references and baseline retention; restore exact bytes
+        run: |
+          set -euo pipefail
+          git -C archive-current rev-parse HEAD
+          test "$(git -C archive-baseline rev-parse HEAD)" = c643973882408f71231d39654ecac493deaaaee4
+          python3 scripts/axis6-racer-daily-backup.py archive-current/research-data/racer-history/v1 archive-baseline/research-data/racer-history/v1 "$RUNNER_TEMP/racer-daily-archive.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-daily-archive-backup
+          path: ${{ runner.temp }}/racer-daily-archive.zip
+          retention-days: 90
+          if-no-files-found: error
