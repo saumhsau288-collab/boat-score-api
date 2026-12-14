@@ -1,0 +1,55 @@
+name: AXIS preserve pinned official K candidate facts
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-preserve-pinned-k.yml', 'scripts/axis6-preserve-pinned-k.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preserve:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: axis6-racer-history-archive
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-historical-format-probe
+          run-id: 49198055254
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: original-artifact
+      - uses: actions/checkout@v4
+        with:
+          ref: research/racer-history-archive
+          path: archive
+      - name: Verify pinned source hashes and append minimal post-race facts
+        run: |
+          set -euo pipefail
+          python3 scripts/axis6-preserve-pinned-k.py --input original-artifact --output archive/research-data/official-k-history/v1
+      - name: Commit new candidate evidence without modifying service history
+        working-directory: archive
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = research/racer-history-archive
+          git add -- research-data/official-k-history/v1/
+          test -z "$(git diff --cached --no-renames --name-only --diff-filter=CDMRTUXB)"
+          test -z "$(git diff --cached --name-only -- research-data/racer-history/v1/)"
+          if git diff --cached --quiet; then
+            echo AXIS_K_PINNED_ARCHIVE_ALREADY_PRESENT
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "research: preserve 16-day official K post-race candidate facts"
+            git push origin HEAD:refs/heads/research/racer-history-archive
+          fi
+          git ls-remote --exit-code origin refs/heads/research/racer-history-archive
