@@ -78,7 +78,7 @@ jobs:
             {name:'all_two',ids:['rep321','any231','avg213','any132','rep312'],max:2}];
            const summary={train:{},test:{}},byVenue={train:{},test:{}},byDate={train:{},test:{}},overlap={train:{},test:{}};
            const fresh=()=>({n:0,swapped:0,replacements:0,main:0,hole:0,union:0,gain:0,loss:0,high2:0,high3:0,hole2:0,hole3:0,gain2:0,loss2:0,gain3:0,loss3:0});
-           const add=(t,r,orders,original,replaced)=>{
+           const addSwapAudit=(t,r,orders,original,replaced)=>{
              const m=r.main.includes(r.actual),h=orders.has(r.actual),b=original.has(r.actual),g=h&&!b,l=b&&!h;
              const h2=r.pay!==null&&r.pay>=2000,h3=r.pay!==null&&r.pay>=3000;
              t.n++;t.swapped+=+(replaced>0);t.replacements+=replaced;t.main+=+m;t.hole+=+h;t.union+=+(m||h);t.gain+=+g;t.loss+=+l;
@@ -108,9 +108,9 @@ jobs:
              assert.equal(orders.size,10);assert.equal(new Set([...r.main,...orders]).size,20);
              const signature=a=>a.split('-').sort().join('-');
              assert.deepEqual([...orders].map(signature).sort(),r.hole.map(signature).sort());
-             add(summary[r.part][v.name]??=fresh(),r,orders,original,replaced);
-             add((byVenue[r.part][String(r.venue)]??={})[v.name]??=fresh(),r,orders,original,replaced);
-             add((byDate[r.part][r.date]??={})[v.name]??=fresh(),r,orders,original,replaced);
+             addSwapAudit(summary[r.part][v.name]??=fresh(),r,orders,original,replaced);
+             addSwapAudit((byVenue[r.part][String(r.venue)]??={})[v.name]??=fresh(),r,orders,original,replaced);
+             addSwapAudit((byDate[r.part][r.date]??={})[v.name]??=fresh(),r,orders,original,replaced);
             }
            }
            for(const part of ['train','test'])for(const t of Object.values(summary[part])){
