@@ -1,0 +1,123 @@
+name: AXIS 6 compare 30 and 90 day racer histories
+on:
+  push:
+    branches: [research/official-k-archive]
+    paths: ['.github/workflows/axis6-official-k-90day-profiles.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: axis6-official-k-preserve
+  cancel-in-progress: false
+jobs:
+  profiles:
+    if: github.ref == 'refs/heads/research/official-k-archive'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/official-k-archive
+      - uses: actions/checkout@v4
+        with:
+          ref: 3ff9f1786c0f4787be60eade2c7a493a92ca7b40
+          path: audit-code
+          persist-credentials: false
+      - name: Validate sources and compare chronological descriptive windows
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C, datetime as D, hashlib, importlib.util, json, pathlib as P, math
+          def load(name,file):
+              spec=importlib.util.spec_from_file_location(name,'audit-code/scripts/'+file)
+              m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+          service=load('service','axis6-compare-k-racer-history.py')
+          backup=load('backup','axis6-racer-daily-backup.py')
+          backup.test_rolling_profiles();service.self_test()
+          root=P.Path('research-data/official-k-history/v1')
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          groups={}; dates=set(); provenance=[]
+          for d in sorted((root/'daily').iterdir()):
+              if not d.is_dir():continue
+              day=D.date.fromisoformat(d.name)
+              if not D.date(2026,9,15)<=day<=D.date(2026,11,29):continue
+              compact=day.strftime('%Y%m%d');name='k'+compact[2:]
+              c=(d/'candidate.json').read_bytes();obj=json.loads(c)
+              assert obj['date']==d.name and obj['promotionAllowed'] is False
+              assert sha((d/(name+'.lzh')).read_bytes())==obj['lzhSha256']
+              assert sha((d/(name+'.txt')).read_bytes())==obj['decodedSha256']
+              assert obj['accepted']==len(obj['raceRecords'])
+              dates.add(compact);provenance.append(dict(date=compact,source='official',candidateSha256=sha(c),races=obj['accepted']))
+              for r in obj['raceRecords']:
+                  key=(compact,r['venue'],r['race'])
+                  assert r['date']==compact and key not in groups and type(r['entryFixed']) is bool
+                  metrics={m['boat']:m for m in r['postRaceMetrics']}
+                  assert len(r['rows'])==6 and set(metrics)==set(range(1,7)) and len({x[3] for x in r['rows']})==6
+                  rows=[dict(date=compact,venue=r['venue'],race=r['race'],boat=boat,finish=finish,racerId=rid,actualCourse=course,actualST=metrics[boat]['actualST'],exhibitionTime=metrics[boat]['exhibitionTime'],kimarite=r['method'] if finish==1 else None,entryFixed=r['entryFixed']) for finish,boat,course,rid in r['rows']]
+                  groups[key]=('official',rows)
+          svcroot=P.Path('research-data/racer-history/v1')
+          files=backup.read_tree(svcroot);backup.validate(files,files)
+          idx,conflicts=service.index_service(svcroot/'daily')
+          assert not conflicts and len(idx)==9402
+          sg=C.defaultdict(list)
+          for key,r in idx.items():sg[key[:3]].append(r)
+          assert len(sg)==1567 and not set(sg)&set(groups)
+          for key,rows in sg.items():groups[key]=('service',rows)
+          for day in sorted({k[0] for k in sg}):
+              rows=[r for k,g in sorted(sg.items()) if k[0]==day for r in sorted(g,key=lambda x:x['boat'])]
+              provenance.append(dict(date=day,source='service',normalizedRowsSha256=sha(json.dumps(rows,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()),races=len(rows)//6))
+          dates|={k[0] for k in sg}
+          end=D.date(2026,12,13)
+          def window(start,last):
+              a=start.strftime('%Y%m%d');b=last.strftime('%Y%m%d');p={}; counts=C.Counter(); missing=C.Counter()
+              for key,(src,g) in sorted(groups.items()):
+                  if not a<=key[0]<=b:continue
+                  assert len(g)==6 and {r['boat'] for r in g}==set(range(1,7)) and {r['finish'] for r in g}==set(range(1,7))
+                  counts[src]+=1
+                  for r in g:
+                      q=p.setdefault(r['racerId'],backup.blank_racer());backup.count_row(q,r,g)
+                      ac=r.get('actualCourse');st=r.get('actualST');fixed=r.get('entryFixed')
+                      missing['st']+=not backup.valid_st(st)
+                      missing['fixedUnknown']+=type(fixed) is not bool
+                      if r['boat']>=4 and backup.course(ac) and fixed is False:
+                          q['freeOuterKnown']=q.get('freeOuterKnown',0)+1
+                          q['freeOuterInward']=q.get('freeOuterInward',0)+int(ac<r['boat'])
+                      if backup.course(ac):
+                          x=q.setdefault('courseDetails',{}).setdefault(str(ac),dict(starts=0,stKnown=0,stSum=0,methods={}))
+                          x['starts']+=1
+                          if backup.valid_st(st):x['stKnown']+=1;x['stSum']+=st
+                          if r['finish']==1 and r.get('kimarite') in backup.METHODS:
+                              m=r['kimarite'];x['methods'][m]=x['methods'].get(m,0)+1
+              races=sum(counts.values());starts=races*6
+              assert sum(x['runs'] for x in p.values())==starts and sum(x['wins'] for x in p.values())==races and sum(x['top3'] for x in p.values())==races*3
+              expected={(start+D.timedelta(days=i)).strftime('%Y%m%d') for i in range((last-start).days+1)}
+              summary=dict(start=a,end=b,observedDates=len(expected&dates),missingDates=sorted(expected-dates),races=races,starts=starts,racers=len(p),runs10=sum(x['runs']>=10 for x in p.values()),runs30=sum(x['runs']>=30 for x in p.values()),freeOuter10=sum(x.get('freeOuterKnown',0)>=10 for x in p.values()),winMethod5=sum(x['winMethodKnown']>=5 for x in p.values()),sourceRaces=dict(counts),missing=dict(missing))
+              return dict(summary=summary,profiles=p)
+          w30=window(end-D.timedelta(days=29),end);w90=window(end-D.timedelta(days=89),end);prior=window(end-D.timedelta(days=89),end-D.timedelta(days=30))
+          assert w30['summary']['starts']==22614 and w30['summary']['racers']==1561
+          assert w90['summary']['starts']==w30['summary']['starts']+prior['summary']['starts']
+          # Compare independent periods, with source coverage caveats; not predictive validation.
+          comparisons={}
+          for rid in sorted(set(w30['profiles'])&set(prior['profiles'])):
+              a=w30['profiles'][rid];b=prior['profiles'][rid]
+              if min(a['runs'],b['runs'])<10:continue
+              def rates(x):
+                  return dict(n=x['runs'],win=x['wins']/x['runs'],top3=x['top3']/x['runs'],st=x['actualSTSum']/x['actualSTKnown'] if x['actualSTKnown']>=10 else None,freeOuterN=x.get('freeOuterKnown',0),freeInward=x.get('freeOuterInward',0)/x['freeOuterKnown'] if x.get('freeOuterKnown',0)>=10 else None)
+              comparisons[rid]=dict(recent=rates(a),prior=rates(b))
+          for label,w in [('30',w30),('90',w90),('prior60',prior)]:print('AXIS_K_WINDOW',label,json.dumps(w['summary'],ensure_ascii=False))
+          print('AXIS_K_COMPARABLE_RACERS',len(comparisons))
+          assert not w90['summary']['missingDates'],'90 day archive incomplete; rerun after backfill succeeds'
+          out=dict(promotionAllowed=False,scope='descriptive normal-finisher sample only; distinct prior60 vs recent30, not a predictive accuracy test; fixed unknown excluded from free-entry counts',provenance=provenance,windows={'30':w30,'90':w90,'prior60':prior},comparisons=comparisons)
+          p=P.Path('research-data/official-k-history/audits/2026-12-14-90day-profiles-v1.json')
+          data=json.dumps(out,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()+b'\n'
+          if p.exists():assert p.read_bytes()==data
+          else:p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+          PY
+          git add -- research-data/official-k-history/audits/2026-12-14-90day-profiles-v1.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Preserve 90-day racer profiles and independent period comparison'
+            git push origin HEAD:refs/heads/research/official-k-archive
+          fi
+          git fetch origin research/official-k-archive
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
