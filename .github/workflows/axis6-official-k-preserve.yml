@@ -1,0 +1,95 @@
+name: AXIS 6 preserve official K artifact
+on:
+  push:
+    branches: [research/official-k-archive]
+    paths: ['.github/workflows/axis6-official-k-preserve.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: axis6-official-k-preserve
+  cancel-in-progress: false
+jobs:
+  preserve:
+    if: github.ref == 'refs/heads/research/official-k-archive'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/official-k-archive
+      - name: Verify original artifact and preserve without overwrite
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16711910619/zip" > "$RUNNER_TEMP/original.zip"
+          echo '8ee24910ef3f37019aa01687c23ff374fa27e03dc8f63455e0cf4f6867cd9bd9  '"$RUNNER_TEMP/original.zip" | sha256sum -c -
+          python3 - "$RUNNER_TEMP/original.zip" <<'PY'
+          import datetime, hashlib, json, pathlib, sys, zipfile, re
+          zpath=pathlib.Path(sys.argv[1])
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          def put(p,b):
+              if p.exists():
+                  if p.read_bytes()!=b: raise ValueError('conflict, never overwrite: '+str(p))
+              else:
+                  p.parent.mkdir(parents=True,exist_ok=True)
+                  p.write_bytes(b)
+          root=pathlib.Path('research-data/official-k-history/v1')
+          days=[datetime.date(2026,11,14)+datetime.timedelta(days=i) for i in range(16)]
+          expected=[152,147,115,125,114,112,111,153,153,147,156,149,135,153,110,170]
+          with zipfile.ZipFile(zpath) as z:
+              names=z.namelist()
+              assert len(names)==len(set(names))
+              assert all(not pathlib.PurePosixPath(n).is_absolute() and '..' not in pathlib.PurePosixPath(n).parts for n in names)
+              assert z.testzip() is None
+              manifest=json.loads(z.read('manifest.json'))
+              assert len(manifest)==16 and {x['date'] for x in manifest}=={d.isoformat() for d in days}
+              assert all(x['kind']=='K' and x['status'] in ('cached','downloaded') for x in manifest)
+              parsed=json.loads(z.read('venue-profiles.json'))
+              assert parsed['accepted']==2202 and parsed['rejected']==181
+              assert parsed['dates']==[d.strftime('%Y%m%d') for d in days]
+              sources={s['date']:s for s in parsed['sources']}
+              records=parsed['raceRecords']
+              assert len(records)==2202 and len({(r['date'],r['venue'],r['race']) for r in records})==2202
+              entries=[]
+              for d,n in zip(days,expected):
+                  compact=d.strftime('%Y%m%d'); name='k'+d.strftime('%y%m%d')
+                  lzh=z.read('K/'+name+'.lzh')
+                  assert re.fullmatch(rb'-(?:lh[0-9d]|lz[45s])-',lzh[2:7])
+                  paths=[p for p in names if p.startswith('decoded/'+name+'/') and pathlib.PurePosixPath(p).name.lower()==name+'.txt']
+                  assert len(paths)==1
+                  raw=z.read(paths[0]); raw.decode('cp932')
+                  s=sources[compact]
+                  assert sha(raw)==s['sha256'] and s['accepted']==n
+                  rr=[r for r in records if r['date']==compact]
+                  assert len(rr)==n
+                  assert all(len(r['rows'])==6 and all(sorted(x[i] for x in r['rows'])==list(range(1,7)) for i in (0,1,2)) for r in rr)
+                  dayroot=root/'daily'/d.isoformat()
+                  put(dayroot/(name+'.lzh'),lzh)
+                  put(dayroot/(name+'.txt'),raw)
+                  # Original parsed records are candidates, not validated prediction inputs.
+                  daily=dict(date=d.isoformat(),sourceRun=49198055254,artifactId=16711910619,parserCommit='caf3253ab093ea529713991dee899e57773408c7',lzhSha256=sha(lzh),decodedSha256=sha(raw),accepted=n,rejected=s['rejected'],promotionAllowed=False,raceRecords=rr)
+                  encoded=json.dumps(daily,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()+b'\n'
+                  put(dayroot/'candidate.json',encoded)
+                  entries.append({k:v for k,v in daily.items() if k!='raceRecords'}|{'candidateSha256':sha(encoded)})
+              assert sum(x['rejected'] for x in entries)==181
+              run=root/'runs'/'49198055254'
+              put(run/'original.zip',zpath.read_bytes())
+              meta=dict(sourceRun=49198055254,artifactId=16711910619,artifactSha256=sha(zpath.read_bytes()),parserCommit='caf3253ab093ea529713991dee899e57773408c7',days=entries,accepted=2202,rejected=181,promotionAllowed=False)
+              put(run/'manifest.json',json.dumps(meta,ensure_ascii=False,sort_keys=True,indent=2).encode()+b'\n')
+          print('AXIS_K_PRESERVE verified 16 days 2202 races 13212 starts; candidate only')
+          PY
+          git add -- research-data/official-k-history/v1
+          git diff --cached --stat
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Preserve original official K archive 2026-11-14 through 2026-11-29'
+            git push origin HEAD:refs/heads/research/official-k-archive
+          fi
+          git fetch origin research/official-k-archive
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
+          git show FETCH_HEAD:research-data/official-k-history/v1/runs/49198055254/original.zip | sha256sum | grep -F '8ee24910ef3f37019aa01687c23ff374fa27e03dc8f63455e0cf4f6867cd9bd9'
+          test -z "$(git status --porcelain)"
+          echo "AXIS_K_PRESERVE remote verified $(git rev-parse HEAD)"
