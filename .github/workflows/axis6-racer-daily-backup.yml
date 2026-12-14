@@ -4,6 +4,7 @@ on:
     branches: [fix-boat-score-2-syntax-20261115]
     paths:
       - 'scripts/axis6-racer-daily-backup.py'
+      - 'scripts/axis6-racer-combined-profiles.py'
       - '.github/workflows/axis6-racer-daily-backup.yml'
   workflow_dispatch:
 permissions:
@@ -42,5 +43,22 @@ jobs:
         with:
           name: racer-rolling-descriptive-profiles
           path: ${{ runner.temp }}/racer-rolling-profiles.json
+          retention-days: 90
+          if-no-files-found: error
+      - uses: actions/checkout@v4
+        with:
+          ref: 597cd6e6066f655256dcbd2f8be9cc7067ddb9c2
+          path: combined-pinned
+          persist-credentials: false
+      - name: Validate and derive pinned 30-day descriptive profiles
+        run: |
+          set -euo pipefail
+          test "$(git -C combined-pinned rev-parse HEAD)" = 597cd6e6066f655256dcbd2f8be9cc7067ddb9c2
+          python3 scripts/axis6-racer-combined-profiles.py --self-test
+          python3 scripts/axis6-racer-combined-profiles.py --root combined-pinned/research-data --out "$RUNNER_TEMP/racer-combined-30days.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-combined-30day-descriptive-profiles
+          path: ${{ runner.temp }}/racer-combined-30days.json
           retention-days: 90
           if-no-files-found: error
