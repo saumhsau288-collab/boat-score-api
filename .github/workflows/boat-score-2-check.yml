@@ -35,8 +35,15 @@ jobs:
         run: node scripts/test-extract-official-result-diagnostics.mjs
       - name: Validate morning record recovery
         run: node scripts/test-morning-recovery.mjs
-      - name: Validate morning ranking persistence and linked evidence display
-        run: node scripts/test-morning-ranking-persistence.mjs
+      - name: Validate morning persistence and actual bundled UI before deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'rm -f .axis-ui-bundle-entry.js "$RUNNER_TEMP/axis-ui-bundle.mjs"' EXIT
+          cp worker.js .axis-ui-bundle-entry.js
+          printf '\nexport {axisMemberPage};\n' >> .axis-ui-bundle-entry.js
+          npx --yes esbuild@0.25.12 .axis-ui-bundle-entry.js --bundle --format=esm --platform=browser --target=es2022 --keep-names --outfile="$RUNNER_TEMP/axis-ui-bundle.mjs"
+          AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
       - name: Validate adjacent win-rate research
         run: |
           node --check scripts/run-historical-adjacent-research.mjs
