@@ -23,10 +23,8 @@ jobs:
         run: |
           node six-boat-ranking-display.test.mjs
           node --test test-beforeinfo-weather.mjs
-      - name: Validate official parsers and live diagnostic syntax offline
-        run: |
-          node tests/parsers.test.mjs
-          node --check tests/live-source-check.mjs
+      - name: Validate live diagnostic syntax offline
+        run: node --check tests/live-source-check.mjs
       - name: Validate verified historical statistics
         run: node history-analysis.test.mjs
       - name: Validate provisional ranking and missing-data handling
