@@ -60,13 +60,16 @@ jobs:
           
            const rr=coverage.orderOnlyRows??[];delete coverage.orderOnlyRows;
            const patterns=['213','132','321','231','312'];
+           const permute=(k,p)=>{const b=k.split('-');assert.equal(b.length,3);assert.equal(new Set(b).size,3);return p.split('').map(i=>b[Number(i)-1]).join('-');};
+           assert.deepEqual(patterns.map(p=>permute('1-4-6',p)),['4-1-6','1-6-4','6-4-1','4-6-1','6-1-4']);
+
            const variants=[{name:'baseline',limit:-1,pattern:'none',scope:'representative'},...['representative','any_selected'].flatMap(scope=>patterns.flatMap(pattern=>[.25,.5,1].map(limit=>({name:scope+'_'+pattern+'_'+limit,limit,pattern,scope}))))];
            const summary={train:{},test:{}};
            for(const r of rr){
             const original=new Set(r.hole);
             // All candidates and gaps are determined before inspecting actual results.
             const pairs=r.groups.flatMap(g=>g.orders.filter(o=>original.has(o.k)).flatMap(a=>patterns.flatMap(pattern=>{
-             const target=pattern.split('').map(i=>a.k[Number(i)-1]).join('');
+             const target=permute(a.k,pattern);
              const b=g.orders.find(o=>o.k===target);
              if(!b||original.has(b.k))return [];
              const gap=a.s-b.s;assert.ok(gap>=-1e-9);
@@ -76,7 +79,7 @@ jobs:
              const p=pairs.find(x=>x.gap<=v.limit&&x.pattern===v.pattern&&(v.scope==='any_selected'||x.representative));
              const orders=new Set(original);if(p){orders.delete(p.a);orders.add(p.b);}
              assert.equal(orders.size,10);assert.equal(new Set([...r.main,...orders]).size,20);
-             const signature=a=>a.split('').sort().join('');
+             const signature=a=>a.split('-').sort().join('-');
              assert.deepEqual([...orders].map(signature).sort(),r.hole.map(signature).sort());
              const t=summary[r.part][v.name]??={n:0,swapped:0,main:0,hole:0,union:0,gain:0,loss:0,high2:0,high3:0,hole2:0,hole3:0,gain2:0,loss2:0,gain3:0,loss3:0};
              const m=r.main.includes(r.actual),h=orders.has(r.actual),b=original.has(r.actual),g=h&&!b,l=b&&!h;
@@ -89,6 +92,15 @@ jobs:
             assert.equal(t.hole-summary[part].baseline.hole,t.gain-t.loss);
             assert.equal(t.hole2-summary[part].baseline.hole2,t.gain2-t.loss2);
             assert.equal(t.hole3-summary[part].baseline.hole3,t.gain3-t.loss3);
+           }
+           // Fail closed if no real candidate was exercised; previous run silently compared identical orders.
+           assert.ok(Object.values(summary.train).some(t=>t.swapped>0),'no train swaps exercised');
+           assert.ok(Object.values(summary.test).some(t=>t.swapped>0),'no test swaps exercised');
+           // Cross-check the identical historical 213 representative baseline against the previous audit.
+           if(summary.train.baseline.n===83&&summary.test.baseline.n===191){
+            for(const [part,counts] of [['train',[5,6,25]],['test',[4,19,54]]]){
+             for(const [i,limit] of [.25,.5,1].entries())assert.equal(summary[part]['representative_213_'+limit].swapped,counts[i],'213 parity '+part+' '+limit);
+            }
            }
            const selected=variants.reduce((best,v)=>(summary.train[v.name]?.hole??0)>(summary.train[best.name]?.hole??0)?v:best,variants[0]).name;
            coverage.orderOnlySensitivity={summary,selected,trainingN:rr.filter(x=>x.part==='train').length,testN:rr.filter(x=>x.part==='test').length,limits:'Retrospective reused dates; compare five permutations of each selected order, or representative only; at most one replacement per race; no independent validation. Research only.'};
