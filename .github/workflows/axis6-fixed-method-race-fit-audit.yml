@@ -68,7 +68,7 @@ jobs:
                 features.stRank=avg(p[0])===null||p.some(b=>avg(b)===null)?'missing':String(p.slice().sort((a,b)=>avg(a)-avg(b)||a-b).indexOf(p[0])+1);
 
                 const posModels=Object.fromEntries(names.map(n=>[n,nm[n].map]));
-                (coverage.orderOnlyRows??=[]).push({part,venue:row.venue,race:row.race,date:row.date,main,hole:hole.map(key),groups:data,actual:key(actual),pay:q.pay,native,features,posModels,evalOrder:p.slice(),variantHits:{}});
+                (coverage.orderOnlyRows??=[]).push({part,venue:row.venue,race:row.race,date:row.date,main,hole:hole.map(key),groups:data,actual:key(actual),pay:q.pay,native,features,posModels,evalOrder:p.slice(),rankPool:allowed.map(o=>({k:key(o),s:score(o)})),variantHits:{}});
                }
               }
           
@@ -356,6 +356,44 @@ jobs:
            }
            coverage.payoutLayoutAudit={groups:layoutAudit,limits:'Two exploratory layout hypotheses; same retrospective evidence rows, reused dates, raw rank patterns and fixed-method counts only; not live selection or deployment.'};
 
+           // Evaluate group-conditioned rank patterns on the existing disjoint hole pool.
+           // Historical payout outcomes only train the priors; later payouts are labels.
+           const rankPriorAudit={};
+           const toRanks=(r,k)=>k.split('-').map(b=>r.evalOrder.indexOf(Number(b))+1);
+           const priorFresh=()=>({n:0,counts:Array.from({length:3},()=>Array(6).fill(0))});
+           const addPrior=(t,r)=>{t.n++;for(const [j,v] of toRanks(r,r.actual).entries()){assert.ok(v>=1&&v<=6);t.counts[j][v-1]++;}};
+           for(const threshold of [2000,3000]){
+            const global=priorFresh(),groups={},layouts={};
+            for(const r of earlier)if(paid(r)&&r.pay>=threshold){
+             addPrior(global,r);addPrior(groups[groupFor(r)]??=priorFresh(),r);addPrior(layouts[groupFor(r)+'|'+r.features.type]??=priorFresh(),r);
+            }
+            const prob=(r,j,v,mode)=>{
+             const base=(global.counts[j][v-1]+1)/(global.n+6);
+             const g=groups[groupFor(r)],p=((g?.counts[j][v-1]??0)+20*base)/((g?.n??0)+20);
+             const l=layouts[groupFor(r)+'|'+r.features.type];
+             return mode==='global'?base:mode==='group'?p:((l?.counts[j][v-1]??0)+20*p)/((l?.n??0)+20);
+            };
+            const modes=[['baseline','global',0],['global25','global',.25],['group25','group',.25],['group50','group',.5],['layout25','layout',.25],['layout50','layout',.5]];
+            const bucket=()=>({n:0,qual:0,hit:0,hit2:0,hit3:0,target:0,gain:0,loss:0,changed:0});
+            const out=rankPriorAudit[threshold]={trainN:global.n,groups:Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,v.n])),modes:{}};
+            for(const r of later){
+             const original=new Set(r.hole),baseHit=original.has(r.actual),qual=paid(r)&&r.pay>=threshold;
+             assert.equal(r.rankPool.length,110);assert.equal(new Set(r.rankPool.map(o=>o.k)).size,110);
+             for(const [id,mode,w] of modes){
+              const ranked=r.rankPool.map((o,i)=>({k:o.k,i,s:o.s+w*toRanks(r,o.k).reduce((a,v,j)=>a+Math.log(6*prob(r,j,v,mode)),0)}))
+                .sort((a,b)=>b.s-a.s||a.i-b.i);
+              const chosen=id==='baseline'?r.hole:ranked.slice(0,10).map(o=>o.k),set=new Set(chosen),hit=set.has(r.actual);
+              assert.equal(set.size,10);assert.equal(new Set([...r.main,...chosen]).size,20);
+              const m=out.modes[id]??={total:bucket(),byDate:{},byGroup:{},byType:{}};
+              for(const t of [m.total,m.byDate[r.date]??=bucket(),m.byGroup[groupFor(r)]??=bucket(),m.byType[r.features.type]??=bucket()]){
+               t.n++;t.qual+=+qual;t.hit+=+hit;t.hit2+=+(hit&&paid(r)&&r.pay>=2000);t.hit3+=+(hit&&paid(r)&&r.pay>=3000);t.target+=+(hit&&qual);t.gain+=+(hit&&qual&&!baseHit);t.loss+=+(!hit&&qual&&baseHit);t.changed+=chosen.filter(k=>!original.has(k)).length;
+              }
+             }
+            }
+            for(const m of Object.values(out.modes))assert.equal(m.total.target-out.modes.baseline.total.target,m.total.gain-m.total.loss);
+           }
+           coverage.payoutRankPriorAudit=rankPriorAudit;
+
            // Position-specific venue calibration. Boat numbers only, not inferred entry courses.
            // Learn position-wise residuals on earlier dates and shrink local differences to zero.
            const positionVenue={};
@@ -414,6 +452,7 @@ jobs:
             }
            }
            const d=result.coverage.orderOnlySensitivity;
+           console.log('AXIS_PAYOUT_RANK_PRIOR_AUDIT '+JSON.stringify({audit:result.coverage.payoutRankPriorAudit,limits:'Exploratory earlier-only marginal rank priors; 110 non-main orders, fixed hole10, reused outcome-filtered cohort; no deployment.'}));
            const layout=result.coverage.payoutLayoutAudit;
            for(const [part,groups] of Object.entries(layout.groups))for(const [group,rows] of Object.entries(groups))console.log('AXIS_PAYOUT_LAYOUT_AUDIT '+JSON.stringify({part,group,rows,limits:layout.limits}));
            console.log('AXIS_PAYOUT_RANK_AUDIT '+JSON.stringify(result.coverage.payoutRankAudit));
