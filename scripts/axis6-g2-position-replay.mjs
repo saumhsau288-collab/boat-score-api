@@ -134,6 +134,34 @@ function rankResearch(models,norm,mix,normalized){
  const names=mix.map(k=>k===OFFICIAL?'G＋':k),v={...models,'G＋':models[OFFICIAL]},n={...norm,'G＋':norm[OFFICIAL]};
  return normalized?normalizedRank(v,n,names):rankMixNine(v,names);
 }
+// Separate missing-input policy research. Never admit these records to the complete-data cohort.
+function omissionReplay(m,row,before,snapshot,morning,asOf,actual,pay,coverage,policy,part){
+ const b=coverage.byPolicy[policy]??={n:0,methods:{}};b.n++;
+ const calls=[()=>m.axisG2Projection(row,row.date,null,null,true),()=>m.axisG2Projection(row,row.date,before,null,true),()=>m.axisG2Projection(row,row.date,before,null,true,true),()=>m.axisG2Projection(row,row.date,before,null,true,false,true)];
+ const saved=[row.morningG2,null,null,null];
+ if(before&&snapshot&&before.capturedAt===snapshot.beforeCapturedAt){
+  const args=[snapshot,row,row.date,morning,asOf];
+  saved[1]=m.axisG2FrozenBefore(...args);saved[2]=m.axisG2FrozenBefore(...args,true);saved[3]=m.axisG2FrozenBefore(...args,false,true);
+ }
+ const models={};
+ for(let i=0;i<4;i++){
+  const p=saved[i],q=i===0||before?calls[i]():null,name=METHODS[i];
+  const stats=b.methods[name]??={matched:0,savedMissing:0,reconstructedMissing:0,mismatch:0};
+  if(!p){stats.savedMissing++;continue;}if(!q){stats.reconstructedMissing++;continue;}
+  const fields=['method','capturedAt','beforeCapturedAt','order','main','upset','evaluationOrder','predictedOrder','motorPolicy','motorOmittedBoats','stPolicy','stOmittedBoats'];
+  if(!(q.motorPolicy||q.stPolicy)||!fields.every(k=>same(p[k],q[k]))){stats.mismatch++;continue;}
+  const z=q.researchPositionScores;
+  assert.ok(Array.isArray(z)&&z.length===6&&new Set(z.map(x=>x.boat)).size===6&&z.every(x=>boats.includes(x.boat)&&x.z.length===3&&x.z.every(Number.isFinite)));
+  models[name]={map:Object.fromEntries(z.map(x=>[x.boat,x.z])),projection:q};
+  assert.deepEqual(rankMixNine(models,[name,name,name]),q.scenarioOrders);
+  stats.matched++;
+ }
+ if(METHODS.slice(0,4).every(k=>models[k])){
+  const base=score(rankMixNine(models,Array(3).fill(METHODS[0])),actual);
+  const cohort=coverage.commonFour[part][policy]??=Object.fromEntries(METHODS.slice(0,4).map(k=>[k,empty()]));
+  for(const name of METHODS.slice(0,4)){const t=cohort[name];add(t,score(rankMixNine(models,Array(3).fill(name)),actual),base,pay);assertOrderTotals(t);}
+ }
+}
 function traceStatus(row){
  const s=row?.morningRecent?.status;
  return ['verified','source_not_authorized','skipped_time_budget','outside_window_or_unverified','unverified','unavailable','oversize'].includes(s)||typeof s==='string'&&/^http_[1-5][0-9]{2}$/.test(s)?s:row?.morningRecent?'other':'missing';
@@ -174,7 +202,7 @@ export async function evaluate(bundle,source){
  const asOf=Date.parse(bundle.asOf);assert.ok(Number.isFinite(asOf)&&asOf<=Date.now());
  assert.ok(Array.isArray(bundle.records)&&bundle.records.length<=30000);
  const m=await loadResearchWorker(source+'\nexport {axisG2MorningRows,axisG2FrozenBefore,axisG2TracePredictionValid,axisG2FrozenIntegratedTrace,validSavedMorningRecord};\n');
- const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},evidence:{all:{},accepted:{},byDate:{},legacyMismatch:{}},officialByReason:{},traceStatus:{},baselineParityFields:{all:{},byDate:{}},morningInvalidFields:{all:{},byDate:{}},savedOnlyExcluded:{all:empty(),byDate:{},byPolicy:{}},methods:Object.fromEntries(researchMethods.map(k=>[k,0]))};
+ const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},evidence:{all:{},accepted:{},byDate:{},legacyMismatch:{}},officialByReason:{},traceStatus:{},baselineParityFields:{all:{},byDate:{}},morningInvalidFields:{all:{},byDate:{}},savedOnlyExcluded:{all:empty(),byDate:{},byPolicy:{}},omissionReplay:{byPolicy:{},commonFour:{train:{},test:{}}},methods:Object.fromEntries(researchMethods.map(k=>[k,0]))};
  const normalizedFamilies=families.filter(f=>['five_available','six_official_separate','eight_without_joint_trace','nine'].includes(f.name)).map(f=>({...f,name:f.name+'_pooled_sd',normalized:true}));
  const groups=[...families,...normalizedFamilies].map(f=>{const names=f.indices.map(i=>researchMethods[i]);const mixes=mixList(names);return {...f,names,mixes,records:[],position:{train:Object.fromEntries(names.map(k=>[k,positionBucket()])),test:Object.fromEntries(names.map(k=>[k,positionBucket()]))},train:Object.fromEntries(mixes.map(x=>[key(x),empty()])),test:Object.fromEntries(mixes.map(x=>[key(x),empty()]))};});
  for(const entry of bundle.records){
@@ -209,6 +237,7 @@ export async function evaluate(bundle,source){
      const pay=Number.isSafeInteger(frozen.payout)&&frozen.payout>0?frozen.payout:null;
      const p=row.morningG2,policy=p.motorPolicy&&p.stPolicy?'both_flags':p.motorPolicy?'motor_flag':p.stPolicy?'st_flag':'no_flags';
      const t=coverage.savedOnlyExcluded;
+     omissionReplay(m,row,entry.before,entry.snapshot,frozen,asOf,actual,pay,coverage.omissionReplay,policy,row.date<bundle.cut?'train':'test');
      for(const bucket of [t.all,t.byDate[row.date]??=empty(),t.byPolicy[policy]??=empty()]){add(bucket,h,h,pay);assertOrderTotals(bucket);}
     }
    }
@@ -321,6 +350,13 @@ async function selfTest(){
   const rejected=await evaluate({...bundle,records:[wrongPlus]},source);assert.equal(rejected.coverage.legacyByReason.legacy_plus_parity_failed,1);assert.equal(rejected.coverage.methods.G,1);assert.equal(rejected.coverage.methods['G＋'],0);
   const wrong=structuredClone(good);[wrong.row.morningG2.main[1],wrong.row.morningG2.main[2]]=[wrong.row.morningG2.main[2],wrong.row.morningG2.main[1]];
   const mismatch=await evaluate({...bundle,records:[wrong]},source);assert.equal(mismatch.coverage.byReason.baseline_parity_failed,1);assert.equal(mismatch.coverage.savedOnlyExcluded.all.n,1);assert.equal(mismatch.coverage.savedOnlyExcluded.all.hits.main10,1);assert.equal(mismatch.coverage.accepted,0);
+  const missingMotor=structuredClone(good);missingMotor.row.raceCard.statsByBoat[0].motor.secondPlaceRate=0;
+  const mp=worker.axisG2Projection(missingMotor.row,date,null,null,true);
+  assert.ok(mp?.motorPolicy);
+  const {researchPositionScores:mr,scenarioOrders:ms,...mpSaved}=mp;missingMotor.row.morningG2=mpSaved;
+  const mm=await evaluate({...bundle,records:[missingMotor]},source);
+  assert.equal(mm.coverage.accepted,0);assert.equal(mm.coverage.savedOnlyExcluded.all.n,1);
+  assert.equal(mm.coverage.omissionReplay.byPolicy.motor_flag.methods.G2.matched,1);
   const late=structuredClone(good);late.snapshot.savedAt=deadlineAt;
   const lateResult=await evaluate({...bundle,records:[late]},source);assert.equal(lateResult.coverage.methods[METHODS[1]],0);assert.ok(lateResult.report.every(g=>g.test[base].n===0));
   const unknown=structuredClone(good);unknown.result.refundStatus='unknown';
