@@ -1,0 +1,75 @@
+name: AXIS G main complement historical audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-g-complement-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nine-payout-rank120
+          run-id: 49239805866
+          github-token: ${{ github.token }}
+          path: input
+      - name: Compare frozen reference rankings (aggregate only)
+        run: |
+          python3 - <<'PY'
+          import json, itertools, collections
+          from pathlib import Path
+          x=json.loads(Path('input/nine-payout-rank120.json').read_text())
+          assert x['scope']=='477_reference_not_original_434'
+          rows=[r for d in x['days'].values() for r in d.get('detail',[])]
+          assert len(rows)==477 and len({(r['date'],r['venue'],r['race']) for r in rows})==477
+          universe=set(itertools.permutations(range(1,7),3))
+          def ranks(p,a):
+              q=list(map(tuple,p['all120']))
+              assert len(q)==120 and set(q)==universe
+              assert q[:10]==list(map(tuple,p['main'])) and q[p['rank']-1]==a
+              return q
+          def score(q,a,pay,main):
+              hit=int(a in q)
+              return dict(n=1,hit=hit,high=int(pay>=3000),highHit=hit*int(pay>=3000),gMiss=int(a not in main),hitOnGMiss=hit*int(a not in main),overlap=len(set(q)&set(main)),unionHit=int(a in q or a in main),points=len(q))
+          groups=collections.defaultdict(collections.Counter)
+          paired=0
+          for r in rows:
+              date=r['date']; a=tuple(r['actual']); pay=r['payout']
+              assert date in ('20261205','20261206','20261207','20261208') and pay>0
+              g=ranks(r['models']['G'],a); main=g[:10]
+              period='early' if date<'20261207' else 'late'
+              methods={'G_main10':main,'G_rank11_20':g[10:20],'G_saved_upset4':list(map(tuple,r['models']['G']['upset']))}
+              for group in ('all477',period,'all477_venue_'+str(r['venue'])):
+                  for name,q in methods.items():
+                      groups[group,name].update(score(q,a,pay,main))
+              if 'GplusOfficial' not in r['models']: continue
+              paired+=1
+              p=ranks(r['models']['GplusOfficial'],a)
+              overlap=len(set(p[:10])&set(main))
+              methods={'G_main10':main,'G_rank11_20':g[10:20],'P_main10_raw':p[:10],'P_rank11_20_raw':p[10:20],'P_outside_G10': [t for t in p if t not in main][:10]}
+              assert len(methods['P_outside_G10'])==10 and not set(methods['P_outside_G10'])&set(main)
+              # Disagreement bins are fixed beforehand, not selected using outcomes.
+              strata='overlap_0_5' if overlap<=5 else 'overlap_6_7' if overlap<=7 else 'overlap_8_10'
+              for group in ('paired420','paired_'+period,'paired_'+period+'_'+strata,'paired_'+period+'_venue_'+str(r['venue'])):
+                  for name,q in methods.items():
+                      groups[group,name].update(score(q,a,pay,main))
+          assert paired==420
+          assert groups['all477','G_main10']['hit']==215
+          assert groups['all477','G_main10']['high']==192
+          assert groups['all477','G_rank11_20']['hit']==82
+          result=[dict(group=g,method=m,**dict(v)) for (g,m),v in sorted(groups.items())]
+          for row in result: print('AXIS_G_COMPLEMENT '+json.dumps(row,separators=(',',':')))
+          Path('g-complement-summary.json').write_text(json.dumps({'sourceRun':49239805866,'referenceOnly':True,'limits':'Historical reconstructed rankings, no frozen original predictions; outcome-conditioned gMiss/high is descriptive only. Early/late already explored, no independent validation. G and Gplus only; seven other methods unavailable. Four-point historical upset is descriptive, not equal-budget comparison. No live changes.', 'rows':result},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g-complement-summary
+          path: g-complement-summary.json
+          if-no-files-found: error
+          retention-days: 90
