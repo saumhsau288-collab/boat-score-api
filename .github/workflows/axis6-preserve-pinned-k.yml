@@ -2,7 +2,7 @@ name: AXIS preserve pinned official K candidate facts
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
-    paths: ['.github/workflows/axis6-preserve-pinned-k.yml', 'scripts/axis6-preserve-pinned-k.py']
+    paths: ['.github/workflows/axis6-preserve-pinned-k.yml', 'scripts/axis6-preserve-k-batch.py', 'scripts/axis6-k-60day-source-pins.json']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,10 +24,28 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: axis6-historical-format-probe
-          run-id: 49198055254
+          name: axis6-historical-format-probe-2026-09-15-2026-09-29
+          run-id: 49219450406
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: original-artifact
+          path: batches/2026-09-15
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-historical-format-probe-2026-09-30-2026-10-14
+          run-id: 49219450406
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: batches/2026-09-30
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-historical-format-probe-2026-10-15-2026-10-29
+          run-id: 49219450406
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: batches/2026-10-15
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-historical-format-probe-2026-10-30-2026-11-13
+          run-id: 49219450406
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: batches/2026-10-30
       - uses: actions/checkout@v4
         with:
           ref: research/racer-history-archive
@@ -35,7 +53,9 @@ jobs:
       - name: Verify pinned source hashes and append minimal post-race facts
         run: |
           set -euo pipefail
-          python3 scripts/axis6-preserve-pinned-k.py --input original-artifact --output archive/research-data/official-k-history/v1
+          for start in 2026-09-15 2026-09-30 2026-10-15 2026-10-30; do
+            python3 scripts/axis6-preserve-k-batch.py --input "batches/$start" --batch "$start" --output archive/research-data/official-k-history/v1
+          done
       - name: Commit new candidate evidence without modifying service history
         working-directory: archive
         run: |
@@ -49,7 +69,7 @@ jobs:
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "research: preserve 16-day official K post-race candidate facts"
+            git commit -m "research: preserve 60-day official K post-race candidate facts"
             git push origin HEAD:refs/heads/research/racer-history-archive
           fi
           git ls-remote --exit-code origin refs/heads/research/racer-history-archive

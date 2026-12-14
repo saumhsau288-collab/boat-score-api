@@ -1,0 +1,394 @@
+[
+  {
+    "job": 151417503825,
+    "id": 16719703468,
+    "start": "2026-09-15",
+    "end": "2026-09-29",
+    "dates": [
+      {
+        "date": "20260915",
+        "sha256": "97a9e01cd3dc7501d1f182d488b7818a1ce31cd4d53c32ad8738ba4ed7f88aaa",
+        "accepted": 136,
+        "rejected": 20
+      },
+      {
+        "date": "20260916",
+        "sha256": "e1d933fcc0c56fd74252b4d263ea71398904be143327856db9a86545b2de8588",
+        "accepted": 145,
+        "rejected": 11
+      },
+      {
+        "date": "20260917",
+        "sha256": "dc65d1e1b8efe31d4fa00490a20f78bdf59b194eb68c31f8ca5a9c3c9f5f24ae",
+        "accepted": 168,
+        "rejected": 12
+      },
+      {
+        "date": "20260918",
+        "sha256": "0eba926f7e908209af5f6891853de76b4a03e973d4b0e7db3dc85ead1e3bd092",
+        "accepted": 170,
+        "rejected": 10
+      },
+      {
+        "date": "20260919",
+        "sha256": "811267234afa48c91effcfa629c36bd7b45a8f73ef1ac30b60c8d6f35a8377e5",
+        "accepted": 147,
+        "rejected": 9
+      },
+      {
+        "date": "20260920",
+        "sha256": "ffc34ccdb3c25bee0993ea88fb42c6109009ee4b8843afbfd1ded5b824eead03",
+        "accepted": 157,
+        "rejected": 11
+      },
+      {
+        "date": "20260921",
+        "sha256": "bbab8adea19ed9fd7e274a1ed42c3e49d42aee37a75c6860a33667db4731eefd",
+        "accepted": 115,
+        "rejected": 6
+      },
+      {
+        "date": "20260922",
+        "sha256": "bc30de5c6b3f29a298b7c6ddd726a20e2e43359ac398093cfc92932e24f40163",
+        "accepted": 146,
+        "rejected": 10
+      },
+      {
+        "date": "20260923",
+        "sha256": "0d6cb05bb8425389b982f23bc2cb99859541e5b2b04f20121bf1f5469949bdb4",
+        "accepted": 141,
+        "rejected": 15
+      },
+      {
+        "date": "20260924",
+        "sha256": "d52e52a462788d223e094044e62f86f5d74af5fdc6721a005e90b0477bee1685",
+        "accepted": 153,
+        "rejected": 3
+      },
+      {
+        "date": "20260925",
+        "sha256": "568600c2a66219460307c745b5df704b5c4cbceaa1a36549adddc5e81bb70b4b",
+        "accepted": 135,
+        "rejected": 9
+      },
+      {
+        "date": "20260926",
+        "sha256": "8faf06635b34c275bc94b9c42b742ca2198dd9d16affddbd80b76d9e27ed044f",
+        "accepted": 147,
+        "rejected": 9
+      },
+      {
+        "date": "20260927",
+        "sha256": "062af8e276fc6e7a4453d82c3f0484b6b04089fe1f659cec5ff217eb5ee4ea24",
+        "accepted": 149,
+        "rejected": 7
+      },
+      {
+        "date": "20260928",
+        "sha256": "0798a14db0d9141b6aef09256c021ae6f23f1b51fce1840454fe4f86624fb9db",
+        "accepted": 138,
+        "rejected": 6
+      },
+      {
+        "date": "20260929",
+        "sha256": "8216b0ff0f271a4aa905f4c81f34a60d3d28e72ac85da88b328d1c5a52fcf216",
+        "accepted": 135,
+        "rejected": 9
+      }
+    ]
+  },
+  {
+    "job": 151417503887,
+    "id": 16719959892,
+    "start": "2026-09-30",
+    "end": "2026-10-14",
+    "dates": [
+      {
+        "date": "20260930",
+        "sha256": "01e5697b0faf701f0bfe65d6b4c7d246f127144516479a50770717617870131b",
+        "accepted": 137,
+        "rejected": 7
+      },
+      {
+        "date": "20261001",
+        "sha256": "424325880e2a20d3dae85e4c248cd7998563907af64832de191515ccc5544793",
+        "accepted": 156,
+        "rejected": 12
+      },
+      {
+        "date": "20261002",
+        "sha256": "5349a4c09b6dcff5efc8a252cbc3a8439f417d53411b530447297f63bef497fb",
+        "accepted": 149,
+        "rejected": 19
+      },
+      {
+        "date": "20261003",
+        "sha256": "05fc67206b7a35668f660b81f57c4e3046118c8de89a0588ed455af9bf8adf1d",
+        "accepted": 145,
+        "rejected": 11
+      },
+      {
+        "date": "20261004",
+        "sha256": "b6c018e607eff212fb1079fe564d7d53dccbe6cc928322ce80f1802b21d89b47",
+        "accepted": 144,
+        "rejected": 12
+      },
+      {
+        "date": "20261005",
+        "sha256": "a39785185cae7fa8133e8a67872fc653a3ccecc26636134d2fad934bc8ca8913",
+        "accepted": 130,
+        "rejected": 14
+      },
+      {
+        "date": "20261006",
+        "sha256": "14b76620c09dea1c0adabc0f6ef4b3c9fb7398f66782ec489ec84af56a2c16cd",
+        "accepted": 148,
+        "rejected": 8
+      },
+      {
+        "date": "20261007",
+        "sha256": "98287345a34cc325b4ea5e40747da4f1c327f3e8694e3559f387a1a467961919",
+        "accepted": 133,
+        "rejected": 11
+      },
+      {
+        "date": "20261008",
+        "sha256": "e66d85de2dd5083a944f68bedef3a46cab1b7aa1df9214112d19d4764931d8fb",
+        "accepted": 137,
+        "rejected": 7
+      },
+      {
+        "date": "20261009",
+        "sha256": "b413a616f8ebc441751eee73116792cb06d5b9a3c1b31c303b12e8ca75ba9568",
+        "accepted": 131,
+        "rejected": 13
+      },
+      {
+        "date": "20261010",
+        "sha256": "b9e0befbc3cf72646ce70e08f0775fb88c3203b26f8ac148effd2a83c350f880",
+        "accepted": 146,
+        "rejected": 10
+      },
+      {
+        "date": "20261011",
+        "sha256": "791b26bdf1ba4120518f7537806b49d7b626e496a952ac9bbf7c1528f5b8fb37",
+        "accepted": 144,
+        "rejected": 12
+      },
+      {
+        "date": "20261012",
+        "sha256": "784e6f11c25e7df0f152a3cfa883e2ceb0708b984f7323d32e59c0e24a440ffd",
+        "accepted": 155,
+        "rejected": 13
+      },
+      {
+        "date": "20261013",
+        "sha256": "2c7bff7cb732a0d5caf4a0aa0926e75c8cdafdae641ce3c0751150a9c90e7b57",
+        "accepted": 122,
+        "rejected": 10
+      },
+      {
+        "date": "20261014",
+        "sha256": "f4999cad0f67e7552eb602564a33ee867bb8bd0a2c210b3c93b716c8635b8e57",
+        "accepted": 147,
+        "rejected": 9
+      }
+    ]
+  },
+  {
+    "job": 151417503842,
+    "id": 16721470133,
+    "start": "2026-10-15",
+    "end": "2026-10-29",
+    "dates": [
+      {
+        "date": "20261015",
+        "sha256": "794cd679432e80134734ce69645db88e9ab424091cba596c23bea1b600fa4f4a",
+        "accepted": 143,
+        "rejected": 13
+      },
+      {
+        "date": "20261016",
+        "sha256": "0291c929bcfa3f1758389aa713657a8efeb3b65c00de4740a5691e263ec3225b",
+        "accepted": 140,
+        "rejected": 16
+      },
+      {
+        "date": "20261017",
+        "sha256": "67edae21f5172bf417158375bd0717fd65481c3de447028f7db750bb40e7f922",
+        "accepted": 154,
+        "rejected": 14
+      },
+      {
+        "date": "20261018",
+        "sha256": "d31acc8ee0f9953f6ea7e3c49926cfd8cb339076ae770dfc212ca340c4e7559a",
+        "accepted": 144,
+        "rejected": 12
+      },
+      {
+        "date": "20261019",
+        "sha256": "e105e1b8623ce9b7c028fb8afabb4bb851e888eaa287f84210ccc708146de4bf",
+        "accepted": 123,
+        "rejected": 9
+      },
+      {
+        "date": "20261020",
+        "sha256": "09410993bfe747d393b52b55f4fe7b8a5ecbb35b5a3e496a29d13fb4f76224e1",
+        "accepted": 132,
+        "rejected": 12
+      },
+      {
+        "date": "20261021",
+        "sha256": "5831b9bcfe863d4b587665491c675054fb69b90cecf2d75572fb75420b1d5426",
+        "accepted": 134,
+        "rejected": 10
+      },
+      {
+        "date": "20261022",
+        "sha256": "c6a8ee47ac5331838a540c953cf14009a5811fa9fe81b07b9cbea5326ae00469",
+        "accepted": 154,
+        "rejected": 14
+      },
+      {
+        "date": "20261023",
+        "sha256": "188ac9e6550eb37bd23a0413eddfcdd52e77fc7694a21b1a32542939afe50530",
+        "accepted": 159,
+        "rejected": 9
+      },
+      {
+        "date": "20261024",
+        "sha256": "1c75b1f8ee711d9b1f1dab3dffde47b9d264c3f11a4dbc4e4e9f860aa16d50bc",
+        "accepted": 162,
+        "rejected": 6
+      },
+      {
+        "date": "20261025",
+        "sha256": "f214e4f0d0910d820ef68d52cd6efe2d11c4b008d21c089dac5852045edbf3dd",
+        "accepted": 154,
+        "rejected": 13
+      },
+      {
+        "date": "20261026",
+        "sha256": "f9d258acf249eeb3c6527a57030f5a606f1ee2956a0488c580594fcabdc8f56b",
+        "accepted": 136,
+        "rejected": 8
+      },
+      {
+        "date": "20261027",
+        "sha256": "644a5b852257fbf57873764ffc2f148c790ba6ee8d83e66e4f733b4b3caf8d0c",
+        "accepted": 160,
+        "rejected": 8
+      },
+      {
+        "date": "20261028",
+        "sha256": "fd87851c169699293e41b82ae008cae2acec70fadfe6f9f548bde17470e361aa",
+        "accepted": 116,
+        "rejected": 9
+      },
+      {
+        "date": "20261029",
+        "sha256": "272f0e2aac574e09370f76511317fb968bfaaa0df2c33ef533d5ba974022a16a",
+        "accepted": 109,
+        "rejected": 11
+      }
+    ]
+  },
+  {
+    "job": 151417503868,
+    "id": 16720366973,
+    "start": "2026-10-30",
+    "end": "2026-11-13",
+    "dates": [
+      {
+        "date": "20261030",
+        "sha256": "a11bc428f81a8748d7a7cbc8f5f68045b3afe7f6d11fc6c86061e044aaff5331",
+        "accepted": 131,
+        "rejected": 13
+      },
+      {
+        "date": "20261031",
+        "sha256": "736f0ab299988651c4e630ece9e300348f89e401149e3e1b06567196564addc5",
+        "accepted": 144,
+        "rejected": 12
+      },
+      {
+        "date": "20261101",
+        "sha256": "ac8ce18d08f4856b0b01282b01ae2d43f18edd9eeb068a985b0471ee2ed2b618",
+        "accepted": 159,
+        "rejected": 9
+      },
+      {
+        "date": "20261102",
+        "sha256": "9085d47d40e40e19e7b7521cce799027b016606d7a7b26c442426e20a07d8e24",
+        "accepted": 149,
+        "rejected": 7
+      },
+      {
+        "date": "20261103",
+        "sha256": "5748036e3812b850cf3c5117677847aee1df406d55ebef02fc6620176fe56d44",
+        "accepted": 145,
+        "rejected": 11
+      },
+      {
+        "date": "20261104",
+        "sha256": "c19709a16aa4fa0b7f7b8eafdeb86c9616d6b486a6b70308defd7b4f18a3ff0c",
+        "accepted": 129,
+        "rejected": 15
+      },
+      {
+        "date": "20261105",
+        "sha256": "4f2ace88b68818232a701b27482b6a1f0325015dbba50d720361f3cc0a72d79c",
+        "accepted": 134,
+        "rejected": 10
+      },
+      {
+        "date": "20261106",
+        "sha256": "9eb72f1b353df0d447886087377e525316654f4304a22af0e0c989ee09e8d82c",
+        "accepted": 132,
+        "rejected": 12
+      },
+      {
+        "date": "20261107",
+        "sha256": "193d8228a9a8e76ee22d1603952e182ba131b322d0d9f7657ac9f83bf7283db1",
+        "accepted": 116,
+        "rejected": 16
+      },
+      {
+        "date": "20261108",
+        "sha256": "3a2b78b0102eddfad9174753f5d646d3ac77d4de979cac17589cade0a094db68",
+        "accepted": 117,
+        "rejected": 15
+      },
+      {
+        "date": "20261109",
+        "sha256": "cad56519ef918a458dc21286611fe11fe71c1bee8ae69794c143f5e30101e7f8",
+        "accepted": 124,
+        "rejected": 8
+      },
+      {
+        "date": "20261110",
+        "sha256": "888cd68f92b1a9f24bdb8ff05f9a16f215d2d5fd640b6d813334f4547296c418",
+        "accepted": 150,
+        "rejected": 6
+      },
+      {
+        "date": "20261111",
+        "sha256": "939541fde81453dc8515aaa53599ce5d6a21960d5e3fc6cd552e3d3fc33d513e",
+        "accepted": 140,
+        "rejected": 4
+      },
+      {
+        "date": "20261112",
+        "sha256": "01f5f865ec303285b2712cfc6e95afd8f5ece0064dc44175a5d5afedc5e8a3e5",
+        "accepted": 151,
+        "rejected": 5
+      },
+      {
+        "date": "20261113",
+        "sha256": "94537a0bd35769cafc594089956a2817438990ccf2271f9ef7f745c6a676270b",
+        "accepted": 141,
+        "rejected": 15
+      }
+    ]
+  }
+]
