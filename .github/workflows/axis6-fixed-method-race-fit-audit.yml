@@ -129,6 +129,7 @@ jobs:
              const signature=a=>a.split('-').sort().join('-');
              assert.deepEqual([...orders].map(signature).sort(),r.hole.map(signature).sort());
              r.variantHits[v.name]=orders.has(r.actual);
+             if(v.name==='all_two')r.swapReference=[...orders];
              addSwapAudit(summary[r.part][v.name]??=fresh(),r,orders,original,replaced);
              addSwapAudit((byVenue[r.part][String(r.venue)]??={})[v.name]??=fresh(),r,orders,original,replaced);
              addSwapAudit((byDate[r.part][r.date]??={})[v.name]??=fresh(),r,orders,original,replaced);
@@ -393,6 +394,40 @@ jobs:
             for(const m of Object.values(out.modes))assert.equal(m.total.target-out.modes.baseline.total.target,m.total.gain-m.total.loss);
            }
            coverage.payoutRankPriorAudit=rankPriorAudit;
+           // Compare conservative incremental adjustment against the stronger existing swap reference.
+           // Fixed weights; at most one same-three-boats replacement. Retain untouched control.
+           const incrementalAudit={};
+           const signature=k=>k.split('-').sort().join('-');
+           for(const threshold of [2000,3000]){
+            const global=priorFresh(),groups={};
+            for(const r of earlier)if(paid(r)&&r.pay>=threshold){addPrior(global,r);addPrior(groups[groupFor(r)]??=priorFresh(),r);}
+            const p=(r,j,v)=>{const q=(global.counts[j][v-1]+1)/(global.n+6),g=groups[groupFor(r)];return ((g?.counts[j][v-1]??0)+20*q)/((g?.n??0)+20);};
+            const modes={existing:0,increment25:.25,increment50:.5};
+            const bucket=()=>({n:0,hit:0,target:0,gain:0,loss:0,changed:0,observedHitPayout:0});
+            const out=incrementalAudit[threshold]={trainN:global.n,modes:{}};
+            for(const r of later){
+             const ref=new Set(r.swapReference),qual=paid(r)&&r.pay>=threshold,refHit=ref.has(r.actual);
+             assert.equal(ref.size,10);assert.equal(refHit,r.variantHits.all_two);
+             for(const [id,w] of Object.entries(modes)){
+              const chosen=new Set(ref);
+              const prior=k=>toRanks(r,k).reduce((a,v,j)=>a+Math.log(6*p(r,j,v)),0);
+              if(w>0){
+               const byKey=new Map(r.rankPool.map(o=>[o.k,o.s]));
+               const pairs=[...ref].flatMap(a=>r.rankPool.filter(o=>!ref.has(o.k)&&signature(o.k)===signature(a)&&Math.abs(byKey.get(a)-o.s)<=.5).map(o=>({a,b:o.k,gain:o.s-byKey.get(a)+w*(prior(o.k)-prior(a))}))).filter(x=>x.gain>1e-9).sort((a,b)=>b.gain-a.gain||a.a.localeCompare(b.a)||a.b.localeCompare(b.b));
+               if(pairs.length){chosen.delete(pairs[0].a);chosen.add(pairs[0].b);}
+              }
+              assert.equal(chosen.size,10);assert.equal(new Set([...r.main,...chosen]).size,20);
+              assert.deepEqual([...chosen].map(signature).sort(),[...ref].map(signature).sort());
+              const h=chosen.has(r.actual),m=out.modes[id]??={total:bucket(),byDate:{},byGroup:{}};
+              for(const t of [m.total,m.byDate[r.date]??=bucket(),m.byGroup[groupFor(r)]??=bucket()]){
+               t.n++;t.hit+=+h;t.target+=+(h&&qual);t.gain+=+(h&&qual&&!refHit);t.loss+=+(!h&&qual&&refHit);t.changed+=[...chosen].filter(k=>!ref.has(k)).length;t.observedHitPayout+=h&&paid(r)?r.pay:0;
+              }
+             }
+            }
+            for(const m of Object.values(out.modes))assert.equal(m.total.target-out.modes.existing.total.target,m.total.gain-m.total.loss);
+           }
+           coverage.payoutIncrementalAudit=incrementalAudit;
+
 
            // Position-specific venue calibration. Boat numbers only, not inferred entry courses.
            // Learn position-wise residuals on earlier dates and shrink local differences to zero.
@@ -452,6 +487,7 @@ jobs:
             }
            }
            const d=result.coverage.orderOnlySensitivity;
+           console.log('AXIS_PAYOUT_INCREMENTAL_AUDIT '+JSON.stringify({audit:result.coverage.payoutIncrementalAudit,limits:'Same-three-boats one replacement versus existing swap reference; fixed hole10, earlier-only priors, exploratory reused dates, no deployment.'}));
            console.log('AXIS_PAYOUT_RANK_PRIOR_AUDIT '+JSON.stringify({audit:result.coverage.payoutRankPriorAudit,limits:'Exploratory earlier-only marginal rank priors; 110 non-main orders, fixed hole10, reused outcome-filtered cohort; no deployment.'}));
            const layout=result.coverage.payoutLayoutAudit;
            for(const [part,groups] of Object.entries(layout.groups))for(const [group,rows] of Object.entries(groups))console.log('AXIS_PAYOUT_LAYOUT_AUDIT '+JSON.stringify({part,group,rows,limits:layout.limits}));
