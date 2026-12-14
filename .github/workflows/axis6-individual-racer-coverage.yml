@@ -161,6 +161,26 @@ jobs:
           if(fs.existsSync(dest))assert.equal(fs.readFileSync(dest,'utf8'),payload);else fs.writeFileSync(dest,payload,{flag:'wx'});
           console.log('AXIS_RACER_DURABLE_ARCHIVE '+JSON.stringify({run,added,unchanged,empty,rows,dates:manifest.length}));
           NODE
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: validator
+          persist-credentials: false
+      - name: Validate complete archive and exact restore before committing
+        run: |
+          set -euo pipefail
+          test "$(git -C validator rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/racer-archive-before"
+          git -C archive archive HEAD research-data/racer-history/v1 | tar -x -C "$RUNNER_TEMP/racer-archive-before"
+          python3 validator/scripts/axis6-racer-daily-backup.py archive/research-data/racer-history/v1 "$RUNNER_TEMP/racer-archive-before/research-data/racer-history/v1" "$RUNNER_TEMP/racer-archive-verified.zip" --profiles "$RUNNER_TEMP/racer-rolling-verified.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-archive-verified-and-profiles
+          path: |
+            ${{ runner.temp }}/racer-archive-verified.zip
+            ${{ runner.temp }}/racer-rolling-verified.json
+          retention-days: 90
+          if-no-files-found: error
       - name: Commit append-only research archive
         working-directory: archive
         run: |
@@ -170,7 +190,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "AXIS_RACER_ARCHIVE_NO_CHANGE"
           else
-            test -z "$(git diff --cached --name-only --diff-filter=MD)"
+            test -z "$(git diff --cached --no-renames --name-only --diff-filter=CDMRTUXB)"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "research: preserve racer history run ${GITHUB_RUN_ID}"
