@@ -1,0 +1,71 @@
+name: AXIS 6 official K exclusion evidence refinement
+on:
+  push:
+    branches: [research/official-k-archive]
+    paths: ['.github/workflows/axis6-official-k-reject-audit.yml']
+permissions:
+  contents: write
+concurrency:
+  group: axis6-official-k-preserve
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/research/official-k-archive'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/official-k-archive
+      - name: Refine internal dates and entrant status evidence
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C, pathlib as P, json, re, unicodedata as U, hashlib
+          root=P.Path('research-data/official-k-history')
+          prev=json.loads((root/'audits/2026-12-14-30day-v1.json').read_text())
+          manifest=json.loads((root/'v1/runs/49198055254/manifest.json').read_text())
+          bad={(x['date'],x['venue'],x['race']):x for x in prev['audit']['rejected']}
+          evidence=[]; daychecks=[]
+          for item in manifest['days']:
+              iso=item['date']; day=iso.replace('-',''); name='k'+day[2:]
+              raw=(root/'v1/daily'/iso/(name+'.txt')).read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==item['decodedSha256']
+              lines=[U.normalize('NFKC',x) for x in raw.decode('cp932').splitlines()]
+              venue=None; key=None; table=False; rows=[]; headers=[]; venues=set(); dates={}
+              def flush():
+                  global rows,table,key
+                  if key in bad:
+                      flags=sorted({r.split()[0] for r in rows if not re.fullmatch(r'0[1-6]',r.split()[0])})
+                      evidence.append(dict(date=key[0],venue=key[1],race=key[2],tokens=flags,entrantLines=rows,reason='nonstandard_finish_token' if flags else 'unresolved'))
+                  rows=[];table=False;key=None
+              for line in lines:
+                  m=re.fullmatch(r'\s*(\d{2})KBGN\s*',line)
+                  if m:flush();venue=int(m[1]);venues.add(venue);continue
+                  if re.fullmatch(r'\s*\d{2}KEND\s*',line):flush();venue=None;continue
+                  if venue is not None:
+                      m=re.search(r'\b(20\d{2})/(\d{1,2})/(\d{1,2})\b',line)
+                      if m:dates.setdefault(venue,set()).add(f'{int(m[1]):04d}{int(m[2]):02d}{int(m[3]):02d}')
+                  m=re.match(r'^\s*(\d{1,2})R\s+.*H\d{3,4}m',line)
+                  if m:flush();key=(day,venue,int(m[1]));continue
+                  if key is None:continue
+                  if '登番' in line and '進入' in line:table=True;continue
+                  if not table:continue
+                  if not line.strip():table=False;continue
+                  if re.match(r'^\s*(?:0[1-6]|[A-Z][0-9]?|[失欠転落妨不])\s+[1-6]\s+\d{4}\s+',line):
+                      rows.append(line.strip())
+              flush()
+              assert set(dates)==venues and all(x=={day} for x in dates.values()),(day,dates,venues)
+              daychecks.append(dict(date=day,matchedVenueSections=len(venues)))
+          assert len(evidence)==181 and len({(r['date'],r['venue'],r['race']) for r in evidence})==181
+          report=dict(promotionAllowed=False,days=daychecks,reasons=dict(C.Counter(x['reason'] for x in evidence)),tokens=dict(C.Counter(t for x in evidence for t in x['tokens'])),excluded=evidence)
+          print('AXIS_K_REFINED',json.dumps({k:v for k,v in report.items() if k!='excluded'},ensure_ascii=False))
+          p=root/'audits/2026-12-14-reject-evidence-v2.json'
+          b=json.dumps(report,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()+b'\n'
+          if p.exists():assert p.read_bytes()==b
+          else:p.write_bytes(b)
+          PY
+          git add -- research-data/official-k-history/audits/2026-12-14-reject-evidence-v2.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refine entrant status and internal date audit evidence'
+            git push origin HEAD:refs/heads/research/official-k-archive
+          fi
