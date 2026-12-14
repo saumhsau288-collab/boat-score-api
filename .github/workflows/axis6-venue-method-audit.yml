@@ -1,0 +1,94 @@
+name: AXIS saved venue method comparison (read only)
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - .github/workflows/axis6-venue-method-audit.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read saved comparison cohorts, no deployment or storage writes
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {pathToFileURL} from 'node:url';
+          import path from 'node:path';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN,'Read-only audit token unavailable');
+          const file=path.resolve('.axis-venue-audit-'+process.pid+'.mjs');
+          fs.writeFileSync(file,fs.readFileSync('worker.js','utf8')+'\nexport {axisMemberG2FrozenVenueDay,axisG2VenueCohortAdd};\n',{flag:'wx'});
+          let worker;
+          try{worker=await import(pathToFileURL(file).href);}finally{fs.unlinkSync(file);}
+          const base='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const reads={ok:0,missing:0,failed:0};
+          const memo=new Map();
+          async function getOne(key){
+            if(!memo.has(key))memo.set(key,(async()=>{
+              let r;
+              try{r=await fetch(base+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});}
+              catch{reads.failed++;throw Error('KV transport failed');}
+              if(r.status===404){reads.missing++;return null;}
+              if(!r.ok){reads.failed++;throw Error('KV read HTTP '+r.status);}
+              reads.ok++;return await r.text();
+            })());
+            return memo.get(key);
+          }
+          const env={AXIS_MEMBER_DATA_APPROVED:'1',MORNING_KV:{async get(keys,type){
+            if(!Array.isArray(keys))return getOne(keys);
+            assert.equal(type,'text');assert.ok(keys.length<=100);
+            const result=new Map();
+            for(let i=0;i<keys.length;i+=6)await Promise.all(keys.slice(i,i+6).map(async k=>result.set(k,await getOne(k))));
+            return result;
+          },async put(){throw Error('Audit is read only');}}};
+          const methods=['g2Comparison','g2BeforeReference','g2WeatherTrial','g2IntegratedTrial','g2Trace','g2BeforeTrace','morning','plus'];
+          const days=['20261211','20261212','20261213'],venues={},nation={},coverage=[];
+          for(const date of days){
+            const q=await worker.axisMemberG2FrozenVenueDay(date,env);
+            if(!q){coverage.push({date,status:'archive_missing'});continue;}
+            coverage.push({date,status:'ok',eligible:q.nation.eligible,matched:q.nation.matched,traceMatched:q.trace?.nation?.matched??0,trialMatched:q.trials?.nation?.matched??0});
+            worker.axisG2VenueCohortAdd(nation,q.cohorts.nation);
+            for(const [v,g] of Object.entries(q.cohorts.venues))worker.axisG2VenueCohortAdd(venues[v]??={},g);
+          }
+          assert.equal(reads.failed,0,'Partial read failure: do not rank');
+          function compare(groups,metric,allowed){
+            let best=null;
+            for(let mask=allowed;mask;mask=(mask-1)&allowed){
+              const keys=methods.filter((_,i)=>mask&(1<<i));
+              if(keys.length<2)continue;
+              let n=0;const hits=Object.fromEntries(keys.map(k=>[k,0]));
+              for(const [raw,q] of Object.entries(groups||{})){
+                if((Number(raw)&mask)!==mask)continue;
+                assert.ok(Number.isSafeInteger(q.n)&&q.n>0);
+                assert.ok(keys.every(k=>Number.isSafeInteger(q.hits?.[k]?.[metric])&&q.hits[k][metric]>=0&&q.hits[k][metric]<=q.n));
+                n+=q.n;for(const k of keys)hits[k]+=q.hits[k][metric];
+              }
+              if(n<8)continue;
+              if(!best||keys.length>best.keys.length||keys.length===best.keys.length&&n>best.n)best={keys,n,hits};
+            }
+            if(!best)return {status:'insufficient'};
+            const max=Math.max(...Object.values(best.hits)),winners=best.keys.filter(k=>best.hits[k]===max);
+            return {status:'matched',...best,winner:winners.length===1?winners[0]:null};
+          }
+          console.log('AXIS_VENUE_AUDIT_COVERAGE '+JSON.stringify({coverage,reads}));
+          for(let venue=1;venue<=24;venue++)console.log('AXIS_VENUE_AUDIT_ROW '+JSON.stringify({venue,main:compare(venues[venue],'main',255),upset:compare(venues[venue],'upset',63),all20:compare(venues[venue],'either',63)}));
+          console.log('AXIS_VENUE_AUDIT_NATION '+JSON.stringify({main:compare(nation,'main',255),upset:compare(nation,'upset',63),all20:compare(nation,'either',63)}));
+          NODE
