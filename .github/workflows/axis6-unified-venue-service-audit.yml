@@ -67,11 +67,12 @@ jobs:
           const rawCounts=new Map(),g2Counts=new Map(),g2Index=new Map();
           for(const x of m?.records??[])rawCounts.set(id(x),(rawCounts.get(id(x))||0)+1);
           for(const x of s?.morningG2??[]){const k=id(x);g2Counts.set(k,(g2Counts.get(k)||0)+1);g2Index.set(k,x);}
-          const input={date,original:0,invalidOrDuplicate:0,valid08:0,byVenue:{},stEvidence:{complete:0,missing:0,unknown:0},prediction:{newOrders:0,baselineOnly:0,noBaseline:0},missingBoatCounts:{},stPolicyMismatch:0};
+          const input={date,original:0,invalidOrDuplicate:0,valid08:0,byVenue:{},stEvidence:{complete:0,missing:0,unknown:0},prediction:{newOrders:0,baselineOnly:0,noBaseline:0},missingBoatCounts:{},stPolicyMismatch:0,excludedReasons:{},excludedByVenue:{},omissionCross:{motorOnly:0,stOnly:0,motorAndST:0,other:0}};
           for(const x of m?.records??[]){
             input.original++;
             const c=Date.parse(x.capturedAt),d=Date.parse(x.deadlineAt),k=id(x);
-            if(x.date!==date||rawCounts.get(k)!==1||x.collectionPhase!=='morning_08'||!Number.isFinite(c)||!Number.isFinite(d)||c>=d||stamp(c).slice(0,10).replaceAll('-','')!==date||stamp(c).slice(11,13)!=='08'||stamp(d).slice(0,10).replaceAll('-','')!==date||!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12){input.invalidOrDuplicate++;continue;}
+            const reason=x.date!==date?'date_mismatch':rawCounts.get(k)!==1?'duplicate_identity':!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12?'invalid_identity':!Number.isFinite(c)||!Number.isFinite(d)||c>=d?'invalid_timestamp':stamp(c).slice(0,10).replaceAll('-','')!==date||stamp(d).slice(0,10).replaceAll('-','')!==date?'timestamp_day_mismatch':x.collectionPhase!=='morning_08'?'non_morning_phase':stamp(c).slice(11,13)!=='08'?'outside_08_hour':null;
+            if(reason){input.invalidOrDuplicate++;input.excludedReasons[reason]=(input.excludedReasons[reason]||0)+1;const v=input.excludedByVenue[x.venue]??={};v[reason]=(v[reason]||0)+1;continue;}
             input.valid08++;
             const v=input.byVenue[x.venue]??={valid08:0,complete:0,missing:0,unknown:0,newOrders:0,baselineOnly:0,noBaseline:0};
             v.valid08++;
@@ -85,10 +86,16 @@ jobs:
             const p=fresh?'newOrders':valid?'baselineOnly':'noBaseline';
             input.prediction[p]++;v[p]++;
             if(valid&&g.stPolicy&&evidence==='complete')input.stPolicyMismatch++;
+            if(p==='baselineOnly'){
+              const motor=!!g.motorPolicy,st=evidence==='missing'||!!g.stPolicy;
+              input.omissionCross[motor?(st?'motorAndST':'motorOnly'):(st?'stOnly':'other')]++;
+            }
           }
           assert.equal(input.original,input.valid08+input.invalidOrDuplicate);
           assert.equal(input.valid08,Object.values(input.stEvidence).reduce((a,b)=>a+b,0));
           assert.equal(input.valid08,Object.values(input.prediction).reduce((a,b)=>a+b,0));
+          assert.equal(input.invalidOrDuplicate,Object.values(input.excludedReasons).reduce((a,b)=>a+b,0));
+          assert.equal(input.prediction.baselineOnly,Object.values(input.omissionCross).reduce((a,b)=>a+b,0));
           console.log('AXIS_UNIFIED_ORIGINAL_COVERAGE '+JSON.stringify(input));
           const at=Date.parse(u?.savedAt);
           function freezeCoverage(snapshot,g2,at){
@@ -175,6 +182,18 @@ jobs:
             check(group.morning[k]);check(group.before[k]);check(group.morningOnPairs[k]);assert.equal(group.before[k].matched,group.morningOnPairs[k].matched);
           }
           for(const k of keys){assert.equal(pool.morning[k].selected,u.eligible);assert.equal(pool.before[k].invalid,pool.morningInvalid+pool.beforeMissing+pool.beforeInvalid);}
+          const beforeProgress={waitingForWindow:0,inWindow:0,closedMissing:0,closedInvalid:0,openInvalid:0,verified:0,morningInvalid:0,byVenue:{}};
+          const now=Date.now();
+          for(const k of u.eligibleIds){
+            const g=morning.get(k),r=original.get(k),t=g?.tenTrial,b=before.get(k),[venue,race]=k.split(':').map(Number);
+            const x={venue,race,capturedAt:g?.capturedAt,deadlineAt:g?.deadlineAt,oldMain:g?.main,oldUpset:g?.upset,oldChaos:t?.chaos,unifiedOrders:t?.unifiedOrders};
+            const d=Date.parse(x.deadlineAt);
+            const reason=!r||!validMorning(x)?'morningInvalid':validBefore(x,b)?'verified':b?(now>=d?'closedInvalid':'openInvalid'):now>=d?'closedMissing':d-now<=900000?'inWindow':'waitingForWindow';
+            beforeProgress[reason]++;const v=beforeProgress.byVenue[venue]??={};v[reason]=(v[reason]||0)+1;
+          }
+          assert.equal(u.eligible,Object.entries(beforeProgress).filter(([k])=>k!=='byVenue').reduce((a,[k,v])=>a+v,0));
+          assert.equal(beforeProgress.verified,u.eligible-pool.morningInvalid-pool.beforeMissing-pool.beforeInvalid);
+          console.log('AXIS_UNIFIED_BEFORE_PROGRESS '+JSON.stringify({date,...beforeProgress}));
           console.log('AXIS_UNIFIED_FROZEN_POOL '+JSON.stringify({date,...pool}));
           // Disjoint same-category overlap and replacement strata. Keep cross-category moves explicit.
           function selectionPartitions(base,next){
