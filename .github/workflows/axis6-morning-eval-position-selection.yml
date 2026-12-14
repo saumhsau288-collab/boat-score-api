@@ -1,0 +1,93 @@
+name: AXIS morning evaluation rank position selection audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-morning-eval-position-selection.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Morning-only rank position audit (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          cat > .axis-position-selection-audit.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {loadResearchWorker,extractLegacyResearch} from './scripts/axis6-g2-position-mix-fixture.mjs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const m=await loadResearchWorker(fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const key=o=>o.join('-'),id=p=>p.venue+':'+p.race;
+          async function read(k){
+            const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/'+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;if(!r.ok)throw Error('archive read HTTP '+r.status);return r.json();
+          }
+          const empty=()=>({n:0,main:0,high2:0,high3:0,mid:0});
+          const plus=(t,o)=>{t.n++;for(const k of ['main','high2','high3','mid'])t[k]+=+o[k];};
+          const patterns=p=>{
+            const [a,b,c]=p;const outer=p.slice(0,3).filter(x=>x>=4).length;
+            return ['lead:'+a,'rank1_rank2:'+a+'-'+b,'rank123:'+key(p.slice(0,3)),'top3_set:'+key(p.slice(0,3).sort((a,b)=>a-b)),'boat1_rank:'+(p.indexOf(1)+1),'outer_top3:'+outer,'lead_zone:'+ (a<=3?'inner':'outer')+'|outer_top3:'+outer,'lead_zone:'+ (a<=3?'inner':'outer')+'|neighbor12:'+Math.sign(b-a)+':'+(Math.abs(b-a)===1?'adjacent':'separate'),'boat1_top3:'+(p.indexOf(1)<3)+'|outer_top3:'+outer];
+          };
+          const data=[],coverage=[];
+          for(const date of ['20261210','20261211','20261212','20261213','20261214']){
+            const [morning,results]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+            const rows=morning?.date===date&&Array.isArray(morning.records)?morning.records:[];
+            const counts=new Map();for(const r of rows)counts.set(id(r),(counts.get(id(r))||0)+1);
+            const at=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T09:15:00+09:00');
+            const d={date,source:rows.length,eligible:0,settled:0,excluded:0,pending:0};
+            for(const r of rows){
+              const c=Date.parse(r.capturedAt),end=Date.parse(r.deadlineAt),k=id(r);
+              if(counts.get(k)!==1||r.collectionPhase!=='morning_08'||!m.validSavedMorningRecord(r,date)||new Date(c+32400000).getUTCHours()!==8||c>at||end<=at)continue;
+              const G=extractLegacyResearch(m,r,null)['G'];if(!G)continue;
+              const g=G.projection.main;
+              const p={date,venue:r.venue,race:r.race,features:patterns(r.predictedOrder),outcome:null};d.eligible++;
+              const f=results?.date===date?results.records?.[k]:null,ex=results?.date===date?results.exclusions?.[k]:null;
+              if(ex||f?.refundStatus==='yes'){d.excluded++;p.status='excluded';}
+              else if(f?.verified===true&&f.refundStatus==='none'&&f.date===date&&f.venue===r.venue&&f.race===r.race&&Array.isArray(f.finishOrder)&&f.finishOrder.length===6&&new Set(f.finishOrder).size===6&&f.finishOrder.every(x=>Number.isInteger(x)&&x>=1&&x<=6)&&end<=Date.now()){
+                const a=key(f.finishOrder.slice(0,3)),pay=f.payouts?.length===1?f.payouts[0]:null;
+                if(pay?.combination===a&&Number.isSafeInteger(pay.yen)&&pay.yen>0){
+                  p.outcome={main:g.some(o=>key(o)===a),high2:pay.yen>=2000,high3:pay.yen>=3000,mid:pay.yen>=2000&&pay.yen<3000};p.status='settled';d.settled++;
+                }
+              }
+              if(!p.status){p.status='pending';d.pending++;}
+              data.push(p);
+            }
+            coverage.push(d);
+          }
+          const cut='20261213',train=data.filter(p=>p.date<cut&&p.outcome),test=data.filter(p=>p.date>=cut&&p.outcome);
+          function table(rows){const all=empty(),by={};for(const p of rows){plus(all,p.outcome);for(const f of p.features)plus(by[f]??=empty(),p.outcome);}return {all,by};}
+          const a=table(train),b=table(test);assert.ok(a.all.n>0&&b.all.n>0);
+          console.log('AXIS_MORNING_POSITION_COVERAGE '+JSON.stringify({cut,coverage,train:a.all,test:b.all}));
+          for(const [f,t] of Object.entries(a.by).sort((x,y)=>x[0].localeCompare(y[0])))if(t.n>=8&&(b.by[f]?.n||0)>=5)console.log('AXIS_MORNING_POSITION_PATTERN '+JSON.stringify({pattern:f,train:t,test:b.by[f]}));
+          // Predeclared empirical-Bayes smoothing; training only. Equal feature family weights.
+          const score=(p,k)=>p.features.reduce((s,f)=>{const t=a.by[f]??empty();return s+(t[k]+12*a.all[k]/a.all.n)/(t.n+12);},0)/p.features.length;
+          // High3 is nested in high2; assign highest high3 first, mid-range group next.
+          // Select round-robin without looking at result availability or payout.
+          const categories=['main','high2','high3'];
+          const target={main:'main',high2:'high2',high3:'high3'};
+          const totals=Object.fromEntries(categories.map(k=>[k,{selected:0,excluded:0,pending:0,...empty()}]));
+          for(const date of ['20261213','20261214']){
+            const pool=data.filter(p=>p.date===date),used=new Set(),chosen=Object.fromEntries(categories.map(k=>[k,[]]));
+            const lists=Object.fromEntries(categories.map(k=>[k,pool.slice().sort((p,q)=>score(q,target[k])-score(p,target[k])||p.venue-q.venue||p.race-q.race)]));
+            for(let i=0;i<20;i++)for(const k of ['high3','main','high2']){const p=lists[k].find(x=>!used.has(id(x)));if(p){used.add(id(p));chosen[k].push(p);}}
+            assert.equal(used.size,Math.min(pool.length,60));
+            const out={};
+            for(const k of categories){const t={selected:chosen[k].length,excluded:0,pending:0,...empty()};for(const p of chosen[k]){if(p.outcome)plus(t,p.outcome);else t[p.status]++;}out[k]=t;for(const j of Object.keys(t))totals[k][j]+=t[j];}
+            console.log('AXIS_MORNING_POSITION_DAY '+JSON.stringify({date,eligible:pool.length,groups:out}));
+          }
+          console.log('AXIS_MORNING_POSITION_TOTAL '+JSON.stringify(totals));
+          JS
+          node --check .axis-position-selection-audit.mjs
+          node .axis-position-selection-audit.mjs
