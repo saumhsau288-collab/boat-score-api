@@ -28,14 +28,15 @@ function prepare(m,entry,asOf){
  if(!morning?.hit||!morning.actual)return {reason:'morning_or_result_invalid'};
  const models=extract(m,row,before??null);
  const valid={};
- if(parity(morning,models[METHODS[0]]?.projection))valid[METHODS[0]]=models[METHODS[0]];
- if(morning.traceComparison&&parity(morning.traceComparison,models[METHODS[4]]?.projection))valid[METHODS[4]]=models[METHODS[4]];
+ if(parity(row.morningG2,models[METHODS[0]]?.projection))valid[METHODS[0]]=models[METHODS[0]];
+ if(morning.traceComparison&&parity(row.morningG2Trace,models[METHODS[4]]?.projection))valid[METHODS[4]]=models[METHODS[4]];
  if(before&&snapshot&&before.capturedAt===snapshot.beforeCapturedAt){
   const d=row.date,args=[snapshot,row,d,morning,asOf];
   const t=snapshot.tracePrediction;
   const saved=[m.axisG2FrozenBefore(...args),m.axisG2FrozenBefore(...args,true),m.axisG2FrozenBefore(...args,false,true),t&&m.axisG2TracePredictionValid(t,row,d,before)?m.axisG2FrozenBefore({...snapshot,prediction:t},row,d,morning,asOf,false,false,true):null,m.axisG2FrozenIntegratedTrace(...args)];
   for(const [i,q] of saved.entries()){const name=METHODS[[1,2,3,5,6][i]];if(parity(q,models[name]?.projection))valid[name]=models[name];}
  }
+ if(!valid[METHODS[0]])return {reason:'baseline_parity_failed'};
  return {valid,actual:result.finishOrder.slice(0,3),pay:Number.isSafeInteger(morning.payout)&&morning.payout>0?morning.payout:null};
 }
 export async function evaluate(bundle,source){
@@ -77,7 +78,31 @@ async function selfTest(){
  assert.deepEqual(score(r,[1,2,3]).slice(0,7),[1,0,1,1,1,1,1]);assert.equal(score(r,[2,1,3])[1],1);
  const e={row:{date:'20261212',venue:1,race:1},exclusion:{reason:'refund'}};const x=await evaluate({...b,records:[e]},source);assert.equal(x.coverage.byReason.excluded,1);
  await assert.rejects(()=>evaluate({...b,records:[e,e]},source));
- console.log('AXIS_G2_POSITION_REPLAY_FIXTURE passed (no actual race evidence)');
+ // Test the non-empty successful path, using synthetic records only.
+ const date='20261215',capturedAt='2026-12-14T23:30:00Z',deadlineAt='2026-12-15T01:00:00Z',beforeAt='2026-12-15T00:50:00Z',savedAt='2026-12-15T00:51:00Z',asOf='2026-12-15T02:00:00Z';
+ const row={date,venue:11,race:1,ready:true,officialVerified:true,statsVerified:true,collectionPhase:'morning_08',capturedAt,deadlineAt,rankedScores:a.map(boat=>({boat,score:62-boat*6})),predictedOrder:a,raceCard:{statsByBoat:a.map(boat=>({boat,nationwide:{winRate:7.8-boat*.6,secondPlaceRate:40,thirdPlaceRate:60},local:{winRate:7.6-boat*.5},motor:{secondPlaceRate:29+boat*4},averageST:.12+boat*.01})),racers:a.map(boat=>({boat,name:'試験選手'+boat}))},morningRecent:{version:1,status:'verified',capturedAt:'2026-12-14T23:29:00Z',rows:a.map(boat=>({boat,name:'試験選手'+boat,runs:50,counts:[boat*2,10,8,8,8,16-boat*2]}))}};
+ const before={date,venue:11,race:1,capturedAt:beforeAt,deadlineAt,weather:{verified:true,windSpeed:4,waveHeight:3},start:{verified:true,rows:a.map(boat=>({boat,course:boat,startTiming:.1+boat*.01}))},exhibition:{verified:true,rows:a.map(boat=>({boat,name:'試験選手'+boat,exhibitionTime:6.6+boat*.03}))}};
+ const originalNow=Date.now;Date.now=()=>Date.parse(asOf);
+ try{
+  const worker=await loadResearchWorker(source);
+  const models=extract(worker,row,before);assert.equal(Object.keys(models).length,7);
+  const saved=i=>{const {researchPositionScores,scenarioOrders,referenceRecalculation,...p}=models[METHODS[i]].projection;return p;};
+  row.morningG2=saved(0);row.morningG2Trace=saved(4);
+  const snapshot={version:1,date,venue:11,race:1,deadlineAt,morningCapturedAt:capturedAt,beforeCapturedAt:beforeAt,savedAt,prediction:saved(1),weatherTrialPrediction:saved(2),integratedTrialPrediction:saved(3),tracePrediction:saved(5),integratedTracePrediction:saved(6)};
+  const actual=row.morningG2.order;
+  const result={date,venue:11,race:1,verified:true,refundStatus:'none',finishOrder:[...actual,...a.filter(b=>!actual.includes(b))],payouts:[{combination:key(actual),yen:3500}]};
+  const good={row,before,snapshot,result,exclusion:null};
+  const bundle={...b,start:'20261214',cut:date,end:date,asOf,records:[good]};
+  const positive=await evaluate(bundle,source);assert.equal(positive.coverage.accepted,1);assert.ok(Object.values(positive.coverage.methods).every(n=>n===1));
+  const base=key(Array(3).fill(METHODS[0]));for(const g of positive.report){assert.equal(g.test[base].n,1);assert.equal(g.test[base].hits.main10,1);assert.equal(g.test[base].mainYen,3500);assert.equal(g.high.selected.n,1);}
+  const wrong=structuredClone(good);[wrong.row.morningG2.main[1],wrong.row.morningG2.main[2]]=[wrong.row.morningG2.main[2],wrong.row.morningG2.main[1]];
+  const mismatch=await evaluate({...bundle,records:[wrong]},source);assert.equal(mismatch.coverage.byReason.baseline_parity_failed,1);
+  const late=structuredClone(good);late.snapshot.savedAt=deadlineAt;
+  const lateResult=await evaluate({...bundle,records:[late]},source);assert.equal(lateResult.coverage.methods[METHODS[1]],0);assert.ok(lateResult.report.every(g=>g.test[base].n===0));
+  const unknown=structuredClone(good);unknown.result.refundStatus='unknown';
+  const unknownResult=await evaluate({...bundle,records:[unknown]},source);assert.equal(unknownResult.coverage.byReason.result_unverified,1);
+ }finally{Date.now=originalNow;}
+ console.log('AXIS_G2_POSITION_REPLAY_FIXTURE passed (synthetic positive, parity mismatch, late save, unknown refund; no actual race evidence)');
 }
 if(process.argv[2]==='--self-test')await selfTest();
 else if(process.argv[2]&&process.argv[3]){const out=await evaluate(JSON.parse(fs.readFileSync(process.argv[2],'utf8')),fs.readFileSync('worker.js','utf8'));fs.writeFileSync(process.argv[3],JSON.stringify(out,null,2),{flag:'wx'});}
