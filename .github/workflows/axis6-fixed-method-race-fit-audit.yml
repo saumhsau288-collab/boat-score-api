@@ -216,9 +216,9 @@ jobs:
                const selected=pool.slice().sort((a,b)=>score(b,selector==='dynamic'?best(b,mode):selector,mode)-score(a,selector==='dynamic'?best(a,mode):selector,mode)||a.venue-b.venue||a.race-b.race).slice(0,quota);
                assert.equal(new Set(selected.map(r=>r.venue+':'+r.race)).size,selected.length);
                picks.push(...selected);
-               byDate[date]=Object.fromEntries(target.names.map(k=>[k,pack(measure(selected.map(r=>({r,k})))]));
+               byDate[date]=Object.fromEntries(target.names.map(k=>[k,pack(measure(selected.map(r=>({r,k}))))]));
               }
-              out[selector]={cross:Object.fromEntries(target.names.map(k=>[k,pack(measure(picks.map(r=>({r,k})))])),byDate};
+              out[selector]={cross:Object.fromEntries(target.names.map(k=>[k,pack(measure(picks.map(r=>({r,k}))))])),byDate};
              }
             }
             raceFit[target.id]=report;
