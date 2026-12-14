@@ -60,6 +60,8 @@ try{
  console.log('AXIS_POSITION_ARCHIVE_COVERAGE '+JSON.stringify({days,coverage:result.coverage,cut:result.cut,workerSha256,limits:result.limits}));
  for(const g of result.report){
   const k=g.selectedFromEarlier;
+  const native=Object.fromEntries(g.names.map(name=>{const id=[name,name,name].join('-');return [name,{train:g.train[id],test:g.test[id]}];}));
+  console.log('AXIS_POSITION_NATIVE_COMPARISON '+JSON.stringify({name:g.name,scaleMode:g.scaleMode,native}));
   console.log('AXIS_POSITION_ARCHIVE_GROUP '+JSON.stringify({name:g.name,mixes:g.mixes,scaleMode:g.scaleMode,selectedFromEarlier:k,selectedPositionFromEarlier:g.selectedPositionFromEarlier,train:{base:g.train[baseline],selected:g.train[k]},test:{base:g.test[baseline],selected:g.test[k]},position:g.position,byVenue:g.byVenue,high:g.high,low:g.low}));
  }
 }finally{fs.rmSync(tmp,{recursive:true,force:true});}
