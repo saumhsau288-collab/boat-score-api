@@ -32,7 +32,9 @@ jobs:
            if(!p||p.referenceRecalculation===true||p.interactiveReference===true||p.manualCourseApplied||p.motorPolicy||p.stPolicy||p.extensionVersion!=='g2_order_20_v1'||p.capturedAt!==r.capturedAt||!sameDay(r.capturedAt,date)||!sameDay(r.deadlineAt,date)||ts(r.capturedAt)>=ts(r.deadlineAt)||ts(r.deadlineAt)>now||!perm(p.order,3)||!ten(p.main)||!ten(p.upset)||!eq(p.order,p.main[0])||new Set([...p.main,...p.upset].map(x=>x.join('-'))).size!==20||p.upset.some(x=>x[0]===p.order[0]))return false;
            if(trace?(p.traceTrial!==true||p.traceVersion!=='g2_trace_rank_v1'):p.traceTrial===true)return false;
            if(phase==='before')return p.frozenBefore===true&&p.method==='axis_g2_before_m5_reference_v1'&&sameDay(p.beforeCapturedAt,date)&&sameDay(p.savedAt,date)&&ts(r.capturedAt)<=ts(p.beforeCapturedAt)&&ts(p.beforeCapturedAt)<=ts(p.savedAt)&&ts(p.savedAt)<ts(r.deadlineAt)&&ts(r.deadlineAt)-ts(p.beforeCapturedAt)<=900000;
-           return p.method==='axis_g2_morning_m5_projection_v1';
+           // The verified morningG2 display projection intentionally omits method (worker axisG2MorningRows).
+           // Only the direct baseline row from that typed view may omit it; TRACE and frozen rows must retain it.
+           return p.method==='axis_g2_morning_m5_projection_v1'||(!trace&&p.method===undefined);
           }
           function actual(r,z,date,now){
            if(!r||ts(r.deadlineAt)>now||!z||z.date!==date||id(z)!==id(r)||z.verified!==true||z.refundStatus!=='none'||!perm(z.finishOrder,6))return null;
@@ -47,7 +49,7 @@ jobs:
           const buckets=()=>({all:matrices(),byVenue:{},n:0});
           function count(q,models,a,high,venue){q.n++;for(const [k,p] of Object.entries(models)){add(q.all[k],p,a,high);add((q.byVenue[venue]??=matrices())[k],p,a,high);}}
           const pairs=()=>Object.fromEntries(names.flatMap((a,i)=>names.slice(i+1).map(b=>[a+'/'+b,{n:0,methods:{[a]:blank(),[b]:blank()}}])));
-          const summary=()=>({available:buckets(),commonFour:buckets(),pairs:pairs(),masks:{},source:0,matched:0,excluded:0,pending:0,invalid:0,missingOriginal:0});
+          const summary=()=>({available:buckets(),commonFour:buckets(),pairs:pairs(),masks:{},rejections:Object.fromEntries(names.map(n=>[n,{absent:0,validation:0,resultMismatch:0,accepted:0}])),source:0,matched:0,excluded:0,pending:0,invalid:0,missingOriginal:0});
           function aggregate(q,models,a,high,venue){
            count(q.available,models,a,high,venue);
            const mask=names.map(n=>models[n]?'1':'0').join('');q.masks[mask]=(q.masks[mask]||0)+1;
@@ -55,6 +57,17 @@ jobs:
            for(const [k,t] of Object.entries(q.pairs)){const ns=Object.keys(t.methods);if(ns.every(n=>models[n])){t.n++;for(const n of ns)add(t.methods[n],models[n],a,high);}}
           }
           const a=[1,2,3],p={order:[1,3,2],main:[[1,3,2]],upset:[[2,1,3]]};const f=blank();add(f,p,a,true);check(f);assert.equal(f.first,1);assert.equal(f.wrongOrder,1);assert.equal(f.second,0);
+          // Exercise the actual view shape with synthetic data; not race evidence.
+          const testDate='20261212',testOrig={capturedAt:'2026-12-11T23:00:00Z',deadlineAt:'2026-12-12T01:00:00Z'};
+          const combos=[];for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)combos.push([i,j,k]);
+          const testP={capturedAt:testOrig.capturedAt,extensionVersion:'g2_order_20_v1',order:[1,2,3],main:combos.filter(x=>x[0]===1).slice(0,10),upset:combos.filter(x=>x[0]===2).slice(0,10)};
+          const testNow=Date.parse('2026-12-12T02:00:00Z');
+          assert.ok(valid(testP,testOrig,testDate,'morning',false,testNow));
+          assert.ok(!valid({...testP,method:'wrong'},testOrig,testDate,'morning',false,testNow));
+          assert.ok(!valid({...testP,traceTrial:true,traceVersion:'g2_trace_rank_v1'},testOrig,testDate,'morning',true,testNow));
+          assert.ok(!valid({...testP,capturedAt:testOrig.deadlineAt},testOrig,testDate,'morning',false,testNow));
+          assert.ok(!valid({...testP,referenceRecalculation:true},testOrig,testDate,'morning',false,testNow));
+          console.log('AXIS_POSITION_SERVICE_VIEW_FIXTURE passed');
           const {CF_ACCESS_CLIENT_ID,CF_ACCESS_CLIENT_SECRET}=process.env;assert.ok(CF_ACCESS_CLIENT_ID&&CF_ACCESS_CLIENT_SECRET);
           async function read(path,date,extra=''){
            const res=await fetch(root+path+'?date='+date+extra,{method:'GET',headers:{'CF-Access-Client-Id':CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':CF_ACCESS_CLIENT_SECRET,Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(60000)});
@@ -79,15 +92,18 @@ jobs:
             const pay=z.payouts?.length===1?z.payouts[0]:null,high=pay?.combination===order.join('-')&&Number.isSafeInteger(pay.yen)&&pay.yen>=3000;
             const models={};
             for(const [i,m] of [p,b.get(key),p.traceComparison,bt.get(key)].entries()){
-             if(valid(m,orig,date,i%2?'before':'morning',i>=2,now)&&m.actual===order.join('-'))models[names[i]]=m;
+             const n=names[i],reason=!m?'absent':!valid(m,orig,date,i%2?'before':'morning',i>=2,now)?'validation':m.actual!==order.join('-')?'resultMismatch':'accepted';
+             d.rejections[n][reason]++;combined.rejections[n][reason]++;
+             if(reason==='accepted')models[n]=m;
             }
             aggregate(d,models,order,high,p.venue);aggregate(combined,models,order,high,p.venue);
            }
-           console.log('AXIS_POSITION_SERVICE_DAY '+JSON.stringify({date,source:d.source,matched:d.matched,missingOriginal:d.missingOriginal,invalid:d.invalid,excluded:d.excluded,pending:d.pending,availability:d.masks,beforeCoverage:s?.g2MorningView?.g2BeforeTenCoverage??null,available:d.available.all,commonFour:d.commonFour.all,pairs:d.pairs}));
+           console.log('AXIS_POSITION_SERVICE_DAY '+JSON.stringify({date,source:d.source,matched:d.matched,missingOriginal:d.missingOriginal,invalid:d.invalid,excluded:d.excluded,pending:d.pending,availability:d.masks,rejections:d.rejections,beforeCoverage:s?.g2MorningView?.g2BeforeTenCoverage??null,available:d.available.all,commonFour:d.commonFour.all,pairs:d.pairs}));
           }
           for(const [period,q] of Object.entries(reports)){
            assert.equal(q.source,q.missingOriginal+q.invalid+q.excluded+q.pending+q.matched);
            assert.equal(Object.values(q.masks).reduce((n,x)=>n+x,0),q.matched);
+           for(const n of names){assert.equal(Object.values(q.rejections[n]).reduce((a,b)=>a+b,0),q.matched);assert.equal(q.rejections[n].accepted,q.available.all[n].n);}
            for(const b of [q.available,q.commonFour])for(const v of Object.values(b.all))check(v);
            for(const t of Object.values(q.pairs))for(const v of Object.values(t.methods)){check(v);assert.equal(v.n,t.n);}
            console.log('AXIS_POSITION_SERVICE_SUMMARY '+JSON.stringify({period,...q,limits:'Saved top-order and 10+10 only. Four methods where available, not cross-method full 120 ranking; commonFour and pairs use identical races. No new coefficients. Earlier dates may have no before ten rows. High payout retrospective only.'}));
