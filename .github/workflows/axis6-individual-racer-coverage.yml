@@ -1,0 +1,79 @@
+name: AXIS individual racer history coverage (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-individual-racer-coverage.yml]
+  workflow_dispatch:
+    inputs:
+      end_date:
+        description: 'Last completed JST date YYYYMMDD; default yesterday'
+        required: false
+        type: string
+      days:
+        description: 'Number of days, 1–14; default 7'
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - name: Count verified individual racer evidence
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          END_DATE: ${{ inputs.end_date }}
+          DAYS: ${{ inputs.days }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const jst=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const end=process.env.END_DATE||jst(Date.now()-86400000),t=Date.parse(end.slice(0,4)+'-'+end.slice(4,6)+'-'+end.slice(6,8)+'T00:00:00Z');
+          assert.match(end,/^20[0-9]{6}$/);assert.equal(jst(t),end);assert.ok(end<jst(Date.now()));
+          const days=Number(process.env.DAYS||7);assert.ok(Number.isInteger(days)&&days>=1&&days<=14);
+          const {CF_ACCESS_CLIENT_ID,CF_ACCESS_CLIENT_SECRET}=process.env;assert.ok(CF_ACCESS_CLIENT_ID&&CF_ACCESS_CLIENT_SECRET);
+          const methods=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'];
+          const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const course=x=>Number.isInteger(x)&&x>=1&&x<=6;
+          const st=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=.5;
+          const blank=()=>({runs:0,days:[],outerRuns:0,outerActualKnown:0,outerInward:0,outerTo123:0,outerExKnown:0,outerExInward:0,actualSTKnown:0,actualSTSum:0,relativeSTKnown:0,relativeSTSum:0,slowest:0,slowBy05:0,avgSTKnown:0,avgSTSum:0,wins:0,winMethodKnown:0,methods:Object.fromEntries(methods.map(m=>[m,0])),byCourse:{}});
+          function count(p,r,group){
+           p.runs++;if(!p.days.includes(r.date))p.days.push(r.date);
+           if(r.boat>=4){p.outerRuns++;if(course(r.actualCourse)){p.outerActualKnown++;p.outerInward+=+(r.actualCourse<r.boat);p.outerTo123+=+(r.actualCourse<=3);}
+           if(course(r.exhibitionCourse)){p.outerExKnown++;p.outerExInward+=+(r.exhibitionCourse<r.boat);}}
+           if(st(r.averageST)&&r.averageST>0){p.avgSTKnown++;p.avgSTSum+=r.averageST;}
+           if(st(r.actualST)){p.actualSTKnown++;p.actualSTSum+=r.actualST;}
+           if(group.every(x=>st(x.actualST))){const others=group.filter(x=>x.boat!==r.boat),diff=r.actualST-others.reduce((n,x)=>n+x.actualST,0)/5;p.relativeSTKnown++;p.relativeSTSum+=diff;p.slowest+=+(r.actualST===Math.max(...group.map(x=>x.actualST)));p.slowBy05+=+(diff>=.05-1e-9);}
+           if(r.finish===1){p.wins++;if(methods.includes(r.kimarite)){p.winMethodKnown++;p.methods[r.kimarite]++;}}
+           if(course(r.actualCourse)){const v=p.byCourse[r.actualCourse]??={runs:0,wins:0,top3:0,methodKnown:0,methods:Object.fromEntries(methods.map(m=>[m,0]))};v.runs++;v.wins+=+(r.finish===1);v.top3+=+(r.finish<=3);if(r.finish===1&&methods.includes(r.kimarite)){v.methodKnown++;v.methods[r.kimarite]++;}}
+          }
+          const fixture=Array.from({length:6},(_,i)=>({date:'20261213',boat:i+1,actualCourse:[1,2,5,4,6,3][i],exhibitionCourse:i+1,actualST:i===5?.25:.15,averageST:.16,finish:i===5?1:i+2,kimarite:i===5?'まくり差し':null}));
+          const p=blank();count(p,fixture[5],fixture);assert.equal(p.outerTo123,1);assert.equal(p.outerInward,1);assert.equal(p.slowest,1);assert.equal(p.methods['まくり差し'],1);assert.equal(p.byCourse[3].wins,1);
+          const coverage={end,days,dates:[],races:0,boats:0,actualCourse:0,exhibitionCourse:0,actualST:0,averageST:0,wins:0,knownMethod:0,invalidRaces:0,missingIdentity:0};
+          const profiles=new Map(),seen=new Set();
+          for(let i=days-1;i>=0;i--){
+           const date=jst(t-i*86400000),url=base+'/api/research/morning-records?date='+date+'&racerHistory=1';
+           const res=await fetch(url,{method:'GET',headers:{'CF-Access-Client-Id':CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':CF_ACCESS_CLIENT_SECRET,Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(60000)});
+           if(res.status===404){coverage.dates.push({date,status:'not_available'});continue;}
+           assert.equal(res.status,200);assert.ok((res.headers.get('content-type')||'').includes('application/json'));const data=await res.json();assert.equal(data.date,date);assert.ok(Array.isArray(data.records));
+           const groups=new Map();for(const r of data.records){const key=r.venue+':'+r.race;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
+           const d={date,status:data.status,matched:0,invalid:0,missingIdentity:data.missingIdentity??0};coverage.missingIdentity+=d.missingIdentity;
+           for(const [k,a] of groups){
+             if(!six(a.map(r=>r.boat))||!six(a.map(r=>r.finish))||new Set(a.map(r=>r.racerId)).size!==6||a.some(r=>r.date!==date||!/^\d{4}$/.test(String(r.racerId))||!Number.isInteger(r.venue)||r.venue<1||r.venue>24||!Number.isInteger(r.race)||r.race<1||r.race>12||!Number.isFinite(Date.parse(r.capturedAt))||!Number.isFinite(Date.parse(r.deadlineAt))||Date.parse(r.capturedAt)>=Date.parse(r.deadlineAt))||seen.has(date+':'+k)){d.invalid++;coverage.invalidRaces++;continue;}
+             // Treat incomplete or inconsistent course permutations as missing for the whole race.
+             for(const field of ['actualCourse','exhibitionCourse'])if(!six(a.map(r=>r[field])))for(const r of a)r[field]=null;
+             seen.add(date+':'+k);d.matched++;coverage.races++;
+             for(const r of a){coverage.boats++;coverage.actualCourse+=+course(r.actualCourse);coverage.exhibitionCourse+=+course(r.exhibitionCourse);coverage.actualST+=+st(r.actualST);coverage.averageST+=+(st(r.averageST)&&r.averageST>0);coverage.wins+=+(r.finish===1);coverage.knownMethod+=+(r.finish===1&&methods.includes(r.kimarite));const key=String(r.racerId);if(!profiles.has(key))profiles.set(key,blank());count(profiles.get(key),r,a);}
+           }
+           coverage.dates.push(d);
+          }
+          assert.equal(coverage.races*6,coverage.boats);assert.equal(coverage.wins,coverage.races);
+          const enough={runs10:0,outerActual10:0,relativeST10:0,winMethod5:0};
+          for(const [id,p] of profiles){enough.runs10+=+(p.runs>=10);enough.outerActual10+=+(p.outerActualKnown>=10);enough.relativeST10+=+(p.relativeSTKnown>=10);enough.winMethod5+=+(p.winMethodKnown>=5);console.log('AXIS_RACER_PROFILE_ROW '+JSON.stringify({racerId:id,...p}));}
+          console.log('AXIS_RACER_PROFILE_COVERAGE '+JSON.stringify({...coverage,players:profiles.size,enough,limits:'descriptive historical coverage; no live coefficients, no result leakage; winner method is not attempted moves; tied slowest included; outer inward relative to boat number; 10/5 are sample review thresholds not reliable individual estimates'}));
+          NODE
