@@ -1,0 +1,37 @@
+name: AXIS chronological venue correction research
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - scripts/axis6-venue-chronological-replay.py
+      - .github/workflows/axis6-venue-chronological-replay.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: combined-90d-pinned
+          persist-credentials: false
+      - name: Compare venue correction and venue selection in chronological order
+        run: |
+          set -euo pipefail
+          test "$(git -C combined-90d-pinned rev-parse HEAD)" = 202d7adb41188e39a8c29d65e09f17c3442e1213
+          python3 scripts/axis6-venue-chronological-replay.py --self-test
+          python3 scripts/axis6-venue-chronological-replay.py --root combined-90d-pinned/research-data --out "$RUNNER_TEMP/venue-chronological-replay.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: venue-chronological-replay
+          path: ${{ runner.temp }}/venue-chronological-replay.json
+          retention-days: 90
+          if-no-files-found: error
