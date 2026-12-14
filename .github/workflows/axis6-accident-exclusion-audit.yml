@@ -1,0 +1,88 @@
+name: AXIS accident exclusion research audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-accident-exclusion-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f110974f015b9f5934dd05bf78503afb94286e20
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare rank archive filters without modifying stored records
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const source=fs.readFileSync('worker.js','utf8');
+          const tmp='./.axis-accident-'+process.pid+'.mjs';
+          fs.writeFileSync(tmp,source+'\nexport {parseOfficialFinishOrder,summarizeArchivedRanks};\n');
+          const {parseOfficialFinishOrder,summarizeArchivedRanks}=await import(tmp);fs.unlinkSync(tmp);
+          const order=[1,2,3,4,5,6], date='20261213';
+          const html=status=>'<table><tr><th>着</th><th>艇番</th></tr>'+order.map((b,i)=>'<tr><td>'+(b===6?status:i+1)+'</td><td>'+b+'</td></tr>').join('')+'</table>';
+          assert.equal(parseOfficialFinishOrder(html('6')).verified,true);
+          for(const status of ['Ｆ','Ｌ','転','落','失','欠','不','妨','転覆','不完走','未知']){
+            assert.equal(parseOfficialFinishOrder(html(status)).verified,false);
+          }
+          const morning={date,records:[{date,venue:1,race:1,capturedAt:'2026-12-12T23:00:00Z',deadlineAt:'2026-12-13T01:00:00Z',ready:true,officialVerified:true,statsVerified:true,rankedScores:order.map(boat=>({boat,score:60-boat}))}]};
+          const fixture=(refundStatus,excluded=false)=>({date,records:{'1:1':{date,venue:1,race:1,verified:true,finishOrder:order,refundStatus}},exclusions:excluded?{'1:1':{reason:'test'}}:{}});
+          function audit(d,m,a){
+            const old=summarizeArchivedRanks(d,m,a), kept=[],removed=[],reasons={};
+            for(const x of old.records){
+              const id=x.venue+':'+x.race,r=a?.records?.[id];
+              const why=a?.exclusions?.[id]?'explicit_exclusion':r?.refundStatus==='yes'?'refund_yes':r?.refundStatus!=='none'?'refund_unknown':null;
+              if(why){reasons[why]=(reasons[why]||0)+1;removed.push({venue:x.venue,race:x.race,reason:why,firstHit:x.ranked[0]===x.finishOrder[0]});}
+              else kept.push(x);
+            }
+            const win=rs=>rs.filter(x=>x.ranked[0]===x.finishOrder[0]).length;
+            const rankMatrix=rs=>{const matrix=Array.from({length:6},()=>Array(6).fill(0));for(const x of rs)x.ranked.forEach((b,i)=>matrix[i][x.finishOrder.indexOf(b)]++);return matrix;};
+            assert.equal(old.matched,kept.length+removed.length);
+            assert.equal(old.firstRankWins,win(kept)+removed.filter(x=>x.firstHit).length);
+            return {date:d,oldN:old.matched,newN:kept.length,oldFirstWins:old.firstRankWins,newFirstWins:win(kept),removed,reasons,oldMatrix:old.rankByFinish,newMatrix:rankMatrix(kept),archiveRecords:Object.keys(a?.records||{}).length,archiveExclusions:Object.keys(a?.exclusions||{}).length};
+          }
+          for(const [refund,excluded,expected] of [['none',false,1],['yes',false,0],['unknown',false,0],[null,false,0],['none',true,0]]){
+            const a=fixture(refund,excluded),r=audit(date,morning,a);
+            assert.equal(r.oldN,1);assert.equal(r.newN,expected);
+          }
+          console.log('AXIS_ACCIDENT_FIXTURE passed');
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
+          const days=[],blocked=[];
+          for(let i=0;i<14;i++){
+            const d=new Date(Date.UTC(2026,10,30+i)).toISOString().slice(0,10).replaceAll('-','');
+            try{
+              const [m,a,s]=await Promise.all([read('morning:'+d),read('result-archive:v1:'+d),read('rank-audit:v1:'+d)]);
+              if(m?.date!==d||a?.date!==d){blocked.push({date:d,reason:'missing_archive'});continue;}
+              const x=audit(d,m,a);x.savedRankAuditN=s?.date===d?s.matched:null;
+              const reasonCounts={};for(const ex of Object.values(a.exclusions||{}))for(const b of ex.boats||[]){const k=String(b.status||'unknown');reasonCounts[k]=(reasonCounts[k]||0)+1;}
+              x.excludedBoatStatuses=reasonCounts;days.push(x);
+              console.log('AXIS_ACCIDENT_DAY '+JSON.stringify(x));
+            }catch(e){blocked.push({date:d,reason:String(e.message).slice(0,100)});if(/HTTP (401|403)/.test(e.message))break;}
+          }
+          const summary={dates:days.length,blocked,oldN:days.reduce((s,x)=>s+x.oldN,0),newN:days.reduce((s,x)=>s+x.newN,0),oldFirstWins:days.reduce((s,x)=>s+x.oldFirstWins,0),newFirstWins:days.reduce((s,x)=>s+x.newFirstWins,0),promotionAllowed:false};
+          console.log('AXIS_ACCIDENT_SUMMARY '+JSON.stringify(summary));
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/accident-exclusion-audit.json',JSON.stringify({summary,days,limits:'Read-only derived rank audit; unknown refund is not confirmed accident. This is not a retraining or proof of contamination in normalized racer history.'}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: accident-exclusion-audit
+          path: ${{ runner.temp }}/accident-exclusion-audit.json
+          retention-days: 90
+          if-no-files-found: error
