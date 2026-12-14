@@ -1,0 +1,157 @@
+name: AXIS 80R isolated scheduled research
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis6-morning-80r-scheduled-research.yml']
+  schedule:
+    - cron: '15 0 15 12 *'
+    - cron: '30 12 15 12 *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [preflight, capture, settle]
+        default: preflight
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: axis6-80r-scheduled-research
+  cancel-in-progress: false
+jobs:
+  research:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '06498953791a006e159269a77e80a8775fb4bffc'
+          persist-credentials: false
+      - name: Choose mode and enforce fixed trial date
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+          REQUEST: ${{ inputs.mode }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const e=process.env;
+          const mode=e.EVENT==='push'?'preflight':e.EVENT==='schedule'?(e.CRON==='15 0 15 12 *'?'capture':'settle'):e.REQUEST;
+          assert.ok(['preflight','capture','settle'].includes(mode));
+          const date=new Date(Date.now()+32400000).toISOString().slice(0,10);
+          const active=mode==='preflight'||date==='2026-12-15';
+          fs.appendFileSync(e.GITHUB_OUTPUT,'mode='+mode+'\nactive='+active+'\n');
+          console.log('AXIS_80R_MODE '+JSON.stringify({mode,date,active}));
+          JS
+      - name: Verify pinned script and read-only archive access
+        if: steps.mode.outputs.active == 'true'
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --check scripts/axis6-morning-payout-prospective.mjs
+          node scripts/axis6-morning-payout-prospective.mjs selftest
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/'+encodeURIComponent('morning:20261210'),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+          assert.ok(r.ok,'archive access HTTP '+r.status);
+          const j=await r.json();assert.equal(j.date,'20261210');assert.ok(Array.isArray(j.records)&&j.records.length>0);
+          console.log('AXIS_80R_READ_PREFLIGHT passed');
+          JS
+      - name: Locate existing immutable capture
+        if: steps.mode.outputs.active == 'true' && steps.mode.outputs.mode != 'preflight'
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const e=process.env,base='https://api.github.com/repos/'+e.GITHUB_REPOSITORY;
+          const get=async p=>{const r=await fetch(base+p,{headers:{Authorization:'Bearer '+e.GH_TOKEN,Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(20000)});assert.ok(r.ok,'GitHub API '+r.status);return r.json();};
+          const j=await get('/actions/workflows/axis6-morning-80r-scheduled-research.yml/runs?branch=main&status=success&per_page=100');
+          const found=[];
+          for(const r of j.workflow_runs){
+            if(r.head_branch!=='main'||r.path!=='.github/workflows/axis6-morning-80r-scheduled-research.yml'||!r.created_at.startsWith('2026-12-15'))continue;
+            const a=await get('/actions/runs/'+r.id+'/artifacts?per_page=100');
+            if(a.artifacts.some(x=>x.name==='axis-morning-80r-20261215-encrypted'&&!x.expired))found.push(r.id);
+          }
+          assert.ok(found.length<=1,'multiple captures: stop for manual audit');
+          fs.appendFileSync(e.GITHUB_OUTPUT,'run_id='+(found[0]||'')+'\n');
+          console.log('AXIS_80R_PRIOR_CAPTURE '+JSON.stringify({exists:found.length===1,runId:found[0]||null}));
+          JS
+      - name: Capture once, before deadlines, encrypt research snapshot
+        if: steps.mode.outputs.active == 'true' && steps.mode.outputs.mode == 'capture' && steps.find.outputs.run_id == ''
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f axis-morning-80r.json' EXIT
+          node scripts/axis6-morning-payout-prospective.mjs capture
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          const salt=crypto.randomBytes(16),iv=crypto.randomBytes(12);
+          const key=crypto.scryptSync(process.env.TOKEN,salt,32);
+          const c=crypto.createCipheriv('aes-256-gcm',key,iv);
+          c.setAAD(Buffer.from('axis-morning-80r-20261215-v1'));
+          const enc=Buffer.concat([c.update(fs.readFileSync('axis-morning-80r.json')),c.final()]);
+          fs.writeFileSync('axis-morning-80r.enc',Buffer.concat([salt,iv,c.getAuthTag(),enc]),{flag:'wx',mode:0o600});
+          JS
+      - uses: actions/upload-artifact@v4
+        if: steps.mode.outputs.active == 'true' && steps.mode.outputs.mode == 'capture' && steps.find.outputs.run_id == ''
+        with:
+          name: axis-morning-80r-20261215-encrypted
+          path: axis-morning-80r.enc
+          if-no-files-found: error
+          retention-days: 90
+      - name: Require morning capture before settlement
+        if: steps.mode.outputs.active == 'true' && steps.mode.outputs.mode == 'settle'
+        env:
+          RUN_ID: ${{ steps.find.outputs.run_id }}
+        run: test -n "$RUN_ID"
+      - uses: actions/download-artifact@v4
+        if: steps.mode.outputs.active == 'true' && steps.mode.outputs.mode == 'settle'
+        with:
+          name: axis-morning-80r-20261215-encrypted
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.find.outputs.run_id }}
+      - name: Settle original frozen snapshot; aggregate only
+        if: steps.mode.outputs.active == 'true' && steps.mode.outputs.mode == 'settle'
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f axis-morning-80r.json' EXIT
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const b=fs.readFileSync('axis-morning-80r.enc');
+          assert.ok(b.length>44);
+          const key=crypto.scryptSync(process.env.TOKEN,b.subarray(0,16),32);
+          const d=crypto.createDecipheriv('aes-256-gcm',key,b.subarray(16,28));
+          d.setAAD(Buffer.from('axis-morning-80r-20261215-v1'));
+          d.setAuthTag(b.subarray(28,44));
+          fs.writeFileSync('axis-morning-80r.json',Buffer.concat([d.update(b.subarray(44)),d.final()]),{flag:'wx',mode:0o600});
+          JS
+          node scripts/axis6-morning-payout-prospective.mjs settle
+      - uses: actions/upload-artifact@v4
+        if: steps.mode.outputs.active == 'true' && steps.mode.outputs.mode == 'settle'
+        with:
+          name: axis-morning-80r-settlement-20261215
+          path: axis-morning-80r-settlement.json
+          if-no-files-found: error
+          retention-days: 90
