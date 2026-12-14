@@ -29,6 +29,8 @@ jobs:
         run: node history-analysis.test.mjs
       - name: Validate provisional ranking and missing-data handling
         run: node ranking.test.mjs
+      - name: Validate historical K result reconciliation without network
+        run: python3 scripts/axis6-compare-k-racer-history.py --self-test
       - name: Validate historical course and start diagnostics
         run: node scripts/test-course-start-evaluation.mjs
       - name: Validate official result parsing diagnostics
