@@ -1,0 +1,84 @@
+// Offline retrospective evaluation. Accepts only an explicitly supplied research
+// bundle; never calls a service, opens KV, writes predictions or deploys.
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import {METHODS,loadResearchWorker,extract,rankMix} from './axis6-g2-position-mix-fixture.mjs';
+const key=x=>x.join('-'),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),dateOK=d=>typeof d==='string'&&/^20\d{6}$/.test(d)&&new Date(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)+'T00:00:00Z').toISOString().slice(0,10).replaceAll('-','')===d;
+const id=x=>x.date+':'+x.venue+':'+x.race;
+const metrics=['main10','upset10','either20','top1Exact','first','second','third','firstCoverage10','secondCoverage10','thirdCoverage10'];
+const empty=()=>({n:0,high:0,payoutKnown:0,mainYen:0,upsetYen:0,hits:Object.fromEntries(metrics.map(k=>[k,0])),gain:0,loss:0});
+function score(rank,actual){
+ const main=rank.slice(0,10),upset=rank.slice(10).filter(o=>o[0]!==rank[0][0]).slice(0,10),a=key(actual),m=main.some(o=>key(o)===a),u=upset.some(o=>key(o)===a);
+ assert.equal(upset.length,10);assert.equal(new Set([...main,...upset].map(key)).size,20);
+ return [+m,+u,+(m||u),+(key(rank[0])===a),...actual.map((b,i)=>+(rank[0][i]===b)),...actual.map((b,i)=>+main.some(o=>o[i]===b))];
+}
+function add(t,s,base,pay){t.n++;for(const [i,k] of metrics.entries())t.hits[k]+=s[i];t.gain+=+(s[0]>base[0]);t.loss+=+(s[0]<base[0]);if(pay!==null){t.payoutKnown++;t.high+=+(pay>=3000);t.mainYen+=s[0]*pay;t.upsetYen+=s[1]*pay;}}
+const families=[{name:'G2_pair',indices:[0,1]},{name:'G2_four',indices:[0,1,2,3]},{name:'G2_six',indices:[0,1,2,3,4,5]},{name:'G2_seven',indices:[0,1,2,3,4,5,6]}];
+const mixList=names=>names.flatMap(a=>names.flatMap(b=>names.map(c=>[a,b,c])));
+const parity=(p,q)=>p&&q&&!p.motorPolicy&&!p.stPolicy&&['method','capturedAt','beforeCapturedAt','order','main','upset','evaluationOrder','predictedOrder'].every(k=>same(p[k],q[k]));
+function prepare(m,entry,asOf){
+ const {row,before,snapshot,result,exclusion}=entry;
+ if(!row||!dateOK(row.date)||!Number.isInteger(row.venue)||row.venue<1||row.venue>24||!Number.isInteger(row.race)||row.race<1||row.race>12)return {reason:'identity'};
+ if(exclusion!==null)return {reason:exclusion===undefined?'exclusion_unknown':'excluded'};
+ if(!result||id(result)!==id(row)||result.refundStatus!=='none'||result.verified!==true)return {reason:'result_unverified'};
+ if(!Number.isFinite(Date.parse(row.deadlineAt))||Date.parse(row.deadlineAt)>asOf)return {reason:'not_closed'};
+ const rid=row.venue+':'+row.race,archive={date:row.date,records:{[rid]:result},exclusions:{}};
+ const morning=m.axisG2MorningRows([row],row.date,archive,asOf)[0];
+ if(!morning?.hit||!morning.actual)return {reason:'morning_or_result_invalid'};
+ const models=extract(m,row,before??null);
+ const valid={};
+ if(parity(morning,models[METHODS[0]]?.projection))valid[METHODS[0]]=models[METHODS[0]];
+ if(morning.traceComparison&&parity(morning.traceComparison,models[METHODS[4]]?.projection))valid[METHODS[4]]=models[METHODS[4]];
+ if(before&&snapshot&&before.capturedAt===snapshot.beforeCapturedAt){
+  const d=row.date,args=[snapshot,row,d,morning,asOf];
+  const t=snapshot.tracePrediction;
+  const saved=[m.axisG2FrozenBefore(...args),m.axisG2FrozenBefore(...args,true),m.axisG2FrozenBefore(...args,false,true),t&&m.axisG2TracePredictionValid(t,row,d,before)?m.axisG2FrozenBefore({...snapshot,prediction:t},row,d,morning,asOf,false,false,true):null,m.axisG2FrozenIntegratedTrace(...args)];
+  for(const [i,q] of saved.entries()){const name=METHODS[[1,2,3,5,6][i]];if(parity(q,models[name]?.projection))valid[name]=models[name];}
+ }
+ return {valid,actual:result.finishOrder.slice(0,3),pay:Number.isSafeInteger(morning.payout)&&morning.payout>0?morning.payout:null};
+}
+export async function evaluate(bundle,source){
+ assert.equal(bundle.schema,'axis6_position_research_v1');assert.ok(dateOK(bundle.cut)&&dateOK(bundle.start)&&dateOK(bundle.end)&&bundle.start<bundle.cut&&bundle.cut<=bundle.end);
+ assert.equal(bundle.workerSha256,crypto.createHash('sha256').update(source).digest('hex'),'source version mismatch');
+ const asOf=Date.parse(bundle.asOf);assert.ok(Number.isFinite(asOf)&&asOf<=Date.now());
+ assert.ok(Array.isArray(bundle.records)&&bundle.records.length<=30000);
+ const m=await loadResearchWorker(source+'\nexport {axisG2MorningRows,axisG2FrozenBefore,axisG2TracePredictionValid,axisG2FrozenIntegratedTrace};\n');
+ const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},methods:Object.fromEntries(METHODS.map(k=>[k,0]))};
+ const groups=families.map(f=>{const names=f.indices.map(i=>METHODS[i]);const mixes=mixList(names);return {...f,names,mixes,records:[],train:Object.fromEntries(mixes.map(x=>[key(x),empty()])),test:Object.fromEntries(mixes.map(x=>[key(x),empty()]))};});
+ for(const entry of bundle.records){
+  const row=entry?.row;assert.ok(row&&dateOK(row.date)&&row.date>=bundle.start&&row.date<=bundle.end,'outside fixed date range');assert.ok(!used.has(id(row)),'duplicate race');used.add(id(row));
+  const q=prepare(m,entry,asOf);if(q.reason){coverage.byReason[q.reason]=(coverage.byReason[q.reason]||0)+1;continue;}
+  coverage.accepted++;for(const name of Object.keys(q.valid))coverage.methods[name]++;
+  for(const g of groups)if(g.names.every(n=>q.valid[n])){
+   const part=row.date<bundle.cut?'train':'test';const b=score(rankMix(q.valid,Array(3).fill(METHODS[0])),q.actual);
+   const rows={};for(const mix of g.mixes){const k=key(mix),s=score(rankMix(q.valid,mix),q.actual);add(g[part][k],s,b,q.pay);rows[k]=s;}
+   if(part==='test')g.records.push({venue:row.venue,pay:q.pay,b,rows});
+  }
+ }
+ const report=groups.map(g=>{
+  const baseline=key(Array(3).fill(METHODS[0])),n=g.train[baseline].n;
+  // Fix national baseline for small samples, and prefer it on a tie.
+  const chosen=n<40?baseline:g.mixes.map(key).reduce((best,k)=>g.train[k].hits.main10>g.train[best].hits.main10?k:best,baseline);
+  const byVenue={},high={base:empty(),selected:empty()},low={base:empty(),selected:empty()};
+  for(const r of g.records){const q=byVenue[r.venue]??={base:empty(),selected:empty()};add(q.base,r.b,r.b,r.pay);add(q.selected,r.rows[chosen],r.b,r.pay);
+   if(r.pay!==null){const t=r.pay>=3000?high:low;add(t.base,r.b,r.b,r.pay);add(t.selected,r.rows[chosen],r.b,r.pay);}}
+  for(const part of ['train','test'])for(const t of Object.values(g[part]))assert.equal(t.hits.main10-g[part][baseline].hits.main10,t.gain-t.loss);
+  return {name:g.name,names:g.names,mixes:g.mixes.length,selectedFromEarlier:chosen,train:g.train,test:g.test,byVenue,high,low};
+ });
+ return {scope:'retrospective_score_reconstruction_with_saved_ticket_parity',coverage,cut:bundle.cut,report,promotionAllowed:false,limits:'No historical raw score persistence: matching saved tickets and timestamps is necessary, not proof of original numerical score identity. Source approval/provenance must be independently checked. Reused dates are not fresh validation. No G/Gplus. No forecast advice.'};
+}
+async function selfTest(){
+ const source=fs.readFileSync('worker.js','utf8'),sha=crypto.createHash('sha256').update(source).digest('hex');
+ const b={schema:'axis6_position_research_v1',workerSha256:sha,start:'20261212',cut:'20261213',end:'20261214',asOf:'2026-12-14T00:00:00Z',records:[]};
+ const q=await evaluate(b,source);assert.equal(q.report.length,4);assert.ok(q.report.every(x=>x.test[key(Array(3).fill(METHODS[0]))].n===0));assert.deepEqual(q.report.map(x=>x.mixes),[8,64,216,343]);
+ await assert.rejects(()=>evaluate({...b,workerSha256:'bad'},source));
+ const a=[1,2,3,4,5,6],r=a.flatMap(x=>a.filter(y=>y!==x).flatMap(y=>a.filter(z=>z!==x&&z!==y).map(z=>[x,y,z])));
+ assert.deepEqual(score(r,[1,2,3]).slice(0,7),[1,0,1,1,1,1,1]);assert.equal(score(r,[2,1,3])[1],1);
+ const e={row:{date:'20261212',venue:1,race:1},exclusion:{reason:'refund'}};const x=await evaluate({...b,records:[e]},source);assert.equal(x.coverage.byReason.excluded,1);
+ await assert.rejects(()=>evaluate({...b,records:[e,e]},source));
+ console.log('AXIS_G2_POSITION_REPLAY_FIXTURE passed (no actual race evidence)');
+}
+if(process.argv[2]==='--self-test')await selfTest();
+else if(process.argv[2]&&process.argv[3]){const out=await evaluate(JSON.parse(fs.readFileSync(process.argv[2],'utf8')),fs.readFileSync('worker.js','utf8'));fs.writeFileSync(process.argv[3],JSON.stringify(out,null,2),{flag:'wx'});}
+else throw Error('Use --self-test or approved local bundle.json output.json');
