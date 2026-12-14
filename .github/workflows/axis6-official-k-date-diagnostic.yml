@@ -1,0 +1,51 @@
+name: AXIS 6 diagnose historical K date format
+on:
+  push:
+    branches: [research/official-k-date-diagnostic]
+    paths: ['.github/workflows/axis6-official-k-date-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/research/official-k-date-diagnostic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y lhasa
+      - name: Inspect source headers without relaxing validation
+        run: |
+          set -euo pipefail
+          python3 scripts/fetch_official_archives.py --start 2026-09-15 --end 2026-09-16 --kind K --max-days 2 --out diagnostic
+          python3 - <<'PY'
+          import collections as C, pathlib as P, json, re, subprocess as S, unicodedata as U, hashlib
+          for f in sorted(P.Path('diagnostic/K').glob('*.lzh')):
+              d=P.Path('diagnostic/decoded')/f.stem;d.mkdir(parents=True)
+              S.run(['lha','x',str(f.resolve())],cwd=d,check=True)
+              for p in d.iterdir():
+                  if not p.is_file():continue
+                  raw=p.read_bytes(); txt=raw.decode('cp932')
+                  lines=[U.normalize('NFKC',x) for x in txt.splitlines()]
+                  groups=[]; current=None
+                  for line in lines:
+                      m=re.fullmatch(r'\s*(\d{2})KBGN\s*',line)
+                      if m:
+                          current=dict(venue=m[1],firstLines=[],dates=[],end=None);groups.append(current);continue
+                      if current is None:continue
+                      if len(current['firstLines'])<10:current['firstLines'].append(line)
+                      if re.search(r'20\d{2}|\d{1,2}月\s*\d{1,2}日',line) and len(current['dates'])<12:
+                          current['dates'].append(line[:180])
+                      m=re.fullmatch(r'\s*(\d{2})KEND\s*',line)
+                      if m:current['end']=m[1];current=None
+                  report=dict(file=p.name,rawSha256=hashlib.sha256(raw).hexdigest(),archiveSha256=hashlib.sha256(f.read_bytes()).hexdigest(),groups=groups)
+                  (d/'diagnostic.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+                  print('AXIS_K_DATE_DIAGNOSTIC',json.dumps(dict(file=p.name,groups=groups[:3],venueCount=len(groups),allVenueDates=[dict(venue=g['venue'],dates=g['dates'],end=g['end']) for g in groups]),ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: official-k-date-diagnostic
+          path: diagnostic/
+          retention-days: 90
