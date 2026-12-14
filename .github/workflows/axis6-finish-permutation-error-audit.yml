@@ -1,0 +1,104 @@
+name: AXIS finish permutation error diagnostics
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-finish-permutation-error-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Add aggregate-only comparison in ephemeral checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/axis6-g2-position-replay.mjs')
+          s=p.read_text()
+          anchor='  const norm=Object.fromEntries(Object.entries(q.valid).map(([k,v])=>[k,normalizeModel(v)]));'
+          assert s.count(anchor)==1
+          injection=r'''
+              {
+               const names=['G',...METHODS.slice(0,4)];
+               if(names.every(n=>q.valid[n])){
+                const part=row.date<bundle.cut?'train':'test',C=coverage.permutationDetail??={};
+                const actual=key(q.actual),setKey=o=>o.slice().sort((a,b)=>a-b).join(''),actualSet=setKey(q.actual);
+                const g=rankMixNine(q.valid,['G','G','G']),main=new Set(g.slice(0,10).map(key));
+                const normLocal=Object.fromEntries(names.map(n=>[n,normalizeModel(q.valid[n])]));
+                const base=normalizedRank(q.valid,normLocal,['G2改・統合','G','G']);
+                const union=[...g.slice(0,10),...base.filter(o=>!main.has(key(o))).slice(0,10)];
+                assert.equal(new Set(union.map(key)).size,20);
+                const matching=union.filter(o=>setKey(o)===actualSet);
+                const hit=union.some(o=>key(o)===actual);
+                const kind=hit?'exact':matching.length?'orderMiss':'setMiss';
+                const patterns=['132','213','321','231','312'];
+                const summary=C[part]??={n:0,exact:0,orderMiss:0,setMiss:0,exclusive:Object.fromEntries(patterns.map(k=>[k,0])),overlap:Object.fromEntries(patterns.map(k=>[k,0])),byCount:{},strata:{}};
+                summary.n++;summary[kind]++;
+                const pattern=o=>q.actual.map(b=>o.indexOf(b)+1).join('');
+                // Highest normalized-rank member of the actual set among the 20 candidates.
+                // Outcome-conditioned diagnostics only; never used as forecast inputs.
+                const ref=matching.length?base.find(o=>matching.some(m=>key(m)===key(o))):null;
+                if(kind==='orderMiss'){
+                 const k=pattern(ref);assert.ok(patterns.includes(k));summary.exclusive[k]++;
+                 for(const k of new Set(matching.map(pattern)))summary.overlap[k]++;
+                 const c=matching.length;summary.byCount[c]=(summary.byCount[c]??0)+1;
+                }
+                const pre=base[0],r=ref??pre;
+                const val=(x)=>typeof x==='number'&&Number.isFinite(x)?x:null;
+                const lookup=(rows,b)=>Array.isArray(rows)?rows.find(x=>Number(x.boat)===b):null;
+                const bins=(v,lo,hi)=>v===null?'missing':v<lo?'low':v<hi?'mid':'high';
+                const delta=(a,b)=>a===null||b===null?null:a-b;
+                const rank=b=>val(lookup(row.rankedScores,b)?.score);
+                const stat=b=>lookup(row.raceCard?.statsByBoat,b);
+                const avg=b=>val(stat(b)?.averageST);
+                const motor=b=>{const v=val(stat(b)?.motor?.secondPlaceRate);return v!==null&&v>0?v:null;};
+                const st=b=>{const x=lookup(entry.before?.start?.rows,b);const v=val(x?.startTiming);return v!==null&&v>=0?v:null;};
+                const course=b=>val(lookup(entry.before?.start?.rows,b)?.course);
+                const features={venue:String(row.venue),leaderCourse:course(r[0])===null?'missing':String(course(r[0]))};
+                for(const [label,a,b] of [['12',r[0],r[1]],['23',r[1],r[2]],['13',r[0],r[2]]]){
+                 for(const [name,fn,lo,hi] of [['score',rank,-5,5],['avgST',avg,-.02,.02],['exST',st,-.03,.03],['motor',motor,-5,5],['course',course,-1,1]]){
+                  features[name+label]=bins(delta(fn(a),fn(b)),lo,hi);
+                 }
+                }
+                for(const [name,value] of Object.entries(features)){
+                 const t=(summary.strata[name]??={})[value]??={n:0,exact:0,orderMiss:0,setMiss:0,patterns:{}};
+                 t.n++;t[kind]++;if(kind==='orderMiss'){const k=pattern(ref);t.patterns[k]=(t.patterns[k]??0)+1;}
+                }
+                assert.equal(summary.n,summary.exact+summary.orderMiss+summary.setMiss);
+                assert.equal(summary.orderMiss,Object.values(summary.exclusive).reduce((a,b)=>a+b,0));
+               }
+              }
+          '''
+          p.write_text(s.replace(anchor,injection+'\n'+anchor))
+          p=Path('scripts/axis6-position-archive-readonly.mjs')
+          s=p.read_text()
+          start=s.index(" const baseline='G2-G2-G2';")
+          end=s.index('}finally{',start)
+          s=s[:start]+''' console.log('AXIS_PERM_COVERAGE '+JSON.stringify({days,accepted:result.coverage.accepted,methods:result.coverage.methods,byReason:result.coverage.byReason}));
+           for(const [part,t] of Object.entries(result.coverage.permutationDetail??{})){
+            const {strata,...summary}=t;
+            console.log('AXIS_PERM_SUMMARY '+JSON.stringify({part,...summary}));
+            for(const [feature,buckets] of Object.entries(strata))console.log('AXIS_PERM_STRATUM '+JSON.stringify({part,feature,buckets,diagnosticOnly:true}));
+           }
+          '''+s[end:]
+          p.write_text(s)
+          PY
+          node --check scripts/axis6-g2-position-replay.mjs
+          node --check scripts/axis6-position-archive-readonly.mjs
+          node scripts/axis6-g2-position-replay.mjs --self-test
+      - name: Read approved predeadline archives and compare same races
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          POSITION_START: '20261210'
+          POSITION_CUT: '20261213'
+          POSITION_END: '20261214'
+        run: node scripts/axis6-position-archive-readonly.mjs
