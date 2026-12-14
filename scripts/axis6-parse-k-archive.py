@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """Read official daily K archive result tables; fail closed on ambiguous rows."""
-import argparse, collections, json, pathlib, re, unicodedata, datetime
+import argparse, collections, json, pathlib, re, unicodedata, datetime, hashlib
 NAMES='桐生 戸田 江戸川 平和島 多摩川 浜名湖 蒲郡 常滑 津 三国 びわこ 住之江 尼崎 鳴門 丸亀 児島 宮島 徳山 下関 若松 芦屋 福岡 唐津 大村'.split()
 METHODS=['逃げ','差し','まくり','まくり差し','抜き','恵まれ']
 def norm(s): return unicodedata.normalize('NFKC',s)
 def parse(text,date):
-    venue=None; race=None; method=None; fixed=False; race_label=''; rows=[]; out=[]; rejected=[]; seen=set()
+    venue=None; race=None; method=None; fixed=False; race_label=''; rows=[]; metrics=[]; out=[]; rejected=[]; seen=set()
     def flush():
-        nonlocal rows,method,race
+        nonlocal rows,metrics,method,race
         if race is None: return
         key=(venue,race)
         if venue is not None and method in METHODS and len(rows)==6 and all(sorted(x[i] for x in rows)==list(range(1,7)) for i in (0,1,2)) and len(set(x[3] for x in rows))==6 and key not in seen:
             seen.add(key)
-            out.append(dict(date=date,venue=venue,race=race,method=method,entryFixed=fixed,raceLabel=race_label,rows=sorted(rows)))
+            out.append(dict(date=date,venue=venue,race=race,method=method,entryFixed=fixed,raceLabel=race_label,rows=sorted(rows),postRaceMetrics=sorted(metrics,key=lambda x:x['boat'])))
         else: rejected.append(dict(venue=venue,race=race,rows=len(rows),method=method))
-        race=None;method=None;rows=[]
+        race=None;method=None;rows=[];metrics=[]
     for raw in text.splitlines():
         line=norm(raw)
         # Official K section markers (e.g. 21KBGN) provide the venue identity.
@@ -30,8 +30,11 @@ def parse(text,date):
         if '登番' in line and '進入' in line and 'ﾚｰｽﾀｲﾑ' in raw:
             method=next((x for x in sorted(METHODS,key=len,reverse=True) if line.rstrip().endswith(x)),None);continue
         if method is None:continue
-        m=re.fullmatch(r'\s*(0[1-6])\s+([1-6])\s+(\d{4})\s+.+?\s+\d{1,3}\s+\d{1,3}\s+\d\.\d{2}\s+([1-6])\s+\d\.\d{2}\s+(?:\d+\.\d+\.\d+|\.\s*\.)\s*',line)
-        if m: rows.append((int(m[1]),int(m[2]),int(m[4]),m[3]))
+        m=re.fullmatch(r'\s*(0[1-6])\s+([1-6])\s+(\d{4})\s+.+?\s+\d{1,3}\s+\d{1,3}\s+(\d\.\d{2})\s+([1-6])\s+(\d\.\d{2})\s+(?:\d+\.\d+\.\d+|\.\s*\.)\s*',line)
+        if m:
+            rows.append((int(m[1]),int(m[2]),int(m[5]),m[3]))
+            ex=float(m[4]); st=float(m[6])
+            metrics.append(dict(boat=int(m[2]),exhibitionTime=ex if 5<=ex<=9 else None,actualST=st if 0<=st<=.5 else None))
     flush()
     return out,rejected
 def summarize(records):
@@ -58,6 +61,8 @@ def self_test():
     sample+='\n'.join(f'  0{i}  {i} 506{i} 選 手 16 137 6.75 {7-i} 0.10 1.47.0' for i in range(1,7))+'\n21KEND\n'
     r,b=parse(sample,'20261204');assert len(r)==1 and not b and r[0]['method']=='まくり差し'
     assert summarize(r)[21]['counts'][5][0]==1
+    assert r[0]['postRaceMetrics'][0]==dict(boat=1,exhibitionTime=6.75,actualST=.10)
+    assert parse(sample.replace('0.10','0.99'),'20261204')[0][0]['postRaceMetrics'][0]['actualST'] is None
     assert summarize_entry_changes(r)['5066']['6']['inward']==1
     assert summarize_entry_changes(r)['5061']['1']['outward']==1
     assert not parse(sample.replace('06  6','転  6'),'20261204')[0]
@@ -66,15 +71,16 @@ if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--self-test',action='store_true');p.add_argument('--root',type=pathlib.Path);p.add_argument('--out',type=pathlib.Path);a=p.parse_args()
     if a.self_test:self_test()
     else:
-        records=[]; rejects=[]; dates=[]
+        records=[]; rejects=[]; dates=[]; sources=[]
         for f in sorted(a.root.rglob('*')):
             m=re.fullmatch(r'k(\d{6})\.txt',f.name,re.I)
             if not f.is_file() or not m:continue
             date='20'+m[1];datetime.datetime.strptime(date,'%Y%m%d')
             if date in dates:raise ValueError('duplicate day')
-            dates.append(date);r,b=parse(f.read_bytes().decode('cp932'),date);records.extend(r);rejects.extend(b)
+            dates.append(date);raw=f.read_bytes();r,b=parse(raw.decode('cp932'),date);records.extend(r);rejects.extend(b)
+            sources.append(dict(date=date,file=f.name,sha256=hashlib.sha256(raw).hexdigest(),accepted=len(r),rejected=len(b)))
             print('AXIS_K_ARCHIVE_DAY',json.dumps(dict(date=date,accepted=len(r),rejected=len(b),venues=sorted(set(x['venue'] for x in r)),rejectedSample=b[:3]),ensure_ascii=False))
         if not records:raise ValueError('no complete races parsed')
-        result=dict(dates=dates,accepted=len(records),rejected=len(rejects),profiles=summarize(records),racerEntryProfiles=summarize_entry_changes(records),raceRecords=records,scope='official_K_archive_complete_normal_finish_only_parser_candidate_not_independently_checked')
+        result=dict(dates=dates,sources=sources,accepted=len(records),rejected=len(rejects),profiles=summarize(records),racerEntryProfiles=summarize_entry_changes(records),raceRecords=records,scope='official_K_archive_complete_normal_finish_only_parser_candidate_not_independently_checked')
         a.out.write_text(json.dumps(result,ensure_ascii=False),encoding='utf8')
         for row in result['profiles']:print('AXIS_K_VENUE',json.dumps(row,ensure_ascii=False))

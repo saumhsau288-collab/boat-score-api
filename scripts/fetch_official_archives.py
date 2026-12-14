@@ -24,6 +24,7 @@ def main():
     p.add_argument("--end",type=date_value,required=True)
     p.add_argument("--out",default="data/raw")
     p.add_argument("--max-days",type=int,default=7)
+    p.add_argument("--kind",choices=("B","K","both"),default="both")
     args=p.parse_args()
     days=(args.end-args.start).days+1
     if days<1 or days>args.max_days or args.max_days>31:
@@ -32,7 +33,7 @@ def main():
     report=[]
     for offset in range(days):
         day=args.start+dt.timedelta(days=offset)
-        for kind in ("B","K"):
+        for kind in (("B","K") if args.kind=="both" else (args.kind,)):
             dest=out/kind/f"{kind.lower()}{day:%y%m%d}.lzh"
             url=archive_url(day,kind)
             item={"date":day.isoformat(),"kind":kind,"url":url}

@@ -2,21 +2,43 @@ name: AXIS 6 historical archive format probe
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
-    paths: ['.github/workflows/axis6-historical-archive-probe.yml', 'scripts/axis6-parse-k-archive.py']
+    paths: ['.github/workflows/axis6-historical-archive-probe.yml', 'scripts/axis6-parse-k-archive.py', 'scripts/fetch_official_archives.py']
   workflow_dispatch:
+    inputs:
+      start_date:
+        description: 'First completed date YYYY-MM-DD'
+        type: string
+        required: false
+      end_date:
+        description: 'Last completed date YYYY-MM-DD (max 16 days)'
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
   probe:
     if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Install archive reader
         run: sudo apt-get update -qq && sudo apt-get install -y lhasa
-      - name: Download three completed days of public official archives
-        run: python3 scripts/fetch_official_archives.py --start 2026-12-02 --end 2026-12-04 --out research-archive
+      - name: Download missing historical official K files only
+        env:
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
+        run: |
+          set -euo pipefail
+          START_DATE="${START_DATE:-2026-11-14}"
+          END_DATE="${END_DATE:-2026-11-29}"
+          python3 - "$START_DATE" "$END_DATE" <<'PY'
+          import datetime,sys
+          start,end=map(datetime.date.fromisoformat,sys.argv[1:])
+          today=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).date()
+          assert start<=end<today and (end-start).days<16
+          PY
+          python3 scripts/fetch_official_archives.py --start "$START_DATE" --end "$END_DATE" --max-days 16 --kind K --out research-archive
       - name: Check result archive formats
         shell: bash
         run: |
@@ -27,6 +49,12 @@ jobs:
           for f in "${files[@]}"; do
             name=$(basename "$f" .lzh)
             mkdir -p "research-archive/decoded/$name"
+            python3 - "$f" <<'PY'
+          import hashlib,pathlib,re,sys
+          b=pathlib.Path(sys.argv[1]).read_bytes()
+          assert 20<=len(b)<=8000000 and re.fullmatch(rb'-(?:lh[0-9d]|lz[45s])-',b[2:7])
+          print("AXIS_K_RAW_SHA256",pathlib.Path(sys.argv[1]).name,hashlib.sha256(b).hexdigest())
+          PY
             (cd "research-archive/decoded/$name" && lha x "../../K/$name.lzh")
           done
           python3 - <<'PY'
@@ -53,5 +81,5 @@ jobs:
         with:
           name: axis6-historical-format-probe
           path: research-archive/
-          retention-days: 7
+          retention-days: 90
           if-no-files-found: warn
