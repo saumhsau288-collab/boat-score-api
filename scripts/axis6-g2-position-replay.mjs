@@ -34,6 +34,39 @@ function score(rank,actual){
 }
 function add(t,s,base,pay){t.n++;for(const [i,k] of metrics.entries())t.hits[k]+=s[i];t.gain+=+(s[0]>base[0]);t.loss+=+(s[0]<base[0]);if(pay!==null){t.payoutKnown++;t.high+=+(pay>=3000);t.mainYen+=s[0]*pay;t.upsetYen+=s[1]*pay;}}
 const families=[{name:'G2_pair',indices:[0,1]},{name:'G2_four',indices:[0,1,2,3]},{name:'G2_six',indices:[0,1,2,3,4,5]},{name:'G2_seven',indices:[0,1,2,3,4,5,6]},{name:'legacy_G_Gplus_G2',indices:[0,7,8]},{name:'eight_without_joint_trace',indices:[0,1,2,3,4,5,7,8]},{name:'nine',indices:[0,1,2,3,4,5,6,7,8]}];
+// A fixed, outcome-free sensitivity experiment. Center each position's six
+// scores, then divide all three positions by one pooled within-position SD.
+// Use one scale per method, not three: preserve its relative position weights.
+// G+ pair correction uses the same scale as its additive terms.
+const boats=[1,2,3,4,5,6],allOrders=boats.flatMap(a=>boats.filter(b=>b!==a).flatMap(b=>boats.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+export function normalizeModel(model){
+ const means=[0,1,2].map(j=>boats.reduce((v,b)=>v+model.map[b][j],0)/6);
+ const map=Object.fromEntries(boats.map(b=>[b,model.map[b].map((v,j)=>v-means[j])]));
+ const sd=Math.sqrt(boats.reduce((v,b)=>v+map[b].reduce((a,x)=>a+x*x,0),0)/18);
+ assert.ok(Number.isFinite(sd));
+ const scale=sd>1e-12?sd:1;
+ for(const b of boats)map[b]=map[b].map(v=>v/scale);
+ return {map,scale};
+}
+export function normalizedRank(models,normalized,mix){
+ // Native single-method ranking stays exact, including original tie breaks.
+ if(mix.every(k=>k===mix[0]))return rankMixNine(models,mix);
+ const p=models['G＋']?.projection;
+ return allOrders.map(o=>{
+  let v=o.reduce((a,b,j)=>a+normalized[mix[j]].map[b][j],0);
+  const a=o.indexOf(p?.kado),b=o.indexOf(p?.kadoFollower);
+  if(a>=0&&a<2&&b>a&&mix[a]==='G＋'&&mix[b]==='G＋')v+=Math.log(p.kadoBasis==='confirmed'?1.15:1.075)/normalized['G＋'].scale;
+  assert.ok(Number.isFinite(v));return {o,v};
+ }).sort((a,b)=>b.v-a.v||a.o.join('').localeCompare(b.o.join(''))).map(x=>x.o);
+}
+function positionBucket(){return {n:0,first:[0,0,0],top2:[0,0,0],rankSum:[0,0,0],scaleSum:0,scaleMin:null,scaleMax:null};}
+function addPosition(t,model,scale,actual){
+ t.n++;t.scaleSum+=scale;t.scaleMin=t.scaleMin===null?scale:Math.min(t.scaleMin,scale);t.scaleMax=t.scaleMax===null?scale:Math.max(t.scaleMax,scale);
+ for(let j=0;j<3;j++){
+  const list=boats.slice().sort((a,b)=>model.map[b][j]-model.map[a][j]||a-b),rank=list.indexOf(actual[j])+1;
+  t.first[j]+=+(rank===1);t.top2[j]+=+(rank<=2);t.rankSum[j]+=rank;
+ }
+}
 const mixList=names=>names.flatMap(a=>names.flatMap(b=>names.map(c=>[a,b,c])));
 const parity=(p,q)=>p&&q&&!p.motorPolicy&&!p.stPolicy&&['method','capturedAt','beforeCapturedAt','order','main','upset','evaluationOrder','predictedOrder'].every(k=>same(p[k],q[k]));
 // Optional archive pair. Never substitute a post-deadline replay for a saved G+.
@@ -91,14 +124,17 @@ export async function evaluate(bundle,source){
  assert.ok(Array.isArray(bundle.records)&&bundle.records.length<=30000);
  const m=await loadResearchWorker(source+'\nexport {axisG2MorningRows,axisG2FrozenBefore,axisG2TracePredictionValid,axisG2FrozenIntegratedTrace};\n');
  const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},methods:Object.fromEntries(NINE_METHODS.map(k=>[k,0]))};
- const groups=families.map(f=>{const names=f.indices.map(i=>NINE_METHODS[i]);const mixes=mixList(names);return {...f,names,mixes,records:[],train:Object.fromEntries(mixes.map(x=>[key(x),empty()])),test:Object.fromEntries(mixes.map(x=>[key(x),empty()]))};});
+ const normalizedFamilies=families.filter(f=>['eight_without_joint_trace','nine'].includes(f.name)).map(f=>({...f,name:f.name+'_pooled_sd',normalized:true}));
+ const groups=[...families,...normalizedFamilies].map(f=>{const names=f.indices.map(i=>NINE_METHODS[i]);const mixes=mixList(names);return {...f,names,mixes,records:[],position:{train:Object.fromEntries(names.map(k=>[k,positionBucket()])),test:Object.fromEntries(names.map(k=>[k,positionBucket()]))},train:Object.fromEntries(mixes.map(x=>[key(x),empty()])),test:Object.fromEntries(mixes.map(x=>[key(x),empty()]))};});
  for(const entry of bundle.records){
   const row=entry?.row;assert.ok(row&&dateOK(row.date)&&row.date>=bundle.start&&row.date<=bundle.end,'outside fixed date range');assert.ok(!used.has(id(row)),'duplicate race');used.add(id(row));
   const q=prepare(m,entry,asOf);if(q.reason){coverage.byReason[q.reason]=(coverage.byReason[q.reason]||0)+1;continue;}
   coverage.accepted++;coverage.legacyByReason[q.legacyReason]=(coverage.legacyByReason[q.legacyReason]||0)+1;for(const name of Object.keys(q.valid))coverage.methods[name]++;
+  const norm=Object.fromEntries(Object.entries(q.valid).map(([k,v])=>[k,normalizeModel(v)]));
   for(const g of groups)if(g.names.every(n=>q.valid[n])){
    const part=row.date<bundle.cut?'train':'test';const b=score(rankMixNine(q.valid,Array(3).fill(METHODS[0])),q.actual);
-   const rows={};for(const mix of g.mixes){const k=key(mix),s=score(rankMixNine(q.valid,mix),q.actual);add(g[part][k],s,b,q.pay);rows[k]=s;}
+   for(const name of g.names)addPosition(g.position[part][name],q.valid[name],norm[name].scale,q.actual);
+   const rows={};for(const mix of g.mixes){const k=key(mix),rank=g.normalized?normalizedRank(q.valid,norm,mix):rankMixNine(q.valid,mix),s=score(rank,q.actual);add(g[part][k],s,b,q.pay);rows[k]=s;}
    if(part==='test')g.records.push({venue:row.venue,pay:q.pay,b,rows});
   }
  }
@@ -113,14 +149,15 @@ export async function evaluate(bundle,source){
    assert.equal(t.hits.main10-g[part][baseline].hits.main10,t.gain-t.loss);assertOrderTotals(t);
   }
   for(const cohort of [high,low,...Object.values(byVenue)])for(const t of Object.values(cohort))assertOrderTotals(t);
-  return {name:g.name,names:g.names,mixes:g.mixes.length,selectedFromEarlier:chosen,train:g.train,test:g.test,byVenue,high,low};
+  const selectedPositionFromEarlier=[0,1,2].map(j=>n<40?METHODS[0]:g.names.reduce((best,k)=>g.position.train[k].first[j]>g.position.train[best].first[j]?k:best,METHODS[0]));
+  return {name:g.name,names:g.names,mixes:g.mixes.length,scaleMode:g.normalized?'pooled_within_position_sd':'raw',selectedFromEarlier:chosen,selectedPositionFromEarlier,position:g.position,train:g.train,test:g.test,byVenue,high,low};
  });
- return {scope:'retrospective_score_reconstruction_with_saved_ticket_parity',coverage,cut:bundle.cut,report,promotionAllowed:false,limits:'No historical raw score persistence: matching saved tickets and timestamps is necessary, not proof of original numerical score identity. Source approval/provenance must be independently checked. Reused dates are not fresh validation. Legacy G/G+ require a matching predeadline archive pair with common evidence; original upset4 parity checked separately, research upset10 uses the first-ranked order leader for all methods. Raw mixed log-score scales uncalibrated. No forecast advice.'};
+ return {scope:'retrospective_score_reconstruction_with_saved_ticket_parity',coverage,cut:bundle.cut,report,promotionAllowed:false,limits:'No historical raw score persistence: matching saved tickets and timestamps is necessary, not proof of original numerical score identity. Source approval/provenance must be independently checked. Reused dates are not fresh validation. Legacy G/G+ require a matching predeadline archive pair with common evidence; original upset4 parity checked separately, research upset10 uses the first-ranked order leader for all methods. Raw and pooled-SD sensitivity experiments are separate; normalization is not probability calibration. Independent position rank diagnostics omit pair interactions and distinct-boat constraints. Position and mix selection use earlier dates only. No forecast advice.'};
 }
 async function selfTest(){
  const source=fs.readFileSync('worker.js','utf8'),sha=crypto.createHash('sha256').update(source).digest('hex');
  const b={schema:'axis6_position_research_v1',workerSha256:sha,start:'20261212',cut:'20261213',end:'20261214',asOf:'2026-12-14T00:00:00Z',records:[]};
- const q=await evaluate(b,source);assert.equal(q.report.length,7);assert.ok(q.report.every(x=>x.test[key(Array(3).fill(METHODS[0]))].n===0));assert.deepEqual(q.report.map(x=>x.mixes),[8,64,216,343,27,512,729]);
+ const q=await evaluate(b,source);assert.equal(q.report.length,9);assert.ok(q.report.every(x=>x.test[key(Array(3).fill(METHODS[0]))].n===0));assert.deepEqual(q.report.map(x=>x.mixes),[8,64,216,343,27,512,729,512,729]);
  await assert.rejects(()=>evaluate({...b,workerSha256:'bad'},source));
  const a=[1,2,3,4,5,6],r=a.flatMap(x=>a.filter(y=>y!==x).flatMap(y=>a.filter(z=>z!==x&&z!==y).map(z=>[x,y,z])));
  assert.deepEqual(score(r,[1,2,3]).slice(0,7),[1,0,1,1,1,1,1]);assert.equal(score(r,[2,1,3])[1],1);
@@ -158,6 +195,19 @@ async function selfTest(){
   const legacyPair={date,venue:11,race:1,manual:null,evidence,snapshots:[{...common,mode:0,researchG:native('G')},{...common,mode:1,researchGPlus:native('G＋')}]};
   const allGood={...good,legacyPair};
   const full=await evaluate({...bundle,records:[allGood]},source);
+  const combined={...models,...legacy},norm=Object.fromEntries(Object.entries(combined).map(([k,v])=>[k,normalizeModel(v)]));
+  for(const name of NINE_METHODS)assert.deepEqual(normalizedRank(combined,norm,[name,name,name]),rankMixNine(combined,[name,name,name]));
+  // Positive affine changes to a single model's additive scores leave its
+  // standardized scores unchanged, apart from floating point rounding.
+  const raw=combined.G.map,scaled={map:Object.fromEntries(boats.map(b=>[b,raw[b].map((x,j)=>7*x+10*(j+1))]))};
+  const check=normalizeModel(scaled);
+  for(const b of boats)for(let j=0;j<3;j++)assert.ok(Math.abs(check.map[b][j]-norm.G.map[b][j])<1e-12);
+  const nr=normalizedRank(combined,norm,['G','G2','G＋']);
+  assert.equal(nr.length,120);assert.equal(new Set(nr.map(key)).size,120);
+  const rawNine=full.report.find(g=>g.name==='nine'),scaledNine=full.report.find(g=>g.name==='nine_pooled_sd');
+  assert.deepEqual(rawNine.position,scaledNine.position);
+  for(const name of NINE_METHODS){assert.equal(rawNine.position.test[name].n,1);assert.deepEqual(rawNine.test[key([name,name,name])],scaledNine.test[key([name,name,name])]);}
+  assert.deepEqual(scaledNine.selectedPositionFromEarlier,['G2','G2','G2']);
   assert.equal(full.coverage.legacyByReason.legacy_pair_matched,1);
   assert.ok(Object.values(full.coverage.methods).every(n=>n===1));
   assert.equal(full.report.at(-1).test[base].n,1);assert.equal(full.report.at(-1).mixes,729);
