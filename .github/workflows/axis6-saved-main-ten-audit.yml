@@ -11,6 +11,26 @@ on:
         description: 'New JST race date YYYYMMDD (20261208 or later); blank runs fixtures only'
         required: false
         type: string
+      position_replay:
+        description: 'Read-only position replay instead of existing audit; aggregate output only'
+        required: false
+        type: boolean
+        default: false
+      position_start:
+        description: 'First research date YYYYMMDD (JST)'
+        required: false
+        type: string
+        default: '20261210'
+      position_cut:
+        description: 'First held-out research date YYYYMMDD (JST)'
+        required: false
+        type: string
+        default: '20261213'
+      position_end:
+        description: 'Last research date YYYYMMDD (JST)'
+        required: false
+        type: string
+        default: '20261214'
   workflow_call:
     inputs:
       auto_today:
@@ -27,7 +47,23 @@ jobs:
     environment: boat-score-2-preview
     timeout-minutes: 10
     steps:
+      - name: Checkout for explicit position research
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.position_replay }}
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read approved archives and run offline matched position research
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.position_replay }}
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          POSITION_START: ${{ inputs.position_start }}
+          POSITION_CUT: ${{ inputs.position_cut }}
+          POSITION_END: ${{ inputs.position_end }}
+        run: node scripts/axis6-position-archive-readonly.mjs
       - name: Audit frozen normal main ten against official results
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.position_replay) }}
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
