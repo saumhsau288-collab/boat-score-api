@@ -67,12 +67,23 @@ jobs:
           const rawCounts=new Map(),g2Counts=new Map(),g2Index=new Map();
           for(const x of m?.records??[])rawCounts.set(id(x),(rawCounts.get(id(x))||0)+1);
           for(const x of s?.morningG2??[]){const k=id(x);g2Counts.set(k,(g2Counts.get(k)||0)+1);g2Index.set(k,x);}
-          const input={date,original:0,invalidOrDuplicate:0,valid08:0,byVenue:{},stEvidence:{complete:0,missing:0,unknown:0},prediction:{newOrders:0,baselineOnly:0,noBaseline:0},missingBoatCounts:{},stPolicyMismatch:0,excludedReasons:{},excludedByVenue:{},omissionCross:{motorOnly:0,stOnly:0,motorAndST:0,other:0}};
+          const input={date,original:0,invalidOrDuplicate:0,valid08:0,byVenue:{},stEvidence:{complete:0,missing:0,unknown:0},prediction:{newOrders:0,baselineOnly:0,noBaseline:0},missingBoatCounts:{},stPolicyMismatch:0,excludedReasons:{},excludedByVenue:{},timestampDiagnostics:{byReason:{},byVenue:{},rows:[]},omissionCross:{motorOnly:0,stOnly:0,motorAndST:0,other:0}};
           for(const x of m?.records??[]){
             input.original++;
             const c=Date.parse(x.capturedAt),d=Date.parse(x.deadlineAt),k=id(x);
             const reason=x.date!==date?'date_mismatch':rawCounts.get(k)!==1?'duplicate_identity':!Number.isInteger(x.venue)||x.venue<1||x.venue>24||!Number.isInteger(x.race)||x.race<1||x.race>12?'invalid_identity':!Number.isFinite(c)||!Number.isFinite(d)||c>=d?'invalid_timestamp':stamp(c).slice(0,10).replaceAll('-','')!==date||stamp(d).slice(0,10).replaceAll('-','')!==date?'timestamp_day_mismatch':x.collectionPhase!=='morning_08'?'non_morning_phase':stamp(c).slice(11,13)!=='08'?'outside_08_hour':null;
-            if(reason){input.invalidOrDuplicate++;input.excludedReasons[reason]=(input.excludedReasons[reason]||0)+1;const v=input.excludedByVenue[x.venue]??={};v[reason]=(v[reason]||0)+1;continue;}
+            if(reason){
+              input.invalidOrDuplicate++;input.excludedReasons[reason]=(input.excludedReasons[reason]||0)+1;const v=input.excludedByVenue[x.venue]??={};v[reason]=(v[reason]||0)+1;
+              if(reason==='invalid_timestamp'){
+                const missing=v=>v===null||v===undefined||(typeof v==='string'&&!v.trim());
+                const detail=!Number.isFinite(c)?(missing(x.capturedAt)?'capture_missing':'capture_unparseable'):!Number.isFinite(d)?(missing(x.deadlineAt)?'deadline_missing':'deadline_unparseable'):'capture_at_or_after_deadline';
+                const t=input.timestampDiagnostics;
+                t.byReason[detail]=(t.byReason[detail]||0)+1;
+                const q=t.byVenue[x.venue]??={};q[detail]=(q[detail]||0)+1;
+                t.rows.push({venue:x.venue,race:x.race,detail,captureJST:Number.isFinite(c)?stamp(c).slice(0,19):null,deadlineJST:Number.isFinite(d)?stamp(d).slice(0,19):null,phase:x.collectionPhase??null});
+              }
+              continue;
+            }
             input.valid08++;
             const v=input.byVenue[x.venue]??={valid08:0,complete:0,missing:0,unknown:0,newOrders:0,baselineOnly:0,noBaseline:0};
             v.valid08++;
@@ -95,6 +106,8 @@ jobs:
           assert.equal(input.valid08,Object.values(input.stEvidence).reduce((a,b)=>a+b,0));
           assert.equal(input.valid08,Object.values(input.prediction).reduce((a,b)=>a+b,0));
           assert.equal(input.invalidOrDuplicate,Object.values(input.excludedReasons).reduce((a,b)=>a+b,0));
+          assert.equal(input.timestampDiagnostics.rows.length,input.excludedReasons.invalid_timestamp??0);
+          assert.equal(input.timestampDiagnostics.rows.length,Object.values(input.timestampDiagnostics.byReason).reduce((a,b)=>a+b,0));
           assert.equal(input.prediction.baselineOnly,Object.values(input.omissionCross).reduce((a,b)=>a+b,0));
           console.log('AXIS_UNIFIED_ORIGINAL_COVERAGE '+JSON.stringify(input));
           const at=Date.parse(u?.savedAt);
