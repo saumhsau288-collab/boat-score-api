@@ -1,0 +1,38 @@
+name: AXIS racer aggregate backup restore offline
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - 'scripts/axis6-racer-profile-backup.py'
+      - 'docs/research/racer-profiles/**'
+      - '.github/workflows/axis6-racer-profile-backup.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify existing aggregate and restore exact bytes offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=docs/research/racer-profiles/20261114-20261213-v2.json
+          blob=70751060d4172397c771ee661df4a5cd3ca9cadb
+          test "$(git hash-object "$source")" = "$blob"
+          python3 scripts/axis6-racer-profile-backup.py self-test "$source" --expected-blob "$blob"
+          python3 scripts/axis6-racer-profile-backup.py backup "$source" "$RUNNER_TEMP/racer-profile-backup.zip" --expected-blob "$blob"
+          python3 scripts/axis6-racer-profile-backup.py verify "$RUNNER_TEMP/racer-profile-backup.zip" --expected-blob "$blob"
+          python3 scripts/axis6-racer-profile-backup.py restore "$RUNNER_TEMP/racer-profile-backup.zip" "$RUNNER_TEMP/restored.json" --expected-blob "$blob"
+          cmp "$source" "$RUNNER_TEMP/restored.json"
+          echo AXIS_RACER_BACKUP_RESTORE_EXACT_BYTES passed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-profile-backup-20261114-20261213
+          path: ${{ runner.temp }}/racer-profile-backup.zip
+          if-no-files-found: error
+          retention-days: 90
