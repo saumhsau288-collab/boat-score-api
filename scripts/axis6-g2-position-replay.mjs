@@ -33,6 +33,24 @@ function score(rank,actual){
  return [+m,+u,+(m||u),+(key(rank[0])===a),...actual.map((b,i)=>+(rank[0][i]===b)),...actual.map((b,i)=>+main.some(o=>o[i]===b)),...orderDiagnostics(rank[0],actual)];
 }
 function add(t,s,base,pay){t.n++;for(const [i,k] of metrics.entries())t.hits[k]+=s[i];t.gain+=+(s[0]>base[0]);t.loss+=+(s[0]<base[0]);if(pay!==null){t.payoutKnown++;t.high+=+(pay>=3000);t.mainYen+=s[0]*pay;t.upsetYen+=s[1]*pay;}}
+// Outcome-conditioned audit only. The true finish prefix is never an input to a forecast.
+export function conditionalRanks(rank,actual){
+ assert.equal(rank.length,120);assert.equal(new Set(rank.map(key)).size,120);
+ const a=key(actual),full=rank.findIndex(o=>key(o)===a)+1;
+ const first=rank.filter(o=>o[0]===actual[0]),pair=first.filter(o=>o[1]===actual[1]);
+ assert.equal(first.length,20);assert.equal(pair.length,4);
+ const second=[...new Set(first.map(o=>o[1]))];
+ assert.equal(second.length,5);
+ const secondRank=second.indexOf(actual[1])+1,firstRank=first.findIndex(o=>key(o)===a)+1,thirdRank=pair.findIndex(o=>key(o)===a)+1;
+ assert.ok(full>0&&firstRank>0&&secondRank>0&&thirdRank>0);
+ return {full,firstRank,secondRank,thirdRank};
+}
+function addConditional(report,group,part,stratum,name,rank,actual){
+ const t=(((report[group]??={})[part]??={})[stratum]??={})[name]??={n:0,fullBands:[0,0,0,0,0,0],firstPrefixRank:Array(20).fill(0),secondRank:Array(5).fill(0),thirdRank:Array(4).fill(0)};
+ const r=conditionalRanks(rank,actual);t.n++;
+ const band=r.full<=10?0:r.full<=20?1:r.full<=40?2:r.full<=60?3:r.full<=90?4:5;
+ t.fullBands[band]++;t.firstPrefixRank[r.firstRank-1]++;t.secondRank[r.secondRank-1]++;t.thirdRank[r.thirdRank-1]++;
+}
 const OFFICIAL='G＋公式情報版',researchMethods=[...NINE_METHODS,OFFICIAL];
 const families=[{name:'G2_pair',indices:[0,1]},{name:'G2_four',indices:[0,1,2,3]},{name:'G2_six',indices:[0,1,2,3,4,5]},{name:'G2_seven',indices:[0,1,2,3,4,5,6]},{name:'five_available',indices:[0,1,2,3,7]},{name:'six_official_separate',indices:[0,1,2,3,7,9]},{name:'legacy_G_Gplus_G2',indices:[0,7,8]},{name:'eight_without_joint_trace',indices:[0,1,2,3,4,5,7,8]},{name:'nine',indices:[0,1,2,3,4,5,6,7,8]}];
 // A fixed, outcome-free sensitivity experiment. Center each position's six
@@ -163,6 +181,10 @@ function omissionReplay(m,row,before,snapshot,morning,asOf,actual,pay,coverage,p
   // All 64 ordered mixtures, in this isolated omitted-input population only.
   // Store aggregate counts, never race identities or scores.
   const names=METHODS.slice(0,4),mixes=mixList(names),norm=Object.fromEntries(names.map(k=>[k,normalizeModel(models[k])]));
+  for(const name of names){
+   const rank=rankMixNine(models,Array(3).fill(name));
+   for(const stratum of ['all',policy,...(pay===null?[]:[pay>=3000?'payout_ge3000':'payout_lt3000'])])addConditional(coverage.conditionalAudit,'omitted_four',part,stratum,name,rank,actual);
+  }
   for(const mode of ['raw','pooled_sd']){
    const bucket=coverage.mixAudit[mode][part];
    for(const stratum of ['all',policy]){
@@ -215,7 +237,7 @@ export async function evaluate(bundle,source){
  const asOf=Date.parse(bundle.asOf);assert.ok(Number.isFinite(asOf)&&asOf<=Date.now());
  assert.ok(Array.isArray(bundle.records)&&bundle.records.length<=30000);
  const m=await loadResearchWorker(source+'\nexport {axisG2MorningRows,axisG2FrozenBefore,axisG2TracePredictionValid,axisG2FrozenIntegratedTrace,validSavedMorningRecord};\n');
- const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},evidence:{all:{},accepted:{},byDate:{},legacyMismatch:{}},officialByReason:{},traceStatus:{},baselineParityFields:{all:{},byDate:{}},morningInvalidFields:{all:{},byDate:{}},savedOnlyExcluded:{all:empty(),byDate:{},byPolicy:{}},omissionReplay:{byPolicy:{},commonFour:{train:{},test:{}},mixAudit:{raw:{train:{},test:{}},pooled_sd:{train:{},test:{}}}},methods:Object.fromEntries(researchMethods.map(k=>[k,0]))};
+ const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},evidence:{all:{},accepted:{},byDate:{},legacyMismatch:{}},officialByReason:{},traceStatus:{},baselineParityFields:{all:{},byDate:{}},morningInvalidFields:{all:{},byDate:{}},savedOnlyExcluded:{all:empty(),byDate:{},byPolicy:{}},conditionalAudit:{},omissionReplay:{byPolicy:{},conditionalAudit:{},commonFour:{train:{},test:{}},mixAudit:{raw:{train:{},test:{}},pooled_sd:{train:{},test:{}}}},methods:Object.fromEntries(researchMethods.map(k=>[k,0]))};
  const normalizedFamilies=families.filter(f=>['five_available','six_official_separate','eight_without_joint_trace','nine'].includes(f.name)).map(f=>({...f,name:f.name+'_pooled_sd',normalized:true}));
  const groups=[...families,...normalizedFamilies].map(f=>{const names=f.indices.map(i=>researchMethods[i]);const mixes=mixList(names);return {...f,names,mixes,records:[],position:{train:Object.fromEntries(names.map(k=>[k,positionBucket()])),test:Object.fromEntries(names.map(k=>[k,positionBucket()]))},train:Object.fromEntries(mixes.map(x=>[key(x),empty()])),test:Object.fromEntries(mixes.map(x=>[key(x),empty()]))};});
  for(const entry of bundle.records){
@@ -270,6 +292,12 @@ export async function evaluate(bundle,source){
   for(const g of groups)if(g.names.every(n=>q.valid[n])){
    const part=row.date<bundle.cut?'train':'test';const b=score(rankMixNine(q.valid,Array(3).fill(METHODS[0])),q.actual);
    for(const name of g.names)addPosition(g.position[part][name],q.valid[name],norm[name].scale,q.actual);
+   if(['G2_four','five_available','six_official_separate','nine'].includes(g.name)){
+    for(const name of g.names){
+     const rank=rankResearch(q.valid,norm,Array(3).fill(name),false);
+     for(const stratum of ['all',...(q.pay===null?[]:[q.pay>=3000?'payout_ge3000':'payout_lt3000'])])addConditional(coverage.conditionalAudit,g.name,part,stratum,name,rank,q.actual);
+    }
+   }
    const rows={};for(const mix of g.mixes){const k=key(mix),rank=rankResearch(q.valid,norm,mix,g.normalized),s=score(rank,q.actual);add(g[part][k],s,b,q.pay);rows[k]=s;}
    if(part==='test')g.records.push({venue:row.venue,pay:q.pay,b,rows});
   }
@@ -312,6 +340,11 @@ export async function evaluate(bundle,source){
  return {scope:'retrospective_score_reconstruction_with_saved_ticket_parity',coverage,cut:bundle.cut,report,promotionAllowed:false,limits:'No historical raw score persistence: matching saved tickets and timestamps is necessary, not proof of original numerical score identity. Source approval/provenance must be independently checked. Reused dates are not fresh validation. Legacy G/G+ require a matching predeadline archive pair with common evidence; separate official-only G+ uses its own archived predeadline evidence, not necessarily the same capture as G2, and is never counted as the original G+; original upset4 parity checked separately, research upset10 uses the first-ranked order leader for all methods. Raw and pooled-SD sensitivity experiments are separate; normalization is not probability calibration. Independent position rank diagnostics omit pair interactions and distinct-boat constraints. Position and mix selection use earlier dates only. No forecast advice.'};
 }
 async function selfTest(){
+ const perm=allOrders.slice();
+ assert.deepEqual(conditionalRanks(perm,[1,2,3]),{full:1,firstRank:1,secondRank:1,thirdRank:1});
+ const last=conditionalRanks(perm,[6,5,4]);assert.deepEqual(last,{full:120,firstRank:20,secondRank:5,thirdRank:4});
+ const diagnosticReport={};addConditional(diagnosticReport,'fixture','test','all','G2',perm,[6,5,4]);assert.equal(diagnosticReport.fixture.test.all.G2.thirdRank[3],1);
+
  assert.deepEqual(parityReasons(null,{}),['saved_missing']);
  assert.deepEqual(parityReasons({},null),['reconstructed_missing']);
  assert.deepEqual(parityReasons({motorPolicy:true,order:[1,2,3]},{order:[1,3,2]}),['motorPolicy','order']);
