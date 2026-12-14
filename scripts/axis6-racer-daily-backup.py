@@ -127,6 +127,27 @@ def count_row(p,r,group):
     if r["finish"]==1 and r.get("kimarite") in METHODS:
         p["winMethodKnown"]+=1;p["methods"][r["kimarite"]]+=1
 
+def choose_daily_version(items):
+    # Only an exact record-preserving superset may replace a smaller view.
+    # Do not merge separate partial snapshots or prefer a later timestamp.
+    def keyed(rows):
+        out={}
+        for r in rows:
+            key=(r["venue"],r["race"],r["boat"])
+            check(key not in out,"duplicate boat in daily snapshot")
+            out[key]=json.dumps(r,sort_keys=True,separators=(",",":"),ensure_ascii=False)
+        return out
+    indexed=[(item,keyed(item[2])) for item in items]
+    if not indexed:
+        return None
+    maximum=max(len(k) for _,k in indexed)
+    candidates=[(item,k) for item,k in indexed if len(k)==maximum and
+                all(all(k.get(id)==value for id,value in other.items()) for _,other in indexed)]
+    if not candidates:
+        return None
+    # Equivalent row sets may have different bytes; choose a deterministic path.
+    return min((item for item,_ in candidates),key=lambda item:item[0])
+
 def rolling_profiles(files,end):
     from datetime import timedelta
     end_day=datetime.strptime(end,"%Y%m%d").date()
@@ -141,13 +162,17 @@ def rolling_profiles(files,end):
         profiles={}
         used=[]
         conflicts=[]
+        compatible_extensions=[]
         race_count=0
         for date,items in sorted(versions.items()):
             if not start<=date<=end:
                 continue
-            if len(items)!=1:
+            chosen=choose_daily_version(items)
+            if chosen is None:
                 conflicts.append(date);continue
-            path,data,rows=items[0]
+            if len(items)>1:
+                compatible_extensions.append(date)
+            path,data,rows=chosen
             used.append({"date":date,"sha256":digest(data),"rows":len(rows)})
             groups=defaultdict(list)
             for row in rows:
@@ -167,6 +192,7 @@ def rolling_profiles(files,end):
             check(sum(x["runs"] for x in p["byVenue"].values())==p["runs"],"venue count mismatch")
         summary={"start":start,"end":end,"calendarDays":days,"observedDates":len(used),
                  "unrepresentedDates":days-len(used)-len(conflicts),"conflictingDates":conflicts,
+                 "compatibleVersionDates":compatible_extensions,
                  "races":race_count,"starts":starts,"racers":len(profiles),
                  "runs10":sum(p["runs"]>=10 for p in profiles.values()),
                  "outerKnown10":sum(p["outerCourseKnown"]>=10 for p in profiles.values()),
@@ -192,6 +218,22 @@ def test_rolling_profiles():
     files["daily/conflict"]=day("20261213",False)
     r=rolling_profiles(files,"20261213")["windows"]["30"]
     check(r["coverage"]["starts"]==6 and r["coverage"]["conflictingDates"]==["20261213"],"conflicting version guard")
+    # A second version with one additional complete race is safe, but a changed
+    # earlier result or two disjoint partial views must not be silently merged.
+    base=json.loads(day("20261213"))["records"]
+    extra=[{**r,"race":2} for r in base]
+    full=base+extra
+    def item(path,rows):
+        return (path,json.dumps({"date":"20261213","records":rows}).encode(),rows)
+    small=item("daily/small",base)
+    large=item("daily/large",full)
+    check(choose_daily_version([small,large])==large,"safe extension not selected")
+    check(choose_daily_version([large,small])==large,"order dependence")
+    check(choose_daily_version([small,item("daily/other",extra)]) is None,"disjoint snapshots merged")
+    changed=[{**r,"actualST":.31} if r["boat"]==6 and r["race"]==1 else r for r in full]
+    check(choose_daily_version([small,item("daily/changed",changed)]) is None,"historical record change accepted")
+    r=rolling_profiles({small[0]:small[1],large[0]:large[1]},"20261213")["windows"]["30"]
+    check(r["coverage"]["starts"]==12 and r["coverage"]["compatibleVersionDates"]==["20261213"],"extension counted incorrectly")
     print("AXIS_RACER_ROLLING_SELF_TEST passed")
 
 def main():
