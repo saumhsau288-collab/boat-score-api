@@ -6,6 +6,8 @@ on:
       - 'scripts/axis6-racer-daily-backup.py'
       - 'scripts/axis6-racer-combined-profiles.py'
       - 'scripts/axis6-racer-chronological-replay.py'
+      - 'scripts/axis6-racer-combined-profiles-90d.py'
+      - 'scripts/axis6-racer-chronological-replay-90d.py'
       - '.github/workflows/axis6-racer-daily-backup.yml'
   workflow_dispatch:
 permissions:
@@ -72,5 +74,26 @@ jobs:
         with:
           name: racer-chronological-replay-research
           path: ${{ runner.temp }}/racer-chronological-replay.json
+          retention-days: 90
+          if-no-files-found: error
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: combined-90d-pinned
+          persist-credentials: false
+      - name: Verify 90-day archive and compare same cohort with longer history
+        run: |
+          set -euo pipefail
+          test "$(git -C combined-90d-pinned rev-parse HEAD)" = 202d7adb41188e39a8c29d65e09f17c3442e1213
+          python3 scripts/axis6-racer-combined-profiles-90d.py --self-test
+          python3 scripts/axis6-racer-combined-profiles-90d.py --root combined-90d-pinned/research-data --out "$RUNNER_TEMP/racer-combined-90days.json"
+          python3 scripts/axis6-racer-chronological-replay-90d.py --self-test
+          python3 scripts/axis6-racer-chronological-replay-90d.py --root combined-90d-pinned/research-data --out "$RUNNER_TEMP/racer-chronological-replay-90d.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-90day-descriptive-and-replay-research
+          path: |
+            ${{ runner.temp }}/racer-combined-90days.json
+            ${{ runner.temp }}/racer-chronological-replay-90d.json
           retention-days: 90
           if-no-files-found: error
