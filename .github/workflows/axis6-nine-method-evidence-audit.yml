@@ -1,0 +1,43 @@
+name: AXIS nine-method evidence gap audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-nine-method-evidence-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Add aggregate-only comparison in ephemeral checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/axis6-position-archive-readonly.mjs')
+          s=p.read_text()
+          start=s.index(" const baseline='G2-G2-G2';")
+          end=s.index('}finally{',start)
+          s=s[:start]+''' const c=result.coverage;
+           console.log('AXIS_EVIDENCE_GAP '+JSON.stringify({days,cut:result.cut,methods:c.methods,byReason:c.byReason,traceStatus:c.traceStatus,evidence:c.evidence,legacyByReason:c.legacyByReason,officialByReason:c.officialByReason,baselineParityFields:c.baselineParityFields,morningInvalidFields:c.morningInvalidFields,workerSha256,limits:result.limits}));
+          '''+s[end:]
+          p.write_text(s)
+          PY
+          node --check scripts/axis6-g2-position-replay.mjs
+          node --check scripts/axis6-position-archive-readonly.mjs
+          node scripts/axis6-g2-position-replay.mjs --self-test
+      - name: Read approved predeadline archives and compare same races
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          POSITION_START: '20261210'
+          POSITION_CUT: '20261213'
+          POSITION_END: '20261214'
+        run: node scripts/axis6-position-archive-readonly.mjs
