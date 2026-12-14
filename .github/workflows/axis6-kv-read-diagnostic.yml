@@ -56,3 +56,60 @@ jobs:
           POSITION_CUT: '20261213'
           POSITION_END: '20261214'
         run: node scripts/axis6-position-archive-readonly.mjs
+
+      - name: Audit independent predeadline TRACE archive keys
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN || secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){
+            const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;
+            assert.equal(r.status,200,'archive read HTTP');return r.json();
+          }
+          const norm=v=>typeof v==='string'?v.normalize('NFKC').replace(/\s+/g,''):'';
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(v=>Number.isInteger(v)&&v>=1&&v<=6);
+          function classify(t,row,b){
+            if(!t)return 'missing';
+            if(t.date!==row.date||t.venue!==row.venue||t.race!==row.race||t.morningCapturedAt!==row.capturedAt)return 'identity_or_base_capture_mismatch';
+            const cap=Date.parse(t.capturedAt),start=Date.parse(row.capturedAt),end=Date.parse(row.deadlineAt);
+            if(![cap,start,end].every(Number.isFinite)||Date.parse(t.deadlineAt)!==end||cap<start||cap>=end)return 'timing_mismatch';
+            const rows=t.rows,racers=row.raceCard?.racers;
+            if(!Array.isArray(rows)||!perm(rows.map(x=>x.boat))||!Array.isArray(racers)||!perm(racers.map(x=>x.boat)))return 'six_boats_missing';
+            if(!rows.every(x=>norm(x.name)&&racers.some(y=>y.boat===x.boat&&norm(y.name)===norm(x.name))&&Number.isInteger(x.runs)&&x.runs>=1&&x.runs<=50&&Array.isArray(x.counts)&&x.counts.length===6&&x.counts.every(n=>Number.isInteger(n)&&n>=0)&&x.counts.reduce((a,b)=>a+b,0)===x.runs))return 'name_or_counts_mismatch';
+            if(b&&b.date===row.date&&b.venue===row.venue&&b.race===row.race&&Date.parse(b.deadlineAt)===end&&Date.parse(b.capturedAt)>=cap&&Date.parse(b.capturedAt)<end&&end-Date.parse(b.capturedAt)<=900000)return 'valid_before_capture';
+            return 'valid_predeadline_only';
+          }
+          const fixture={date:'20261214',venue:1,race:1,capturedAt:'2026-12-13T23:00:00Z',deadlineAt:'2026-12-14T02:00:00Z',raceCard:{racers:Array.from({length:6},(_,i)=>({boat:i+1,name:'test'+i}))}};
+          const ev={date:fixture.date,venue:1,race:1,morningCapturedAt:fixture.capturedAt,capturedAt:'2026-12-14T01:40:00Z',deadlineAt:fixture.deadlineAt,rows:fixture.raceCard.racers.map(x=>({...x,runs:6,counts:[1,1,1,1,1,1]}))};
+          assert.equal(classify(null,fixture,null),'missing');
+          assert.equal(classify(ev,fixture,null),'valid_predeadline_only');
+          assert.equal(classify(ev,fixture,{date:fixture.date,venue:1,race:1,deadlineAt:fixture.deadlineAt,capturedAt:'2026-12-14T01:50:00Z'}),'valid_before_capture');
+          assert.equal(classify({...ev,capturedAt:fixture.deadlineAt},fixture,null),'timing_mismatch');
+          for(const date of ['20261210','20261211','20261212','20261213','20261214']){
+            const [m,b,r]=await Promise.all(['morning:','before-archive:v1:','result-archive:v1:'].map(k=>read(k+date)));
+            const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],freq=new Map();
+            for(const x of rows){const id=x.venue+':'+x.race;freq.set(id,(freq.get(id)||0)+1);}
+            const stats={date,source:rows.length,checked:0,found:0,normalVerifiedResult:0,byStatus:{},normalByStatus:{},morningEightSupplement:0};
+            const ready=rows.filter(x=>x.date===date&&freq.get(x.venue+':'+x.race)===1&&Number.isInteger(x.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x.race)&&x.race>=1&&x.race<=12);
+            for(let i=0;i<ready.length;i+=6)await Promise.all(ready.slice(i,i+6).map(async row=>{
+              const id=row.venue+':'+row.race,t=await read('recent50-evidence:v1:'+date+':'+id),before=b?.date===date?b.records?.[id]:null;
+              const s=classify(t,row,before);stats.checked++;stats.found+=+(t!==null);stats.byStatus[s]=(stats.byStatus[s]||0)+1;
+              const f=r?.date===date?r.records?.[id]:null;
+              if(!r?.exclusions?.[id]&&f?.date===date&&f.venue===row.venue&&f.race===row.race&&f.verified===true&&f.refundStatus==='none'&&perm(f.finishOrder)&&Date.parse(row.deadlineAt)<=Date.now()){
+                stats.normalVerifiedResult++;stats.normalByStatus[s]=(stats.normalByStatus[s]||0)+1;
+              }
+              if(s.startsWith('valid_')&&new Date(Date.parse(t.capturedAt)+32400000).getUTCHours()===8)stats.morningEightSupplement++;
+            }));
+            assert.equal(Object.values(stats.byStatus).reduce((a,b)=>a+b,0),stats.checked);
+            console.log('AXIS_INDEPENDENT_TRACE_ARCHIVE '+JSON.stringify(stats));
+          }
+          console.log('AXIS_INDEPENDENT_TRACE_LIMITS Separate evidence discovery only; no original prediction parity or source permission inferred; no upstream requests or archive writes; later captures not original morning evidence.');
+          NODE
