@@ -46,6 +46,10 @@ jobs:
               if p.exists():
                   if p.read_bytes()!=b:raise ValueError('immutable path conflict: '+str(p))
               else:p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b)
+          date_header=re.compile(r'\s*第\s*\d+\s*日\s+(20\d{2})/\s*(\d{1,2})/\s*(\d{1,2})\s+ボートレース.+')
+          for example,expected in [('第 3日          2026/ 9/15                             ボートレース福 岡',('2026','9','15')),('第 1日          2026/11/ 1                             ボートレース唐 津',('2026','11','1')),('第 2日          2026/10/10                             ボートレース大 村',('2026','10','10'))]:
+              assert date_header.fullmatch(example).groups()==expected
+          assert date_header.fullmatch('3連単 1-2-3 2026/9/15') is None
           def validate(raw,day):
               txt=raw.decode('cp932'); compact=day.strftime('%Y%m%d')
               venue=None; sections=set(); dates={}
@@ -57,7 +61,7 @@ jobs:
                   m=re.fullmatch(r'\s*(\d{2})KEND\s*',line)
                   if m:assert venue==int(m[1]);venue=None;continue
                   if venue is not None:
-                      m=re.search(r'\b(20\d{2})/(\d{1,2})/(\d{1,2})\b',line)
+                      m=date_header.fullmatch(line)
                       if m:dates.setdefault(venue,set()).add(f'{int(m[1]):04d}{int(m[2]):02d}{int(m[3]):02d}')
               assert venue is None and sections and set(dates)==sections and all(v=={compact} for v in dates.values()),'internal date mismatch'
               rr,bad=parser.parse(txt,compact)
