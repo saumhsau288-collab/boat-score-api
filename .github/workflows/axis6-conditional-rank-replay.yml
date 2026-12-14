@@ -1,0 +1,37 @@
+name: AXIS conditional rank research
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - scripts/axis6-conditional-rank-replay.py
+      - .github/workflows/axis6-conditional-rank-replay.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: combined-90d-pinned
+          persist-credentials: false
+      - name: Offline conditional rank comparison
+        run: |
+          set -euo pipefail
+          test "$(git -C combined-90d-pinned rev-parse HEAD)" = 202d7adb41188e39a8c29d65e09f17c3442e1213
+          python3 scripts/axis6-conditional-rank-replay.py --self-test
+          python3 scripts/axis6-conditional-rank-replay.py --root combined-90d-pinned/research-data --out "$RUNNER_TEMP/conditional-rank-replay.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conditional-rank-replay
+          path: ${{ runner.temp }}/conditional-rank-replay.json
+          retention-days: 90
+          if-no-files-found: error
