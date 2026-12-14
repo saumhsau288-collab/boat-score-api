@@ -2,7 +2,7 @@ name: AXIS 6 historical archive format probe
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
-    paths: ['.github/workflows/axis6-historical-archive-probe.yml', 'scripts/axis6-parse-k-archive.py', 'scripts/fetch_official_archives.py']
+    paths: ['.github/workflows/axis6-historical-archive-probe.yml']
   workflow_dispatch:
     inputs:
       start_date:
@@ -16,7 +16,46 @@ on:
 permissions:
   contents: read
 jobs:
+  plan:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    outputs:
+      batches: ${{ steps.plan.outputs.batches }}
+    steps:
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
+        run: |
+          python3 - <<'PY'
+          import datetime as d, json, os
+          today=d.datetime.now(d.timezone(d.timedelta(hours=9))).date()
+          if os.environ["EVENT"]=="push":
+              start=d.date(2026,9,15)
+              end=d.date(2026,11,13)
+              batches=[]
+              while start<=end:
+                  last=min(start+d.timedelta(days=14),end)
+                  batches.append(dict(start=start.isoformat(),end=last.isoformat()))
+                  start=last+d.timedelta(days=1)
+              assert len(batches)==4
+              assert sum((d.date.fromisoformat(b["end"])-d.date.fromisoformat(b["start"])).days+1 for b in batches)==60
+          else:
+              batches=[dict(start=os.environ["START_DATE"] or "2026-11-30",end=os.environ["END_DATE"] or "2026-12-02")]
+          for b in batches:
+              start,end=map(d.date.fromisoformat,(b["start"],b["end"]))
+              assert start<=end<today and (end-start).days<16
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              f.write("batches="+json.dumps({"include":batches},separators=(",",":"))+"\n")
+          print("AXIS_K_BATCH_PLAN",json.dumps(batches))
+          PY
   probe:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.batches) }}
     if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -26,8 +65,8 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y lhasa
       - name: Download selected historical official K files only
         env:
-          START_DATE: ${{ inputs.start_date }}
-          END_DATE: ${{ inputs.end_date }}
+          START_DATE: ${{ matrix.start }}
+          END_DATE: ${{ matrix.end }}
         run: |
           set -euo pipefail
           START_DATE="${START_DATE:-2026-11-30}"
@@ -42,6 +81,7 @@ jobs:
       - name: Check result archive formats
         shell: bash
         run: |
+          set -euo pipefail
           shopt -s nullglob
           files=(research-archive/K/*.lzh)
           test "${#files[@]}" -gt 0
@@ -90,7 +130,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: axis6-historical-format-probe
+          name: axis6-historical-format-probe-${{ matrix.start }}-${{ matrix.end }}
           path: research-archive/
           retention-days: 90
           if-no-files-found: warn
