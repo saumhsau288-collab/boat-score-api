@@ -1,0 +1,262 @@
+name: AXIS fixed method cross-cohort selection audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-fixed-method-race-fit-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a162e0c678406f9fed4a32cf275028b541f978bc
+          persist-credentials: false
+      - name: Add aggregate-only comparison in ephemeral checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/axis6-g2-position-replay.mjs')
+          s=p.read_text()
+          anchor='  const norm=Object.fromEntries(Object.entries(q.valid).map(([k,v])=>[k,normalizeModel(v)]));'
+          assert s.count(anchor)==1
+          injection=r'''
+          
+              {
+               const names=['G',...METHODS.slice(0,4)];
+               if(names.every(n=>q.valid[n])){
+                const part=row.date<bundle.cut?'train':'test';
+                const g=rankMixNine(q.valid,['G','G','G']),main=g.slice(0,10).map(key),mainSet=new Set(main);
+                const nm=Object.fromEntries(names.map(n=>[n,normalizeModel(q.valid[n])]));
+                const mix=['G2改・統合','G','G'],base=normalizedRank(q.valid,nm,mix);
+                const score=o=>o.reduce((s,b,j)=>s+nm[mix[j]].map[b][j],0);
+                const sk=o=>o.slice().sort((a,b)=>a-b).join('');
+                const allowed=base.filter(o=>!mainSet.has(key(o))),hole=allowed.slice(0,10),groups=new Map();
+                for(const o of hole){const k=sk(o);if(!groups.has(k))groups.set(k,{count:0,orders:[]});groups.get(k).count++;}
+                for(const o of allowed)if(groups.has(sk(o)))groups.get(sk(o)).orders.push(o);
+                const lookup=(rows,b)=>Array.isArray(rows)?rows.find(x=>Number(x.boat)===b):null;
+                const finite=x=>typeof x==='number'&&Number.isFinite(x)?x:null;
+                const diff=(a,b)=>a===null||b===null?null:a-b;
+                const bin=(x,t)=>x===null?'missing':x<-t?'low':x<t?'mid':'high';
+                const avg=b=>finite(lookup(row.raceCard?.statsByBoat,b)?.averageST);
+                const evalScore=b=>finite(lookup(row.rankedScores,b)?.score);
+                const data=[...groups.values()].map(({count,orders})=>{
+                 const r=orders[0],features=['avg12:'+bin(diff(avg(r[0]),avg(r[1])),.02),'score23:'+bin(diff(evalScore(r[1]),evalScore(r[2])),5)];
+                 return {count,features,orders:orders.map(o=>({k:key(o),p:o.map(b=>r.indexOf(b)+1).join(''),s:score(o)}))};
+                });
+                const actual=q.actual;
+                const native=Object.fromEntries(names.map(n=>{
+                 const rank=rankMixNine(q.valid,[n,n,n]);
+                 const top=rank[0];
+                 const ordered=Object.fromEntries([0,1,2].map(j=>[j,[1,2,3,4,5,6].sort((a,b)=>q.valid[n].map[b][j]-q.valid[n].map[a][j]||a-b)]));
+                 return [n,{joint:actual.map((b,j)=>+(top[j]===b)),marginal:actual.map((b,j)=>+(ordered[j][0]===b)),conditional:actual.map((b,j)=>+(ordered[j].find(x=>!actual.slice(0,j).includes(x))===b)),top10:rank.slice(0,10).map(key).includes(key(actual))}];
+                }));
+                const rs=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat),p=rs.map(x=>x.boat),one=p.indexOf(1)+1,outer=p.slice(0,3).filter(b=>b>=4).length;
+                const type=(one===1?'first':one<=3?'second_third':'fourth_sixth')+'|outer'+outer;
+                const gapBin=x=>x<5?'lt5':x<10?'5to10':'ge10';
+                const lead=gapBin(rs[0].score-rs[1].score),cut=gapBin(rs[2].score-rs[3].score);
+                const oneST=avg(1),otherST=p.filter(b=>b!==1).map(avg);
+                const st=oneST===null||otherST.some(x=>x===null)?'missing':bin(oneST-Math.min(...otherST),.02);
+                const features={type,lead,cut,st,venue:String(row.venue),typeLead:type+'|'+lead,typeCut:type+'|'+cut,typeVenue:type+'|'+row.venue};
+                (coverage.orderOnlyRows??=[]).push({part,venue:row.venue,race:row.race,date:row.date,main,hole:hole.map(key),groups:data,actual:key(actual),pay:q.pay,native,features,variantHits:{}});
+               }
+              }
+          
+          '''
+          s=s.replace(anchor,injection+'\n'+anchor)
+          end_anchor=' const report=groups.map(g=>{'
+          assert s.count(end_anchor)==1
+          finish=r'''
+          
+           const rr=coverage.orderOnlyRows??[];delete coverage.orderOnlyRows;
+           const patterns=['213','132','321','231','312'];
+           const permute=(k,p)=>{const b=k.split('-');assert.equal(b.length,3);assert.equal(new Set(b).size,3);return p.split('').map(i=>b[Number(i)-1]).join('-');};
+           assert.deepEqual(patterns.map(p=>permute('1-4-6',p)),['4-1-6','1-6-4','6-4-1','4-6-1','6-1-4']);
+
+           // Freeze the previously observed variants, not a new threshold search.
+           const rules=[
+            {id:'avg213',pattern:'213',limit:1,scope:'representative',avg:true},
+            {id:'any132',pattern:'132',limit:.5,scope:'any_selected'},
+            {id:'rep321',pattern:'321',limit:.5,scope:'representative'},
+            {id:'any231',pattern:'231',limit:.25,scope:'any_selected'},
+            {id:'rep312',pattern:'312',limit:.5,scope:'representative'},
+            {id:'train132',pattern:'132',limit:.5,scope:'representative'}
+           ];
+           const variants=[{name:'baseline',ids:[],max:0},...rules.map(r=>({name:r.id,ids:[r.id],max:1})),
+            {name:'321_231_one',ids:['rep321','any231'],max:1},{name:'231_321_one',ids:['any231','rep321'],max:1},
+            {name:'321_231_two',ids:['rep321','any231'],max:2},{name:'all_one',ids:['rep321','any231','avg213','any132','rep312'],max:1},
+            {name:'all_two',ids:['rep321','any231','avg213','any132','rep312'],max:2}];
+           const summary={train:{},test:{}},byVenue={train:{},test:{}},byDate={train:{},test:{}},overlap={train:{},test:{}};
+           const fresh=()=>({n:0,swapped:0,replacements:0,main:0,hole:0,union:0,gain:0,loss:0,high2:0,high3:0,hole2:0,hole3:0,gain2:0,loss2:0,gain3:0,loss3:0});
+           const addSwapAudit=(t,r,orders,original,replaced)=>{
+             const m=r.main.includes(r.actual),h=orders.has(r.actual),b=original.has(r.actual),g=h&&!b,l=b&&!h;
+             const h2=r.pay!==null&&r.pay>=2000,h3=r.pay!==null&&r.pay>=3000;
+             t.n++;t.swapped+=+(replaced>0);t.replacements+=replaced;t.main+=+m;t.hole+=+h;t.union+=+(m||h);t.gain+=+g;t.loss+=+l;
+             t.high2+=+h2;t.high3+=+h3;t.hole2+=+(h&&h2);t.hole3+=+(h&&h3);t.gain2+=+(g&&h2);t.loss2+=+(l&&h2);t.gain3+=+(g&&h3);t.loss3+=+(l&&h3);
+           };
+           for(const r of rr){
+            const original=new Set(r.hole);
+            const pairs=r.groups.flatMap(g=>g.orders.filter(o=>original.has(o.k)).flatMap(a=>patterns.flatMap(pattern=>{
+             const b=g.orders.find(o=>o.k===permute(a.k,pattern));
+             if(!b||original.has(b.k))return [];
+             const gap=a.s-b.s;assert.ok(gap>=-1e-9);
+             return [{a:a.k,b:b.k,gap:Math.max(0,gap),pattern,representative:a.p==='123',avgMid:g.features.includes('avg12:mid')}];
+            }))).sort((a,b)=>a.gap-b.gap||a.a.localeCompare(b.a)||a.b.localeCompare(b.b));
+            const options=Object.fromEntries(rules.map(rule=>[rule.id,pairs.filter(p=>p.pattern===rule.pattern&&p.gap<=rule.limit&&(rule.scope==='any_selected'||p.representative)&&(!rule.avg||p.avgMid))]));
+            const first=rules.filter(rule=>options[rule.id].length).map(rule=>rule.id);
+            for(let i=0;i<first.length;i++)for(let j=i+1;j<first.length;j++){
+             const k=first[i]+'+'+first[j],t=overlap[r.part][k]??={both:0,samePair:0,conflict:0,bothGain:0};
+             const a=options[first[i]][0],b=options[first[j]][0];t.both++;t.samePair+=+(a.a===b.a&&a.b===b.b);t.conflict+=+(a.a===b.a||a.b===b.b);t.bothGain+=+(a.b===r.actual&&b.b===r.actual&&!original.has(r.actual));
+            }
+            for(const v of variants){
+             const orders=new Set(original);let replaced=0;
+             for(const id of v.ids){
+              if(replaced>=v.max)break;
+              const p=options[id].find(x=>orders.has(x.a)&&!orders.has(x.b));
+              if(p){orders.delete(p.a);orders.add(p.b);replaced++;}
+             }
+             assert.equal(orders.size,10);assert.equal(new Set([...r.main,...orders]).size,20);
+             const signature=a=>a.split('-').sort().join('-');
+             assert.deepEqual([...orders].map(signature).sort(),r.hole.map(signature).sort());
+             r.variantHits[v.name]=orders.has(r.actual);
+             addSwapAudit(summary[r.part][v.name]??=fresh(),r,orders,original,replaced);
+             addSwapAudit((byVenue[r.part][String(r.venue)]??={})[v.name]??=fresh(),r,orders,original,replaced);
+             addSwapAudit((byDate[r.part][r.date]??={})[v.name]??=fresh(),r,orders,original,replaced);
+            }
+           }
+           for(const part of ['train','test'])for(const t of Object.values(summary[part])){
+            assert.equal(t.hole-summary[part].baseline.hole,t.gain-t.loss);
+            assert.equal(t.hole2-summary[part].baseline.hole2,t.gain2-t.loss2);
+            assert.equal(t.hole3-summary[part].baseline.hole3,t.gain3-t.loss3);
+           }
+           // Independent research summaries on identical rows. Payout is an outcome label only.
+           const nativePositions={train:{},test:{}},eligibility={train:{},test:{}};
+           const posFresh=()=>({n:0,joint:[0,0,0],marginal:[0,0,0],conditional:[0,0,0],top10:0});
+           for(const r of rr){
+            const band=r.pay===null?'unknown':r.pay>=3000?'ge3000':r.pay>=2000?'2000_2999':'lt2000';
+            for(const label of ['all',band,'venue:'+String(r.venue)])for(const [name,x] of Object.entries(r.native)){
+             const t=(nativePositions[r.part][label]??={})[name]??=posFresh();
+             t.n++;t.top10+=+x.top10;
+             for(const k of ['joint','marginal','conditional'])for(let j=0;j<3;j++)t[k][j]+=x[k][j];
+            }
+            // Determine swap eligibility using only original ranked candidates.
+            const original=new Set(r.hole);
+            const flags=Object.fromEntries(rules.map(rule=>[rule.id,r.groups.some(g=>g.orders.some(a=>{
+             if(!original.has(a.k)||(rule.scope==='representative'&&a.p!=='123')||(rule.avg&&!g.features.includes('avg12:mid')))return false;
+             const b=g.orders.find(o=>o.k===permute(a.k,rule.pattern));
+             return !!b&&!original.has(b.k)&&a.s-b.s<=rule.limit;
+            }))]));
+            const eFlags={all:true,any:Object.values(flags).some(Boolean),none:!Object.values(flags).some(Boolean),either321or231:flags.rep321||flags.any231,...flags};
+            for(const [name,flag] of Object.entries(eFlags))if(flag){
+             const t=eligibility[r.part][name]??={n:0,known:0,high2:0,high3:0,baselineHole:0,high2Hole:0,high3Hole:0};
+             t.n++;t.known+=+(r.pay!==null);t.high2+=+(r.pay!==null&&r.pay>=2000);t.high3+=+(r.pay!==null&&r.pay>=3000);t.baselineHole+=+original.has(r.actual);
+             t.high2Hole+=+(r.pay!==null&&r.pay>=2000&&original.has(r.actual));t.high3Hole+=+(r.pay!==null&&r.pay>=3000&&original.has(r.actual));
+            }
+           }
+           for(const part of ['train','test']){
+            for(const methods of Object.values(nativePositions[part]))for(const t of Object.values(methods))for(const k of ['joint','marginal','conditional'])assert.ok(t[k].every(v=>v<=t.n));
+            const a=eligibility[part].all;
+            if(a){assert.equal(a.n,summary[part].baseline.n);assert.equal(a.n,(eligibility[part].any?.n??0)+(eligibility[part].none?.n??0));}
+           }
+           // Compare fixed budgets separately. Training uses earlier outcomes only.
+           const raceFit={};
+           const targets=[
+            {id:'main10',names:['G','G2','G2改','G2改・風波','G2改・統合'],hit:(r,k)=>r.native[k].top10,qualify:r=>true},
+            {id:'hole10',names:['baseline','any132','321_231_one','all_two'],hit:(r,k)=>r.variantHits[k],qualify:r=>true},
+            {id:'hole10_ge2000',names:['baseline','any132','321_231_one','all_two'],hit:(r,k)=>r.variantHits[k],qualify:r=>r.pay!==null&&r.pay>=2000},
+            {id:'hole10_ge3000',names:['baseline','any132','321_231_one','all_two'],hit:(r,k)=>r.variantHits[k],qualify:r=>r.pay!==null&&r.pay>=3000}
+           ];
+           const earlier=rr.filter(r=>r.part==='train'),later=rr.filter(r=>r.part==='test');
+           const fitFamilies={global:[],type:['type'],shape:['type','lead','cut','st','typeLead','typeCut'],venue:['type','lead','cut','st','typeLead','typeCut','venue','typeVenue']};
+           const statsFresh=()=>({n:0,hit:0,target:0,high2:0,high3:0,hit2:0,hit3:0});
+           for(const target of targets){
+            const outcome=(r,k)=>+(target.hit(r,k)&&target.qualify(r));
+            const model={};
+            for(const k of target.names){
+             const sum=earlier.reduce((v,r)=>v+outcome(r,k),0),base=earlier.length?sum/earlier.length:0,tables={};
+             for(const f of Object.keys(earlier[0]?.features??{})){
+              tables[f]={};for(const r of earlier){const q=tables[f][r.features[f]]??={n:0,h:0};q.n++;q.h+=outcome(r,k);}
+             }
+             model[k]={base,tables};
+            }
+            const score=(r,k,mode)=>{const m=model[k],fs=fitFamilies[mode];if(!fs.length)return m.base;return fs.reduce((v,f)=>{const q=m.tables[f]?.[r.features[f]]??{n:0,h:0};return v+(q.h+20*m.base)/(q.n+20);},0)/fs.length;};
+            const best=(r,mode)=>target.names.reduce((k,x)=>score(r,x,mode)>score(r,k,mode)?x:k,target.names[0]);
+            const measure=(rows)=>{const t=statsFresh(),methods={};for(const {r,k} of rows){const h=!!target.hit(r,k),h2=r.pay!==null&&r.pay>=2000,h3=r.pay!==null&&r.pay>=3000;t.n++;t.hit+=+h;t.target+=outcome(r,k);t.high2+=+h2;t.high3+=+h3;t.hit2+=+(h&&h2);t.hit3+=+(h&&h3);methods[k]=(methods[k]||0)+1;}return {...t,methods};};
+            const report={trainN:earlier.length,testN:later.length,trainBase:Object.fromEntries(target.names.map(k=>[k,model[k].base])),native:Object.fromEntries(target.names.map(k=>[k,measure(later.map(r=>({r,k})))])),modes:{}};
+            for(const mode of Object.keys(fitFamilies)){
+             const rows=later.map(r=>({r,k:best(r,mode)})),chosen=[],byDate={};
+             for(const date of [...new Set(later.map(r=>r.date))].sort()){
+              const pool=rows.filter(x=>x.r.date===date);
+              const sorted=pool.slice().sort((a,b)=>score(b.r,b.k,mode)-score(a.r,a.k,mode)||a.r.venue-b.r.venue||a.r.race-b.r.race);
+              const picks=sorted.slice(0,20);chosen.push(...picks);byDate[date]={pool:measure(pool),selected:measure(picks)};
+             }
+             report.modes[mode]={all:measure(rows),selected:measure(chosen),byDate};
+            }
+            // Cross-evaluate identical selected races with every fixed method.
+            // Quotas are separate per target, never the actual 80R trial.
+            const pack=t=>[t.n,t.hit,t.target,t.high2,t.high3,t.hit2,t.hit3];
+            const quotas=target.id.includes('_ge')?[20,30]:[20];
+            report.fixed={};report.strata={train:{},test:{}};
+            for(const [part,rows] of [['train',earlier],['test',later]])for(const r of rows)for(const f of ['type','lead','cut','st','venue']){
+             const bucket=(report.strata[part][f]??={})[r.features[f]]??={n:0,high2:0,high3:0,hits:Object.fromEntries(target.names.map(k=>[k,0]))};
+             bucket.n++;bucket.high2+=+(r.pay!==null&&r.pay>=2000);bucket.high3+=+(r.pay!==null&&r.pay>=3000);
+             for(const k of target.names)bucket.hits[k]+=outcome(r,k);
+            }
+            for(const quota of quotas)for(const mode of ['global','type','shape','venue']){
+             const out=report.fixed[quota+'_'+mode]={};
+             for(const selector of [...target.names,'dynamic']){
+              const picks=[],byDate={};
+              for(const date of [...new Set(later.map(r=>r.date))].sort()){
+               const pool=later.filter(r=>r.date===date);
+               const selected=pool.slice().sort((a,b)=>score(b,selector==='dynamic'?best(b,mode):selector,mode)-score(a,selector==='dynamic'?best(a,mode):selector,mode)||a.venue-b.venue||a.race-b.race).slice(0,quota);
+               assert.equal(new Set(selected.map(r=>r.venue+':'+r.race)).size,selected.length);
+               picks.push(...selected);
+               byDate[date]=Object.fromEntries(target.names.map(k=>[k,pack(measure(selected.map(r=>({r,k})))]));
+              }
+              out[selector]={cross:Object.fromEntries(target.names.map(k=>[k,pack(measure(picks.map(r=>({r,k})))])),byDate};
+             }
+            }
+            raceFit[target.id]=report;
+           }
+           const selected=variants.reduce((best,v)=>(summary.train[v.name]?.hole??0)>(summary.train[best.name]?.hole??0)?v:best,variants[0]).name;
+           coverage.orderOnlySensitivity={summary,byVenue,byDate,overlap,nativePositions,eligibility,raceFit,selected,trainingN:rr.filter(x=>x.part==='train').length,testN:rr.filter(x=>x.part==='test').length,limits:'Exploratory combinations of previously observed rules on reused dates. At most two replacements; fixed sets and counts; no independent validation. Research only.'};
+          
+          '''
+          p.write_text(s.replace(end_anchor,finish+'\n'+end_anchor))
+          p=Path('scripts/axis6-position-archive-readonly.mjs')
+          s=p.read_text()
+          start=s.index(" const baseline='G2-G2-G2';")
+          end=s.index('}finally{',start)
+          s=s[:start]+''' const {summary}=result.coverage.orderOnlySensitivity;
+           // Fail closed if no real candidate was exercised; previous run silently compared identical orders.
+           assert.ok(Object.values(summary.train).some(t=>t.swapped>0),'no train swaps exercised');
+           assert.ok(Object.values(summary.test).some(t=>t.swapped>0),'no test swaps exercised');
+           if(summary.train.baseline.n===83&&summary.test.baseline.n===191){
+            for(const [id,train,test] of [['avg213',[13,18],[30,39]],['any132',[37,19],[84,39]],['rep321',[18,18],[42,41]],['any231',[12,18],[20,40]],['rep312',[8,18],[26,39]],['train132',[34,19],[74,38]]]){
+             assert.deepEqual([summary.train[id].swapped,summary.train[id].hole],train,'train parity '+id);
+             assert.deepEqual([summary.test[id].swapped,summary.test[id].hole],test,'test parity '+id);
+            }
+           }
+           const d=result.coverage.orderOnlySensitivity;
+           const compact=Object.fromEntries(Object.entries(d.raceFit).map(([k,r])=>[k,{trainN:r.trainN,testN:r.testN,trainBase:r.trainBase,fixed:r.fixed,strata:r.strata}]));
+           console.log('AXIS_FIXED_METHOD_FIT '+JSON.stringify({raceFit:compact,columns:['n','hit','target','high2','high3','hit2','hit3'],limits:'Same selected retrospective races across methods. Selection based only on earlier rates and predeadline features; outcome-filtered common evidence cohort, reused dates, independent quotas, no live selection or app change.'}));
+          '''+s[end:]
+          p.write_text(s)
+          PY
+          node --check scripts/axis6-g2-position-replay.mjs
+          node --check scripts/axis6-position-archive-readonly.mjs
+          node scripts/axis6-g2-position-replay.mjs --self-test
+      - name: Read approved predeadline archives and compare same races
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          POSITION_START: '20261210'
+          POSITION_CUT: '20261213'
+          POSITION_END: '20261214'
+        run: node scripts/axis6-position-archive-readonly.mjs
