@@ -744,7 +744,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(details(null).entryOrder,null);
  const a=src.indexOf('function renderMemberMethods(d)'),b=src.indexOf('function stopMember(',a);
  assert.ok(a>=0&&b>a);
- const node=()=>({children:[],style:{},textContent:'',append(...items){this.children.push(...items)},replaceChildren(){this.children=[]}});
+ const node=()=>({children:[],style:{},dataset:{},textContent:'',append(...items){this.children.push(...items)},replaceChildren(){this.children=[]}});
  const host=node(),researchHost=node(),document={getElementById(id){return id==='memberMethods'?host:id==='memberG2Methods'?researchHost:null},createElement(){return node()}};
  const render=vm.runInNewContext(src.slice(a,b)+'\nrenderMemberMethods;',{document,axisSharedG2Cards(target){assert.equal(target,researchHost);target.append('G2 fixture')}});
  const method={main:[[1,2,3]],upset:[[2,1,3]],...details(input)};
@@ -1328,6 +1328,14 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.equal(compare({...all,manualEntry:true},input),null);
   assert.equal(compare(all,{...input,date:'20261213'}),null);
   const pending={...all,g2BeforeTrace:null,g2WeatherTrial:null};const partial=compare(pending,input);assert.equal(partial.keys.length,4);assert.equal(partial.winner,'g2Trace');
+  const legacy={main:saved.main,upset:saved.upset.slice(0,4)};
+  const eight={...all,racerScoreSource:'morning_saved',morning:legacy,plus:legacy};
+  const eightRates={date:today,g2VenueCohorts:{venues:{19:{255:{n:10,hits:{...scores,morning:{main:8,upset:0,either:8},plus:{main:9,upset:0,either:9}}}}}}};
+  assert.equal(compare(eight,eightRates).keys.length,8);assert.equal(compare(eight,eightRates).winner,'plus');
+  assert.equal(compare({...eight,g2Comparison:{...saved,tenTrial:{category:'upset'}}},eightRates).keys.length,6);
+  assert.equal(compare({...eight,racerScoreSource:'reference'},eightRates).keys.length,6);
+  assert.equal(compare({...eight,plus:{...legacy,entrySource:'manual'}},eightRates).keys.length,7);
+  console.log('Eight-method main-ten fairness and legacy source checks passed.');
   console.log('G2 six-method same-race venue comparison: winner, tie, insufficient samples, manual, stale date, unavailable methods passed.');
   console.log('Individual prediction blue-frame: superior/inferior, tie, missing evidence, manual input, expiry and stale timer checks passed.');
   console.log('Compact venue rates and historical G2 reference display passed.');
