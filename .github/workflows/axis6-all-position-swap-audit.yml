@@ -1,0 +1,117 @@
+name: AXIS all-position order change audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-all-position-swap-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Add aggregate-only comparison in ephemeral checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/axis6-g2-position-replay.mjs')
+          s=p.read_text()
+          anchor='  const norm=Object.fromEntries(Object.entries(q.valid).map(([k,v])=>[k,normalizeModel(v)]));'
+          assert s.count(anchor)==1
+          injection=r'''
+          
+              {
+               const names=['G',...METHODS.slice(0,4)];
+               if(names.every(n=>q.valid[n])){
+                const part=row.date<bundle.cut?'train':'test';
+                const g=rankMixNine(q.valid,['G','G','G']),main=g.slice(0,10).map(key),mainSet=new Set(main);
+                const nm=Object.fromEntries(names.map(n=>[n,normalizeModel(q.valid[n])]));
+                const mix=['G2改・統合','G','G'],base=normalizedRank(q.valid,nm,mix);
+                const score=o=>o.reduce((s,b,j)=>s+nm[mix[j]].map[b][j],0);
+                const sk=o=>o.slice().sort((a,b)=>a-b).join('');
+                const allowed=base.filter(o=>!mainSet.has(key(o))),hole=allowed.slice(0,10),groups=new Map();
+                for(const o of hole){const k=sk(o);if(!groups.has(k))groups.set(k,{count:0,orders:[]});groups.get(k).count++;}
+                for(const o of allowed)if(groups.has(sk(o)))groups.get(sk(o)).orders.push(o);
+                const lookup=(rows,b)=>Array.isArray(rows)?rows.find(x=>Number(x.boat)===b):null;
+                const finite=x=>typeof x==='number'&&Number.isFinite(x)?x:null;
+                const diff=(a,b)=>a===null||b===null?null:a-b;
+                const bin=(x,t)=>x===null?'missing':x<-t?'low':x<t?'mid':'high';
+                const avg=b=>finite(lookup(row.raceCard?.statsByBoat,b)?.averageST);
+                const evalScore=b=>finite(lookup(row.rankedScores,b)?.score);
+                const data=[...groups.values()].map(({count,orders})=>{
+                 const r=orders[0],features=['avg12:'+bin(diff(avg(r[0]),avg(r[1])),.02),'score23:'+bin(diff(evalScore(r[1]),evalScore(r[2])),5)];
+                 return {count,features,orders:orders.map(o=>({k:key(o),p:o.map(b=>r.indexOf(b)+1).join(''),s:score(o)}))};
+                });
+                (coverage.orderOnlyRows??=[]).push({part,main,hole:hole.map(key),groups:data,actual:key(q.actual),pay:q.pay});
+               }
+              }
+          
+          '''
+          s=s.replace(anchor,injection+'\n'+anchor)
+          end_anchor=' const report=groups.map(g=>{'
+          assert s.count(end_anchor)==1
+          finish=r'''
+          
+           const rr=coverage.orderOnlyRows??[];delete coverage.orderOnlyRows;
+           const patterns=['213','132','321','231','312'];
+           const variants=[{name:'baseline',limit:-1,pattern:'none',scope:'representative'},...['representative','any_selected'].flatMap(scope=>patterns.flatMap(pattern=>[.25,.5,1].map(limit=>({name:scope+'_'+pattern+'_'+limit,limit,pattern,scope}))))];
+           const summary={train:{},test:{}};
+           for(const r of rr){
+            const original=new Set(r.hole);
+            // All candidates and gaps are determined before inspecting actual results.
+            const pairs=r.groups.flatMap(g=>g.orders.filter(o=>original.has(o.k)).flatMap(a=>patterns.flatMap(pattern=>{
+             const target=pattern.split('').map(i=>a.k[Number(i)-1]).join('');
+             const b=g.orders.find(o=>o.k===target);
+             if(!b||original.has(b.k))return [];
+             const gap=a.s-b.s;assert.ok(gap>=-1e-9);
+             return [{a:a.k,b:b.k,gap:Math.max(0,gap),pattern,representative:a.p==='123'}];
+            }))).sort((a,b)=>a.gap-b.gap||a.a.localeCompare(b.a)||a.b.localeCompare(b.b));
+            for(const v of variants){
+             const p=pairs.find(x=>x.gap<=v.limit&&x.pattern===v.pattern&&(v.scope==='any_selected'||x.representative));
+             const orders=new Set(original);if(p){orders.delete(p.a);orders.add(p.b);}
+             assert.equal(orders.size,10);assert.equal(new Set([...r.main,...orders]).size,20);
+             const signature=a=>a.split('').sort().join('');
+             assert.deepEqual([...orders].map(signature).sort(),r.hole.map(signature).sort());
+             const t=summary[r.part][v.name]??={n:0,swapped:0,main:0,hole:0,union:0,gain:0,loss:0,high2:0,high3:0,hole2:0,hole3:0,gain2:0,loss2:0,gain3:0,loss3:0};
+             const m=r.main.includes(r.actual),h=orders.has(r.actual),b=original.has(r.actual),g=h&&!b,l=b&&!h;
+             const h2=r.pay!==null&&r.pay>=2000,h3=r.pay!==null&&r.pay>=3000;
+             t.n++;t.swapped+=+!!p;t.main+=+m;t.hole+=+h;t.union+=+(m||h);t.gain+=+g;t.loss+=+l;
+             t.high2+=+h2;t.high3+=+h3;t.hole2+=+(h&&h2);t.hole3+=+(h&&h3);t.gain2+=+(g&&h2);t.loss2+=+(l&&h2);t.gain3+=+(g&&h3);t.loss3+=+(l&&h3);
+            }
+           }
+           for(const part of ['train','test'])for(const t of Object.values(summary[part])){
+            assert.equal(t.hole-summary[part].baseline.hole,t.gain-t.loss);
+            assert.equal(t.hole2-summary[part].baseline.hole2,t.gain2-t.loss2);
+            assert.equal(t.hole3-summary[part].baseline.hole3,t.gain3-t.loss3);
+           }
+           const selected=variants.reduce((best,v)=>(summary.train[v.name]?.hole??0)>(summary.train[best.name]?.hole??0)?v:best,variants[0]).name;
+           coverage.orderOnlySensitivity={summary,selected,trainingN:rr.filter(x=>x.part==='train').length,testN:rr.filter(x=>x.part==='test').length,limits:'Retrospective reused dates; compare five permutations of each selected order, or representative only; at most one replacement per race; no independent validation. Research only.'};
+          
+          '''
+          p.write_text(s.replace(end_anchor,finish+'\n'+end_anchor))
+          p=Path('scripts/axis6-position-archive-readonly.mjs')
+          s=p.read_text()
+          start=s.index(" const baseline='G2-G2-G2';")
+          end=s.index('}finally{',start)
+          s=s[:start]+''' console.log('AXIS_ALL_POSITION_SWAP '+JSON.stringify(result.coverage.orderOnlySensitivity));
+          '''+s[end:]
+          p.write_text(s)
+          PY
+          node --check scripts/axis6-g2-position-replay.mjs
+          node --check scripts/axis6-position-archive-readonly.mjs
+          node scripts/axis6-g2-position-replay.mjs --self-test
+      - name: Read approved predeadline archives and compare same races
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          POSITION_START: '20261210'
+          POSITION_CUT: '20261213'
+          POSITION_END: '20261214'
+        run: node scripts/axis6-position-archive-readonly.mjs
