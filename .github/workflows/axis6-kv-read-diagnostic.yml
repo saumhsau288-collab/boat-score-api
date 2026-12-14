@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       - name: Verify offline nine-method position fixtures
         run: node scripts/axis6-g2-position-replay.mjs --self-test
-      - name: Evaluate archive exclusions and separate saved-only diagnostic cohorts
+      - name: Compare separate omitted-input projection cohorts with saved parity
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN || secrets.AXIS6_DEV_API_TOKEN }}
