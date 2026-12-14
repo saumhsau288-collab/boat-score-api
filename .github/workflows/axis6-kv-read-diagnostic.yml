@@ -1,0 +1,44 @@
+name: AXIS KV read authorization diagnostic
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-kv-read-diagnostic.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Verify existing research credential and approved KV read only
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          const config={tokenPresent:!!TOKEN,accountFormat:/^[a-f0-9]{32}$/i.test(ACCOUNT||''),namespaceFormat:/^[a-f0-9]{32}$/i.test(KV||'')};
+          console.log('AXIS_KV_CONFIG '+JSON.stringify(config));
+          if(!Object.values(config).every(Boolean))process.exit(1);
+          const root='https://api.cloudflare.com/client/v4';
+          async function check(label,path,raw=false){
+           try{
+            const r=await fetch(root+path,{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
+            const out={label,http:r.status,ok:r.ok};
+            if(!raw||!r.ok){let d=null;try{d=await r.json();}catch{};out.success=d?.success===true;out.codes=Array.isArray(d?.errors)?d.errors.map(e=>e.code).filter(Number.isInteger):[];if(label.endsWith('verify'))out.active=d?.result?.status==='active';}
+            else {await r.body?.cancel();}
+            console.log('AXIS_KV_PROBE '+JSON.stringify(out));return out;
+           }catch(e){console.log('AXIS_KV_PROBE '+JSON.stringify({label,networkError:true}));return {ok:false};}
+          }
+          const account='/accounts/'+ACCOUNT;
+          const ns=account+'/storage/kv/namespaces/'+KV;
+          await check('user_token_verify','/user/tokens/verify');
+          await check('account_token_verify',account+'/tokens/verify');
+          await check('namespace_read',ns);
+          const data=await check('archive_value_read',ns+'/values/'+encodeURIComponent('morning:20261214'),true);
+          if(!data.ok)process.exitCode=1;
+          NODE
