@@ -1,0 +1,49 @@
+name: AXIS G and G plus 10 plus 10 budget research
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - scripts/axis6-g-budget-10-10-research.mjs
+      - .github/workflows/axis6-g-budget-10-10-research.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: combined-90d-pinned
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare saved morning scores and labels
+        run: |
+          python3 - <<'PY'
+          import runpy, pathlib, json, os
+          L=runpy.run_path('scripts/axis6-racer-combined-profiles-90d.py')
+          races,_=L['load'](pathlib.Path('combined-90d-pinned/research-data'))
+          rows=[]
+          for (date,v,n),g in sorted(races.items()):
+              if g['source']!='service':continue
+              rr=g['rows']
+              rows.append(dict(date=date,venue=v,race=n,scores=[{k:r[k] for k in ('boat','score')} for r in rr],actual=[r['boat'] for r in sorted(rr,key=lambda x:x['finish'])[:3]]))
+          assert len(rows)==1567
+          pathlib.Path(os.environ['RUNNER_TEMP'],'g-budget-input.json').write_text(json.dumps(rows))
+          PY
+      - name: Verify budget parity and replay G
+        run: node scripts/axis6-g-budget-10-10-research.mjs "$RUNNER_TEMP/g-budget-input.json" "$RUNNER_TEMP/g-budget-result.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g-budget-replay
+          path: ${{ runner.temp }}/g-budget-result.json
+          retention-days: 90
+          if-no-files-found: error
