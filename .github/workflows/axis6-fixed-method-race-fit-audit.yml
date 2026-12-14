@@ -63,7 +63,8 @@ jobs:
                 const oneST=avg(1),otherST=p.filter(b=>b!==1).map(avg);
                 const st=oneST===null||otherST.some(x=>x===null)?'missing':bin(oneST-Math.min(...otherST),.02);
                 const features={type,lead,cut,st,venue:String(row.venue),typeLead:type+'|'+lead,typeCut:type+'|'+cut,typeVenue:type+'|'+row.venue};
-                (coverage.orderOnlyRows??=[]).push({part,venue:row.venue,race:row.race,date:row.date,main,hole:hole.map(key),groups:data,actual:key(actual),pay:q.pay,native,features,variantHits:{}});
+                const posModels=Object.fromEntries(names.map(n=>[n,nm[n].map]));
+                (coverage.orderOnlyRows??=[]).push({part,venue:row.venue,race:row.race,date:row.date,main,hole:hole.map(key),groups:data,actual:key(actual),pay:q.pay,native,features,posModels,variantHits:{}});
                }
               }
           
@@ -257,6 +258,44 @@ jobs:
             report.venueAudit=venueAudit;
             raceFit[target.id]=report;
            }
+           // Position-specific venue calibration. Boat numbers only, not inferred entry courses.
+           // Learn position-wise residuals on earlier dates and shrink local differences to zero.
+           const positionVenue={};
+           const posBoats=[1,2,3,4,5,6],posOrders=posBoats.flatMap(a=>posBoats.filter(b=>b!==a).flatMap(b=>posBoats.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+           assert.equal(posOrders.length,120);
+           const posSchemes={none:[0,0,0],first:[.5,0,0],second:[0,.5,0],third:[0,0,.5],all25:[.25,.25,.25],all50:[.5,.5,.5]};
+           const posMetrics=()=>({n:0,top10:0,first:[0,0,0],top3set:0,hit2:0,hit3:0,gain:0,loss:0});
+           for(const name of Object.keys(earlier[0]?.posModels??{})){
+            const newBucket=()=>({n:0,sum:Array.from({length:3},()=>Array(6).fill(0))}),global=newBucket(),local={};
+            for(const r of earlier){
+             const actual=r.actual.split('-').map(Number),map=r.posModels[name],v=local[r.venue]??=newBucket();
+             global.n++;v.n++;
+             for(let j=0;j<3;j++){
+              const logits=posBoats.map(b=>map[b][j]),max=Math.max(...logits),weights=logits.map(x=>Math.exp(x-max)),den=weights.reduce((a,b)=>a+b,0);
+              for(let i=0;i<6;i++){const e=+(actual[j]===i+1)-weights[i]/den;global.sum[j][i]+=e;v.sum[j][i]+=e;}
+             }
+            }
+            const correction=(r,b,j)=>{const v=local[r.venue];return v?(v.sum[j][b-1]-v.n*global.sum[j][b-1]/global.n)/(v.n+20):0;};
+            const report=positionVenue[name]={nativeTop10:0,baseTop10:0,byMode:{},venueTrainCounts:Object.fromEntries(Object.entries(local).map(([k,v])=>[k,v.n]))};
+            for(const r of later){
+             const actual=r.actual.split('-').map(Number),map=r.posModels[name];
+             const rank=weights=>posOrders.map(o=>({o,k:key(o),s:o.reduce((a,b,j)=>a+map[b][j]+weights[j]*correction(r,b,j),0)})).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k));
+             const base=rank(posSchemes.none),baseHit=base.slice(0,10).some(x=>x.k===r.actual);
+             report.nativeTop10+=+r.native[name].top10;report.baseTop10+=+baseHit;
+             for(const [id,weights] of Object.entries(posSchemes)){
+              const ranked=rank(weights),top=ranked[0].o,hit=ranked.slice(0,10).some(x=>x.k===r.actual);
+              assert.equal(new Set(ranked.map(x=>x.k)).size,120);
+              const m=report.byMode[id]??={total:posMetrics(),byDate:{},byVenue:{}};
+              for(const t of [m.total,m.byDate[r.date]??=posMetrics(),m.byVenue[r.venue]??=posMetrics()]){
+               t.n++;t.top10+=+hit;t.top3set+=+(top.slice().sort().join('')===actual.slice().sort().join(''));
+               for(let j=0;j<3;j++)t.first[j]+=+(top[j]===actual[j]);
+               t.hit2+=+(hit&&r.pay!==null&&r.pay>=2000);t.hit3+=+(hit&&r.pay!==null&&r.pay>=3000);t.gain+=+(hit&&!baseHit);t.loss+=+(!hit&&baseHit);
+              }
+             }
+            }
+            for(const m of Object.values(report.byMode))assert.equal(m.total.top10-report.baseTop10,m.total.gain-m.total.loss);
+           }
+           coverage.positionVenueAudit=positionVenue;
            const selected=variants.reduce((best,v)=>(summary.train[v.name]?.hole??0)>(summary.train[best.name]?.hole??0)?v:best,variants[0]).name;
            coverage.orderOnlySensitivity={summary,byVenue,byDate,overlap,nativePositions,eligibility,raceFit,selected,trainingN:rr.filter(x=>x.part==='train').length,testN:rr.filter(x=>x.part==='test').length,limits:'Exploratory combinations of previously observed rules on reused dates. At most two replacements; fixed sets and counts; no independent validation. Research only.'};
           
@@ -277,6 +316,7 @@ jobs:
             }
            }
            const d=result.coverage.orderOnlySensitivity;
+           console.log('AXIS_POSITION_VENUE_AUDIT '+JSON.stringify({methods:result.coverage.positionVenueAudit,limits:'Five native methods, normalized additive ranking control; native parity reported, boat number not actual entry course, earlier-only shrunk residuals, retrospective evidence cohort, no app change.'}));
            console.log('AXIS_VENUE_RESIDUAL_AUDIT '+JSON.stringify({targets:Object.fromEntries(Object.entries(d.raceFit).map(([k,r])=>[k,r.venueAudit])),columns:['n','hit','target','high2','high3','hit2','hit3'],limits:'Retrospective outcome-filtered cohort; same fixed prediction method and daily quota; training-only shrunk venue residuals; no deployment.'}));
            const compact=Object.fromEntries(Object.entries(d.raceFit).map(([k,r])=>[k,{trainN:r.trainN,testN:r.testN,trainBase:r.trainBase,fixed:r.fixed,strata:r.strata}]));
            console.log('AXIS_FIXED_METHOD_FIT '+JSON.stringify({raceFit:compact,columns:['n','hit','target','high2','high3','hit2','hit3'],limits:'Same selected retrospective races across methods. Selection based only on earlier rates and predeadline features; outcome-filtered common evidence cohort, reused dates, independent quotas, no live selection or app change.'}));
