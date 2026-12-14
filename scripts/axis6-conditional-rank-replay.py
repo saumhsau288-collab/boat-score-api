@@ -76,13 +76,32 @@ def replay(races):
         key=max(available,key=lambda k:(chosen[k][0],k)) if available else None
         m=chosen[key][1] if key else "national"
         used[m]+=1;tally(policy,vals["national"],vals[m])
+    # Separate rank-targeted diagnostics. Selection uses only training observations.
+    # This is exploratory because the existing test interval has already been inspected.
+    rankPolicies={}
+    for i in (1,2,3):
+        winners={}
+        for (key,m),t in sorted(buckets["train"].items()):
+            if int(m.rsplit("_",1)[1]) != 1<<(i-1):continue
+            delta=t["candidate"][i]-t["base"][i]
+            if t["n"]<MIN_N or delta<3 or delta/t["n"]<.03 or t["gain"][i]<2*t["loss"][i]:continue
+            if t["candidate"][0]<t["base"][0]:continue
+            score=(delta/t["n"],delta,-MODES.index(m))
+            if key not in winners or score>winners[key][0]:winners[key]=(score,m)
+        result=empty(); uses=collections.Counter()
+        for keys,vals in observations:
+            available=[k for k in keys if k in winners]
+            key=max(available,key=lambda k:(winners[k][0],k)) if available else None
+            m=winners[key][1] if key else "national"
+            uses[m]+=1;tally(result,vals["national"],vals[m])
+        rankPolicies[str(i)]=dict(policy=result,used=dict(uses),selected=[dict(condition=k,mode=m,train=buckets["train"][k,m],test=buckets["test"].get((k,m),empty())) for k,(_,m) in sorted(winners.items())])
     rows=[]
     for (key,m),train in sorted(buckets["train"].items()):
         test=buckets["test"].get((key,m),empty())
         for t in (train,test):
             check(all(b-a==g-l for a,b,g,l in zip(t["base"],t["candidate"],t["gain"],t["loss"])),"paired metric")
         rows.append(dict(condition=key,mode=m,train=train,test=test,selected=key in chosen and chosen[key][1]==m))
-    return dict(scope="exploratory_not_frozen_G2",metricNames=["exactTop10","top1First","top1Second","top1Third","top10FirstCoverage","top10SecondCoverage","top10ThirdCoverage"],periods=dict(sizes),policy=policy,used=dict(used),selected={k:x[1] for k,x in chosen.items()},rows=rows,promotionAllowed=False,limits="Many correlated comparisons; no confirmed prospective validation. Only boat/score/result-linked racer ID and prior days' results, no current actual course/ST, payout or frozen G2. Minimum 40 training races, exploratory thresholds fixed before this run; future independent period needed.")
+    return dict(scope="exploratory_not_frozen_G2",metricNames=["exactTop10","top1First","top1Second","top1Third","top10FirstCoverage","top10SecondCoverage","top10ThirdCoverage"],periods=dict(sizes),rankPolicies=rankPolicies,policy=policy,used=dict(used),selected={k:x[1] for k,x in chosen.items()},rows=rows,promotionAllowed=False,limits="Many correlated comparisons; no confirmed prospective validation. Only boat/score/result-linked racer ID and prior days' results, no current actual course/ST, payout or frozen G2. Minimum 40 training races, exploratory thresholds fixed before this run; future independent period needed.")
 def self_test():
     inp=[dict(boat=b,racerId=str(4000+b),score=70-b) for b in range(1,7)]
     p=forecasts(inp,{},1)
