@@ -1683,3 +1683,18 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(ctx.memberVenueData,null);
  console.log('Member venue rate requests: same-date coalescing, date isolation, failure retry and cancellation passed.');
 }
+
+
+// Retired blank UI must not reappear; preserve live controls and comparison regions.
+{
+ assert.ok(!src.includes('id="familyPredictionPanel"'));
+ assert.ok(!src.includes('id="familyPredictionOutput"'));
+ assert.ok(!src.includes('data-panel="historyPanel"'));
+ assert.ok(src.includes('data-panel="makulaboPanel"')&&src.includes('id="makulaboPanel"'));
+ for(const id of ['predictSelected','runScenarioPrediction','axisG2ComparisonOutput','memberG2Methods','predictTwelveMethods','loadInventory','loadMorningRecovery']){
+  assert.ok(src.includes('id="'+id+'"'),'Required existing control or region missing: '+id);
+ }
+ assert.ok(src.includes('aria-label="G2系7方式横スクロール比較"'));
+ assert.ok(src.includes('aria-label="G2系7方式の横スクロール比較"'));
+ console.log('Obsolete blank panel and orphan tab removed; active comparison and history controls retained.');
+}
