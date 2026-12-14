@@ -11,12 +11,12 @@ jobs:
     if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - name: Verify existing research credential and approved KV read only
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN || secrets.AXIS6_DEV_API_TOKEN }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
         run: |
           node --input-type=module <<'NODE'
@@ -29,7 +29,7 @@ jobs:
            try{
             const r=await fetch(root+path,{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
             const out={label,http:r.status,ok:r.ok};
-            if(!raw||!r.ok){let d=null;try{d=await r.json();}catch{};out.success=d?.success===true;out.codes=Array.isArray(d?.errors)?d.errors.map(e=>e.code).filter(Number.isInteger):[];if(label.endsWith('verify'))out.active=d?.result?.status==='active';}
+            if(!raw||!r.ok){let d=null;try{d=await r.json();}catch{};out.success=d?.success===true;out.codes=Array.isArray(d?.errors)?d.errors.map(e=>e.code).filter(Number.isInteger):[];if(label.endsWith('verify')){const status=d?.result?.status;out.active=status==='active';out.tokenStatus=['active','disabled','expired'].includes(status)?status:'unknown';}}
             else {await r.body?.cancel();}
             console.log('AXIS_KV_PROBE '+JSON.stringify(out));return out;
            }catch(e){console.log('AXIS_KV_PROBE '+JSON.stringify({label,networkError:true}));return {ok:false};}
@@ -42,3 +42,17 @@ jobs:
           const data=await check('archive_value_read',ns+'/values/'+encodeURIComponent('morning:20261214'),true);
           if(!data.ok)process.exitCode=1;
           NODE
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify offline nine-method position fixtures
+        run: node scripts/axis6-g2-position-replay.mjs --self-test
+      - name: Evaluate approved saved archives only when KV read succeeds
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN || secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          POSITION_START: '20261210'
+          POSITION_CUT: '20261213'
+          POSITION_END: '20261214'
+        run: node scripts/axis6-position-archive-readonly.mjs
