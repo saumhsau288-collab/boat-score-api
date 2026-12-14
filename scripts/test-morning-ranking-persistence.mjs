@@ -1301,9 +1301,35 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.ok(text.includes('10＋10：未保存')&&text.includes('3着順不一致（20点未照合）'));
   const p=src.indexOf('function axisSharedG2Data('),q=src.indexOf('\n}',p)+2;
   const projection={order:[1,2,5],predictedOrder:[1,2,5,3,6,4],evaluationOrder:[5,1,6,2,3,4],main:[],upset:[]};
-  const shared=vm.runInNewContext(src.slice(p,q)+'\naxisSharedG2Data;',{axisG2MorningRows:()=>[{order:[1,2,5],actual:'1-3-6',status:'different'}],axisG2Projection:()=>projection,axisG2FrozenBefore:()=>null});
+  const shared=vm.runInNewContext(extract('axisPositionSwapTrialFromMaps')+'\n'+extract('axisPositionSwapResearch')+'\n'+src.slice(p,q)+'\naxisSharedG2Data;',{axisG2MorningRows:()=>[{order:[1,2,5],actual:'1-3-6',status:'different'}],axisG2Projection:()=>projection,axisG2FrozenBefore:()=>null});
   const g=shared({date:'20261210',records:[{venue:7,race:1}]},'20261210',7,1,null,null).g2Comparison;
   assert.ok(g.referenceExtension&&!g.main&&!g.upset&&!g.hit);
+  const swap=vm.runInNewContext(extract('axisPositionSwapTrialFromMaps')+'\naxisPositionSwapTrialFromMaps;');
+  const fixtureG=Object.fromEntries([1,2,3,4,5,6].map(i=>[i,[7-i,(i*3)%7,(i*5)%7]]));
+  const fixtureI=Object.fromEntries([1,2,3,4,5,6].map(i=>[i,[i,(i*2)%7,(i*4)%7]]));
+  const fixtureMain=[2,3,4,5,6].flatMap(b=>[1,2,3,4,5,6].filter(c=>c!==1&&c!==b).map(c=>[1,b,c])).slice(0,10);
+  const fixtureStats=[1,2,3,4,5,6].map(boat=>({boat,averageST:.1+boat*.01}));
+  const beforeSwap=JSON.stringify([fixtureG,fixtureI,fixtureMain,fixtureStats]);
+  const trial=swap(fixtureG,fixtureI,fixtureMain,[],fixtureStats);
+  assert.ok(trial&&trial.version==='axis_position_swap_research_v1');
+  assert.equal(JSON.stringify(trial.main),JSON.stringify(fixtureMain));
+  assert.equal(trial.baseline.length,10);
+  assert.equal(trial.variants.pair.changes,1);
+  assert.equal(trial.variants.combined.changes,1);
+  const setKey=a=>a.map(o=>o.slice().sort().join('')).sort().join('|');
+  for(const v of Object.values(trial.variants)){
+   assert.equal(v.upset.length,10);
+   assert.equal(new Set([...trial.main,...v.upset].map(o=>o.join('-'))).size,20);
+   assert.equal(setKey(v.upset),setKey(trial.baseline));
+  }
+  assert.equal(JSON.stringify([fixtureG,fixtureI,fixtureMain,fixtureStats]),beforeSwap);
+  assert.equal(swap({},fixtureI,fixtureMain,[],fixtureStats),null);
+  assert.ok(read(host.children.at(-1)).includes('独立検証前'));
+  assert.ok(!host.children.at(-1).dataset.axisG2Method,'research card must not participate in blue-frame comparison');
+  const swapHost=node();cards(swapHost,{positionSwapResearch:trial});
+  assert.ok(read(swapHost.children.at(-1)).includes('5種類統合・穴10点（変更 1点）'));
+  assert.ok(read(swapHost.children.at(-1)).includes('試験再計算・未保存'));
+
   // Fixed timestamps avoid depending on test runner's current day.
   const now=Date.parse('2026-12-14T10:00:00+09:00'),cutoff=now+60000,deadlineAt=new Date(cutoff).toISOString();
   const perms=[];for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)perms.push([i,j,k]);
