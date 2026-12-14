@@ -1,0 +1,52 @@
+name: AXIS preview saved venue aggregate check (read only)
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - .github/workflows/axis6-preview-venue-aggregate.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Read existing approved preview aggregate endpoint
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {CF_ACCESS_CLIENT_ID:id,CF_ACCESS_CLIENT_SECRET:secret}=process.env;
+          assert.ok(id&&secret,'Existing preview service authentication unavailable');
+          const date='20261214';
+          const url='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/member/venue-rates?date='+date;
+          const r=await fetch(url,{method:'GET',headers:{'CF-Access-Client-Id':id,'CF-Access-Client-Secret':secret,'Cache-Control':'no-cache'},redirect:'manual',signal:AbortSignal.timeout(90000)});
+          console.log('AXIS_PREVIEW_VENUE_HTTP '+r.status);
+          if(!r.ok)throw Error('Preview aggregate HTTP '+r.status+'; no alternate credential attempted');
+          const d=await r.json();assert.equal(d.date,date);
+          console.log('AXIS_PREVIEW_VENUE_STATUS '+JSON.stringify({date,status:d.status,cohortCapability:!!d.g2VenueCohorts,days:{frozen:d.g2Frozen?.days??0,trials:d.g2Trials?.days??0,trace:d.g2TraceRates?.days??0,cohorts:d.g2VenueCohorts?.days??0}}));
+          if(d.status!=='ok')throw Error('Approved aggregate unavailable');
+          function group(q,names){
+            if(!Number.isSafeInteger(q?.matched)||q.matched<=0)return null;
+            const methods={};
+            for(const [name,keys] of Object.entries(names)){
+              const fields=Object.fromEntries(Object.entries(keys).map(([label,key])=>[label,key.split('.').reduce((a,b)=>a?.[b],q)]));
+              if(!Object.values(fields).every(x=>Number.isSafeInteger(x)&&x>=0&&x<=q.matched))return null;
+              methods[name]=fields;
+            }
+            return {n:q.matched,methods};
+          }
+          const model=(...keys)=>Object.fromEntries(keys.map(k=>[k,{main:k+'.mainHits',upset:k+'.upsetHits',either:k+'.eitherHits'}]));
+          const frozen={G2:{main:'morningMainHits',upset:'morningUpsetHits',either:'morningEitherHits'},G2Before:{main:'mainHits',upset:'upsetHits',either:'eitherHits'}};
+          for(let v=1;v<=24;v++){
+            console.log('AXIS_PREVIEW_VENUE_ROW '+JSON.stringify({venue:v,frozen:group(d.g2Frozen?.venues?.[v],frozen),trials:group(d.g2Trials?.venues?.[v],model('baseline','weather','integrated')),trace:group(d.g2TraceRates?.venues?.[v],model('morning','before','morningTrace','beforeTrace'))}));
+          }
+          // The three groups can have different denominators. Never pool their rankings.
+          console.log('AXIS_PREVIEW_VENUE_NATION '+JSON.stringify({frozen:group(d.g2Frozen?.nation,frozen),trials:group(d.g2Trials?.nation,model('baseline','weather','integrated')),trace:group(d.g2TraceRates?.nation,model('morning','before','morningTrace','beforeTrace'))}));
+          NODE
