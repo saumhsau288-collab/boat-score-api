@@ -33,7 +33,8 @@ function score(rank,actual){
  return [+m,+u,+(m||u),+(key(rank[0])===a),...actual.map((b,i)=>+(rank[0][i]===b)),...actual.map((b,i)=>+main.some(o=>o[i]===b)),...orderDiagnostics(rank[0],actual)];
 }
 function add(t,s,base,pay){t.n++;for(const [i,k] of metrics.entries())t.hits[k]+=s[i];t.gain+=+(s[0]>base[0]);t.loss+=+(s[0]<base[0]);if(pay!==null){t.payoutKnown++;t.high+=+(pay>=3000);t.mainYen+=s[0]*pay;t.upsetYen+=s[1]*pay;}}
-const families=[{name:'G2_pair',indices:[0,1]},{name:'G2_four',indices:[0,1,2,3]},{name:'G2_six',indices:[0,1,2,3,4,5]},{name:'G2_seven',indices:[0,1,2,3,4,5,6]},{name:'five_available',indices:[0,1,2,3,7]},{name:'legacy_G_Gplus_G2',indices:[0,7,8]},{name:'eight_without_joint_trace',indices:[0,1,2,3,4,5,7,8]},{name:'nine',indices:[0,1,2,3,4,5,6,7,8]}];
+const OFFICIAL='G＋公式情報版',researchMethods=[...NINE_METHODS,OFFICIAL];
+const families=[{name:'G2_pair',indices:[0,1]},{name:'G2_four',indices:[0,1,2,3]},{name:'G2_six',indices:[0,1,2,3,4,5]},{name:'G2_seven',indices:[0,1,2,3,4,5,6]},{name:'five_available',indices:[0,1,2,3,7]},{name:'six_official_separate',indices:[0,1,2,3,7,9]},{name:'legacy_G_Gplus_G2',indices:[0,7,8]},{name:'eight_without_joint_trace',indices:[0,1,2,3,4,5,7,8]},{name:'nine',indices:[0,1,2,3,4,5,6,7,8]}];
 // A fixed, outcome-free sensitivity experiment. Center each position's six
 // scores, then divide all three positions by one pooled within-position SD.
 // Use one scale per method, not three: preserve its relative position weights.
@@ -105,6 +106,31 @@ function evidenceFlags(entry){
  };
 }
 function countEvidence(bucket,flags){bucket.n=(bucket.n||0)+1;for(const [k,v] of Object.entries(flags))bucket[k]=(bucket[k]||0)+Number(v);}
+// Official-only saved variant: distinct from the original TRACE-dependent G+.
+ // Use its own archived predeadline evidence; do not pretend this equals G2's
+ // separately captured evidence. Full exhibition, ST and course are required.
+function officialArchive(m,row,pair,legacy){
+ if(!legacy.valid?.G)return {reason:'official_base_not_matched'};
+ const p=pair.snapshots[1]?.researchGOfficial,b=pair.evidence?.before;
+ const mt=Date.parse(row.capturedAt),bt=Date.parse(b?.capturedAt),end=Date.parse(row.deadlineAt),saved=Date.parse(pair.snapshots[0].savedAt);
+ if(!p||p.comparisonVersion!=='official_only_gplus_v1'||p.externalRecentUsed!==false||p.recentCount!==0)return {reason:'official_saved_missing'};
+ if(!b||b.deadlineAt!==row.deadlineAt||![mt,bt,end,saved].every(Number.isFinite)||!(mt<=bt&&bt<=saved&&saved<end&&end-bt<=900000))return {reason:'official_before_timing'};
+ if(p.manual!==false||p.exhibitionComplete!==true||p.stComplete!==true||p.course!==true)return {reason:'official_incomplete'};
+ const q=extractLegacyResearch(m,row,{before:b,recent:null})['G＋'];
+ const {researchTerms,researchFullOrders,...native}=q?.projection??{};
+ if(!q||!Object.keys(native).every(k=>same(native[k],p[k])))return {reason:'official_parity_failed'};
+ return {reason:'official_matched',model:q};
+}
+function rankResearch(models,norm,mix,normalized){
+ // Alias only inside this additional cohort. Never substitute for original G+.
+ if(!mix.includes(OFFICIAL))return normalized?normalizedRank(models,norm,mix):rankMixNine(models,mix);
+ const names=mix.map(k=>k===OFFICIAL?'G＋':k),v={...models,'G＋':models[OFFICIAL]},n={...norm,'G＋':norm[OFFICIAL]};
+ return normalized?normalizedRank(v,n,names):rankMixNine(v,names);
+}
+function traceStatus(row){
+ const s=row?.morningRecent?.status;
+ return ['verified','source_not_authorized','skipped_time_budget','outside_window_or_unverified','unverified','unavailable','oversize'].includes(s)||typeof s==='string'&&/^http_[1-5][0-9]{2}$/.test(s)?s:row?.morningRecent?'other':'missing';
+}
 function prepare(m,entry,asOf){
  const {row,before,snapshot,result,exclusion}=entry;
  if(!row||!dateOK(row.date)||!Number.isInteger(row.venue)||row.venue<1||row.venue>24||!Number.isInteger(row.race)||row.race<1||row.race>12)return {reason:'identity'};
@@ -127,7 +153,8 @@ function prepare(m,entry,asOf){
  if(!valid[METHODS[0]])return {reason:'baseline_parity_failed'};
  const legacy=legacyArchive(m,row,before,entry.legacyPair,asOf);
  Object.assign(valid,legacy.valid??{});
- return {valid,legacyReason:legacy.reason,actual:result.finishOrder.slice(0,3),pay:Number.isSafeInteger(morning.payout)&&morning.payout>0?morning.payout:null};
+ const official=officialArchive(m,row,entry.legacyPair,legacy);if(official.model)valid[OFFICIAL]=official.model;
+ return {valid,legacyReason:legacy.reason,officialReason:official.reason,actual:result.finishOrder.slice(0,3),pay:Number.isSafeInteger(morning.payout)&&morning.payout>0?morning.payout:null};
 }
 export async function evaluate(bundle,source){
  assert.equal(bundle.schema,'axis6_position_research_v1');assert.ok(dateOK(bundle.cut)&&dateOK(bundle.start)&&dateOK(bundle.end)&&bundle.start<bundle.cut&&bundle.cut<=bundle.end);
@@ -135,20 +162,22 @@ export async function evaluate(bundle,source){
  const asOf=Date.parse(bundle.asOf);assert.ok(Number.isFinite(asOf)&&asOf<=Date.now());
  assert.ok(Array.isArray(bundle.records)&&bundle.records.length<=30000);
  const m=await loadResearchWorker(source+'\nexport {axisG2MorningRows,axisG2FrozenBefore,axisG2TracePredictionValid,axisG2FrozenIntegratedTrace};\n');
- const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},evidence:{all:{},accepted:{},byDate:{},legacyMismatch:{}},methods:Object.fromEntries(NINE_METHODS.map(k=>[k,0]))};
- const normalizedFamilies=families.filter(f=>['five_available','eight_without_joint_trace','nine'].includes(f.name)).map(f=>({...f,name:f.name+'_pooled_sd',normalized:true}));
- const groups=[...families,...normalizedFamilies].map(f=>{const names=f.indices.map(i=>NINE_METHODS[i]);const mixes=mixList(names);return {...f,names,mixes,records:[],position:{train:Object.fromEntries(names.map(k=>[k,positionBucket()])),test:Object.fromEntries(names.map(k=>[k,positionBucket()]))},train:Object.fromEntries(mixes.map(x=>[key(x),empty()])),test:Object.fromEntries(mixes.map(x=>[key(x),empty()]))};});
+ const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},evidence:{all:{},accepted:{},byDate:{},legacyMismatch:{}},officialByReason:{},traceStatus:{},methods:Object.fromEntries(researchMethods.map(k=>[k,0]))};
+ const normalizedFamilies=families.filter(f=>['five_available','six_official_separate','eight_without_joint_trace','nine'].includes(f.name)).map(f=>({...f,name:f.name+'_pooled_sd',normalized:true}));
+ const groups=[...families,...normalizedFamilies].map(f=>{const names=f.indices.map(i=>researchMethods[i]);const mixes=mixList(names);return {...f,names,mixes,records:[],position:{train:Object.fromEntries(names.map(k=>[k,positionBucket()])),test:Object.fromEntries(names.map(k=>[k,positionBucket()]))},train:Object.fromEntries(mixes.map(x=>[key(x),empty()])),test:Object.fromEntries(mixes.map(x=>[key(x),empty()]))};});
  for(const entry of bundle.records){
   const row=entry?.row;assert.ok(row&&dateOK(row.date)&&row.date>=bundle.start&&row.date<=bundle.end,'outside fixed date range');assert.ok(!used.has(id(row)),'duplicate race');used.add(id(row));
+  const status=traceStatus(row),day=coverage.traceStatus[row.date]??={};day[status]=(day[status]||0)+1;
   const flags=evidenceFlags(entry);countEvidence(coverage.evidence.all,flags);countEvidence(coverage.evidence.byDate[row.date]??={},flags);
   const q=prepare(m,entry,asOf);if(q.reason){coverage.byReason[q.reason]=(coverage.byReason[q.reason]||0)+1;continue;}
   countEvidence(coverage.evidence.accepted,flags);if(q.legacyReason==='legacy_plus_evidence_mismatch')countEvidence(coverage.evidence.legacyMismatch,flags);
+  coverage.officialByReason[q.officialReason]=(coverage.officialByReason[q.officialReason]||0)+1;
   coverage.accepted++;coverage.legacyByReason[q.legacyReason]=(coverage.legacyByReason[q.legacyReason]||0)+1;for(const name of Object.keys(q.valid))coverage.methods[name]++;
   const norm=Object.fromEntries(Object.entries(q.valid).map(([k,v])=>[k,normalizeModel(v)]));
   for(const g of groups)if(g.names.every(n=>q.valid[n])){
    const part=row.date<bundle.cut?'train':'test';const b=score(rankMixNine(q.valid,Array(3).fill(METHODS[0])),q.actual);
    for(const name of g.names)addPosition(g.position[part][name],q.valid[name],norm[name].scale,q.actual);
-   const rows={};for(const mix of g.mixes){const k=key(mix),rank=g.normalized?normalizedRank(q.valid,norm,mix):rankMixNine(q.valid,mix),s=score(rank,q.actual);add(g[part][k],s,b,q.pay);rows[k]=s;}
+   const rows={};for(const mix of g.mixes){const k=key(mix),rank=rankResearch(q.valid,norm,mix,g.normalized),s=score(rank,q.actual);add(g[part][k],s,b,q.pay);rows[k]=s;}
    if(part==='test')g.records.push({venue:row.venue,pay:q.pay,b,rows});
   }
  }
@@ -166,12 +195,12 @@ export async function evaluate(bundle,source){
   const selectedPositionFromEarlier=[0,1,2].map(j=>n<40?METHODS[0]:g.names.reduce((best,k)=>g.position.train[k].first[j]>g.position.train[best].first[j]?k:best,METHODS[0]));
   return {name:g.name,names:g.names,mixes:g.mixes.length,scaleMode:g.normalized?'pooled_within_position_sd':'raw',selectedFromEarlier:chosen,selectedPositionFromEarlier,position:g.position,train:g.train,test:g.test,byVenue,high,low};
  });
- return {scope:'retrospective_score_reconstruction_with_saved_ticket_parity',coverage,cut:bundle.cut,report,promotionAllowed:false,limits:'No historical raw score persistence: matching saved tickets and timestamps is necessary, not proof of original numerical score identity. Source approval/provenance must be independently checked. Reused dates are not fresh validation. Legacy G/G+ require a matching predeadline archive pair with common evidence; original upset4 parity checked separately, research upset10 uses the first-ranked order leader for all methods. Raw and pooled-SD sensitivity experiments are separate; normalization is not probability calibration. Independent position rank diagnostics omit pair interactions and distinct-boat constraints. Position and mix selection use earlier dates only. No forecast advice.'};
+ return {scope:'retrospective_score_reconstruction_with_saved_ticket_parity',coverage,cut:bundle.cut,report,promotionAllowed:false,limits:'No historical raw score persistence: matching saved tickets and timestamps is necessary, not proof of original numerical score identity. Source approval/provenance must be independently checked. Reused dates are not fresh validation. Legacy G/G+ require a matching predeadline archive pair with common evidence; separate official-only G+ uses its own archived predeadline evidence, not necessarily the same capture as G2, and is never counted as the original G+; original upset4 parity checked separately, research upset10 uses the first-ranked order leader for all methods. Raw and pooled-SD sensitivity experiments are separate; normalization is not probability calibration. Independent position rank diagnostics omit pair interactions and distinct-boat constraints. Position and mix selection use earlier dates only. No forecast advice.'};
 }
 async function selfTest(){
  const source=fs.readFileSync('worker.js','utf8'),sha=crypto.createHash('sha256').update(source).digest('hex');
  const b={schema:'axis6_position_research_v1',workerSha256:sha,start:'20261212',cut:'20261213',end:'20261214',asOf:'2026-12-14T00:00:00Z',records:[]};
- const q=await evaluate(b,source);assert.equal(q.report.length,11);assert.ok(q.report.every(x=>x.test[key(Array(3).fill(METHODS[0]))].n===0));assert.deepEqual(q.report.map(x=>x.mixes),[8,64,216,343,125,27,512,729,125,512,729]);
+ const q=await evaluate(b,source);assert.equal(q.report.length,13);assert.ok(q.report.every(x=>x.test[key(Array(3).fill(METHODS[0]))].n===0));assert.deepEqual(q.report.map(x=>x.mixes),[8,64,216,343,125,216,27,512,729,125,216,512,729]);
  await assert.rejects(()=>evaluate({...b,workerSha256:'bad'},source));
  const a=[1,2,3,4,5,6],r=a.flatMap(x=>a.filter(y=>y!==x).flatMap(y=>a.filter(z=>z!==x&&z!==y).map(z=>[x,y,z])));
  assert.deepEqual(score(r,[1,2,3]).slice(0,7),[1,0,1,1,1,1,1]);assert.equal(score(r,[2,1,3])[1],1);
@@ -223,7 +252,11 @@ async function selfTest(){
   for(const name of NINE_METHODS){assert.equal(rawNine.position.test[name].n,1);assert.deepEqual(rawNine.test[key([name,name,name])],scaledNine.test[key([name,name,name])]);}
   assert.deepEqual(scaledNine.selectedPositionFromEarlier,['G2','G2','G2']);
   assert.equal(full.coverage.legacyByReason.legacy_pair_matched,1);
-  assert.ok(Object.values(full.coverage.methods).every(n=>n===1));
+  assert.ok(NINE_METHODS.every(k=>full.coverage.methods[k]===1));assert.equal(full.coverage.methods[OFFICIAL],0);
+  const withOfficial=structuredClone(allGood),officialModel=extractLegacyResearch(worker,row,{before,recent:null})['G＋'];
+  const {researchTerms:ot,researchFullOrders:of,...op}=officialModel.projection;
+  withOfficial.legacyPair.snapshots[1].researchGOfficial={...op,comparisonVersion:'official_only_gplus_v1',externalRecentUsed:false};
+  const officialResult=await evaluate({...bundle,records:[withOfficial]},source);assert.equal(officialResult.coverage.methods[OFFICIAL],1);assert.equal(officialResult.coverage.officialByReason.official_matched,1);assert.equal(officialResult.report.find(g=>g.name==='six_official_separate').test[base].n,1);
   assert.equal(full.coverage.evidence.accepted.morningTraceSaved,1);assert.equal(full.coverage.evidence.accepted.legacyRecentSixRows,1);
   assert.equal(full.report.find(g=>g.name==='five_available').test[base].n,1);assert.equal(full.report.find(g=>g.name==='five_available').mixes,125);
   assert.equal(full.report.at(-1).test[base].n,1);assert.equal(full.report.at(-1).mixes,729);
