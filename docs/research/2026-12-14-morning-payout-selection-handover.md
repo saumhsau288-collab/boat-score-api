@@ -14,3 +14,6 @@
 
 ## 12/15前向き試験の手動運用
 追加: scripts/axis6-morning-payout-prospective.mjs (246df120)、再利用workflow (329a8e3b、selftest成功 run 49303406900)、既存配備workflowの独立研究入力 (9b5b32e0)。既定ブランチmainは未変更。12/15 09:15–09:29 JSTに研究入力 payout_research_mode=capture、他チェック全OFF、対象ブランチ fix-boat-score-2-syntax-20261115。朝の成功runの成果物 axis-morning-80r-20261215 を保存（90日）。開催終了後 payout_research_mode=settle、payout_capture_run_idに朝runのID、他チェック全OFF。対象日は固定。結果照合は元の成果物を用い、再選定しない。朝の実データ・成果物アップロード・手動入力表示は未実地確認、自動起動は未設定。朝の締切前データ不足は不足のまま。着順予想・アプリ配備なし。
+
+## 自動起動設定済み
+mainに独立研究専用workflow `.github/workflows/axis6-morning-80r-scheduled-research.yml` のみ追加 (5b01de9b)。既存main配備拒否は維持。12/15 9:15 JST capture、21:30 JST settle。年を含む日付ガードにより他の日は実行しない。研究コードは06498953固定。公開repoのため朝一覧はAES-256-GCM暗号化成果物（90日、既存読取トークンから鍵導出、照合まではトークン変更しない）。既存KVはGETのみ。事前テスト run 49305014253 成功。実際の朝保存・夜照合は未実行。GitHub schedule遅延の場合は朝9:29までに同じ専用workflowのmainでmode=captureを手動実行（同workflow内重複防止）。夜はmode=settle。既存配備workflowによる別方式との二重実行は避ける。
