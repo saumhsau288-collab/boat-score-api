@@ -96,3 +96,84 @@ jobs:
           path: racer-history/
           retention-days: 90
           if-no-files-found: error
+  preserve:
+    needs: audit
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: axis6-racer-history-archive
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/racer-history-archive
+          path: archive
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-racer-history
+          path: incoming
+      - name: Preserve verified daily snapshots without replacing prior versions
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import crypto from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const root='archive/research-data/racer-history/v1';
+          const coverage=JSON.parse(fs.readFileSync('incoming/coverage.json','utf8'));
+          const seen=new Set(),manifest=[];
+          let added=0,unchanged=0,empty=0,rows=0;
+          for(const name of fs.readdirSync('incoming/daily').sort()){
+            assert.match(name,/^20\d{6}\.json$/);
+            const d=JSON.parse(fs.readFileSync(path.join('incoming/daily',name),'utf8'));
+            assert.equal(d.schema,'axis6_racer_daily_v1');assert.equal(d.date,name.slice(0,8));assert.equal(d.source,'verified_service_history');
+            assert.ok(Array.isArray(d.records));assert.equal(d.records.length,d.coverage.matched*6);
+            if(!d.records.length){empty++;continue;}
+            const groups=new Map();
+            for(const r of d.records){
+              assert.equal(r.date,d.date);assert.match(r.racerId,/^\d{4}$/);
+              assert.ok(Number.isInteger(r.venue)&&r.venue>=1&&r.venue<=24&&Number.isInteger(r.race)&&r.race>=1&&r.race<=12);
+              assert.ok(Number.isInteger(r.boat)&&r.boat>=1&&r.boat<=6&&Number.isInteger(r.finish)&&r.finish>=1&&r.finish<=6);
+              assert.ok(Number.isFinite(Date.parse(r.capturedAt))&&Date.parse(r.capturedAt)<Date.parse(r.deadlineAt));
+              const k=r.date+':'+r.venue+':'+r.race+':'+r.racerId;assert.ok(!seen.has(k));seen.add(k);
+              const g=r.venue+':'+r.race;if(!groups.has(g))groups.set(g,[]);groups.get(g).push(r);
+            }
+            for(const a of groups.values())assert.ok(a.length===6&&new Set(a.map(r=>r.boat)).size===6&&new Set(a.map(r=>r.finish)).size===6);
+            const records=d.records.sort((a,b)=>a.venue-b.venue||a.race-b.race||a.boat-b.boat);
+            const canonical=JSON.stringify({schema:d.schema,date:d.date,source:d.source,records})+'\n';
+            const hash=crypto.createHash('sha256').update(canonical).digest('hex');
+            const dir=path.join(root,'daily',d.date.slice(0,4),d.date.slice(4,6),d.date);
+            fs.mkdirSync(dir,{recursive:true});
+            const dest=path.join(dir,hash+'.json');
+            if(fs.existsSync(dest)){assert.equal(fs.readFileSync(dest,'utf8'),canonical);unchanged++;}
+            else{fs.writeFileSync(dest,canonical,{flag:'wx'});added++;}
+            rows+=records.length;manifest.push({date:d.date,rows:records.length,sha256:hash});
+          }
+          assert.equal(rows,coverage.boats);assert.equal(seen.size,rows);
+          const run=process.env.GITHUB_RUN_ID;assert.match(run,/^\d+$/);
+          const dir=path.join(root,'manifests');fs.mkdirSync(dir,{recursive:true});
+          const report={schema:'axis6_racer_archive_manifest_v1',run,attempt:process.env.GITHUB_RUN_ATTEMPT,coverage,files:manifest};
+          const dest=path.join(dir,run+'-'+process.env.GITHUB_RUN_ATTEMPT+'.json');
+          const payload=JSON.stringify(report)+'\n';
+          if(fs.existsSync(dest))assert.equal(fs.readFileSync(dest,'utf8'),payload);else fs.writeFileSync(dest,payload,{flag:'wx'});
+          console.log('AXIS_RACER_DURABLE_ARCHIVE '+JSON.stringify({run,added,unchanged,empty,rows,dates:manifest.length}));
+          NODE
+      - name: Commit append-only research archive
+        working-directory: archive
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = "research/racer-history-archive"
+          git add -- research-data/racer-history/v1/
+          if git diff --cached --quiet; then
+            echo "AXIS_RACER_ARCHIVE_NO_CHANGE"
+          else
+            test -z "$(git diff --cached --name-only --diff-filter=MD)"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "research: preserve racer history run ${GITHUB_RUN_ID}"
+            git push origin HEAD:refs/heads/research/racer-history-archive
+          fi
+          git ls-remote --exit-code origin refs/heads/research/racer-history-archive
