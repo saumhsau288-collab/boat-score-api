@@ -64,7 +64,7 @@ jobs:
                 const st=oneST===null||otherST.some(x=>x===null)?'missing':bin(oneST-Math.min(...otherST),.02);
                 const features={type,lead,cut,st,venue:String(row.venue),typeLead:type+'|'+lead,typeCut:type+'|'+cut,typeVenue:type+'|'+row.venue};
                 const posModels=Object.fromEntries(names.map(n=>[n,nm[n].map]));
-                (coverage.orderOnlyRows??=[]).push({part,venue:row.venue,race:row.race,date:row.date,main,hole:hole.map(key),groups:data,actual:key(actual),pay:q.pay,native,features,posModels,variantHits:{}});
+                (coverage.orderOnlyRows??=[]).push({part,venue:row.venue,race:row.race,date:row.date,main,hole:hole.map(key),groups:data,actual:key(actual),pay:q.pay,native,features,posModels,evalOrder:p.slice(),variantHits:{}});
                }
               }
           
@@ -305,6 +305,29 @@ jobs:
             }
            }
            coverage.payoutVenueAudit=payoutVenueAudit;
+           // Freeze venue classification using earlier median payouts only.
+           // Keep unknown venues separate. Rank labels are evaluation ranks, not boat numbers.
+           const groupFor=r=>{const v=venuePaid[r.venue];return !v?.n?'unknown':v.median>=3000?'high':v.median>=2000?'mid':'low';};
+           const rankAudit={train:{},test:{}};
+           const rankFresh=()=>({n:0,high2:0,high3:0,actualRanks:Array.from({length:3},()=>Array(6).fill(0)),oneRank:Array(6).fill(0),outerTop3:Array(4).fill(0),allTop3:0,rank1Wins:0,rank1Out:0,rank4to6Wins:0,rank4to6InTop3:0,oneWins:0,anyOuterWins:0,patterns:{},top3Sets:{},types:{},lead:{},cut:{},st:{},venues:{}});
+           for(const [part,rows] of [['train',earlier],['test',later]])for(const r of rows){
+            const g=groupFor(r),order=r.evalOrder,actual=r.actual.split('-').map(Number),ranks=actual.map(b=>order.indexOf(b)+1);
+            assert.equal(new Set(order).size,6);assert.ok(ranks.every(x=>x>=1&&x<=6));
+            const band=!paid(r)?'unknown':r.pay>=3000?'ge3000':r.pay>=2000?'2000_2999':'lt2000';
+            for(const k of ['all',band]){
+             const t=((rankAudit[part][g]??={})[k]??=rankFresh());t.n++;t.high2+=+(paid(r)&&r.pay>=2000);t.high3+=+(paid(r)&&r.pay>=3000);
+             for(let j=0;j<3;j++)t.actualRanks[j][ranks[j]-1]++;
+             t.oneRank[order.indexOf(1)]++;t.outerTop3[order.slice(0,3).filter(b=>b>=4).length]++;
+             t.allTop3+=+ranks.every(x=>x<=3);t.rank1Wins+=+(ranks[0]===1);t.rank1Out+=+!ranks.includes(1);t.rank4to6Wins+=+(ranks[0]>=4);t.rank4to6InTop3+=+ranks.some(x=>x>=4);t.oneWins+=+(actual[0]===1);t.anyOuterWins+=+(actual[0]>=4);
+             for(const [table,key] of [[t.patterns,ranks.join('-')],[t.top3Sets,ranks.slice().sort((a,b)=>a-b).join('-')],[t.types,r.features.type],[t.lead,r.features.lead],[t.cut,r.features.cut],[t.st,r.features.st],[t.venues,r.venue]])table[key]=(table[key]??0)+1;
+            }
+           }
+           for(const groups of Object.values(rankAudit))for(const bands of Object.values(groups)){
+            const a=bands.all;assert.equal(a.n,Object.entries(bands).filter(([k])=>k!=='all').reduce((s,[,x])=>s+x.n,0));
+            for(const t of Object.values(bands)){assert.ok(t.actualRanks.every(a=>a.reduce((s,x)=>s+x,0)===t.n));assert.equal(Object.values(t.patterns).reduce((s,x)=>s+x,0),t.n);}
+           }
+           coverage.payoutRankAudit={groups:rankAudit,classification:Object.fromEntries(Object.entries(venuePaid).map(([v,x])=>[v,{n:x.n,median:x.median,group:groupFor({venue:v})}])),limits:'Historical venue median frozen from train only; outcome bands diagnostics only; evaluation ranks from predeadline rankedScores; small outcome-filtered retrospective cohort.'};
+
            // Position-specific venue calibration. Boat numbers only, not inferred entry courses.
            // Learn position-wise residuals on earlier dates and shrink local differences to zero.
            const positionVenue={};
@@ -363,6 +386,7 @@ jobs:
             }
            }
            const d=result.coverage.orderOnlySensitivity;
+           console.log('AXIS_PAYOUT_RANK_AUDIT '+JSON.stringify(result.coverage.payoutRankAudit));
            console.log('AXIS_PAYOUT_VENUE_AUDIT '+JSON.stringify({audit:result.coverage.payoutVenueAudit,limits:'Earlier-only payout rates and capped mean, fixed retrospective quotas on outcome-filtered evidence cohort; no live selection or deployment.'}));
            console.log('AXIS_POSITION_VENUE_AUDIT '+JSON.stringify({methods:result.coverage.positionVenueAudit,limits:'Five native methods, normalized additive ranking control; native parity reported, boat number not actual entry course, earlier-only shrunk residuals, retrospective evidence cohort, no app change.'}));
            console.log('AXIS_VENUE_RESIDUAL_AUDIT '+JSON.stringify({targets:Object.fromEntries(Object.entries(d.raceFit).map(([k,r])=>[k,r.venueAudit])),columns:['n','hit','target','high2','high3','hit2','hit3'],limits:'Retrospective outcome-filtered cohort; same fixed prediction method and daily quota; training-only shrunk venue residuals; no deployment.'}));
