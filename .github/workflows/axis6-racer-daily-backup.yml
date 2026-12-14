@@ -12,6 +12,7 @@ on:
       - 'scripts/axis6-racer-method-venue-audit.py'
       - 'scripts/axis6-method-venue-stability.py'
       - 'scripts/axis6-entry-start-method-audit.py'
+      - 'scripts/axis6-start-measurement-audit.py'
       - '.github/workflows/axis6-racer-daily-backup.yml'
   workflow_dispatch:
 permissions:
@@ -143,5 +144,16 @@ jobs:
         with:
           name: entry-start-method-descriptive-audit
           path: ${{ runner.temp }}/entry-start-method-audit.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: Compare archived average ST with preceding-day individual ST history
+        run: |
+          set -euo pipefail
+          python3 scripts/axis6-start-measurement-audit.py --self-test
+          python3 scripts/axis6-start-measurement-audit.py --root combined-90d-pinned/research-data --out "$RUNNER_TEMP/start-measurement-audit.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-start-measurement-audit
+          path: ${{ runner.temp }}/start-measurement-audit.json
           retention-days: 90
           if-no-files-found: error
