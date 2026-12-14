@@ -1655,3 +1655,31 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const conflict=rows([row],date,{...archive,exclusions:{'1:1':{...ex,payouts:[{combination:'2-1-3',yen:1230}]}}},now)[0];assert.equal(conflict.payout,null);
  console.log('Excluded G2: official podium and payout visible, prediction retained, no hit and no predeadline result leak.');
 }
+
+
+// One venue-rates request per selected date; all 24 venues share that response.
+{
+ const a=src.indexOf('async function loadMemberVenueRates(){'),b=src.indexOf("\ndocument.getElementById('memberVenueRefresh')",a);
+ assert.ok(a>=0&&b>a);
+ const calls=[],renders=[];
+ const ctx={AbortController,AbortSignal,URLSearchParams,stopped:false,authorized:true,
+  venue:{value:'1'},day:{value:'2026-12-14'},memberVenueController:null,memberVenueGeneration:0,memberVenueRequestedDate:null,memberVenueData:null,
+  renderMemberVenueRates:()=>renders.push(ctx.memberVenueData),memberAccessResponse:()=>false,
+  document:{getElementById:()=>({append(){}}),createTextNode:x=>x},
+  fetch:(url,{signal})=>new Promise((resolve,reject)=>calls.push({url,signal,resolve,reject}))};
+ const load=vm.runInNewContext(src.slice(a,b)+'\nloadMemberVenueRates;',ctx);
+ const first=load();assert.equal(calls.length,1);
+ await load();ctx.venue.value='23';await load();assert.equal(calls.length,1);
+ ctx.day.value='2026-12-13';const second=load();assert.equal(calls.length,2);assert.equal(calls[0].signal.aborted,true);
+ const fresh={date:'20261213',status:'ok'};calls[1].resolve({ok:true,status:200,json:async()=>fresh});await second;
+ calls[0].resolve({ok:true,status:200,json:async()=>({date:'20261214',status:'ok'})});await first;
+ assert.equal(ctx.memberVenueData,fresh);assert.equal(ctx.memberVenueController,null);
+ const third=load();assert.equal(calls.length,3);calls[2].reject(Error('network'));await third;
+ assert.equal(ctx.memberVenueRequestedDate,null);assert.equal(ctx.memberVenueData.status,'unavailable');
+ const retry=load();assert.equal(calls.length,4);calls[3].resolve({ok:true,status:200,json:async()=>fresh});await retry;
+ assert.equal(ctx.memberVenueData,fresh);
+ const pending=load();assert.equal(calls.length,5);ctx.venue.value='';await load();
+ assert.equal(calls[4].signal.aborted,true);calls[4].resolve({ok:true,status:200,json:async()=>fresh});await pending;
+ assert.equal(ctx.memberVenueData,null);
+ console.log('Member venue rate requests: same-date coalescing, date isolation, failure retry and cancellation passed.');
+}
