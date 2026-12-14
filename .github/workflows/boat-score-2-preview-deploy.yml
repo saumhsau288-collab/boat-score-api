@@ -46,19 +46,19 @@ on:
         default: false
 
       yellow_audit_only:
-        description: 'Read-only yellow audit including today; skip deployment'
+        description: '⑧ 読取監査：⑧⑨のみ＝本日照合、⑧⑨⑩のみ＝着順別研究（配備なし）'
         type: boolean
         required: false
         default: false
 
       research_only:
-        description: 'Read-only research; BOTH last two ON = DEV token check'
+        description: '⑨ 研究：⑨⑩のみ＝DEV確認、⑧⑨⑩のみ＝着順別研究'
         type: boolean
         required: false
         default: false
 
       course_data_only:
-        description: 'Course import; BOTH last two ON = DEV token check'
+        description: '⑩ コース取込：⑨⑩のみ＝DEV確認、⑧⑨⑩のみ＝着順別研究（取込なし）'
         type: boolean
         required: false
         default: false
@@ -81,6 +81,27 @@ jobs:
           AXIS_DISPATCH_INPUTS: ${{ toJSON(inputs) }}
         run: |
           node -e 'const x=JSON.parse(process.env.AXIS_DISPATCH_INPUTS);const selected=Object.keys(x).filter(k=>x[k]===true);console.log("AXIS_SELECTED_INPUTS "+JSON.stringify(selected));console.log("AXIS_DISPATCH_BRANCH "+process.env.GITHUB_REF);if(selected.length===2&&x.authenticated_deploy_enable&&x.access_idp_audit_only)console.log("AXIS_PUBLIC_PREPARE_SELECTED");else if(selected.length===3&&x.authenticated_deploy_enable&&x.authenticated_deploy_prepare_only&&x.access_idp_audit_only)console.log("AXIS_PUBLIC_DEPLOY_SELECTED");'
+  axis6-mobile-position-replay:
+    if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && inputs.yellow_audit_only && inputs.research_only && inputs.course_data_only && !inputs.authenticated_deploy_enable && !inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify position replay fixtures
+        run: node scripts/axis6-g2-position-replay.mjs --self-test
+      - name: Run aggregate-only position comparison for December 10–14
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          POSITION_START: '20261210'
+          POSITION_CUT: '20261213'
+          POSITION_END: '20261214'
+        run: node scripts/axis6-position-archive-readonly.mjs
+
   axis6-mobile-readonly-audit:
     if: ${{ github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && inputs.yellow_audit_only && inputs.research_only && !inputs.authenticated_deploy_enable && !inputs.authenticated_deploy_prepare_only && !inputs.admin_search_test_only && !inputs.access_otp_enable_only && !inputs.access_idp_audit_only && !inputs.access_preflight_only && !inputs.access_probe_only && !inputs.course_data_only }}
     uses: ./.github/workflows/axis6-saved-main-ten-audit.yml
