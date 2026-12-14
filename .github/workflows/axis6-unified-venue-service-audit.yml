@@ -176,6 +176,56 @@ jobs:
           }
           for(const k of keys){assert.equal(pool.morning[k].selected,u.eligible);assert.equal(pool.before[k].invalid,pool.morningInvalid+pool.beforeMissing+pool.beforeInvalid);}
           console.log('AXIS_UNIFIED_FROZEN_POOL '+JSON.stringify({date,...pool}));
+          // Disjoint same-category overlap and replacement strata. Keep cross-category moves explicit.
+          function selectionPartitions(base,next){
+            const a=new Map(base.map(x=>[id(x),x])),b=new Map(next.map(x=>[id(x),x]));
+            assert.equal(a.size,base.length);assert.equal(b.size,next.length);
+            return {common:base.filter(x=>b.has(id(x))),oldOnly:base.filter(x=>!b.has(id(x))),newOnly:next.filter(x=>!a.has(id(x)))};
+          }
+          const fx=selectionPartitions([{venue:1,race:1},{venue:1,race:2}],[{venue:1,race:2},{venue:1,race:3}]);
+          assert.equal(fx.common.length,1);assert.equal(fx.oldOnly[0].race,1);assert.equal(fx.newOnly[0].race,3);
+          const split={date,eligible:u.eligible,byCategory:{},moves:{},union:{},limits:'common/oldOnly/newOnly defined within category; replaced races may move across categories; same-pool and within-stratum old/new order sets compared separately; no causal claims'};
+          const catMap=arm=>new Map(keys.flatMap(k=>u[arm][k].map(x=>[id(x),k])));
+          const oldCats=catMap('baseline'),newCats=catMap('unified');
+          const allIds=new Set([...oldCats.keys(),...newCats.keys()]);
+          for(const k of [...keys,'unselected'])split.moves[k]=Object.fromEntries([...keys,'unselected'].map(j=>[j,0]));
+          for(const k of allIds)split.moves[oldCats.get(k)??'unselected'][newCats.get(k)??'unselected']++;
+          split.moves.unselected.unselected=u.eligible-allIds.size;
+          split.union={oldSelected:oldCats.size,newSelected:newCats.size,distinctSelected:allIds.size,commonAnyCategory:[...oldCats.keys()].filter(k=>newCats.has(k)).length,oldOnlyAnyCategory:[...oldCats.keys()].filter(k=>!newCats.has(k)).length,newOnlyAnyCategory:[...newCats.keys()].filter(k=>!oldCats.has(k)).length};
+          assert.equal(Object.values(split.moves).flatMap(Object.values).reduce((a,b)=>a+b,0),u.eligible);
+          function stratify(rows,k){
+            const m=tally(),b=tally(),paired=tally(),highM=tally(),highB=tally(),payoutBands={under3000:0,from3000:0,from5000:0,from10000:0,unknown:0};
+            for(const x of rows){
+              m.selected++;b.selected++;
+              if(!validMorning(x)){m.invalid++;b.invalid++;continue;}
+              const beforeRow=before.get(id(x)),vb=validBefore(x,beforeRow),[state,z]=outcome(x);
+              if(state!=='matched'){m[state]++;if(vb)b[state]++;else b.invalid++;continue;}
+              settle(m,old(x)[k],x.unifiedOrders[k],z);
+              const p=z.payouts?.length===1?z.payouts[0]:null,validP=p?.combination===z.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(p.yen)&&p.yen>0;
+              const high=validP&&p.yen>=3000;
+              payoutBands[!validP?'unknown':p.yen>=10000?'from10000':p.yen>=5000?'from5000':high?'from3000':'under3000']++;
+              if(high){highM.selected++;settle(highM,old(x)[k],x.unifiedOrders[k],z);}
+              if(!vb){b.invalid++;continue;}
+              settle(b,k==='chaos'?beforeRow.tenTrial.chaos:beforeRow[k],beforeRow.tenTrial.unifiedOrders[k],z);
+              paired.selected++;settle(paired,old(x)[k],x.unifiedOrders[k],z);
+              if(high){highB.selected++;settle(highB,k==='chaos'?beforeRow.tenTrial.chaos:beforeRow[k],beforeRow.tenTrial.unifiedOrders[k],z);}
+            }
+            for(const t of [m,b,paired,highM,highB])check(t);
+            assert.equal(m.matched,Object.values(payoutBands).reduce((a,b)=>a+b,0));assert.equal(b.matched,paired.matched);
+            return {morning:m,before:b,morningOnMatchedPairs:paired,high3000Morning:highM,high3000Before:highB,payoutBands};
+          }
+          for(const k of keys){
+            const groups=selectionPartitions(u.baseline[k],u.unified[k]);
+            split.byCategory[k]=Object.fromEntries(Object.entries(groups).map(([name,rows])=>[name,stratify(rows,k)]));
+            const p=split.byCategory[k];
+            assert.equal(p.common.morning.selected+p.oldOnly.morning.selected,summary.arms.baseline[k].selected);
+            assert.equal(p.common.morning.selected+p.newOnly.morning.selected,summary.arms.unified[k].selected);
+            for(const phase of ['morning','before'])for(const field of ['matched','oldHit','newHit','high3000','oldYen','newYen']){
+              assert.equal(p.common[phase][field]+p.oldOnly[phase][field],(phase==='morning'?summary.arms:summary.beforeArms).baseline[k][field]);
+              assert.equal(p.common[phase][field]+p.newOnly[phase][field],(phase==='morning'?summary.arms:summary.beforeArms).unified[k][field]);
+            }
+          }
+          console.log('AXIS_UNIFIED_SELECTION_SPLIT '+JSON.stringify(split));
           summary.overlap=Object.fromEntries(keys.map(k=>[k,u.baseline[k].filter(x=>u.unified[k].some(y=>id(x)===id(y))).length]));
           console.log('AXIS_UNIFIED_SERVICE_COMPARISON '+JSON.stringify(summary));
           console.log('AXIS_UNIFIED_SERVICE_LIMITS research chaos10 distinct from UI upset10; invalid before includes absent or unverified frozen snapshot; no prediction reconstruction; read-only service endpoints only');
