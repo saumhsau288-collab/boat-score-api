@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/axis6-racer-daily-backup.py'
       - 'scripts/axis6-racer-combined-profiles.py'
+      - 'scripts/axis6-racer-chronological-replay.py'
       - '.github/workflows/axis6-racer-daily-backup.yml'
   workflow_dispatch:
 permissions:
@@ -60,5 +61,16 @@ jobs:
         with:
           name: racer-combined-30day-descriptive-profiles
           path: ${{ runner.temp }}/racer-combined-30days.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: Compare fixed personal history adjustments on chronological service cohort
+        run: |
+          set -euo pipefail
+          python3 scripts/axis6-racer-chronological-replay.py --self-test
+          python3 scripts/axis6-racer-chronological-replay.py --root combined-pinned/research-data --out "$RUNNER_TEMP/racer-chronological-replay.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-chronological-replay-research
+          path: ${{ runner.temp }}/racer-chronological-replay.json
           retention-days: 90
           if-no-files-found: error
