@@ -1,0 +1,68 @@
+name: AXIS official historical archive pilot (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-official-history-pilot.yml]
+  workflow_dispatch:
+    inputs:
+      end_date:
+        description: 'Last completed date JST YYYYMMDD'
+        required: false
+        type: string
+      days:
+        description: '1–7 days; default 3'
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  pilot:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify official LZH archive availability without changing application
+        env:
+          END_DATE: ${{ inputs.end_date }}
+          DAYS: ${{ inputs.days }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          const jst=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const end=process.env.END_DATE||jst(Date.now()-86400000);
+          assert.match(end,/^20[0-9]{6}$/);
+          const t=Date.parse(end.slice(0,4)+'-'+end.slice(4,6)+'-'+end.slice(6,8)+'T00:00:00Z');
+          assert.equal(jst(t),end);assert.ok(end<jst(Date.now()));
+          const days=Number(process.env.DAYS||3);assert.ok(Number.isInteger(days)&&days>=1&&days<=7);
+          fs.mkdirSync('official-history-pilot',{recursive:true});
+          const manifest=[];
+          for(let i=days-1;i>=0;i--){
+            const date=jst(t-i*86400000);
+            for(const kind of ['K','B']){
+              const name=kind.toLowerCase()+date.slice(2)+'.lzh';
+              const url='https://www1.mbrace.or.jp/od2/'+kind+'/'+date.slice(0,6)+'/'+name;
+              const rec={date,kind,url,status:'unknown'};
+              try{
+                const r=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(25000)});
+                rec.http=r.status;
+                if(!r.ok){rec.status='http_unavailable';manifest.push(rec);continue;}
+                const b=Buffer.from(await r.arrayBuffer());
+                if(b.length<20||b.length>4000000||!/^-(?:lh[0-9d]|lz[45s])-$/.test(b.subarray(2,7).toString('ascii'))){rec.status='not_verified_lzh';manifest.push(rec);continue;}
+                fs.writeFileSync('official-history-pilot/'+name,b);
+                rec.status='downloaded_lzh';rec.bytes=b.length;rec.sha256=crypto.createHash('sha256').update(b).digest('hex');
+              }catch(e){rec.status='request_failed';rec.error=String(e?.name||'Error');}
+              manifest.push(rec);
+            }
+          }
+          fs.writeFileSync('official-history-pilot/manifest.json',JSON.stringify({source:'https://boatrace.jp/owpc/pc/extra/data/download.html',end,days,files:manifest,limits:'Archive header check only; not parsed or verified race rows; no prediction changes'}));
+          console.log('AXIS_OFFICIAL_PILOT '+JSON.stringify({end,days,files:manifest,downloaded:manifest.filter(x=>x.status==='downloaded_lzh').length}));
+          NODE
+      - name: Preserve source archive pilot for parser verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: axis6-official-history-pilot
+          path: official-history-pilot/
+          retention-days: 90
+          if-no-files-found: error
