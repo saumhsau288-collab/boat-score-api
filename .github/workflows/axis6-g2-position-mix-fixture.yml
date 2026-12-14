@@ -1,0 +1,24 @@
+name: AXIS G2 position mix fixture
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+    paths:
+      - scripts/axis6-g2-position-mix-fixture.mjs
+      - .github/workflows/axis6-g2-position-mix-fixture.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check original position scores and mixed rankings
+        run: |
+          node --check scripts/axis6-g2-position-mix-fixture.mjs
+          node scripts/axis6-g2-position-mix-fixture.mjs
