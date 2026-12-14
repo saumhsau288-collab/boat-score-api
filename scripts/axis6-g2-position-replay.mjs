@@ -160,6 +160,19 @@ function omissionReplay(m,row,before,snapshot,morning,asOf,actual,pay,coverage,p
   const base=score(rankMixNine(models,Array(3).fill(METHODS[0])),actual);
   const cohort=coverage.commonFour[part][policy]??=Object.fromEntries(METHODS.slice(0,4).map(k=>[k,empty()]));
   for(const name of METHODS.slice(0,4)){const t=cohort[name];add(t,score(rankMixNine(models,Array(3).fill(name)),actual),base,pay);assertOrderTotals(t);}
+  // All 64 ordered mixtures, in this isolated omitted-input population only.
+  // Store aggregate counts, never race identities or scores.
+  const names=METHODS.slice(0,4),mixes=mixList(names),norm=Object.fromEntries(names.map(k=>[k,normalizeModel(models[k])]));
+  for(const mode of ['raw','pooled_sd']){
+   const bucket=coverage.mixAudit[mode][part];
+   for(const stratum of ['all',policy]){
+    const table=bucket[stratum]??=Object.fromEntries(mixes.map(x=>[key(x),empty()]));
+    for(const mix of mixes){
+     const ranked=mode==='raw'?rankMixNine(models,mix):normalizedRank(models,norm,mix);
+     const t=table[key(mix)];add(t,score(ranked,actual),base,pay);
+    }
+   }
+  }
  }
 }
 function traceStatus(row){
@@ -202,7 +215,7 @@ export async function evaluate(bundle,source){
  const asOf=Date.parse(bundle.asOf);assert.ok(Number.isFinite(asOf)&&asOf<=Date.now());
  assert.ok(Array.isArray(bundle.records)&&bundle.records.length<=30000);
  const m=await loadResearchWorker(source+'\nexport {axisG2MorningRows,axisG2FrozenBefore,axisG2TracePredictionValid,axisG2FrozenIntegratedTrace,validSavedMorningRecord};\n');
- const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},evidence:{all:{},accepted:{},byDate:{},legacyMismatch:{}},officialByReason:{},traceStatus:{},baselineParityFields:{all:{},byDate:{}},morningInvalidFields:{all:{},byDate:{}},savedOnlyExcluded:{all:empty(),byDate:{},byPolicy:{}},omissionReplay:{byPolicy:{},commonFour:{train:{},test:{}}},methods:Object.fromEntries(researchMethods.map(k=>[k,0]))};
+ const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},evidence:{all:{},accepted:{},byDate:{},legacyMismatch:{}},officialByReason:{},traceStatus:{},baselineParityFields:{all:{},byDate:{}},morningInvalidFields:{all:{},byDate:{}},savedOnlyExcluded:{all:empty(),byDate:{},byPolicy:{}},omissionReplay:{byPolicy:{},commonFour:{train:{},test:{}},mixAudit:{raw:{train:{},test:{}},pooled_sd:{train:{},test:{}}}},methods:Object.fromEntries(researchMethods.map(k=>[k,0]))};
  const normalizedFamilies=families.filter(f=>['five_available','six_official_separate','eight_without_joint_trace','nine'].includes(f.name)).map(f=>({...f,name:f.name+'_pooled_sd',normalized:true}));
  const groups=[...families,...normalizedFamilies].map(f=>{const names=f.indices.map(i=>researchMethods[i]);const mixes=mixList(names);return {...f,names,mixes,records:[],position:{train:Object.fromEntries(names.map(k=>[k,positionBucket()])),test:Object.fromEntries(names.map(k=>[k,positionBucket()]))},train:Object.fromEntries(mixes.map(x=>[key(x),empty()])),test:Object.fromEntries(mixes.map(x=>[key(x),empty()]))};});
  for(const entry of bundle.records){
@@ -275,6 +288,27 @@ export async function evaluate(bundle,source){
   const selectedPositionFromEarlier=[0,1,2].map(j=>n<40?METHODS[0]:g.names.reduce((best,k)=>g.position.train[k].first[j]>g.position.train[best].first[j]?k:best,METHODS[0]));
   return {name:g.name,names:g.names,mixes:g.mixes.length,scaleMode:g.normalized?'pooled_within_position_sd':'raw',selectedFromEarlier:chosen,selectedPositionFromEarlier,position:g.position,train:g.train,test:g.test,byVenue,high,low};
  });
+ // Selection is made on the earlier period only; all available native methods
+ // are compared on the same later cohort. No promotion from these small strata.
+ const mixAudit=coverage.omissionReplay.mixAudit;
+ const names=METHODS.slice(0,4),mixes=mixList(names),baseKey=key(Array(3).fill(names[0]));
+ for(const mode of ['raw','pooled_sd']){
+  const reportByStratum={};
+  for(const stratum of new Set([...Object.keys(mixAudit[mode].train),...Object.keys(mixAudit[mode].test)])){
+   const train=mixAudit[mode].train[stratum]??Object.fromEntries(mixes.map(x=>[key(x),empty()]));
+   const test=mixAudit[mode].test[stratum]??Object.fromEntries(mixes.map(x=>[key(x),empty()]));
+   for(const table of [train,test]){
+    assert.equal(Object.keys(table).length,64);
+    for(const t of Object.values(table)){assertOrderTotals(t);assert.equal(t.n,table[baseKey].n);assert.equal(t.hits.main10-table[baseKey].hits.main10,t.gain-t.loss);}
+   }
+   const selected=mixes.map(key).reduce((best,k)=>train[k].hits.main10>train[best].hits.main10?k:best,baseKey);
+   const n=train[baseKey].n;
+   reportByStratum[stratum]={combinations:64,trainN:n,testN:test[baseKey].n,belowSelectionMinimum:n<40,exploratoryEarlierBest:selected,earlier:{baseline:train[baseKey],selected:train[selected]},later:{baseline:test[baseKey],selected:test[selected]},promotionAllowed:false};
+  }
+  // Keep the detailed 64-combination aggregate tables in the local report,
+  // but the CI logger emits only the bounded summaries.
+  mixAudit[mode].summary=reportByStratum;
+ }
  return {scope:'retrospective_score_reconstruction_with_saved_ticket_parity',coverage,cut:bundle.cut,report,promotionAllowed:false,limits:'No historical raw score persistence: matching saved tickets and timestamps is necessary, not proof of original numerical score identity. Source approval/provenance must be independently checked. Reused dates are not fresh validation. Legacy G/G+ require a matching predeadline archive pair with common evidence; separate official-only G+ uses its own archived predeadline evidence, not necessarily the same capture as G2, and is never counted as the original G+; original upset4 parity checked separately, research upset10 uses the first-ranked order leader for all methods. Raw and pooled-SD sensitivity experiments are separate; normalization is not probability calibration. Independent position rank diagnostics omit pair interactions and distinct-boat constraints. Position and mix selection use earlier dates only. No forecast advice.'};
 }
 async function selfTest(){
@@ -357,6 +391,21 @@ async function selfTest(){
   const mm=await evaluate({...bundle,records:[missingMotor]},source);
   assert.equal(mm.coverage.accepted,0);assert.equal(mm.coverage.savedOnlyExcluded.all.n,1);
   assert.equal(mm.coverage.omissionReplay.byPolicy.motor_flag.methods.G2.matched,1);
+  const fourOmitted=structuredClone(missingMotor);
+  for(const [i,k] of ['prediction','weatherTrialPrediction','integratedTrialPrediction'].entries()){
+   const q=worker.axisG2Projection(fourOmitted.row,date,fourOmitted.before,null,true,i===1,i===2);
+   assert.ok(q?.motorPolicy);
+   const {researchPositionScores:z,scenarioOrders:orders,referenceRecalculation:rr,...saved}=q;
+   fourOmitted.snapshot[k]=saved;
+  }
+  const om=await evaluate({...bundle,records:[fourOmitted]},source);
+  for(const mode of ['raw','pooled_sd']){
+   const a=om.coverage.omissionReplay.mixAudit[mode];
+   assert.equal(Object.keys(a.test.all).length,64);
+   assert.equal(a.summary.all.testN,1);assert.equal(a.summary.all.trainN,0);
+   assert.equal(a.summary.all.belowSelectionMinimum,true);
+   assert.equal(a.summary.all.exploratoryEarlierBest,'G2-G2-G2');
+  }
   const late=structuredClone(good);late.snapshot.savedAt=deadlineAt;
   const lateResult=await evaluate({...bundle,records:[late]},source);assert.equal(lateResult.coverage.methods[METHODS[1]],0);assert.ok(lateResult.report.every(g=>g.test[base].n===0));
   const unknown=structuredClone(good);unknown.result.refundStatus='unknown';
