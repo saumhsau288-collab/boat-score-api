@@ -24,6 +24,24 @@ def append(path,data):
 def metric(value,lo,hi):
     return value is None or (type(value) in (int,float) and math.isfinite(value) and lo<=value<=hi)
 
+def check_header_date(body,date,code):
+    # Match the actual official venue header, including space-padded months/days.
+    dates=re.findall(r"(?m)^[ \t]*第[ \t]*\d+[ \t]*日[ \t]+(20\d{2})/[ \t]*(\d{1,2})/[ \t]*(\d{1,2})[ \t]+ボートレース",body)
+    check(len(dates)==1,"missing or ambiguous official date header: "+date+" venue "+code)
+    actual=datetime.date(*map(int,dates[0])).strftime("%Y%m%d")
+    check(actual==date,"internal date mismatch: "+date+" venue "+code+" observed "+actual)
+
+def test_header_date():
+    for header in ("第 3日          2026/ 9/15  ボートレース福 岡", "第 1日 2026/9/15 ボートレース福岡"):
+        check_header_date(header,"20260915","22")
+    for header in ("第 3日 2026/ 9/16 ボートレース福岡", "2026/9/15", "第 3日 2026/9/15 ボートレース福岡\n第 4日 2026/9/15 ボートレース福岡"):
+        try:
+            check_header_date(header,"20260915","22")
+        except ValueError:
+            continue
+        raise AssertionError("invalid date header accepted")
+    print("AXIS_K_DATE_HEADER_SELF_TEST passed")
+
 def prepare(root,output,batch):
     EXPECTED={r["date"]:r["sha256"] for r in batch["dates"]}
     COUNTS=[r["accepted"] for r in batch["dates"]]
@@ -74,8 +92,7 @@ def prepare(root,output,batch):
         check(len(sections)>1,"missing venue sections")
         for j in range(1,len(sections),2):
             code,body=sections[j:j+2]
-            dates=re.findall(r"\b20\d{2}/\d{1,2}/\d{1,2}\b",body)
-            check(len(dates)==1 and datetime.datetime.strptime(dates[0],"%Y/%m/%d").strftime("%Y%m%d")==date,"internal date mismatch")
+            check_header_date(body,date,code)
             check(re.search(r"(?m)^\s*"+code+r"KEND\s*$",body),"section identity mismatch")
         rows=sorted(groups[date],key=lambda r:(r["venue"],r["race"]))
         check(len(rows)==source[date]["accepted"]==COUNTS[i] and source[date]["rejected"]==REJECTED[i],"daily count")
@@ -106,6 +123,7 @@ if __name__=="__main__":
     p.add_argument("--output",type=pathlib.Path,required=True)
     p.add_argument("--batch",required=True)
     a=p.parse_args()
+    test_header_date()
     plan=json.loads(pathlib.Path(__file__).with_name("axis6-k-60day-source-pins.json").read_text())
     selected=[b for b in plan if b["start"]==a.batch]
     check(len(selected)==1,"unknown batch")
