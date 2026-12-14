@@ -157,7 +157,12 @@ function prepare(m,entry,asOf){
   const saved=[m.axisG2FrozenBefore(...args),m.axisG2FrozenBefore(...args,true),m.axisG2FrozenBefore(...args,false,true),t&&m.axisG2TracePredictionValid(t,row,d,before)?m.axisG2FrozenBefore({...snapshot,prediction:t},row,d,morning,asOf,false,false,true):null,m.axisG2FrozenIntegratedTrace(...args)];
   for(const [i,q] of saved.entries()){const name=METHODS[[1,2,3,5,6][i]];if(parity(q,models[name]?.projection))valid[name]=models[name];}
  }
- if(!valid[METHODS[0]])return {reason:'baseline_parity_failed',parityReasons:parityReasons(row.morningG2,models[METHODS[0]]?.projection)};
+ if(!valid[METHODS[0]]){
+  const p=models[METHODS[0]]?.projection,probe=p??m.axisG2Projection(row,row.date,null,null,true);
+  const reasons=parityReasons(row.morningG2,p);
+  if(!p)reasons.push(!probe?'projection_null':probe.motorPolicy&&probe.stPolicy?'projection_both_omitted':probe.motorPolicy?'projection_motor_omitted':probe.stPolicy?'projection_st_omitted':'projection_other');
+  return {reason:'baseline_parity_failed',parityReasons:reasons};
+ }
  const legacy=legacyArchive(m,row,before,entry.legacyPair,asOf);
  Object.assign(valid,legacy.valid??{});
  const official=officialArchive(m,row,entry.legacyPair,legacy);if(official.model)valid[OFFICIAL]=official.model;
