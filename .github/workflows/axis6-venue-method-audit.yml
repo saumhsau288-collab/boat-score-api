@@ -34,6 +34,12 @@ jobs:
           assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
           assert.match(KV||'',/^[a-f0-9]{32}$/i);
           assert.ok(TOKEN,'Read-only audit token unavailable');
+          // Validate the existing read-only credential; never fall back to a broader token.
+          const verify=await fetch('https://api.cloudflare.com/client/v4/user/tokens/verify',{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
+          let active=false;
+          if(verify.ok){const v=await verify.json();active=v.success===true&&v.result?.status==='active';}
+          console.log('AXIS_VENUE_AUDIT_AUTH '+JSON.stringify({tokenVerifyHttp:verify.status,active}));
+          if(!active)throw Error('Read-only development credential not verified; restore the authorized token before running the audit.');
           const file=path.resolve('.axis-venue-audit-'+process.pid+'.mjs');
           fs.writeFileSync(file,fs.readFileSync('worker.js','utf8')+'\nexport {axisMemberG2FrozenVenueDay,axisG2VenueCohortAdd};\n',{flag:'wx'});
           let worker;
