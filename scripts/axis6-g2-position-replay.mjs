@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import {METHODS,loadResearchWorker,extract,rankMix} from './axis6-g2-position-mix-fixture.mjs';
+import {METHODS,NINE_METHODS,loadResearchWorker,extract,extractLegacyResearch,rankMixNine} from './axis6-g2-position-mix-fixture.mjs';
 const key=x=>x.join('-'),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),dateOK=d=>typeof d==='string'&&/^20\d{6}$/.test(d)&&new Date(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)+'T00:00:00Z').toISOString().slice(0,10).replaceAll('-','')===d;
 const id=x=>x.date+':'+x.venue+':'+x.race;
 const orderPatterns=['123','132','213','321','231','312'];
@@ -33,9 +33,33 @@ function score(rank,actual){
  return [+m,+u,+(m||u),+(key(rank[0])===a),...actual.map((b,i)=>+(rank[0][i]===b)),...actual.map((b,i)=>+main.some(o=>o[i]===b)),...orderDiagnostics(rank[0],actual)];
 }
 function add(t,s,base,pay){t.n++;for(const [i,k] of metrics.entries())t.hits[k]+=s[i];t.gain+=+(s[0]>base[0]);t.loss+=+(s[0]<base[0]);if(pay!==null){t.payoutKnown++;t.high+=+(pay>=3000);t.mainYen+=s[0]*pay;t.upsetYen+=s[1]*pay;}}
-const families=[{name:'G2_pair',indices:[0,1]},{name:'G2_four',indices:[0,1,2,3]},{name:'G2_six',indices:[0,1,2,3,4,5]},{name:'G2_seven',indices:[0,1,2,3,4,5,6]}];
+const families=[{name:'G2_pair',indices:[0,1]},{name:'G2_four',indices:[0,1,2,3]},{name:'G2_six',indices:[0,1,2,3,4,5]},{name:'G2_seven',indices:[0,1,2,3,4,5,6]},{name:'legacy_G_Gplus_G2',indices:[0,7,8]},{name:'eight_without_joint_trace',indices:[0,1,2,3,4,5,7,8]},{name:'nine',indices:[0,1,2,3,4,5,6,7,8]}];
 const mixList=names=>names.flatMap(a=>names.flatMap(b=>names.map(c=>[a,b,c])));
 const parity=(p,q)=>p&&q&&!p.motorPolicy&&!p.stPolicy&&['method','capturedAt','beforeCapturedAt','order','main','upset','evaluationOrder','predictedOrder'].every(k=>same(p[k],q[k]));
+// Optional archive pair. Never substitute a post-deadline replay for a saved G+.
+// Conservative common-evidence cohort: no manual revision, same before evidence,
+// six complete recent histories; reject anything not explicitly matched.
+function legacyArchive(m,row,before,pair,asOf){
+ if(!pair)return {reason:'legacy_pair_missing'};
+ if(id(pair)!==id(row)||pair.manual!=null||!Array.isArray(pair.snapshots)||pair.snapshots.length!==2)return {reason:'legacy_pair_identity_or_manual'};
+ const [l,r]=pair.snapshots,mt=Date.parse(row.capturedAt),end=Date.parse(row.deadlineAt),saved=Date.parse(l?.savedAt);
+ if(![mt,end,saved].every(Number.isFinite)||!(mt<=saved&&saved<end&&saved<=asOf)||![l,r].every((p,i)=>p&&id(p)===id(row)&&p.mode===i&&p.manualRevision==null&&p.morningCapturedAt===row.capturedAt&&p.deadlineAt===row.deadlineAt&&p.savedAt===l.savedAt))return {reason:'legacy_pair_timing'};
+ const g=l.researchG,p=r.researchGPlus;
+ const version=row.date>='20261204'?'fixed_20261204_boat1_15_adj5_v2':'fixed_20261202_gap5_10_4_v1';
+ if(g?.version!==version||g.source!=='morning_saved'||g.trainingN!==965)return {reason:'legacy_g_missing'};
+ const gm=extractLegacyResearch(m,row,null,version)['G'];
+ if(!gm||!['version','predictedOrder','main','upset','rank11to20','rank4Gap','rank4Boost','trainingN','source'].every(k=>same(g[k],gm.projection[k])))return {reason:'legacy_g_parity_failed'};
+ const valid={G:gm},e=pair.evidence,b=e?.before,rec=e?.recent;
+ const bt=Date.parse(b?.capturedAt),rt=Date.parse(rec?.capturedAt);
+ if(!before||!b||b.capturedAt!==before.capturedAt||b.deadlineAt!==row.deadlineAt||![bt,rt].every(Number.isFinite)||!(mt<=bt&&bt<=saved&&end-bt<=900000&&rt<=saved&&end-rt<=86400000)||!['exhibition','start','weather'].every(k=>same(b[k],before[k]))||!rec||rec.deadlineAt!==row.deadlineAt||!Array.isArray(rec.rows)||rec.rows.length!==6)return {valid,reason:'legacy_plus_evidence_mismatch'};
+ if(p?.version!=='research_g_plus_v1'||p.manual!==false||p.recentCount!==6||p.exhibitionComplete!==true||p.stComplete!==true||p.course!==true)return {valid,reason:'legacy_plus_missing_or_incomplete'};
+ const plus=extractLegacyResearch(m,row,e,version)['G＋'];
+ // Ignore only the added research fields; compare all original projection fields.
+ const {researchTerms,researchFullOrders,...native}=plus?.projection??{};
+ if(!plus||!Object.keys(native).every(k=>same(p[k],native[k])))return {valid,reason:'legacy_plus_parity_failed'};
+ valid['G＋']=plus;
+ return {valid,reason:'legacy_pair_matched'};
+}
 function prepare(m,entry,asOf){
  const {row,before,snapshot,result,exclusion}=entry;
  if(!row||!dateOK(row.date)||!Number.isInteger(row.venue)||row.venue<1||row.venue>24||!Number.isInteger(row.race)||row.race<1||row.race>12)return {reason:'identity'};
@@ -56,7 +80,9 @@ function prepare(m,entry,asOf){
   for(const [i,q] of saved.entries()){const name=METHODS[[1,2,3,5,6][i]];if(parity(q,models[name]?.projection))valid[name]=models[name];}
  }
  if(!valid[METHODS[0]])return {reason:'baseline_parity_failed'};
- return {valid,actual:result.finishOrder.slice(0,3),pay:Number.isSafeInteger(morning.payout)&&morning.payout>0?morning.payout:null};
+ const legacy=legacyArchive(m,row,before,entry.legacyPair,asOf);
+ Object.assign(valid,legacy.valid??{});
+ return {valid,legacyReason:legacy.reason,actual:result.finishOrder.slice(0,3),pay:Number.isSafeInteger(morning.payout)&&morning.payout>0?morning.payout:null};
 }
 export async function evaluate(bundle,source){
  assert.equal(bundle.schema,'axis6_position_research_v1');assert.ok(dateOK(bundle.cut)&&dateOK(bundle.start)&&dateOK(bundle.end)&&bundle.start<bundle.cut&&bundle.cut<=bundle.end);
@@ -64,15 +90,15 @@ export async function evaluate(bundle,source){
  const asOf=Date.parse(bundle.asOf);assert.ok(Number.isFinite(asOf)&&asOf<=Date.now());
  assert.ok(Array.isArray(bundle.records)&&bundle.records.length<=30000);
  const m=await loadResearchWorker(source+'\nexport {axisG2MorningRows,axisG2FrozenBefore,axisG2TracePredictionValid,axisG2FrozenIntegratedTrace};\n');
- const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},methods:Object.fromEntries(METHODS.map(k=>[k,0]))};
- const groups=families.map(f=>{const names=f.indices.map(i=>METHODS[i]);const mixes=mixList(names);return {...f,names,mixes,records:[],train:Object.fromEntries(mixes.map(x=>[key(x),empty()])),test:Object.fromEntries(mixes.map(x=>[key(x),empty()]))};});
+ const used=new Set(),coverage={input:bundle.records.length,accepted:0,byReason:{},legacyByReason:{},methods:Object.fromEntries(NINE_METHODS.map(k=>[k,0]))};
+ const groups=families.map(f=>{const names=f.indices.map(i=>NINE_METHODS[i]);const mixes=mixList(names);return {...f,names,mixes,records:[],train:Object.fromEntries(mixes.map(x=>[key(x),empty()])),test:Object.fromEntries(mixes.map(x=>[key(x),empty()]))};});
  for(const entry of bundle.records){
   const row=entry?.row;assert.ok(row&&dateOK(row.date)&&row.date>=bundle.start&&row.date<=bundle.end,'outside fixed date range');assert.ok(!used.has(id(row)),'duplicate race');used.add(id(row));
   const q=prepare(m,entry,asOf);if(q.reason){coverage.byReason[q.reason]=(coverage.byReason[q.reason]||0)+1;continue;}
-  coverage.accepted++;for(const name of Object.keys(q.valid))coverage.methods[name]++;
+  coverage.accepted++;coverage.legacyByReason[q.legacyReason]=(coverage.legacyByReason[q.legacyReason]||0)+1;for(const name of Object.keys(q.valid))coverage.methods[name]++;
   for(const g of groups)if(g.names.every(n=>q.valid[n])){
-   const part=row.date<bundle.cut?'train':'test';const b=score(rankMix(q.valid,Array(3).fill(METHODS[0])),q.actual);
-   const rows={};for(const mix of g.mixes){const k=key(mix),s=score(rankMix(q.valid,mix),q.actual);add(g[part][k],s,b,q.pay);rows[k]=s;}
+   const part=row.date<bundle.cut?'train':'test';const b=score(rankMixNine(q.valid,Array(3).fill(METHODS[0])),q.actual);
+   const rows={};for(const mix of g.mixes){const k=key(mix),s=score(rankMixNine(q.valid,mix),q.actual);add(g[part][k],s,b,q.pay);rows[k]=s;}
    if(part==='test')g.records.push({venue:row.venue,pay:q.pay,b,rows});
   }
  }
@@ -89,12 +115,12 @@ export async function evaluate(bundle,source){
   for(const cohort of [high,low,...Object.values(byVenue)])for(const t of Object.values(cohort))assertOrderTotals(t);
   return {name:g.name,names:g.names,mixes:g.mixes.length,selectedFromEarlier:chosen,train:g.train,test:g.test,byVenue,high,low};
  });
- return {scope:'retrospective_score_reconstruction_with_saved_ticket_parity',coverage,cut:bundle.cut,report,promotionAllowed:false,limits:'No historical raw score persistence: matching saved tickets and timestamps is necessary, not proof of original numerical score identity. Source approval/provenance must be independently checked. Reused dates are not fresh validation. No G/Gplus. No forecast advice.'};
+ return {scope:'retrospective_score_reconstruction_with_saved_ticket_parity',coverage,cut:bundle.cut,report,promotionAllowed:false,limits:'No historical raw score persistence: matching saved tickets and timestamps is necessary, not proof of original numerical score identity. Source approval/provenance must be independently checked. Reused dates are not fresh validation. Legacy G/G+ require a matching predeadline archive pair with common evidence; original upset4 parity checked separately, research upset10 uses the first-ranked order leader for all methods. Raw mixed log-score scales uncalibrated. No forecast advice.'};
 }
 async function selfTest(){
  const source=fs.readFileSync('worker.js','utf8'),sha=crypto.createHash('sha256').update(source).digest('hex');
  const b={schema:'axis6_position_research_v1',workerSha256:sha,start:'20261212',cut:'20261213',end:'20261214',asOf:'2026-12-14T00:00:00Z',records:[]};
- const q=await evaluate(b,source);assert.equal(q.report.length,4);assert.ok(q.report.every(x=>x.test[key(Array(3).fill(METHODS[0]))].n===0));assert.deepEqual(q.report.map(x=>x.mixes),[8,64,216,343]);
+ const q=await evaluate(b,source);assert.equal(q.report.length,7);assert.ok(q.report.every(x=>x.test[key(Array(3).fill(METHODS[0]))].n===0));assert.deepEqual(q.report.map(x=>x.mixes),[8,64,216,343,27,512,729]);
  await assert.rejects(()=>evaluate({...b,workerSha256:'bad'},source));
  const a=[1,2,3,4,5,6],r=a.flatMap(x=>a.filter(y=>y!==x).flatMap(y=>a.filter(z=>z!==x&&z!==y).map(z=>[x,y,z])));
  assert.deepEqual(score(r,[1,2,3]).slice(0,7),[1,0,1,1,1,1,1]);assert.equal(score(r,[2,1,3])[1],1);
@@ -122,8 +148,23 @@ async function selfTest(){
   const result={date,venue:11,race:1,verified:true,refundStatus:'none',finishOrder:[...actual,...a.filter(b=>!actual.includes(b))],payouts:[{combination:key(actual),yen:3500}]};
   const good={row,before,snapshot,result,exclusion:null};
   const bundle={...b,start:'20261214',cut:date,end:date,asOf,records:[good]};
-  const positive=await evaluate(bundle,source);assert.equal(positive.coverage.accepted,1);assert.ok(Object.values(positive.coverage.methods).every(n=>n===1));
-  const base=key(Array(3).fill(METHODS[0]));for(const g of positive.report){assert.equal(g.test[base].n,1);assert.equal(g.test[base].hits.main10,1);assert.equal(g.test[base].hits.top3SetMatch,1);assert.equal(g.test[base].hits.orderPattern123,1);assert.equal(g.test[base].mainYen,3500);assert.equal(g.high.selected.n,1);}
+  const positive=await evaluate(bundle,source);assert.equal(positive.coverage.accepted,1);assert.ok(METHODS.every(k=>positive.coverage.methods[k]===1));assert.equal(positive.coverage.methods.G,0);assert.equal(positive.coverage.legacyByReason.legacy_pair_missing,1);
+  const base=key(Array(3).fill(METHODS[0]));for(const g of positive.report.slice(0,4)){assert.equal(g.test[base].n,1);assert.equal(g.test[base].hits.main10,1);assert.equal(g.test[base].hits.top3SetMatch,1);assert.equal(g.test[base].hits.orderPattern123,1);assert.equal(g.test[base].mainYen,3500);assert.equal(g.high.selected.n,1);}
+  // Synthetic archived pair using the exact saved native projections.
+  const evidence={before,recent:{...row.morningRecent,deadlineAt}};
+  const legacy=extractLegacyResearch(worker,row,evidence);
+  const native=name=>{const {researchTerms,researchFullOrders,...p}=legacy[name].projection;return p;};
+  const common={date,venue:11,race:1,deadlineAt,morningCapturedAt:capturedAt,savedAt,manualRevision:null};
+  const legacyPair={date,venue:11,race:1,manual:null,evidence,snapshots:[{...common,mode:0,researchG:native('G')},{...common,mode:1,researchGPlus:native('G＋')}]};
+  const allGood={...good,legacyPair};
+  const full=await evaluate({...bundle,records:[allGood]},source);
+  assert.equal(full.coverage.legacyByReason.legacy_pair_matched,1);
+  assert.ok(Object.values(full.coverage.methods).every(n=>n===1));
+  assert.equal(full.report.at(-1).test[base].n,1);assert.equal(full.report.at(-1).mixes,729);
+  const badPair=structuredClone(allGood);badPair.legacyPair.snapshots.forEach(p=>p.savedAt=deadlineAt);
+  const bad=await evaluate({...bundle,records:[badPair]},source);assert.equal(bad.coverage.legacyByReason.legacy_pair_timing,1);assert.equal(bad.report.at(-1).test[base].n,0);
+  const wrongPlus=structuredClone(allGood);[wrongPlus.legacyPair.snapshots[1].researchGPlus.main[1],wrongPlus.legacyPair.snapshots[1].researchGPlus.main[2]]=[wrongPlus.legacyPair.snapshots[1].researchGPlus.main[2],wrongPlus.legacyPair.snapshots[1].researchGPlus.main[1]];
+  const rejected=await evaluate({...bundle,records:[wrongPlus]},source);assert.equal(rejected.coverage.legacyByReason.legacy_plus_parity_failed,1);assert.equal(rejected.coverage.methods.G,1);assert.equal(rejected.coverage.methods['G＋'],0);
   const wrong=structuredClone(good);[wrong.row.morningG2.main[1],wrong.row.morningG2.main[2]]=[wrong.row.morningG2.main[2],wrong.row.morningG2.main[1]];
   const mismatch=await evaluate({...bundle,records:[wrong]},source);assert.equal(mismatch.coverage.byReason.baseline_parity_failed,1);
   const late=structuredClone(good);late.snapshot.savedAt=deadlineAt;
