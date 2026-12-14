@@ -1280,7 +1280,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const document={createElement:node},timers=[];
   const read=n=>[n.textContent,...n.children.flatMap(x=>[read(x)])].join(' ');
   const extract=name=>{const start=src.indexOf('function '+name+'('),end=src.indexOf('\n}',start)+2;assert.ok(start>=0&&end>start,name);return src.slice(start,end);};
-  const helpers=['axisSharedG2VenueReference','axisIndividualFitFrame','axisIndividualG2Reference'].map(extract).join('\n');
+  const helpers=['axisSharedG2VenueReference','axisIndividualFitFrame','axisIndividualG2Reference','axisG2VenueCompare','axisApplyG2VenueComparison'].map(extract).join('\n');
   const {rates,cards,fit,frame}=vm.runInNewContext(src.slice(a,b)+'\n'+helpers+'\n'+src.slice(c,d)+'\n({rates:axisRenderSharedVenueRates,cards:axisSharedG2Cards,fit:axisIndividualG2Reference,frame:axisIndividualFitFrame})',{document,setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;}});
   const row={matched:10,morningEitherHits:6,eitherHits:7},nation={matched:20,morningEitherHits:11,eitherHits:12};
   const box=node();rates(box,{g2Frozen:{selectedDay:{venues:{7:row},nation}}},'7');
@@ -1317,6 +1317,18 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const oldTimer=timers.at(-1);frame(panel,'new fit',cutoff+5000,now);oldTimer.fn();assert.equal(panel.style.borderColor,'#60a5fa','stale timer cannot clear new fit');
   timers.at(-1).fn();assert.equal(panel.style.borderColor,'#ffffff');assert.equal(panel.children.length,0);
   frame(panel,'fixture fit',cutoff,now);frame(panel,null,0,now);assert.equal(panel.style.borderColor,'#ffffff');assert.equal(panel.children.length,0);
+  const compare=vm.runInNewContext(extract('axisG2VenueCompare')+'\naxisG2VenueCompare;');
+  const methods=['g2Comparison','g2BeforeReference','g2WeatherTrial','g2IntegratedTrial','g2Trace','g2BeforeTrace'];
+  const today='20261214',all={date:today,venue:19,deadlineAt,...Object.fromEntries(methods.map(k=>[k,{...saved,frozenBefore:true}]))};
+  const scores=Object.fromEntries(methods.map((k,i)=>[k,{main:i+2,upset:0,either:i+2}]));
+  const input={date:today,g2VenueCohorts:{venues:{19:{63:{n:10,hits:scores}}}}};
+  const selected=compare(all,input);assert.equal(selected.keys.length,6);assert.equal(selected.n,10);assert.equal(selected.winner,'g2BeforeTrace');
+  const tie=structuredClone(input);tie.g2VenueCohorts.venues[19][63].hits.g2Trace.main=7;assert.equal(compare(all,tie).winner,null);
+  const missing=structuredClone(input);missing.g2VenueCohorts.venues[19][63].n=7;assert.equal(compare(all,missing),null);
+  assert.equal(compare({...all,manualEntry:true},input),null);
+  assert.equal(compare(all,{...input,date:'20261213'}),null);
+  const pending={...all,g2BeforeTrace:null,g2WeatherTrial:null};const partial=compare(pending,input);assert.equal(partial.keys.length,4);assert.equal(partial.winner,'g2Trace');
+  console.log('G2 six-method same-race venue comparison: winner, tie, insufficient samples, manual, stale date, unavailable methods passed.');
   console.log('Individual prediction blue-frame: superior/inferior, tie, missing evidence, manual input, expiry and stale timer checks passed.');
   console.log('Compact venue rates and historical G2 reference display passed.');
  }
