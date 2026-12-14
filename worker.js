@@ -2120,7 +2120,7 @@ function axisIndividualG2Reference(data,p,key,now=Date.now()){
  return ref?{cutoff,label:'開催場・レース分類の参考適合：'+ref.label+'／今回の分類 '+(category==='main'?'本命':'穴')}:null;
 }
 // Same-race comparison; historical frequency, not a calibrated forecast probability.
-function axisG2VenueCompare(data,rates){
+function axisG2VenueCompare(data,rates,scope=null){
  const keys=['g2Comparison','g2BeforeReference','g2WeatherTrial','g2IntegratedTrial','g2Trace','g2BeforeTrace','morning','plus'];
  const v=Number(data?.venue??data?.g2Comparison?.venue),date=data?.date;
  if(!Number.isInteger(v)||v<1||v>24||!/^20[0-9]{6}$/.test(date||'')||rates?.date!==date||data.manualEntry)return null;
@@ -2129,14 +2129,16 @@ function axisG2VenueCompare(data,rates){
  for(let i=0;i<6;i++){const p=data[keys[i]];if(p?.extensionVersion==='g2_order_20_v1'&&p.main?.length===10&&p.upset?.length===10&&!p.motorPolicy&&!p.stPolicy&&!p.interactiveReference&&!p.referenceRecalculation&&!p.manualCourseApplied&&p.status!=='excluded'&&p.order?.length===3&&(i===0||i===4||p.frozenBefore===true))available|=1<<i;}
  const category=data.g2Comparison?.tenTrial?.category,metric=category==='main'?'main':category==='upset'||category==='chaos'?'upset':'either';
  if(metric==='main'&&data.racerScoreSource==='morning_saved'&&!data.manualEntry&&!data.excluded){for(let i=6;i<8;i++){const p=data[keys[i]];if(p?.main?.length===10&&p.upset?.length===4&&!p.referenceRecalculation&&!p.unsavedMorning&&p.entrySource!=='manual')available|=1<<i;}}
+ if(scope!==null){if(!['main','upset','either'].includes(scope))return null;available=scope==='main'?255:63;}
+ const metricKey=scope??metric;
  const count=m=>keys.filter((_,i)=>m&(1<<i)).length;
  let best=null;
  for(let mask=available;mask;mask=(mask-1)&available){
   if(count(mask)<2)continue;
   const selected=keys.filter((_,i)=>mask&(1<<i));let n=0;const hits=Object.fromEntries(selected.map(k=>[k,0]));
-  for(const [raw,q] of Object.entries(groups)){const m=Number(raw);if(!Number.isInteger(m)||m<1||m>255||(m&mask)!==mask||!Number.isSafeInteger(q?.n)||q.n<1||!selected.every(k=>Number.isSafeInteger(q.hits?.[k]?.[metric])&&q.hits[k][metric]>=0&&q.hits[k][metric]<=q.n))continue;n+=q.n;for(const k of selected)hits[k]+=q.hits[k][metric];}
+  for(const [raw,q] of Object.entries(groups)){const m=Number(raw);if(!Number.isInteger(m)||m<1||m>255||(m&mask)!==mask||!Number.isSafeInteger(q?.n)||q.n<1||!selected.every(k=>Number.isSafeInteger(q.hits?.[k]?.[metricKey])&&q.hits[k][metricKey]>=0&&q.hits[k][metricKey]<=q.n))continue;n+=q.n;for(const k of selected)hits[k]+=q.hits[k][metricKey];}
   if(n<8)continue;
-  if(!best||selected.length>best.keys.length||selected.length===best.keys.length&&n>best.n)best={keys:selected,n,hits,metric};
+  if(!best||selected.length>best.keys.length||selected.length===best.keys.length&&n>best.n)best={keys:selected,n,hits,metric:metricKey};
  }
  if(!best)return null;
  const max=Math.max(...Object.values(best.hits)),winners=best.keys.filter(k=>best.hits[k]===max);
@@ -2152,11 +2154,13 @@ function axisApplyG2VenueComparison(host,data,rates){
   const k=card.dataset?.axisG2Method;if(!k)continue;
   if(card._axisVenueNote){card._axisVenueNote.remove?.();card._axisVenueNote=null;}
   card.style.outline='';card.style.outlineOffset='';
-  if(!data?.[k]?.order&&!(k==='morning'||k==='plus')||!data?.[k])continue;
+  if(!data?.[k]||(!data[k].order&&k!=='morning'&&k!=='plus'))continue;
   const note=document.createElement('small');note.style.cssText='display:block;margin:5px 0;overflow-wrap:anywhere';
   const n=result?.hits?.[k];
   if(Number.isInteger(n)){
-   note.textContent='過去実績 '+(100*n/result.n).toFixed(1)+'%（'+n+'/'+result.n+'R・'+label+'・前3日同一'+result.keys.length+'方式）／今回の信頼度は未校正';
+   const p=n/result.n,z=1.96,z2=z*z,den=1+z2/result.n,center=(p+z2/(2*result.n))/den,half=z*Math.sqrt(p*(1-p)/result.n+z2/(4*result.n*result.n))/den;
+   const range=(100*Math.max(0,center-half)).toFixed(1)+'〜'+(100*Math.min(1,center+half)).toFixed(1)+'%';
+   note.textContent='過去実績 '+(100*p).toFixed(1)+'%（'+n+'/'+result.n+'R・'+label+'・前3日同一'+result.keys.length+'方式）／95%参考区間 '+range+'（独立試行近似・今回の信頼度は未校正）';
    if(open&&result.winner===k){card.style.outline='2px solid #60a5fa';card.style.outlineOffset='-2px';note.style.color='#93c5fd';note.textContent='青枠：比較内最高 ／ '+note.textContent;setTimeout(()=>{if(card._axisVenueNote===note){card.style.outline='';card.style.outlineOffset='';note.textContent=note.textContent.replace('青枠：比較内最高 ／ ','');}},Math.max(0,Math.min(2147483647,cutoff-Date.now())));}
   }else note.textContent='場別比較実績不足・信頼度未算出';
   card._axisVenueNote=note;card.append(note);
@@ -2204,6 +2208,21 @@ function axisRenderSharedVenueRates(box,data,selected){
  const rate=(q,k,den='matched')=>Number.isSafeInteger(q?.[den])&&q[den]>0&&Number.isSafeInteger(q[k])&&q[k]>=0&&q[k]<=q[den]?(100*q[k]/q[den]).toFixed(1)+'%':'—';
  const line=(root,t,strong=false)=>{const p=document.createElement(strong?'strong':'div');p.textContent=t;p.style.cssText=strong?'display:block;margin:5px 0 2px':'margin:2px 0';root.append(p);};
  const section=(title,g,metrics)=>{if(!g)return;const el=document.createElement('div');el.style.cssText='border-top:1px solid #354760;margin-top:5px;padding-top:4px';line(el,title,true);for(const [label,row,nation] of [['当日',g.selectedDay?.venues?.[selected],g.selectedDay?.nation],['前3日',g.venues?.[selected],g.nation]]){line(el,label+'（場／全国）',true);for(const [name,k,den] of metrics){line(el,name+' '+rate(row,k,den)+'／'+rate(nation,k,den));}}box.append(el);};
+ if(data.g2VenueCohorts?.venues&&/^20[0-9]{6}$/.test(data.date||'')){
+  const block=document.createElement('details'),head=document.createElement('summary');head.textContent='全国24場・同一レース方式比較（前3日）';block.append(head);
+  const names=['桐生','戸田','江戸川','平和島','多摩川','浜名湖','蒲郡','常滑','津','三国','びわこ','住之江','尼崎','鳴門','丸亀','児島','宮島','徳山','下関','若松','芦屋','福岡','唐津','大村'];
+  const labels={g2Comparison:'G2',g2BeforeReference:'G2改',g2WeatherTrial:'風波試験',g2IntegratedTrial:'統合試験',g2Trace:'G2＋TRACE',g2BeforeTrace:'G2改＋TRACE',morning:'G方式',plus:'G＋公式'};
+  line(block,'保存済み同一対象8R以上。比較対象が揃う範囲の実績で、当日の予測確率ではありません。');
+  for(let v=1;v<=24;v++){
+   line(block,names[v-1],true);
+   for(const [metric,label] of [['main','本命10点'],['upset','穴10点']]){
+    const q=axisG2VenueCompare({date:data.date,venue:v},data,metric);
+    const text=!q?'比較実績不足':q.winner?labels[q.winner]+' '+(100*q.hits[q.winner]/q.n).toFixed(1)+'%（'+q.hits[q.winner]+'/'+q.n+'R・'+q.keys.length+'方式）':'同率（'+q.n+'R・'+q.keys.length+'方式）';
+    line(block,label+'：'+text);
+   }
+  }
+  box.append(block);
+ }
  section('G2 朝・3着順一致',data.g2,[['一致','exact','matched']]);
  section('G2／G2改 保存的中率',data.g2Frozen,[['朝G2 20点','morningEitherHits','matched'],['G2改 20点','eitherHits','matched']]);
  section('G2改 参考・3着順一致',data.g2Before,[['朝G2','morningExact','matched'],['G2改','exact','matched']]);
