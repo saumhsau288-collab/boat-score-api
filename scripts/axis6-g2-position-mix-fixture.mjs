@@ -41,7 +41,7 @@ export function extract(m,row,before){
   const rank=rankMix(models,[name,name,name]);
   assert.deepEqual(rank,q.projection.scenarioOrders,'full120 parity '+name);
   assert.deepEqual(rank.slice(0,10),q.projection.main,'main parity '+name);
-  assert.deepEqual(rank.filter(o=>o[0]!==rank[0][0]).slice(0,10),q.projection.upset,'upset parity '+name);
+  assert.deepEqual(rank.slice(10).filter(o=>o[0]!==rank[0][0]).slice(0,10),q.projection.upset,'upset parity '+name);
  }
  return models;
 }
