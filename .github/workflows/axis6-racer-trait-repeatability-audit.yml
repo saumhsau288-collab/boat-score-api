@@ -1,0 +1,134 @@
+name: AXIS racer trait repeatability audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-racer-trait-repeatability-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const history=new Map(),historyKeys=new Set();
+          const validIds=a=>Array.isArray(a)&&perm(a.map(x=>x?.boat))&&new Set(a.map(x=>String(x.racerId))).size===6&&a.every(x=>/^\d{4}$/.test(String(x.racerId)));
+          const observations=[],coverage=[];
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a]=await Promise.all(['morning:','result-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,morningAvailable:!!m,resultAvailable:!!a,source:records.length,invalid:0,excluded:0,resultMissing:0,nationalMissing:0,localMissing:0,complete:0,historyAdded:0,historyIdentityMissing:0,priorEntries:0,priorAtLeast5:0};coverage.push(c);
+           const append=[];
+           for(const p of records){
+            const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
+            if(counts.get(id)!==1||!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[id]:null;
+            if(a?.date===date&&(a.exclusions?.[id]||f?.refundStatus==='yes')){c.excluded++;continue;}
+            if(f?.date!==date||f.venue!==p.venue||f.race!==p.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.resultMissing++;continue;}
+            const stats=p.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.nationalMissing++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,v:[num(x.nationwide?.winRate,.01,10),num(x.nationwide?.secondPlaceRate,0,100),num(x.nationwide?.thirdPlaceRate,0,100),num(x.local?.winRate,.01,10)]}));
+            if(rows.some(x=>x.v.slice(0,3).some(v=>v===null)||x.v[1]>x.v[2])){c.nationalMissing++;continue;}
+            const complete=rows.every(x=>x.v[3]!==null);c[complete?'complete':'localMissing']++;
+            const q=f.payouts?.length===1?f.payouts[0]:null,actual=f.finishOrder.slice(0,3),payout=q?.combination===actual.join('-')&&Number.isSafeInteger(q.yen)&&q.yen>0?q.yen:null;
+            for(const x of rows){x.raw=x.v.map((v,i)=>v===null?null:v/(i===0||i===3?10:100));x.pct=x.v.map((v,i)=>v===null||rows.some(y=>y.v[i]===null)?null:(rows.filter(y=>y.v[i]<v).length+(rows.filter(y=>y.v[i]===v).length-1)/2)/5);}
+            for(const x of rows){const raw=stats.find(y=>y.boat===x.boat);x.st=num(raw.averageST,.01,.5);x.motor=num(raw.motor?.secondPlaceRate,.01,100);}
+            const saved=p.raceCard?.racers,official=f.racerIdentities,tr=f.raceTraits?.rows,cap=Date.parse(f.capturedAt||'');
+            const savedOK=validIds(saved);
+            const matched=savedOK&&validIds(official)&&saved.every(x=>official.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)));
+            for(const x of rows){
+             const rid=savedOK?String(saved.find(y=>y.boat===x.boat).racerId):null;
+             const past=rid?(history.get(rid)||[]).filter(z=>z.date<date&&z.availableAt<mt):[];
+             x.history=past;x.priorN=past.length;c.priorEntries++;c.priorAtLeast5+=+(past.length>=5);
+            }
+            
+            if(!matched){c.historyIdentityMissing++;continue;}
+            if(payout===null||!Number.isFinite(cap)||cap<dt||cap>Date.now()||f.raceTraits?.verified!==true||!Array.isArray(tr)||!perm(tr.map(x=>x.boat))||!perm(tr.map(x=>x.course)))continue;
+            for(const x of saved){
+             const q=tr.find(z=>z.boat===x.boat),rid=String(x.racerId),key=date+':'+id+':'+rid;
+             if(historyKeys.has(key))throw Error('duplicate history');
+             historyKeys.add(key);
+             const row=rows.find(y=>y.boat===x.boat),finish=f.finishOrder.indexOf(x.boat)+1,method=finish===1&&['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(f.raceTraits.kimarite)?f.raceTraits.kimarite:null;
+             const observed={date,availableAt:cap,boat:x.boat,course:q.course,st:num(q.st,0,.5),finish,method,avgST:row.st};
+             // Current result is a label only. The prior history was fixed before reading this label.
+             observations.push({date,venue:p.venue,boat:x.boat,ability:row.v[0],avgST:row.st,past:row.history,actual:observed});
+             append.push({rid,...observed});
+            }
+           }
+           assert.equal(c.source,c.invalid+c.excluded+c.resultMissing+c.nationalMissing+c.localMissing+c.complete);
+           for(const {rid,...z} of append){const list=history.get(rid)||[];list.push(z);history.set(rid,list);c.historyAdded++;}
+          }
+          const mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
+          const band=n=>n===0?'0':n<3?'1-2':n<5?'3-4':n<10?'5-9':'10+';
+          const rateBand=(k,n)=>!n?'none':k===0?'zero':k/n<.5?'belowHalf':'halfPlus';
+          const methodNames=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'];
+          const empty=()=>({n:0,first:0,second:0,third:0,top3:0,inward:0,outward:0,stN:0,stActualSum:0,stOfficialAbsError:0,stPriorAbsError:0,stPriorSignedError:0,stOfficialSignedError:0,stCompareN:0,knownWins:0,priorMethodMatch:0,priorMethodCompared:0,methods:{}});
+          const add=(map,key,x,stPrior=null,priorMethod=null)=>{
+           const g=map[key]??=empty(),z=x.actual;g.n++;g.first+=+(z.finish===1);g.second+=+(z.finish===2);g.third+=+(z.finish===3);g.top3+=+(z.finish<=3);g.inward+=+(z.course<z.boat);g.outward+=+(z.course>z.boat);
+           if(z.st!==null){g.stN++;g.stActualSum+=z.st;}
+           if(z.st!==null&&x.avgST!==null&&stPrior!==null){g.stCompareN++;g.stOfficialAbsError+=Math.abs(x.avgST-z.st);g.stPriorAbsError+=Math.abs(stPrior-z.st);g.stOfficialSignedError+=x.avgST-z.st;g.stPriorSignedError+=stPrior-z.st;}
+           if(z.method){g.knownWins++;g.methods[z.method]=(g.methods[z.method]||0)+1;if(priorMethod){g.priorMethodCompared++;g.priorMethodMatch+=+(priorMethod===z.method);}}
+          };
+          function diagnose(rs){
+           const out={n:rs.length,historyCount:{},outerMovement:{},sameBoatMovement:{},sameBoatFinish:{},start:{},winningMethod:{},methodCoverage:{wins:0,known:0,priorWinKnown:0,priorSameBoatWinKnown:0},abilityStrata:{}};
+           for(const x of rs){
+            const h=x.past,same=h.filter(z=>z.boat===x.boat),outer=h.filter(z=>z.boat>=4),starts=h.filter(z=>z.st!==null);
+            const stPrior=starts.length?mean(starts.map(z=>z.st)):null;
+            const sd=starts.length>=3?Math.sqrt(mean(starts.map(z=>(z.st-stPrior)**2))):null;
+            const ability=x.ability>=7?'7+':x.ability>=5?'5-7':'below5';
+            add(out.historyCount,band(h.length),x);
+            if(x.boat>=4){
+             const k=outer.filter(z=>z.course<z.boat).length,ks=same.filter(z=>z.course<z.boat).length;
+             add(out.outerMovement,x.boat+':'+band(outer.length)+':'+rateBand(k,outer.length),x);
+             add(out.sameBoatMovement,x.boat+':'+band(same.length)+':'+rateBand(ks,same.length),x);
+             if(outer.length>=3)add(out.abilityStrata,x.boat+':'+ability+':'+(k>0?'priorInward':'noPriorInward'),x);
+            }
+            const top=same.filter(z=>z.finish<=3).length;
+            add(out.sameBoatFinish,x.boat+':'+band(same.length)+':'+rateBand(top,same.length),x);
+            add(out.start,band(starts.length)+':'+(sd===null?'unknown':sd<=.03?'stable':'variable'),x,stPrior);
+            if(starts.length>=3)add(out.start,'atLeast3:'+ (sd<=.03?'stable':'variable'),x,stPrior);
+            if(starts.length>=5)add(out.start,'atLeast5',x,stPrior);
+            const wins=h.filter(z=>z.method),sameWins=same.filter(z=>z.method),dominant=arr=>{if(!arr.length)return null;const counts=methodNames.map(m=>[m,arr.filter(z=>z.method===m).length]).sort((a,b)=>b[1]-a[1]);return counts[0][1]>counts[1][1]?counts[0][0]:null;};
+            const m=dominant(wins),ms=dominant(sameWins);
+            add(out.winningMethod,x.boat+':all:'+band(wins.length),x,null,m);
+            add(out.winningMethod,x.boat+':same:'+band(sameWins.length),x,null,ms);
+            if(x.actual.finish===1){out.methodCoverage.wins++;out.methodCoverage.known+=+(!!x.actual.method);out.methodCoverage.priorWinKnown+=+(wins.length>0);out.methodCoverage.priorSameBoatWinKnown+=+(sameWins.length>0);}
+           }
+           assert.equal(Object.values(out.historyCount).reduce((s,g)=>s+g.n,0),rs.length);
+           return out;
+          }
+          const periods={dec11to14:diagnose(observations.filter(x=>x.date>='20261211'&&x.date<='20261214')),dec15:diagnose(observations.filter(x=>x.date==='20261215'))};
+          const report={coverage,periods,limits:'Exploratory descriptive repeatability audit. Prior strict morning results only, prior day plus archived capture timestamp earlier than target morning. Actual current result used only for scoring. ST absolute errors are paired on same entries. Stable means prior population SD <= .03 seconds, chosen descriptively not validated. Small cells, boat and ability confounding remain. Same-boat history and method counts are sparse; dominant method excludes ties and is assessed conditional on current win, not a winner prediction. Retrospective archive enrichment cannot establish historical availability. No model training, no future period inspection, no app/KV writes. Frozen comparison unchanged.'};
+          fs.writeFileSync('racer-trait-repeatability-audit.json',JSON.stringify(report,null,2));console.log('AXIS_RACER_TRAIT_REPEATABILITY_AUDIT '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-trait-repeatability-audit
+          path: racer-trait-repeatability-audit.json
+          retention-days: 90
+          if-no-files-found: error
