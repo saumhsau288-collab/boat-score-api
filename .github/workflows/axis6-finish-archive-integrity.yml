@@ -1,0 +1,82 @@
+name: AXIS finish archive integrity audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-finish-archive-integrity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const days=[];
+          const object=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{};
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const same=(f,date,p)=>f?.date===date&&f.venue===p.venue&&f.race===p.race;
+          for(let d=Date.UTC(2026,10,30);d<=Math.min(Date.UTC(2026,11,22),Date.parse(new Date(Date.now()+32400000).toISOString().slice(0,10)+'T00:00:00Z'));d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a]=await Promise.all(['morning:','result-archive:v1:'].map(k=>read(k+date)));
+           const rec=a?.date===date?object(a.records):{},ex=a?.date===date?object(a.exclusions):{},rows=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of rows){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const day={date,morningAvailable:m?.date===date,resultAvailable:a?.date===date,targetCount:a?.date===date?a.targetCount??null:null,morningRows:rows.length,morningUnique:counts.size,archiveRecords:Object.keys(rec).length,archiveExclusions:Object.keys(ex).length,archiveOverlap:Object.keys(rec).filter(k=>Object.hasOwn(ex,k)).length,archiveFailureReasons:{},exclusionStatuses:{},exclusionRefund:{},disposition:{},eligibleMotorST:0,eligibleLocal:0,eligibleActualCourse:0,eligibleGradeKnown:0};
+           for(const e of Object.values(ex)){inc(day.exclusionRefund,String(e?.refundStatus??'missing'));for(const b of Array.isArray(e?.boats)?e.boats:[])inc(day.exclusionStatuses,String(b?.status??'missing').slice(0,32));}
+           if(a?.date===date)for(const reason of Object.values(object(a.failures)))inc(day.archiveFailureReasons,String(reason).slice(0,80));
+           for(const p of rows){
+            const id=p?.venue+':'+p?.race,mt=Date.parse(p?.capturedAt),dt=Date.parse(p?.deadlineAt),f=rec[id],e=ex[id];let state;
+            if(counts.get(id)!==1)state='duplicateMorning';
+            else if(!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8)state='invalidMorning';
+            else if(dt>Date.now())state='notClosed';
+            else if(e&&!same(e,date,p))state='exclusionIdentityMismatch';
+            else if(e&&f)state='archiveOverlap';
+            else if(e||same(f,date,p)&&f.refundStatus==='yes')state='excluded';
+            else if(!f)state='resultMissing';
+            else if(!same(f,date,p))state='resultIdentityMismatch';
+            else if(f.verified!==true||!perm(f.finishOrder))state='unverifiedFinish';
+            else if(f.refundStatus!=='none')state='refundUnknown';
+            else {
+             const stats=p.raceCard?.statsByBoat;
+             if(!Array.isArray(stats)||!perm(stats.map(x=>x?.boat))||stats.some(x=>{const w=num(x.nationwide?.winRate,.01,10),t=num(x.nationwide?.secondPlaceRate,0,100),q=num(x.nationwide?.thirdPlaceRate,0,100);return w===null||t===null||q===null||t>q;}))state='nationalMissing';
+             else {
+              const pay=f.payouts?.length===1?f.payouts[0]:null;
+              if(pay?.combination!==f.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(pay.yen)||pay.yen<=0)state='payoutMissingOrMismatch';
+              else {state='eligible';day.eligibleMotorST+=+stats.every(x=>num(x.averageST,.01,.5)!==null&&num(x.motor?.secondPlaceRate,.01,100)!==null);day.eligibleLocal+=+stats.every(x=>num(x.local?.winRate,.01,10)!==null);const tr=f.raceTraits?.rows;day.eligibleActualCourse+=+(f.raceTraits?.verified===true&&Array.isArray(tr)&&perm(tr.map(x=>x.boat))&&perm(tr.map(x=>x.course)));day.eligibleGradeKnown+=+(typeof p.raceCard?.grade==='string'&&p.raceCard.grade.trim()!=='');}
+             }
+            }
+            inc(day.disposition,state);
+           }
+           assert.equal(Object.values(day.disposition).reduce((a,b)=>a+b,0),rows.length);days.push(day);
+          }
+          const report={days,limits:'Read-only aggregate audit. Archive flags and parser logic are not independent official-source verification. Grade field is a provisional schema probe only. Historical and forward counts do not change frozen candidates. No model training, app or KV writes.'};
+          fs.writeFileSync('finish-archive-integrity.json',JSON.stringify(report,null,2));console.log('AXIS_FINISH_ARCHIVE_INTEGRITY '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finish-archive-integrity
+          path: finish-archive-integrity.json
+          retention-days: 90
+          if-no-files-found: error
