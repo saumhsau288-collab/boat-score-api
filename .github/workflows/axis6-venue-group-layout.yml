@@ -1,0 +1,163 @@
+name: AXIS grouped venue layout historical classification
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-venue-group-layout.yml']
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'replay = Dec 11–14 reproduction; independent = Dec 16–22 only'
+        type: choice
+        options: [replay, independent]
+        default: replay
+      end_date:
+        description: 'Independent cutoff JST YYYYMMDD (Dec 16–22, completed days only)'
+        type: string
+        default: '20261222'
+permissions:
+  contents: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        track: [payoutGroups, roughRateGroups]
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning and predeadline archives
+        env:
+          TRACK: ${{ matrix.track }}
+          MODE: ${{ inputs.mode || 'replay' }}
+          END_DATE: ${{ inputs.end_date || '20261222' }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV,MODE,END_DATE,TRACK}=process.env;
+          assert.ok(['replay','independent'].includes(MODE));
+          const independent=MODE==='independent',startDate=independent?'20261216':'20261211',endDate=independent?END_DATE:'20261214';
+          assert.match(endDate,/^202612(?:1[6-9]|2[0-2])$|^20261214$/);
+          assert.ok(!independent||(endDate>=startDate&&endDate<='20261222'));
+          const todayJst=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-','');
+          assert.ok(endDate<todayJst,'Only completed JST calendar days are eligible');
+          const endUtc=Date.UTC(+endDate.slice(0,4),+endDate.slice(4,6)-1,+endDate.slice(6,8));
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord,axisG2MorningRows,axisG2ReadMorningSelection};\n');
+          const {validSavedMorningRecord,axisG2MorningRows,axisG2ReadMorningSelection}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const data=[],coverage=[],savedMain={},weatherKeys={},metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
+          for(let d=Date.UTC(2026,10,30);d<=endUtc;d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           if(date>'20261210'&&date<startDate)continue;
+           const [m,a,snapshot,b]=await Promise.all(['morning:','result-archive:v1:','g2-morning-selection:v1:','before-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const fixed=axisG2ReadMorningSelection(snapshot,date,axisG2MorningRows(records,date,a).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'})));
+           savedMain[date]=fixed?fixed.categories.main.map(p=>p.venue+':'+p.race):null;
+           const c={date,morningAvailable:!!m,resultAvailable:!!a,predeadlineAvailable:!!b,legacyMainAvailable:!!fixed,source:records.length,invalid:0,excluded:0,resultMissing:0,nationalMissing:0,localMissing:0,complete:0};coverage.push(c);
+           for(const p of records){
+            const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
+            if(counts.get(id)!==1||!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||dt<=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T09:15:00+09:00')||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[id]:null;
+            const excluded=a?.date===date&&!!(a.exclusions?.[id]||f?.refundStatus==='yes');
+            const settled=!excluded&&f?.date===date&&f.venue===p.venue&&f.race===p.race&&f.verified===true&&f.refundStatus==='none'&&perm(f.finishOrder);
+            const stats=p.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.nationalMissing++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,v:[num(x.nationwide?.winRate,.01,10),num(x.nationwide?.secondPlaceRate,0,100),num(x.nationwide?.thirdPlaceRate,0,100),num(x.local?.winRate,.01,10)]}));
+            if(rows.some(x=>x.v.slice(0,3).some(v=>v===null)||x.v[1]>x.v[2])){c.nationalMissing++;continue;}
+            const complete=rows.every(x=>x.v[3]!==null);c[complete?'complete':'localMissing']++;
+            const q=settled&&f.payouts?.length===1?f.payouts[0]:null,actual=settled?f.finishOrder.slice(0,3):null,payout=actual&&q?.combination===actual.join('-')&&Number.isSafeInteger(q.yen)&&q.yen>0?q.yen:null;
+            for(const x of rows){x.raw=x.v.map((v,i)=>v===null?null:v/(i===0||i===3?10:100));x.pct=x.v.map((v,i)=>v===null||rows.some(y=>y.v[i]===null)?null:(rows.filter(y=>y.v[i]<v).length+(rows.filter(y=>y.v[i]===v).length-1)/2)/5);}
+            const pre=b?.date===date?b.records?.[id]:null,bt=Date.parse(pre?.capturedAt);
+            const validPre=pre?.date===date&&pre.venue===p.venue&&pre.race===p.race&&Date.parse(pre.deadlineAt)===dt&&mt<=bt&&bt<dt&&dt-bt<=900000;
+            const sr=validPre&&pre.start?.verified===true?pre.start.rows:null,ex=validPre&&pre.exhibition?.verified===true?pre.exhibition.rows:null,w=validPre&&pre.weather?.verified===true?pre.weather:null;
+            const courses=Array.isArray(sr)&&perm(sr.map(x=>x.boat))&&perm(sr.map(x=>x.course))?Object.fromEntries(sr.map(x=>[x.boat,x.course])):null;
+            const mapMetric=(xs,read,lo,hi)=>Array.isArray(xs)&&perm(xs.map(x=>x.boat))&&xs.every(x=>num(read(x),lo,hi)!==null)?Object.fromEntries(xs.map(x=>[x.boat,Number(read(x))])):null;
+            const avg=mapMetric(stats,x=>x.averageST,.01,.5),motor=mapMetric(stats,x=>x.motor?.secondPlaceRate,.01,100),exTime=mapMetric(ex,x=>x.exhibitionTime,5,9);
+            const exST=mapMetric(sr,x=>typeof x.startTiming==='number'?x.startTiming:null,0,.99);
+            if(w)for(const k of Object.keys(w))weatherKeys[k]=(weatherKeys[k]??0)+1;
+            const wind=num(w?.windSpeed,0,60),wave=num(w?.waveHeight,0,500);
+            data.push({date,venue:p.venue,race:p.race,complete,rows,actual,payout,excluded,settled,courses,avg,motor,exTime,exST,wind,wave});
+           }
+           assert.equal(c.source,c.invalid+c.excluded+c.resultMissing+c.nationalMissing+c.localMissing+c.complete);
+          }
+          const id=r=>r.venue+':'+r.race,day=r=>r.date+'|'+id(r);
+          const make=()=>({selected:0,known:0,excluded:0,pending:0,payoutMissing:0,low:0,hole:0,rough:0,ge2000:0,ge3000:0,ge10000:0});
+          const add=(t,r)=>{t.selected++;if(r.excluded){t.excluded++;return;}if(!r.settled){t.pending++;return;}if(r.payout===null){t.payoutMissing++;return;}t.known++;t[r.payout<2000?'low':r.payout<5000?'hole':'rough']++;for(const k of [2000,3000,10000])t['ge'+k]+=+(r.payout>=k);};
+          const layouts=(r,w,useCourse=false)=>{const a=r.rows.map(x=>({boat:x.boat,s:w*x.raw[0]+(100-w)*x.raw[2]})).sort((a,b)=>b.s-a.s||a.boat-b.boat);
+           const pos=x=>useCourse?r.courses[x.boat]:x.boat;
+           const one=a.find(x=>pos(x)===1).s,lo=a.filter(x=>x.s>one+1e-9).length+1,hi=a.filter(x=>x.s>=one-1e-9).length,bin=k=>k===1?'1':k<=3?'2-3':'4-6',d12=a[0].s-a[1].s,d34=a[2].s-a[3].s,outer=d34>1e-9?a.slice(0,3).filter(x=>pos(x)>=4).length:null;
+           const layout=bin(lo)===bin(hi)&&outer!==null?bin(lo)+'|'+outer:'ambiguous';
+           const pair=a.slice(0,2),proxy=pair.some(x=>pos(x)<=2)&&pair.some(x=>pos(x)>=4)&&a[1].s-a[2].s>=10-1e-9;
+           return {...r,layout,detail:layout+'|'+(d12>=10-1e-9?'lead10':'leadUnder10')+'|'+(d34<5-1e-9?'cutUnder5':'cut5'),proxy};
+          };
+          const cats=['low','hole','rough'],arms=['A','B','C','D'];
+          const valid=r=>r.settled&&!r.excluded&&r.payout!==null;
+          const eligible=r=>savedMain[r.date]&&!savedMain[r.date].includes(id(r));
+          const label=r=>r.payout<2000?'low':r.payout<5000?'hole':'rough';
+          const rate=(t,c,p)=>((t?.[c]??0)+30*p)/((t?.known??0)+30);
+          const train=data.filter(r=>r.date<='20261210'&&valid(r)),test=data.filter(r=>r.date>=startDate&&r.date<=endDate&&eligible(r));
+          const all=make(),venues={};for(const r of train){add(all,r);add(venues[r.venue]??=make(),r);}
+          assert.ok(all.known>0);
+          const assignments={};
+          for(const [v,t] of Object.entries(venues)){
+            const low=rate(t,'low',all.low/all.known),rough=rate(t,'rough',all.rough/all.known),hole=rate(t,'hole',all.hole/all.known);
+            const delta=TRACK==='roughRateGroups'?rough-all.rough/all.known:rough-low-(all.rough-all.low)/all.known;
+            const group=t.known<15?'unknown':delta<-.05?'lowLeaning':delta>.05?'roughLeaning':'middle';
+            assignments[v]={n:t.known,low,hole,rough,delta,group};
+          }
+          const report={track:TRACK,mode:MODE,startDate,endDate,coverage,assignments,models:{},limits:'Historical descriptive classification, no live forecasts. Groups fixed using training through Dec10, 30 shrinkage, 15 minimum venue observations, +/-0.05 thresholds chosen before replay. Unknown venues use global layout fallback. Test Dec11-14 is reused; independent Dec16-22 not yet available. Existing main/app/KV unchanged.'};
+          const group=r=>assignments[r.venue]?.group??'unknown';
+          function fit(rs){
+            const g={A:{},B:{},C:{},D:{}};
+            for(const r of rs){const k={A:'all',B:r.layout,C:group(r),D:group(r)+'|'+r.layout};for(const a of arms)add(g[a][k[a]]??=make(),r);}
+            return g;
+          }
+          function probs(r,g){
+            const p=Object.fromEntries(arms.map(a=>[a,{}])),v=group(r);
+            for(const c of cats){
+              const a=g.A.all[c]/g.A.all.known,b=rate(g.B[r.layout],c,a),d=v==='unknown'?a:rate(g.C[v],c,a);
+              p.A[c]=a;p.B[c]=b;p.C[c]=d;p.D[c]=v==='unknown'?b:rate(g.D[v+'|'+r.layout],c,(b+d)/2);
+            }
+            for(const a of arms)assert.ok(Math.abs(cats.reduce((n,c)=>n+p[a][c],0)-1)<1e-9);
+            return p;
+          }
+          const bucket=()=>({counts:make(),arms:Object.fromEntries(arms.map(a=>[a,{n:0,sum:0,classes:Object.fromEntries(cats.map(c=>[c,0])),confusion:Object.fromEntries(cats.map(c=>[c,Object.fromEntries(cats.map(y=>[y,0]))]))}]))});
+          function score(t,r,p){add(t.counts,r);if(!p)return;const y=label(r);for(const a of arms){const x=t.arms[a];x.n++;for(const c of cats){const e=(p[a][c]-+(y===c))**2;x.sum+=e;x.classes[c]+=e;}const pred=[...cats].sort((c,d)=>p[a][d]-p[a][c])[0];x.confusion[pred][y]++;}}
+          function finish(t){for(const a of arms){const x=t.arms[a];assert.equal(x.n,t.counts.known);x.brier=x.n?x.sum/x.n:null;x.improvementVsLayout=x.n?(t.arms.B.sum-x.sum)/x.n:null;x.classImprovement=Object.fromEntries(cats.map(c=>[c,x.n?(t.arms.B.classes[c]-x.classes[c])/x.n:null]));}}
+          for(const w of [100,75]){
+            const tr=train.map(r=>layouts(r,w)),te=test.map(r=>layouts(r,w)),g=fit(tr);
+            const o={total:bucket(),groups:{},cells:{},days:{},support:{under30:bucket(),atLeast30:bucket()},trainCells:g.D};report.models[w]=o;
+            for(const r of te){
+              const v=group(r),k=v+'|'+r.layout,p=valid(r)?probs(r,g):null;
+              const cell=o.cells[k]??={train:g.D[k]??make(),test:bucket()};
+              for(const t of [o.total,o.groups[v]??=bucket(),o.days[r.date]??=bucket(),cell.test,o.support[cell.train.known>=30?'atLeast30':'under30']])score(t,r,p);
+            }
+            for(const t of [o.total,...Object.values(o.groups),...Object.values(o.days),...Object.values(o.cells).map(x=>x.test),...Object.values(o.support)])finish(t);
+          }
+          report.hasScoredData=Object.values(report.models).every(x=>x.total.counts.known>0);
+          fs.writeFileSync('venue-group-layout.json',JSON.stringify(report,null,2));
+          console.log('AXIS_VENUE_GROUP '+JSON.stringify({track:TRACK,assignments,models:Object.fromEntries(Object.entries(report.models).map(([w,m])=>[w,{total:m.total,support:Object.fromEntries(Object.entries(m.support).map(([k,x])=>[k,x.counts])),cells:Object.keys(m.cells).length}]))}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: venue-group-layout-${{ matrix.track }}
+          path: venue-group-layout.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: Check scored matched cohort
+        run: |
+          node -e 'const r=require("./venue-group-layout.json"); if(!r.hasScoredData) throw Error("No scored matched cohort; inspect artifact");'
