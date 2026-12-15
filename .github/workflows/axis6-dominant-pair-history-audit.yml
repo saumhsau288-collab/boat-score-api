@@ -37,7 +37,7 @@ jobs:
           const metric=(v,lo,hi)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=lo&&Number(v)<=hi?Number(v):null;
           const pct=(rows,x,k,low=false)=>(rows.filter(y=>low?y[k]>x[k]:y[k]<x[k]).length+(rows.filter(y=>y[k]===x[k]).length-1)/2)/5;
           const all=[],coverage=[];
-          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,14);d+=86400000){
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
            const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
            const [m,b,r]=await Promise.all(['morning:','before-archive:v1:','result-archive:v1:'].map(k=>read(k+date)));
            const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
@@ -70,7 +70,7 @@ jobs:
            const label=r.actual.slice(0,3).map(b=>b===i.boat?'I':b===o.boat?'O':'X').join('');
            const pair=i.boat+'-'+o.boat;
            for(const cut of [10,20])if(g.gap>=cut)for(const p of ['all',pair]){
-            const key=[r.date<'20261213'?'train':'test',r.verified?'verified_course':'boat_proxy',cut,p].join(':');
+            const key=[r.date<'20261213'?'train':r.date<'20261215'?'retrospective':'forward_15',r.verified?'verified_course':'boat_proxy',cut,p].join(':');
             const z=report[key]??={n:0,patterns:{},cases:{}};z.n++;inc(z.patterns,label);
             if(!['IOX','IXO','OIX','OXI','XIO','XOI'].includes(label))continue;
             const v=z.cases[label]??=empty(),x=r.rows.find(x=>x.boat===r.actual[label.indexOf('X')]);v.n++;
@@ -95,7 +95,7 @@ jobs:
           }
           const orders=[1,2,3,4,5,6].flatMap(a=>[1,2,3,4,5,6].filter(b=>b!==a).flatMap(b=>[1,2,3,4,5,6].filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
           assert.equal(orders.length,120);
-          const comparison={train:train.length,test:test.length,cells,results:{},limits:'Earlier-only rank/course marginal baseline and smoothed geometry residuals. Fixed ten unique orders. Fixed-pattern variants preserve exact candidate counts for each high-rated pair pattern (including all nonpair patterns). Reused test dates; no deployment.'};
+          const comparison={train:train.length,test:test.length,retrospectiveN:test.filter(r=>r.date<'20261215').length,forwardN:test.filter(r=>r.date==='20261215').length,cells,results:{},forward:{},limits:'Unchanged weights, thresholds, training cutoff and candidate quotas from d63a6e26. Dec13-14 retrospective, Dec15 forward separately; only archived eligible rows, not necessarily complete day. No deployment.'};
           for(const r of test){const g=shape(r);if(!g||g.gap<10)continue;const {i,o}=g,map=new Map(r.rows.map(x=>[x.boat,x])),actual=r.actual.slice(0,3).join('-');
            const pool=orders.map(a=>({a,k:a.join('-'),p:label(a,i,o),s:a.reduce((v,b,j)=>v+z(map.get(b),j),0)})).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k));
            const base=pool.slice(0,10),bs=new Set(base.map(x=>x.k)),bh=bs.has(actual);
@@ -107,13 +107,14 @@ jobs:
             assert.equal(new Set(out).size,10);if(fixed)assert.ok(Object.values(quota).every(x=>x===0));
             const h=out.includes(actual);
             for(const scope of ['gap10',...(g.gap>=20?['gap20']:[]),'date:'+r.date,'pair:'+i.boat+'-'+o.boat]){
-             const t=(comparison.results[scope]??={})[name]??={n:0,hit:0,gain:0,loss:0,changed:0};t.n++;t.hit+=+h;t.gain+=+(h&&!bh);t.loss+=+(!h&&bh);t.changed+=+out.some(k=>!bs.has(k));
+             const section=r.date==='20261215'?comparison.forward:comparison.results;
+             const t=(section[scope]??={})[name]??={n:0,hit:0,gain:0,loss:0,changed:0};t.n++;t.hit+=+h;t.gain+=+(h&&!bh);t.loss+=+(!h&&bh);t.changed+=+out.some(k=>!bs.has(k));
             }
            }
           }
-          for(const scope of Object.values(comparison.results))for(const t of Object.values(scope))assert.equal(t.hit-scope.base.hit,t.gain-t.loss);
+          for(const scope of [...Object.values(comparison.results),...Object.values(comparison.forward)])for(const t of Object.values(scope))assert.equal(t.hit-scope.base.hit,t.gain-t.loss);
           console.log('AXIS_DOMINANT_HISTORY_COMPARE '+JSON.stringify(comparison));
           console.log('AXIS_DOMINANT_HISTORY_COVERAGE '+JSON.stringify(coverage));
           for(const [key,value] of Object.entries(report))console.log('AXIS_DOMINANT_HISTORY '+JSON.stringify({key,...value}));
-          console.log('AXIS_DOMINANT_HISTORY_LIMITS Verified exhibition course separated from boat proxy; outcome conditional descriptive counts; no predicted hit rate, no deployment, no new independent holdout.');
+          console.log('AXIS_DOMINANT_HISTORY_LIMITS Verified exhibition course separated from boat proxy; outcome conditional descriptive counts; descriptive counts separate from fixed-model comparison; Dec15 separate from development dates; no deployment.');
           NODE
