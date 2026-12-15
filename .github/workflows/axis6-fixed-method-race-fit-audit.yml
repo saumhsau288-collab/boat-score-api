@@ -590,6 +590,85 @@ jobs:
            }
            coverage.rankCourseAudit=rcAudit;
 
+           // Position-specific candidate: first is win/ST, later places are conditional race flow.
+           // No observed race finish, winning technique or actual ST enters a prediction.
+           const flowAudit={trainN:abTrain.length,testN:abTest.length,coverage:{},test:{},limits:'Fixed heuristic hypotheses, exhibition course and predeadline ST only. Missing or F exhibition ST omitted for the entire race; all-six numeric subgroup separate. Opportunity proxy is not actual race luck. Earlier-only course priors, reused retrospective evidence, no deployment.'};
+           const flowModes=[['first_only',false,false,false],['flow',true,false,false],['flow_motor',true,true,false],['flow_motor_opportunity',true,true,true],['flow_opportunity',true,false,true]];
+           const flowMetric=()=>({n:0,hit:0,first:[0,0,0],set:0,gain:0,loss:0,knownPayout:0,high2:0,hit2:0,high3:0,hit3:0});
+           const flowComplete=r=>r.rows.every(x=>x.exST!==null);
+           for(const r of abTrain)flowAudit.coverage.trainNumeric=(flowAudit.coverage.trainNumeric??0)+ +flowComplete(r);
+           for(const r of abTest){
+            const numeric=flowComplete(r),subset=numeric?'all_numeric_exST':'exST_omitted';
+            flowAudit.coverage[subset]=(flowAudit.coverage[subset]??0)+1;
+            const rows=r.rows,actual=r.actual.slice(0,3).join('-'),base=r.controls.G;
+            const lookupFlow=new Map(rows.map(x=>[x.boat,x]));
+            const features=new Map(rows.map(x=>{
+             const win=abPct(rows,x,'win'),avg=abPct(rows,x,'avg',true),est=numeric?abPct(rows,x,'exST',true):avg;
+             const start=(2*avg+est)/3;
+             return [x.boat,{win,avg,est,start,two:abPct(rows,x,'two'),three:abPct(rows,x,'three'),motor:abPct(rows,x,'motor'),ex:abPct(rows,x,'ex',true)}];
+            }));
+            const clamp=x=>Math.max(0,Math.min(1,x));
+            const firstScore=(x,withEx=true)=>{
+             const f=features.get(x.boat);
+             return 2*(.5*f.win+.3*f.avg+.2*(withEx?f.est:f.avg))+Math.log(abPrior(r,x.course,0,'course',false));
+            };
+            const threat=x=>{
+             const inner=rows.find(y=>y.course===x.course-1);
+             if(!inner)return 0;
+             const a=features.get(x.boat),b=features.get(inner.boat);
+             return clamp(.5*(a.start-b.start)+.5*(a.win-b.win));
+            };
+            // Condition on the hypothetical winner, not the actual winner. Inside retention
+            // and an immediate outer follower are competing predeclared flow proxies.
+            const flow=(x,w)=>{
+             const f=features.get(x.boat),wf=features.get(w.boat);
+             const follower=x.course===w.course+1?(.5+.5*wf.start):0;
+             const innerRetention=x.course<w.course?(.5+.5*f.start)/(w.course-x.course):0;
+             return Math.max(follower,innerRetention,threat(x));
+            };
+            const opportunity=(x,w,second=null)=>{
+             const f=features.get(x.boat),inner=rows.find(y=>y.course===x.course-1),i=inner&&features.get(inner.boat);
+             const weakInner=i?clamp(.6*(f.start-i.start)+.4*(f.win-i.win)):0;
+             const follower=x.course===w.course+1?threat(w):0;
+             const secondFollower=second&&x.course===second.course+1?threat(second):0;
+             return Math.max(weakInner,follower,secondFollower);
+            };
+            const results={...r.controls};
+            for(const [id,useFlow,useMotor,useOpp] of flowModes){
+             const rank=invOrders.map(o=>{
+              const [w,b,c]=o.map(x=>lookupFlow.get(x));
+              const rest=(x,j,second=null)=>{
+               const f=features.get(x.boat);
+               return 1.5*(j===1?.6*f.two+.4*f.win:.65*f.three+.35*f.two)+Math.log(abPrior(r,x.course,j,'course',false))+(useFlow?.8*flow(x,w):0)+(useMotor?.7*f.motor+.3*f.ex:0)+(useOpp?.6*opportunity(x,w,second):0);
+              };
+              return {k:o.join('-'),s:firstScore(w)+rest(b,1)+rest(c,2,b)};
+             }).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k));
+             assert.equal(new Set(rank.map(x=>x.k)).size,120);
+             results[id]=rank.slice(0,10).map(x=>x.k);
+             if(id==='flow_motor_opportunity'){
+              const noEx=invOrders.map(o=>{
+               const [w,b,c]=o.map(x=>lookupFlow.get(x));
+               const item=rank.find(y=>y.k===o.join('-'));
+               return {k:item.k,s:item.s-firstScore(w)+firstScore(w,false)};
+              }).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k));
+              results.first_exST_omitted_control=noEx.slice(0,10).map(x=>x.k);
+             }
+            }
+            for(const [id,orders] of Object.entries(results)){
+             assert.equal(new Set(orders).size,10);
+             const hit=orders.includes(actual),bh=base.includes(actual),first=orders[0].split('-').map(Number);
+             for(const scope of ['all',subset,'date:'+r.date,'venue:'+r.venue]){
+              const t=(flowAudit.test[scope]??={})[id]??=flowMetric();
+              t.n++;t.hit+=+hit;t.gain+=+(hit&&!bh);t.loss+=+(!hit&&bh);t.set+=+orders.some(k=>k.split('-').sort().join('-')===actual.split('-').sort().join('-'));
+              for(let j=0;j<3;j++)t.first[j]+=+(first[j]===r.actual[j]);
+              if(r.pay!==null){t.knownPayout++;t.high2+=+(r.pay>=2000);t.high3+=+(r.pay>=3000);t.hit2+=+(hit&&r.pay>=2000);t.hit3+=+(hit&&r.pay>=3000);}
+             }
+            }
+           }
+           for(const scope of Object.values(flowAudit.test))for(const t of Object.values(scope))assert.equal(t.hit-scope.G.hit,t.gain-t.loss);
+           coverage.positionFlowAudit=flowAudit;
+
+
 
 
 
@@ -663,6 +742,7 @@ jobs:
             assert.ok(coverageCheck.testN>0,'no forward evidence');
            }
 
+           console.log('AXIS_POSITION_FLOW_AUDIT '+JSON.stringify(result.coverage.positionFlowAudit));
            console.log('AXIS_RANK_COURSE_AUDIT '+JSON.stringify(result.coverage.rankCourseAudit));
            console.log('AXIS_ABILITY_STAGE_AUDIT '+JSON.stringify(result.coverage.abilityStageAudit));
            for(const [threshold,audit] of Object.entries(result.coverage.inverseVenueAudit))console.log('AXIS_INVERSE_VENUE_AUDIT '+JSON.stringify({threshold,audit,limits:'Standalone conditional finish models, earlier-only rank or boat sequences; fixed national fallback, reused retrospective evidence cohort, no deployment.'}));
