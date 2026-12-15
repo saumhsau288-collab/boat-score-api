@@ -2260,7 +2260,7 @@ function axisCopyTextLists(value){
  const valid=/^[1-6]-[1-6]-[1-6]$/;
  const flush=()=>{if(active&&items.length&&(!active.count||items.length===active.count)&&axisCopyOrderText(items))result.push([active.label,items]);active=null;items=[];};
  for(const line of lines){const t=line.trim();const h=t.match(/^(?:【)?(研究方式\s*)?(本命|穴(?:・条件内の別候補)?|別候補)(?:\s*(\d+)点)?(?:】)?(?:\s*(\d+)点)?(?:[：:]\s*(.*))?$/);
-  if(h){flush();active={label:h[2]==='本命'?'本命':'穴・別候補',count:Number(h[3]||h[4]||0)};if(h[5]){const parts=h[5].split(/[、,\/\s]+/).filter(Boolean);if(parts.every(x=>valid.test(x)))items=parts.map(x=>x.split('-').map(Number));flush();}continue;}
+  if(h){flush();active={label:h[2]==='本命'?'本命':h[2]==='穴'?'穴':'穴・別候補',count:Number(h[3]||h[4]||0)};if(h[5]){const parts=h[5].split(/[、,\/\s]+/).filter(Boolean);if(parts.every(x=>valid.test(x)))items=parts.map(x=>x.split('-').map(Number));flush();}continue;}
   if(!active)continue;if(!t)continue;
   const parts=t.replace(/^\d+\.\s*/,'').split(/[、,\/\s]+/).filter(Boolean);
   if(parts.length&&parts.every(x=>valid.test(x))){items.push(...parts.map(x=>x.split('-').map(Number)));continue;}flush();
@@ -2724,12 +2724,12 @@ function renderMemberRecovery(host,recovery){
  note.textContent=recovery?.status==='ok'?'朝8時の保存予想には加えません。結果は公式確認・返還なしの照合のみ。':recovery?.status==='not_saved'?'保存済み補完予想なし':'補完予想は未確認';section.append(note);
  if(recovery?.status==='ok'){
   const summary=document.createElement('p'),matched=rows.filter(x=>x.status==='hit'||x.status==='miss'),hits=matched.filter(x=>x.status==='hit').length;
-  summary.className='member-note';summary.textContent='照合 '+matched.length+'R ／ 的中 '+hits+'R ／ 的中率 '+(matched.length?(100*hits/matched.length).toFixed(1)+'%':'未確認');section.append(summary);
+  summary.className='member-note';summary.textContent='照合 '+matched.length+'R ／ 的中 '+hits+'R ／ 的中率 '+(matched.length?(100*hits/matched.length).toFixed(1)+'%':'未確認');section.append(summary);axisCopyMorningGroups(section,rows,names,[['本命',p=>p.main],['穴',p=>p.upset]]);
   for(const [i,p] of rows.entries()){
    const article=axisSharedMorningRaceFrame(p.status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),detail=document.createElement('p'),nl=String.fromCharCode(10);
    button.onclick=()=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();};
    detail.className='member-note';detail.style.whiteSpace='pre-wrap';detail.textContent='取得 '+axisSharedMorningDeadline(p.capturedAt)+' ／ 締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ '+axisSharedMorningVerdict(p.status)+nl+'評価点順 '+axisSharedMorningOrderText(p.predictedOrder,6)+nl+'公式着順 '+axisSharedMorningActual(p)+' ／ 払戻金 '+axisSharedMorningPayout(p.payout)+nl+'本命 '+(p.main?.map(x=>x.join('-')).join('、')||'未確認')+nl+'穴 '+(p.upset?.map(x=>x.join('-')).join('、')||'未確認');
-   article.append(button,detail);section.append(article);
+   article.append(button,detail);axisCopyControls(article,[['本命',p.main],['穴',p.upset]]);section.append(article);
   }
  }
  host.append(section);
@@ -2848,7 +2848,7 @@ document.getElementById('memberScenarioRun').onclick=()=>{
  const matched=orders.filter(x=>fixed.every((f,i)=>!f.length||f.includes(x[i]))),main=matched.slice(0,10),upset=matched.slice(10,20);
  const picks={ready:true,total:matched.length,main,upset};
  scenarioStatus.textContent='条件内 '+picks.total+'通り／'+(d2.g2BeforeReference?'G2改':'G2')+'参考予想（指定条件内の評価順）';
- for(const [label,items] of [['本命',picks.main],['穴・別候補',picks.upset]]){const h=document.createElement('p'),grid=document.createElement('div');h.textContent=label+' '+items.length+'点';grid.className='member-picks';for(const item of items){const el=document.createElement('span');el.textContent=item.join('-');grid.append(el);}scenarioResult.append(h,grid);axisCopyControls(scenarioResult,[[label,items]]);
+ for(const [label,items] of [['本命',picks.main],['穴・別候補',picks.upset]]){const h=document.createElement('p'),grid=document.createElement('div');h.textContent=label+' '+items.length+'点';grid.className='member-picks';for(const item of items){const el=document.createElement('span');el.textContent=item.join('-');grid.append(el);}scenarioResult.append(h,grid);axisCopyControls(scenarioResult,[[label,items]]);}
  const p=document.createElement('p');p.className='member-note';const actual=source?.actual,excluded=source?.status==='excluded'||d2?.excluded===true;const hit=actual&&[...picks.main,...picks.upset].some(x=>x.join('-')===actual);p.textContent='公式着順：'+(actual||'未確認')+' ／ '+(excluded?'集計対象外':actual?(hit?'参考照合：的中':'参考照合：不的中'):'照合前')+' ／ 払戻金：'+(Number.isFinite(source?.payout)?source.payout.toLocaleString('ja-JP')+'円':'未取得');scenarioResult.append(p);
 };
 function clearMemberMethods(){clearMemberScenario();const host=document.getElementById('memberMethods');host.replaceChildren();host.scrollLeft=0;for(const [name,color] of [['G方式',''],['G方式＋直前','']]){const article=document.createElement('article'),h=document.createElement('h3'),p=document.createElement('p');article.className=color;h.textContent=name;p.textContent='レース選択後に表示';article.append(h,p);host.append(article);}const researchHost=document.getElementById("memberG2Methods");researchHost.replaceChildren();researchHost.scrollLeft=0;axisSharedG2Cards(researchHost,null);const racersBody=document.getElementById('memberRacers');racersBody.replaceChildren();const emptyRow=document.createElement('tr'),emptyCell=document.createElement('td');emptyCell.colSpan=17;emptyCell.textContent='レース選択後に表示';emptyRow.append(emptyCell);racersBody.append(emptyRow);document.getElementById('memberTableScroll').scrollLeft=0;document.getElementById('memberEvidence').textContent='';}

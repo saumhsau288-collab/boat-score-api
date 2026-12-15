@@ -57,7 +57,7 @@ try{
  const nodes=all(rendered);
  assert.ok(nodes.some(x=>x.textContent.includes('逆算選定')));
  assert.ok(nodes.some(x=>x.textContent.includes('逆算重み')));
- const button=nodes.find(x=>typeof x.onclick==='function');assert.ok(button);button.onclick();assert.equal(clickCalls[0].race,1);
+ const button=nodes.find(x=>typeof x.onclick==='function'&&x.textContent.includes('桐生 1R'));assert.ok(button);button.onclick();assert.equal(clickCalls[0].race,1);
  assert.equal(m.axisSharedG2InverseSection({},[],()=>{}),null);
  const cards=new Element('div');m.axisSharedG2Cards(cards,{g2Comparison:{...p,inverseSelectionMetrics:p.inverseSelectionMetrics}});
  assert.ok(all(cards).some(x=>x.textContent.includes('逆算適合度')));
