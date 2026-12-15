@@ -1,0 +1,83 @@
+name: AXIS racer history persistence audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-racer-history-persistence-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const days=[];
+          const totals={strictEligible:0,strictExpectedEntries:0,historyEntries:0,strictMatchedEntries:0,strictMissingEntries:0,strictMismatchEntries:0,historyDuplicateKeys:0,historyMalformed:0,historyArchiveDays:0};
+          const id=r=>r?.venue+':'+r?.race;
+          const validIds=arr=>Array.isArray(arr)&&perm(arr.map(x=>x?.boat))&&new Set(arr.map(x=>String(x.racerId))).size===6&&arr.every(x=>/^\d{4}$/.test(String(x.racerId)));
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a,h]=await Promise.all(['morning:','result-archive:v1:','rank-audit:v1:'].map(k=>read(k+date)));
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],history=h?.racerHistory?.date===date&&Array.isArray(h.racerHistory.records)?h.racerHistory.records:[];
+           const day={date,historyAvailable:h?.racerHistory?.date===date&&Array.isArray(h.racerHistory.records),strictEligible:0,strictExpectedEntries:0,historyEntries:history.length,strictMatchedEntries:0,strictMissingEntries:0,strictMismatchEntries:0,historyDuplicateKeys:0,historyMalformed:0,strictMatchedWithST:0,strictMatchedWithCourse:0};
+           const map=new Map(),seen=new Map();for(const r of rows)seen.set(id(r),(seen.get(id(r))||0)+1);
+           for(const r of history){
+            const key=date+':'+id(r)+':'+String(r?.racerId);
+            if(r?.date!==date||r.key!==key||!/^\d{4}$/.test(String(r.racerId))||!Number.isInteger(r.boat)||r.boat<1||r.boat>6){day.historyMalformed++;continue;}
+            const group=map.get(key)||[];group.push(r);map.set(key,group);
+           }
+           day.historyDuplicateKeys=[...map.values()].filter(g=>g.length>1).length;
+           for(const r of rows){
+            const mt=Date.parse(r?.capturedAt),dt=Date.parse(r?.deadlineAt);
+            if(seen.get(id(r))!==1||!validSavedMorningRecord(r,date)||r.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||dt>Date.now())continue;
+            const f=a?.date===date?a.records?.[id(r)]:null;
+            if(a?.exclusions?.[id(r)]||f?.date!==date||f.venue!==r.venue||f.race!==r.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder))continue;
+            const stats=r.raceCard?.statsByBoat,pay=f.payouts?.length===1?f.payouts[0]:null;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x?.boat))||stats.some(x=>{const w=num(x.nationwide?.winRate,.01,10),t=num(x.nationwide?.secondPlaceRate,0,100),q=num(x.nationwide?.thirdPlaceRate,0,100);return w===null||t===null||q===null||t>q;})||pay?.combination!==f.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(pay.yen)||pay.yen<=0)continue;
+            const saved=r.raceCard?.racers,official=f.racerIdentities,tr=f.raceTraits?.rows;
+            if(!validIds(saved)||!validIds(official)||!saved.every(x=>official.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)))||f.raceTraits?.verified!==true||!Array.isArray(tr)||!perm(tr.map(x=>x.boat))||!perm(tr.map(x=>x.course)))continue;
+            day.strictEligible++;
+            for(const x of saved){
+             day.strictExpectedEntries++;const key=date+':'+id(r)+':'+String(x.racerId),group=map.get(key)||[];
+             if(group.length===0){day.strictMissingEntries++;continue;}
+             const z=group[0],actual=tr.find(y=>y.boat===x.boat);
+             if(group.length!==1||z.boat!==x.boat||z.finish!==f.finishOrder.indexOf(x.boat)+1||z.capturedAt!==r.capturedAt||z.deadlineAt!==r.deadlineAt||z.actualCourse!==actual.course||z.actualST!==actual.st){day.strictMismatchEntries++;continue;}
+             day.strictMatchedEntries++;day.strictMatchedWithCourse+=+(z.actualCourse!=null);day.strictMatchedWithST+=+(num(z.actualST,0,.5)!==null);
+            }
+           }
+           assert.equal(day.strictExpectedEntries,6*day.strictEligible);assert.equal(day.strictExpectedEntries,day.strictMatchedEntries+day.strictMissingEntries+day.strictMismatchEntries);
+           for(const k of Object.keys(totals))totals[k]+=k==='historyArchiveDays'?+day.historyAvailable:day[k];
+           days.push(day);
+          }
+          const report={days,totals,limits:'Read-only daily persisted rank-audit racerHistory comparison. Existing worker uses a 31536000-second TTL for derived audits; this does not establish actual remaining TTL or permanent backup. No recovery records promoted to strict morning. No app/KV writes. Existing frozen validation unchanged.'};
+          fs.writeFileSync('racer-history-persistence-audit.json',JSON.stringify(report,null,2));console.log('AXIS_RACER_HISTORY_PERSISTENCE_AUDIT '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-history-persistence-audit
+          path: racer-history-persistence-audit.json
+          retention-days: 90
+          if-no-files-found: error
