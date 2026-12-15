@@ -1290,7 +1290,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const document={createElement:node},timers=[];
   const read=n=>[n.textContent,...n.children.flatMap(x=>[read(x)])].join(' ');
   const extract=name=>{const start=src.indexOf('function '+name+'('),end=src.indexOf('\n}',start)+2;assert.ok(start>=0&&end>start,name);return src.slice(start,end);};
-  const helpers=['axisSharedG2VenueReference','axisIndividualFitFrame','axisIndividualG2Reference','axisG2VenueCompare','axisApplyG2VenueComparison'].map(extract).join('\n');
+  const helpers=['axisSharedG2VenueReference','axisIndividualFitFrame','axisIndividualG2Reference','axisG2VenueCompare','axisApplyG2VenueComparison'].map(extract).join('\n')+'\n'+src.split('\n').find(l=>l.startsWith('function axisSharedMorningPayout('));
   const {rates,cards,fit,frame}=vm.runInNewContext(src.slice(a,b)+'\n'+helpers+'\n'+src.slice(c,d)+'\n({rates:axisRenderSharedVenueRates,cards:axisSharedG2Cards,fit:axisIndividualG2Reference,frame:axisIndividualFitFrame})',{document,setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;}});
   const row={matched:10,morningEitherHits:6,eitherHits:7},nation={matched:20,morningEitherHits:11,eitherHits:12};
   const box=node();rates(box,{g2Frozen:{selectedDay:{venues:{7:row},nation}}},'7');
