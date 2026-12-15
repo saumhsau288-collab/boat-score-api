@@ -1689,7 +1689,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const card=frame(status),nav=button(0,'浜名湖',6),detail={textContent:'公式着順・払戻金'};card.append(nav,detail);
   assert.ok(card.style.cssText.includes('border:3px solid '+color));assert.ok(card.style.cssText.includes('color:#ffffff'));assert.equal(nav.textContent,'1位  浜名湖 6R');assert.equal(nav.style.backgroundColor,undefined);assert.equal(nav.style.color,undefined);assert.equal(card.children.length,2);
  }
- assert.ok(src.includes('frame.append(button,detail);section.append(frame);'));
+ assert.ok(src.includes("frame.append(button,detail);axisCopyControls(frame,[['本命',p.main],['穴',p.upset]]);section.append(frame);"));
  assert.ok(src.includes('article=axisSharedMorningRaceFrame(resultStatus)'));
  console.log('G2 whole-race outer frames: hit, miss, pending, upcoming and exclusion; unchanged button colors passed.');
 }
