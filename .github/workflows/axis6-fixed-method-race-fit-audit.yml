@@ -593,16 +593,22 @@ jobs:
            // Position-specific candidate: first is win/ST, later places are conditional race flow.
            // No observed race finish, winning technique or actual ST enters a prediction.
            const flowAudit={trainN:abTrain.length,testN:abTest.length,coverage:{},test:{},limits:'Fixed heuristic hypotheses, exhibition course and predeadline ST only. Missing or F exhibition ST omitted for the entire race; all-six numeric subgroup separate. Opportunity proxy is not actual race luck. Earlier-only course priors, reused retrospective evidence, no deployment.'};
-           const flowModes=[['first_only',false,false,false],['flow',true,false,false],['flow_motor',true,true,false],['flow_motor_opportunity',true,true,true],['flow_opportunity',true,false,true],['flow_motor_inner',true,true,true,'inner'],['flow_motor_both_neighbors',true,true,true,'both'],['flow_inner_no_motor',true,false,true,'inner']];
+           const flowModes=[['first_only',false,false,false],['flow',true,false,false],['flow_motor',true,true,false],['flow_motor_opportunity',true,true,true],['flow_opportunity',true,false,true],['flow_motor_inner',true,true,true,'inner'],['flow_motor_both_neighbors',true,true,true,'both'],['flow_inner_no_motor',true,false,true,'inner'],['inner_ability_gate',true,true,true,'ability_gate'],['inner_start_gate',true,true,true,'start_gate'],['inner_joint_gate',true,true,true,'joint_gate'],['inner_joint_gate_no_motor',true,false,true,'joint_gate'],['inner_joint_gate_both',true,true,true,'joint_both']];
            const flowMetric=()=>({n:0,hit:0,first:[0,0,0],set:0,gain:0,loss:0,knownPayout:0,high2:0,hit2:0,high3:0,hit3:0});
            const flowComplete=r=>r.rows.every(x=>x.exST!==null);
+           const innerGate=(r,x)=>{
+            const a=.4*abPct(r.rows,x,'win')+.2*abPct(r.rows,x,'two')+.2*abPct(r.rows,x,'three')+.2*abPct(r.rows,x,'avg',true);
+            const st=abPct(r.rows,x,'avg',true);
+            return {ability:a>=.5,start:st>=.5};
+           };
            // Descriptive neighbor occurrence only, split before/after training boundary.
            flowAudit.outerNeighbors={train:{},test:{}};
            for(const [part,rs] of [['train',abTrain],['test',abTest]])for(const r of rs){
             const w=r.rows.find(x=>x.boat===r.actual[0]);if(w.course<4)continue;
             const inner=r.rows.find(x=>x.course===w.course-1),outer=r.rows.find(x=>x.course===w.course+1);
             const pod=r.actual.slice(1,3),i=pod.includes(inner.boat),o=outer?pod.includes(outer.boat):false;
-            for(const k of ['all',String(w.course)]){
+            const gate=innerGate(r,inner);
+            for(const k of ['all',String(w.course),'ability:'+gate.ability,'start:'+gate.start,'joint:'+(gate.ability&&gate.start)]){
              const t=flowAudit.outerNeighbors[part][k]??={n:0,inner:0,inner2:0,inner3:0,outerEligible:0,outer:0,both:0,innerComparable:0};
              t.n++;t.inner+=+i;t.inner2+=+(r.actual[1]===inner.boat);t.inner3+=+(r.actual[2]===inner.boat);t.outerEligible+=+!!outer;t.outer+=+o;t.both+=+(i&&o);t.innerComparable+=+(!!outer&&i);
             }
@@ -651,7 +657,13 @@ jobs:
               const [w,b,c]=o.map(x=>lookupFlow.get(x));
               const rest=(x,j,second=null)=>{
                const f=features.get(x.boat);
-               return 1.5*(j===1?.6*f.two+.4*f.win:.65*f.three+.35*f.two)+Math.log(abPrior(r,x.course,j,'course',false))+(useFlow?.8*flow(x,w):0)+(useMotor?.7*f.motor+.3*f.ex:0)+(useOpp?.6*opportunity(x,w,second):0)+(neighbor&&w.course>=4&&x.course===w.course-1?.6:0)+(neighbor==='both'&&w.course>=4&&x.course===w.course+1?.6:0)+(neighbor&&second&&second.course>=4&&x.course===second.course-1?.3:0);
+               const gate=innerGate(r,x);
+               const isGated=['ability_gate','start_gate','joint_gate','joint_both'].includes(neighbor);
+               const ok=neighbor==='ability_gate'?gate.ability:neighbor==='start_gate'?gate.start:gate.ability&&gate.start;
+               const innerBonus=w.course>=4&&x.course===w.course-1?(isGated?(ok?.3:0):neighbor?.6:0):0;
+               const outerBonus=w.course>=4&&x.course===w.course+1?(neighbor==='both'?.6:neighbor==='joint_both'&&ok?.3:0):0;
+               const secondBonus=second&&second.course>=4&&x.course===second.course-1?(isGated?(ok?.15:0):neighbor?.3:0):0;
+               return 1.5*(j===1?.6*f.two+.4*f.win:.65*f.three+.35*f.two)+Math.log(abPrior(r,x.course,j,'course',false))+(useFlow?.8*flow(x,w):0)+(useMotor?.7*f.motor+.3*f.ex:0)+(useOpp?.6*opportunity(x,w,second):0)+innerBonus+outerBonus+secondBonus;
               };
               return {k:o.join('-'),s:firstScore(w)+rest(b,1)+rest(c,2,b)};
              }).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k));
