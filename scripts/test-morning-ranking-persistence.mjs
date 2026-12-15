@@ -1195,7 +1195,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const branch=route.slice(start,end);
  assert.ok(branch.includes('readAxisG2FrozenBefore')&&branch.includes('axisSharedG2Data')&&!branch.includes('.put('));
  const ui=src.slice(src.indexOf('let legacyG2RefreshBusy='),src.indexOf('async function renderSavedMorningBlueOnce('));
- assert.ok(ui.includes("g2Only:'1'")&&ui.includes('p?.frozenBefore===true')&&ui.includes('if(!reference)return;')&&ui.includes('legacyInteractiveG2(data,')&&ui.includes('generation!==morningBlueGeneration')&&ui.includes('cutoff>Date.now()'));
+ assert.ok(ui.includes("g2Only:'1'")&&ui.includes('p?.frozenBefore===true')&&ui.includes('if(!reference){')&&ui.includes("p.method==='axis_g2_before_m5_reference_v1'")&&ui.includes('current.lastBeforeAt!==p.beforeCapturedAt')&&ui.includes('legacyInteractiveG2(data,')&&ui.includes('generation!==morningBlueGeneration')&&ui.includes('cutoff>Date.now()'));
  console.log('Legacy admin G2 frozen route and guarded predeadline read-only refresh connected.');
 }
 
@@ -1334,11 +1334,13 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.equal(swapHost.children.length,2);
   assert.ok(!read(swapHost).includes('5種類統合')&&!read(swapHost).includes('着順補正・統合研究'));
   const base={order:fixtureMain[0],main:fixtureMain,upset:trial.baseline,actual:fixtureMain[0].join('-'),status:'excluded',payout:1230,extensionVersion:'g2_order_20_v1'};
-  const view=node();cards(view,{g2Comparison:base,g2BeforeReference:{...base,frozenBefore:true},g2WeatherTrial:base,g2IntegratedTrial:{...base,integratedTrial:true},newResearch:{morning:{order:base.order,orders:base.main,favorite:{orders:base.main},actual:base.order,status:'excluded',saved:true,payout:1230}}});
+  const view=node();cards(view,{g2Comparison:base,g2BeforeReference:{...base,frozenBefore:true},g2WeatherTrial:base,g2IntegratedTrial:{...base,integratedTrial:true},g2Trace:{...base,traceTrial:true},g2BeforeTrace:base,g2IntegratedTrace:base,newResearch:{morning:{order:base.order,orders:base.main,favorite:{orders:base.main},actual:base.order,status:'excluded',saved:true,payout:1230}}});
   assert.equal(view.children.length,4,'G2, before, new research, optional research group');
   assert.equal(view._axisMethodCards.length,3);
   assert.ok(!view._axisMethodCards.some(x=>x.dataset.axisG2Method==='g2WeatherTrial'));
-  assert.ok(view._axisMethodCards.some(x=>x.dataset.axisG2Method==='g2IntegratedTrial'));
+  assert.ok(view._axisMethodCards.some(x=>x.dataset.axisG2Method==='g2Trace'));
+  assert.ok(!view._axisMethodCards.some(x=>['g2IntegratedTrial','g2BeforeTrace','g2IntegratedTrace'].includes(x.dataset.axisG2Method)),'consolidated G2 revised view must not duplicate retired trial cards');
+  assert.ok(read(view).includes('直前情報：展示タイム・展示進入を反映'));
   assert.ok(read(view).includes('重複一覧省略')&&read(view).includes('同じ10通り'));
   assert.ok(read(view).includes('🎯 的中（集計対象外）')&&read(view).includes('1,230円'));
   assert.ok(read(view.children[2]).includes('独立検証中'));
@@ -1633,7 +1635,19 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  current.manualEntry=true;await refresh();assert.equal(requests.length,2);current.manualEntry=false;
  ctx.morningBlueGeneration=2;await refresh();assert.equal(requests.length,2);ctx.morningBlueGeneration=1;
  clock=cutoff;await refresh();assert.equal(requests.length,2);
- console.log('Legacy admin G2 reference auto-refresh: bounded requests, manual isolation, generation and deadline guards passed.');
+ // A saved morning G2 can refresh from verified, unsaved before evidence before the frozen result arrives.
+ clock=cutoff-300000;current.g2ReferenceData=null;current.g2Frozen=false;current.lastBeforeAt=null;
+ const morning={...p,interactiveReference:false,capturedAt:new Date(clock-3600000).toISOString()};
+ const live={...p,interactiveReference:false,method:'axis_g2_before_m5_reference_v1',beforeCapturedAt:new Date(clock-1000).toISOString()};
+ response={date,venue:23,race:4,deadlineAt,g2Comparison:morning,g2BeforeReference:live};
+ await refresh();assert.equal(requests.length,3);assert.ok(requests.at(-1).includes('g2Only=1'));assert.equal(renders.length,2);assert.equal(renders.at(-1).g2BeforeReference.referenceRecalculation,true);assert.equal(current.g2Frozen,false);
+ await refresh();assert.equal(renders.length,2,'same before timestamp must not redraw');
+ response={...response,g2BeforeReference:{...live,beforeCapturedAt:new Date(clock).toISOString(),actual:'1-2-3'}};await refresh();assert.equal(renders.length,2,'result-bearing reference cannot refresh');
+ response={...response,g2BeforeReference:{...live,beforeCapturedAt:new Date(cutoff+1000).toISOString()}};await refresh();assert.equal(renders.length,2,'postdeadline reference cannot refresh');
+ response={...response,race:5,g2BeforeReference:{...live,beforeCapturedAt:new Date(clock).toISOString()}};await refresh();assert.equal(renders.length,2,'other race cannot refresh');
+ response={...response,race:4,g2BeforeReference:{...live,frozenBefore:true}};await refresh();assert.equal(renders.length,3);assert.equal(current.g2Frozen,true);
+ const requestsAtFreeze=requests.length;await refresh();assert.equal(requests.length,requestsAtFreeze,'frozen reference must stop refresh');
+ console.log('Legacy admin G2 reference auto-refresh: bounded requests, manual isolation, generation and deadline guards, verified before refresh and frozen stop passed.');
 }
 
 // Separate same-day G2 supplement must not alter morning selection or write any archive.
