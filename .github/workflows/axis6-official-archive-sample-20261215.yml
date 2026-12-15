@@ -28,8 +28,8 @@ jobs:
           import assert from 'node:assert/strict';
           const {ACCOUNT,TOKEN,KV}=process.env;
           assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
-          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord,parseOfficialFinishOrder,axisOfficialSettlement,parseOfficialRaceTraits};\n');
-          const {validSavedMorningRecord,parseOfficialFinishOrder,axisOfficialSettlement,parseOfficialRaceTraits}=await import('./.ability-verify.mjs');
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord,parseOfficialFinishOrder as auditParseFinish,axisOfficialSettlement as auditParseSettlement,parseOfficialRaceTraits as auditParseTraits};\n');
+          const {validSavedMorningRecord,auditParseFinish:parseOfficialFinishOrder,auditParseSettlement:axisOfficialSettlement,auditParseTraits:parseOfficialRaceTraits}=await import('./.ability-verify.mjs');
           const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
           async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
           const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
