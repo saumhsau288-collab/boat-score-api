@@ -1,0 +1,123 @@
+name: AXIS dominant pair live 20 research snapshot
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dominant-pair-live20.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a162e0c678406f9fed4a32cf275028b541f978bc
+          persist-credentials: false
+      - name: Capture predeadline forecast only
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.dominant-validate.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.dominant-validate.mjs');
+          fs.unlinkSync('.dominant-validate.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const metric=(v,lo,hi)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=lo&&Number(v)<=hi?Number(v):null;
+          const pct=(rows,x,k,low=false)=>(rows.filter(y=>low?y[k]>x[k]:y[k]<x[k]).length+(rows.filter(y=>y[k]===x[k]).length-1)/2)/5;
+          const all=[],coverage=[];
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,12);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,b,r]=await Promise.all(['morning:','before-archive:v1:','result-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const row of records){const k=row?.venue+':'+row?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,source:records.length,invalid:0,result:0,ability:0,verifiedCourse:0,boatProxyOnly:0};coverage.push(c);
+           for(const row of records){
+            const k=row.venue+':'+row.race,mt=Date.parse(row.capturedAt),dt=Date.parse(row.deadlineAt);
+            if(counts.get(k)!==1||!validSavedMorningRecord(row,date)||new Date(mt+32400000).getUTCHours()!==8||(row.collectionPhase&&row.collectionPhase!=='morning_08')||dt>Date.now()){c.invalid++;continue;}
+            const f=r?.date===date?r.records?.[k]:null;
+            if(r?.exclusions?.[k]||f?.date!==date||f.venue!==row.venue||f.race!==row.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.result++;continue;}
+            const stats=row.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.ability++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,win:metric(x.nationwide?.winRate,.01,10),two:metric(x.nationwide?.secondPlaceRate,0,100),three:metric(x.nationwide?.thirdPlaceRate,0,100),avg:metric(x.averageST,.001,.5),motor:metric(x.motor?.secondPlaceRate,.01,100)}));
+            if(rows.some(x=>['win','two','three','avg'].some(k=>x[k]===null)||x.two>x.three)){c.ability++;continue;}
+            const before=b?.date===date?b.records?.[k]:null,bt=Date.parse(before?.capturedAt),sr=before?.start?.rows;
+            const verified=before?.date===date&&before.venue===row.venue&&before.race===row.race&&Date.parse(before.deadlineAt)===dt&&mt<=bt&&bt<dt&&dt-bt<=900000&&before.start?.verified===true&&Array.isArray(sr)&&perm(sr.map(x=>x.boat))&&perm(sr.map(x=>x.course));
+            if(verified)c.verifiedCourse++;else c.boatProxyOnly++;
+            for(const x of rows){x.course=verified?sr.find(y=>y.boat===x.boat).course:x.boat;x.score=100*(.4*pct(rows,x,'win')+.2*pct(rows,x,'two')+.2*pct(rows,x,'three')+.2*pct(rows,x,'avg',true));}
+            rows.sort((a,b)=>b.score-a.score||a.boat-b.boat);rows.forEach((x,i)=>x.rank=i+1);
+            all.push({date,rows,verified,actual:f.finishOrder});
+           }
+           assert.equal(c.source,c.invalid+c.result+c.ability+c.verifiedCourse+c.boatProxyOnly);
+          }
+          const relation=(x,i,o)=>{const a=x.course-i.course,b=x.course-o.course;return [a===-1?'I_in':a===1?'I_out':'I_other',b===-1?'O_in':b===1?'O_out':'O_other',x.course>Math.min(i.course,o.course)&&x.course<Math.max(i.course,o.course)?'between':'outside'].join('|');};
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const shape=r=>{const i=r.rows.slice(0,2).find(x=>x.boat<=2),o=r.rows.slice(0,2).find(x=>x.boat>=4);return i&&o?{i,o,gap:r.rows[1].score-r.rows[2].score}:null;};
+          const train=all.filter(r=>r.verified&&r.date<'20261213');
+          const stat=()=>({n:0,h:0,e:0});
+          const rs=Array.from({length:7},()=>Array.from({length:3},stat)),cs=Array.from({length:7},()=>Array.from({length:3},stat));
+          for(const r of train)for(const x of r.rows)for(let j=0;j<3;j++)for(const t of [rs[x.rank][j],cs[x.course][j]]){t.n++;t.h+=+(r.actual[j]===x.boat);}
+          const z=(x,j)=>Math.log((rs[x.rank][j].h+1)/(rs[x.rank][j].n+6))+Math.log((cs[x.course][j].h+1)/(cs[x.course][j].n+6));
+          const patterns=['IOX','IXO','OIX','OXI','XIO','XOI'];
+          const label=(a,i,o)=>a.map(b=>b===i.boat?'I':b===o.boat?'O':'X').join('');
+          const cells={};
+          for(const r of train){const g=shape(r);if(!g||g.gap<10)continue;const {i,o}=g,p=label(r.actual.slice(0,3),i,o);if(!patterns.includes(p))continue;
+           const j=p.indexOf('X'),rem=r.rows.filter(x=>x.boat!==i.boat&&x.boat!==o.boat),v=rem.map(x=>Math.exp(z(x,j))),sum=v.reduce((a,b)=>a+b,0);
+           rem.forEach((x,k)=>{const t=cells[p+':'+relation(x,i,o)]??=stat();t.n++;t.h+=+(r.actual[j]===x.boat);t.e+=v[k]/sum;});
+          }
+          const orders=[1,2,3,4,5,6].flatMap(a=>[1,2,3,4,5,6].filter(b=>b!==a).flatMap(b=>[1,2,3,4,5,6].filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+          assert.equal(orders.length,120);
+          const date='20261215';
+          const [m,b]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date)]);
+          const now=Date.now(),capturedAt=new Date(now).toISOString();
+          assert.equal(new Date(now+32400000).toISOString().slice(0,10).replaceAll('-',''),date,'trial date mismatch');
+          assert.ok(train.length>0&&Object.keys(cells).length>0,'training evidence unavailable');
+          const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+          for(const row of records){const k=row?.venue+':'+row?.race;counts.set(k,(counts.get(k)||0)+1);}
+          const candidates=[],summary={source:records.length,invalid:0,closedOrClose:0,ability:0,notShape:0,eligible:0,confirmed:0,provisional:0};
+          for(const row of records){
+           const k=row.venue+':'+row.race,mt=Date.parse(row.capturedAt),dt=Date.parse(row.deadlineAt);
+           if(counts.get(k)!==1||!validSavedMorningRecord(row,date)||new Date(mt+32400000).getUTCHours()!==8||(row.collectionPhase&&row.collectionPhase!=='morning_08')||mt>now){summary.invalid++;continue;}
+           if(dt-now<120000){summary.closedOrClose++;continue;}
+           const stats=row.raceCard?.statsByBoat;
+           if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){summary.ability++;continue;}
+           const rows=stats.map(x=>({boat:x.boat,win:metric(x.nationwide?.winRate,.01,10),two:metric(x.nationwide?.secondPlaceRate,0,100),three:metric(x.nationwide?.thirdPlaceRate,0,100),avg:metric(x.averageST,.001,.5)}));
+           if(rows.some(x=>['win','two','three','avg'].some(k=>x[k]===null)||x.two>x.three)){summary.ability++;continue;}
+           const before=b?.date===date?b.records?.[k]:null,bt=Date.parse(before?.capturedAt),sr=before?.start?.rows;
+           const verified=before?.date===date&&before.venue===row.venue&&before.race===row.race&&Date.parse(before.deadlineAt)===dt&&mt<=bt&&bt<=now&&bt<dt&&dt-bt<=900000&&before.start?.verified===true&&Array.isArray(sr)&&perm(sr.map(x=>x.boat))&&perm(sr.map(x=>x.course));
+           for(const x of rows){x.course=verified?sr.find(y=>y.boat===x.boat).course:x.boat;x.score=100*(.4*pct(rows,x,'win')+.2*pct(rows,x,'two')+.2*pct(rows,x,'three')+.2*pct(rows,x,'avg',true));}
+           rows.sort((a,b)=>b.score-a.score||a.boat-b.boat);rows.forEach((x,i)=>x.rank=i+1);
+           const g=shape({rows});if(!g||g.gap<10){summary.notShape++;continue;}
+           const {i,o}=g,map=new Map(rows.map(x=>[x.boat,x]));
+           const pool=orders.map(a=>({a,k:a.join('-'),p:label(a,i,o),s:a.reduce((v,b,j)=>v+z(map.get(b),j),0)})).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k));
+           const base=pool.slice(0,10),quota={};for(const p of base)inc(quota,p.p);
+           const ranked=pool.map(p=>{let d=0;if(p.p==='IOX'||p.p==='OIX'){const t=cells[p.p+':'+relation(map.get(p.a[2]),i,o)];if(t)d=Math.log((t.h+8)/(t.e+8));}return {...p,score:p.s+d};}).sort((a,b)=>b.score-a.score||a.k.localeCompare(b.k));
+           const out=[];for(const p of ranked){if(quota[p.p]>0){out.push(p.k);quota[p.p]--;}}
+           assert.equal(new Set(out).size,10);assert.ok(Object.values(quota).every(x=>x===0));
+           summary.eligible++;summary[verified?'confirmed':'provisional']++;
+           candidates.push({venue:row.venue,race:row.race,deadlineAt:row.deadlineAt,courseEvidence:verified?'verified_exhibition':'provisional_boat_order',pair:[i.boat,o.boat],gap:g.gap,firstSecondGap:rows[0].score-rows[1].score,baseline:base.map(x=>x.k),prediction:out});
+          }
+          assert.equal(summary.source,summary.invalid+summary.closedOrClose+summary.ability+summary.notShape+summary.eligible);
+          candidates.sort((a,b)=>b.gap-a.gap||Number(b.courseEvidence==='verified_exhibition')-Number(a.courseEvidence==='verified_exhibition')||Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race);
+          const selected=candidates.filter(x=>Date.parse(x.deadlineAt)>Date.now()+120000).slice(0,20);
+          const result={date,capturedAt,frozenAt:new Date().toISOString(),trainN:train.length,summary,selectedN:selected.length,selected,limits:'Research snapshot only. Training frozen through Dec12. No current result read. Boat-order proxy not validated as exhibition input. No postdeadline changes or automatic purchase.'};
+          fs.writeFileSync('dominant-pair-live20.json',JSON.stringify(result,null,2));
+          console.log('AXIS_DOMINANT_LIVE20 '+JSON.stringify(result));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dominant-pair-live20-20261215
+          path: dominant-pair-live20.json
+          retention-days: 90
+          if-no-files-found: error
