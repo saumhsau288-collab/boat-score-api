@@ -1,0 +1,77 @@
+name: AXIS racer prior history coverage
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-racer-prior-history-coverage.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const days=[],history=new Map(),seenHistory=new Set();
+          const validIds=arr=>Array.isArray(arr)&&perm(arr.map(x=>x?.boat))&&new Set(arr.map(x=>String(x.racerId))).size===6&&arr.every(x=>/^\d{4}$/.test(String(x.racerId)));
+          const id=r=>r?.venue+':'+r?.race;
+          const bucket=n=>n===0?'zero':n<5?'oneToFour':n<10?'fiveToNine':'tenPlus';
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a,h]=await Promise.all(['morning:','result-archive:v1:','rank-audit:v1:'].map(k=>read(k+date)));
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],prior=h?.racerHistory?.date===date&&Array.isArray(h.racerHistory.records)?h.racerHistory.records:[];
+           const counts=new Map();for(const r of rows)counts.set(id(r),(counts.get(id(r))||0)+1);
+           const day={date,eligibleMorningRaces:0,entries:0,priorRuns:{},priorSameBoat:{},priorOuterRuns:{},allSixAtLeast5:0,allSixSameBoatAtLeast3:0,historyAdded:0,historyRejected:0};
+           for(const r of rows){
+            if(counts.get(id(r))!==1||!validSavedMorningRecord(r,date)||r.collectionPhase!=='morning_08'||new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()!==8||!validIds(r.raceCard?.racers))continue;
+            day.eligibleMorningRaces++;let all5=true,all3=true;
+            for(const x of r.raceCard.racers){
+             // Require archived result capture strictly earlier than this morning snapshot.
+             const past=(history.get(String(x.racerId))||[]).filter(z=>z.date<date&&z.availableAt<Date.parse(r.capturedAt));
+             const same=past.filter(z=>z.boat===x.boat).length,outer=past.filter(z=>z.boat>=4).length;
+             day.entries++;inc(day.priorRuns,bucket(past.length));inc(day.priorSameBoat,bucket(same));if(x.boat>=4)inc(day.priorOuterRuns,bucket(outer));all5&&=past.length>=5;all3&&=same>=3;
+            }
+            day.allSixAtLeast5+=+all5;day.allSixSameBoatAtLeast3+=+all3;
+           }
+           // Only add this day's observations AFTER the day's morning coverage calculation.
+           for(const z of prior){
+            const f=a?.date===date?a.records?.[id(z)]:null,cap=Date.parse(f?.capturedAt||''),deadline=Date.parse(z?.deadlineAt||''),capture=Date.parse(z?.capturedAt||'');
+            const r=rows.find(x=>id(x)===id(z)),saved=r?.raceCard?.racers,official=f?.racerIdentities,tr=f?.raceTraits?.rows;
+            const key=date+':'+id(z)+':'+String(z.racerId);
+            if(z.date!==date||z.key!==key||seenHistory.has(key)||!Number.isFinite(cap)||!Number.isFinite(deadline)||!Number.isFinite(capture)||capture>=deadline||cap<deadline||a?.exclusions?.[id(z)]||f?.date!==date||f.venue!==z.venue||f.race!==z.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)||!validSavedMorningRecord(r,date)||counts.get(id(z))!==1||!validIds(saved)||!validIds(official)||!saved.every(x=>official.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)))||!saved.some(x=>x.boat===z.boat&&String(x.racerId)===String(z.racerId))||r.capturedAt!==z.capturedAt||r.deadlineAt!==z.deadlineAt||f.finishOrder.indexOf(z.boat)+1!==z.finish||f.raceTraits?.verified!==true||!Array.isArray(tr)||!perm(tr.map(x=>x.boat))||!perm(tr.map(x=>x.course))||tr.find(x=>x.boat===z.boat)?.course!==z.actualCourse){day.historyRejected++;continue;}
+            seenHistory.add(key);const rid=String(z.racerId),list=history.get(rid)||[];list.push({date,boat:z.boat,availableAt:cap});history.set(rid,list);day.historyAdded++;
+           }
+           assert.equal(day.entries,6*day.eligibleMorningRaces);assert.equal(Object.values(day.priorRuns).reduce((a,b)=>a+b,0),day.entries);days.push(day);
+          }
+          const report={days,limits:'Historical coverage diagnostic only, not a model or backtest. Strict morning target cohort, prior-day verified history only. Archive capture timestamp is a necessary but not sufficient guarantee that the present derived history was actually available then; no reconstructed values used as predictors. No app or KV writes, no change to frozen candidates.'};
+          fs.writeFileSync('racer-prior-history-coverage.json',JSON.stringify(report,null,2));console.log('AXIS_RACER_PRIOR_HISTORY_COVERAGE '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-prior-history-coverage
+          path: racer-prior-history-coverage.json
+          retention-days: 90
+          if-no-files-found: error
