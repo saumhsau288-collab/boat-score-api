@@ -1,0 +1,63 @@
+name: AXIS read-only official grade markup detail
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis6-official-grade-markup-detail-20261215.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Discover explicit grade classes on public official pages
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const pages=[
+            ...['20261130','20261207','20261215'].map(date=>({kind:'daily',date,url:'https://www.boatrace.jp/owpc/pc/race/index?hd='+date})),
+            ...['01','02','03'].map(hcd=>({kind:'annual',hcd,url:'https://www.boatrace.jp/owpc/pc/race/gradesch?hcd='+hcd})),
+            ...[1,6,12].map(race=>({kind:'race',date:'20261215',venue:'24',race,url:'https://www.boatrace.jp/owpc/pc/race/racelist?hd=20261215&jcd=24&rno='+race}))
+          ];
+          const clean=s=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim();
+          const attrs=s=>[...s.matchAll(/(?:class|alt|title)=["']([^"']{1,180})["']/gi)].map(m=>m[1]);
+          const classes=s=>[...new Set(attrs(s).flatMap(x=>x.split(/\s+/)).filter(x=>/^is-|grade|グレード|一般|^SG$|^P?G[123]$/i.test(x)))].sort();
+          const rows=[];
+          for(let i=0;i<pages.length;i+=3){
+            const batch=await Promise.all(pages.slice(i,i+3).map(async p=>{
+              const o={...p,status:'unverified'};
+              try{
+                const res=await fetch(p.url,{headers:{Accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(15000)});
+                if(!res.ok){o.status='http_'+res.status;return o;}
+                const html=await res.text();if(html.length>2000000){o.status='oversize';return o;}
+                o.status='html_received';o.headings=[...html.matchAll(/<h[1-4]\b[^>]*>([\s\S]*?)<\/h[1-4]>/gi)].map(m=>clean(m[1])).filter(Boolean).slice(0,20);
+                o.classes=classes(html);
+                if(p.kind==='daily'){
+                  o.venues=[];
+                  for(const [block] of html.matchAll(/<tbody\b[^>]*>[\s\S]*?<\/tbody>/gi)){
+                    const codes=[...new Set([...block.matchAll(/(?:[?&]|&amp;)jcd=(\d{1,2})\b/g)].map(m=>m[1].padStart(2,'0')))];
+                    if(codes.length!==1)continue;
+                    const dates=[...new Set([...block.matchAll(/(?:[?&]|&amp;)hd=(\d{8})\b/g)].map(m=>m[1]))];
+                    o.venues.push({venue:codes[0],linkedDates:dates,classes:classes(block),gradeTags:[...block.matchAll(/<[^>]+(?:is-[^"']*(?:grade|ippan|sg|g[123])|grade)[^>]*>/gi)].map(m=>m[0].slice(0,200)).slice(0,8)});
+                  }
+                }else if(p.kind==='annual'){
+                  o.relevantRows=[...html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)].map(m=>({text:clean(m[0]).slice(0,240),classes:classes(m[0])})).filter(x=>/11\/|12\//.test(x.text)).slice(0,45);
+                }else{
+                  o.gradeTags=[...html.matchAll(/<[^>]+(?:is-[^"']*(?:grade|ippan|sg|g[123])|grade)[^>]*>/gi)].map(m=>m[0].slice(0,200)).slice(0,25);
+                }
+              }catch(e){o.status=e?.name==='TimeoutError'?'timeout':'fetch_error';}
+              return o;
+            }));rows.push(...batch);
+          }
+          const report={rows,limits:'Public markup only. No automatic grade assignment. Daily link dates and annual headings are diagnostics; individual race grade requires explicit evidence. No KV, app or prediction changes.'};
+          fs.writeFileSync('official-grade-markup-detail.json',JSON.stringify(report,null,2));
+          console.log('AXIS_GRADE_DETAIL '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: official-grade-markup-detail
+          path: official-grade-markup-detail.json
+          if-no-files-found: error
+          retention-days: 90
