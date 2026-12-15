@@ -1,0 +1,106 @@
+name: AXIS fresh ability-only foundation audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-fresh-ability-foundation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const data=[],coverage=[],metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,14);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a]=await Promise.all(['morning:','result-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,morningAvailable:!!m,resultAvailable:!!a,source:records.length,invalid:0,excluded:0,resultMissing:0,nationalMissing:0,localMissing:0,complete:0};coverage.push(c);
+           for(const p of records){
+            const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
+            if(counts.get(id)!==1||!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[id]:null;
+            if(a?.date===date&&(a.exclusions?.[id]||f?.refundStatus==='yes')){c.excluded++;continue;}
+            if(f?.date!==date||f.venue!==p.venue||f.race!==p.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.resultMissing++;continue;}
+            const stats=p.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.nationalMissing++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,v:[num(x.nationwide?.winRate,.01,10),num(x.nationwide?.secondPlaceRate,0,100),num(x.nationwide?.thirdPlaceRate,0,100),num(x.local?.winRate,.01,10)]}));
+            if(rows.some(x=>x.v.slice(0,3).some(v=>v===null)||x.v[1]>x.v[2])){c.nationalMissing++;continue;}
+            const complete=rows.every(x=>x.v[3]!==null);c[complete?'complete':'localMissing']++;
+            const q=f.payouts?.length===1?f.payouts[0]:null,actual=f.finishOrder.slice(0,3),payout=q?.combination===actual.join('-')&&Number.isSafeInteger(q.yen)&&q.yen>0?q.yen:null;
+            for(const x of rows){x.raw=x.v.map((v,i)=>v===null?null:v/(i===0||i===3?10:100));x.pct=x.v.map((v,i)=>v===null||rows.some(y=>y.v[i]===null)?null:(rows.filter(y=>y.v[i]<v).length+(rows.filter(y=>y.v[i]===v).length-1)/2)/5);}
+            data.push({date,venue:p.venue,race:p.race,complete,rows,actual,payout});
+           }
+           assert.equal(c.source,c.invalid+c.excluded+c.resultMissing+c.nationalMissing+c.localMissing+c.complete);
+          }
+          const train=data.filter(r=>r.complete&&r.date<='20261210'),test=data.filter(r=>r.complete&&r.date>='20261211');
+          assert.ok(train.length&&test.length,'No complete chronological cohorts');
+          const make=()=>({n:0,top1:0,top3Set:0,exact:0,overlap:0,rankSum:[0,0,0],rank1:[0,0,0,0,0,0],rank2:[0,0,0,0,0,0],rank3:[0,0,0,0,0,0],ties:0});
+          const score=(r,w,mode)=>r.rows.map(x=>({boat:x.boat,s:w.reduce((a,b,i)=>a+(b===0?0:b*x[mode][i]),0)})).sort((a,b)=>b.s-a.s||a.boat-b.boat);
+          function add(t,r,w,mode){
+           const s=score(r,w,mode),ordered=s.map(x=>x.boat),ranks=r.actual.map(b=>ordered.indexOf(b));
+           // Ties get fractional credit for rank occupancy, so no implicit inner-boat advantage.
+           const groups=s.map(x=>{const lo=s.findIndex(y=>Math.abs(y.s-x.s)<1e-9),hi=s.findLastIndex(y=>Math.abs(y.s-x.s)<1e-9);return {lo,hi};});
+           const credit=(g,n)=>Math.max(0,Math.min(g.hi,n-1)-g.lo+1)/(g.hi-g.lo+1);
+           t.n++;t.ties+=+(new Set(s.map(x=>x.s.toFixed(9))).size<6);
+           t.top1+=credit(groups[ranks[0]],1);
+           t.overlap+=ranks.reduce((a,i)=>a+credit(groups[i],3),0);
+           // Enumerate only within tied score groups, evaluate expected set/exact under uniform tie breaks.
+           const gs=[];for(const x of s){if(!gs.length||Math.abs(gs.at(-1)[0].s-x.s)>=1e-9)gs.push([x]);else gs.at(-1).push(x);}
+           let probSet=1,probExact=1,left=3;
+           for(const g of gs){const take=Math.min(left,g.length),a=g.filter(x=>r.actual.includes(x.boat)).length;
+            if(a!==take)probSet=0;else if(take>0){let comb=1;for(let i=1;i<=take;i++)comb=comb*(g.length-i+1)/i;probSet/=comb;}
+            const offset=3-left;if(take>0){const target=r.actual.slice(offset,offset+take);if(!target.every(b=>g.some(x=>x.boat===b)))probExact=0;else for(let i=0;i<take;i++)probExact/=g.length-i;}
+            left-=take;
+           }
+           t.top3Set+=probSet;t.exact+=probExact;
+           ranks.forEach((i,j)=>{const g=groups[i];t.rankSum[j]+=(g.lo+g.hi)/2+1;for(let k=g.lo;k<=g.hi;k++)t['rank'+(j+1)][k]+=1/(g.hi-g.lo+1);});
+          }
+          const summarize=t=>({...t,top1Pct:100*t.top1/t.n,top3SetPct:100*t.top3Set/t.n,exactPct:100*t.exact/t.n,overlapMean:t.overlap/t.n,actualRankMean:t.rankSum.map(x=>x/t.n)});
+          const weights=[];for(let a=0;a<=100;a+=25)for(let b=0;b<=100-a;b+=25)for(let c=0;c<=100-a-b;c+=25)weights.push([a,b,c,100-a-b-c]);
+          weights.push([35,20,20,25],[40,20,20,20],[50,0,0,50],[50,20,30,0]);
+          const models=[...new Map(weights.map(w=>[w.join(','),w])).values()].flatMap(w=>['raw','pct'].map(mode=>({id:mode+':'+w.join(','),w,mode})));
+          const evaluate=(rs,m)=>{const t=make();for(const r of rs)add(t,r,m.w,m.mode);return t.n?summarize(t):t;};
+          const fitted=models.map(m=>({...m,train:evaluate(train,m)})).sort((a,b)=>b.train.overlapMean-a.train.overlapMean||b.train.top1Pct-a.train.top1Pct||a.id.localeCompare(b.id));
+          const evaluated=fitted.map(m=>({...m,test:evaluate(test,m)}));
+          const chosen=evaluated[0],national=evaluated.find(m=>m.id==='raw:100,0,0,0'),proposed=evaluated.find(m=>m.id==='raw:35,20,20,25');
+          const bands=[['under2000',0,2000],['2000to2999',2000,3000],['3000to4999',3000,5000],['5000to9999',5000,10000],['10000plus',10000,Infinity]];
+          const byPayout=Object.fromEntries(bands.map(([k,lo,hi])=>[k,Object.fromEntries([national,proposed,chosen].map(m=>[m.id,evaluate(test.filter(r=>r.payout!==null&&r.payout>=lo&&r.payout<hi),m)]))]));
+          const fallback=data.filter(r=>!r.complete&&r.date>='20261211');
+          const nationalMissingLocal=evaluate(fallback,national);
+          const report={metricNames,coverage,trainN:train.length,testN:test.length,testPayoutMissing:test.filter(r=>r.payout===null).length,localMissingTestN:fallback.length,nationalMissingLocal,chosen,byPayout,models:evaluated,limits:'Ability-only diagnostic. No boat, motor, ST, course, venue coefficient or previous model. Local zero/missing excluded from complete cohort; national-only missing-local cohort separate. Raw and within-race percentile candidates. Training-only selection on top-three overlap, winner rank tie-break; held-out dates Dec11-14. Ties receive fractional credit; payout bands retrospective only, not selection. No live app change.'};
+          fs.writeFileSync('ability-foundation.json',JSON.stringify(report,null,2));
+          const slim=m=>({id:m.id,train:{n:m.train.n,top1Pct:m.train.top1Pct,overlapMean:m.train.overlapMean,top3SetPct:m.train.top3SetPct},test:{n:m.test.n,top1Pct:m.test.top1Pct,overlapMean:m.test.overlapMean,top3SetPct:m.test.top3SetPct,actualRankMean:m.test.actualRankMean}});
+          console.log('AXIS_ABILITY_FOUNDATION '+JSON.stringify({coverage,trainN:train.length,testN:test.length,chosen:slim(chosen),singles:evaluated.filter(m=>m.w.includes(100)).map(slim),proposed:slim(proposed),top5:evaluated.slice(0,5).map(slim),byPayout,localMissingTestN:fallback.length,nationalMissingLocal,testPayoutMissing:report.testPayoutMissing}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ability-foundation
+          path: ability-foundation.json
+          retention-days: 90
+          if-no-files-found: error
