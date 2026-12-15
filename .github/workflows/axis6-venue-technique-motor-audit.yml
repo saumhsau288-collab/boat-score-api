@@ -480,7 +480,42 @@ jobs:
            return {trainRaces:e.trainRaces,testRaces:e.testRaces,results,limits:'Saved morning upset and chaos membership compared on the same retrospective complete-result pool at equal matched counts. Missing archived entries reported. Each threshold is separate; candidate overlap not resolved. Not a production change. Candidate choices fixed Dec 15 after exploratory replay; only later dates independent.'};
           }
           const frozenSelectionComparison=frozenComparison(train,test);
-          const report={mode:MODE,startDate,endDate,fitStart,fitEnd,auditStart,historyAllMainIncluded:history,replayDescription,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,positionEvidence,techniqueByLayout,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence,selectionEvidence,compactSelectionEvidence,selectionStability,descriptiveSelection,integratedSelectionEvidence,frozenSelectionComparison,limits:'Historical description only. Both scored periods exclude saved main selection; days without saved selection excluded. Dec 11–12 fit and Dec 13–14 audit are exploratory; independent fit Dec 11–14. Earlier records without main snapshots are descriptive only and not pooled with matched non-main fit. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
+          // Frozen 30-per-method comparative study (not a live app change).
+          const paired30Plan={
+           upset:{threshold:3000,single:['e.coarse'],combined:['e.coarse','e.top3']},
+           chaos:{threshold:5000,single:['c.separation'],combined:['c.separation','e.coarse']}
+          };
+          function paired30Audit(fit,audit){
+           const e=selectionAudit(fit,audit,false),c=compactSelectionAudit(fit,audit,false),result={};
+           const id=r=>r.date+'|'+r.venue+'|'+r.race;
+           const hash=s=>{let h=2166136261;for(const ch of s){h=Math.imul(h^ch.charCodeAt(0),16777619);}return h>>>0;};
+           const payouts=new Map(audit.map(r=>[id(r),r.payout]));
+           for(const [category,spec] of Object.entries(paired30Plan)){
+            const er=e.results[spec.threshold].predictions,cr=c.results[spec.threshold].predictions,index=new Map(cr.map(r=>[id(r),r]));
+            assert.equal(index.size,cr.length);assert.equal(er.length,cr.length);
+            const rows=er.map(r=>{const q=index.get(id(r));assert.ok(q&&q.y===r.y);const score=parts=>parts.reduce((s,p)=>{const [src,key]=p.split('.');return s+(src==='e'?r:q).p[key];},0)/parts.length;
+             return {id:id(r),date:r.date,venue:r.venue,race:r.race,payout:payouts.get(id(r)),single:score(spec.single),combined:score(spec.combined)};});
+            const days={};
+            for(const date of [...new Set(rows.map(r=>r.date))]){
+             const pool=rows.filter(r=>r.date===date),count=Math.min(30,pool.length),d={pool:pool.length,requested:30,count,shortfall:30-count,methods:{}};
+             days[date]=d;if(!count||!e.trainRaces)continue;
+             for(const m of ['single','combined']){
+              const a=[...pool].sort((u,v)=>v[m]-u[m]||hash(u.id)-hash(v.id)||u.id.localeCompare(v.id)),picked=a.slice(0,count),cut=a[count-1][m],above=a.filter(r=>r[m]>cut+1e-12),tied=a.filter(r=>Math.abs(r[m]-cut)<=1e-12),fraction=(count-above.length)/tied.length;
+              d.methods[m]={ids:picked.map(r=>r.id),rates:Object.fromEntries([2000,3000,5000].map(h=>[h,picked.filter(r=>r.payout>=h).length/count])),tieAverageRate:(above.filter(r=>r.payout>=spec.threshold).length+fraction*tied.filter(r=>r.payout>=spec.threshold).length)/count,tieAtCut:tied.length};
+              assert.equal(new Set(d.methods[m].ids).size,count);
+             }
+             d.overlap=d.methods.single.ids.filter(x=>d.methods.combined.ids.includes(x)).length;
+            }
+            const ds=Object.values(days).filter(d=>d.methods.single),n=ds.reduce((s,d)=>s+d.count,0);
+            result[category]={spec,days,summary:{days:ds.length,selectedPerMethod:n,shortfall:ds.reduce((s,d)=>s+d.shortfall,0),overlap:ds.reduce((s,d)=>s+d.overlap,0),methods:Object.fromEntries(['single','combined'].map(m=>[m,{rates:Object.fromEntries([2000,3000,5000].map(h=>[h,n?ds.reduce((s,d)=>s+d.count*d.methods[m].rates[h],0)/n:null])),tieAverageRate:n?ds.reduce((s,d)=>s+d.count*d.methods[m].tieAverageRate,0)/n:null}]))}};
+           }
+           const crossCategoryOverlap={};
+           for(const date of Object.keys(result.upset.days)){const u=result.upset.days[date],v=result.chaos.days[date];if(!u.methods.single||!v?.methods.single)continue;crossCategoryOverlap[date]=Object.fromEntries(['single','combined'].map(m=>[m,u.methods[m].ids.filter(x=>v.methods[m].ids.includes(x)).length]));}
+           return {trainRaces:e.trainRaces,testRaces:e.testRaces,result,crossCategoryOverlap,limits:'30 per category per method, independent lists, overlap retained and reported. Deterministic outcome-free tie break and tie-average sensitivity. Retrospective complete-result non-main pool only; no prospective selection, finish hit rate, ROI, or app change. Dec 16 onward independent of candidate design.'};
+          }
+          const paired30Evidence=paired30Audit(train,test);
+          const paired30Summary={trainRaces:paired30Evidence.trainRaces,testRaces:paired30Evidence.testRaces,result:Object.fromEntries(Object.entries(paired30Evidence.result).map(([k,v])=>[k,{spec:v.spec,summary:v.summary,days:Object.fromEntries(Object.entries(v.days).map(([d,x])=>[d,{pool:x.pool,count:x.count,shortfall:x.shortfall,overlap:x.overlap,methods:Object.fromEntries(Object.entries(x.methods).map(([m,z])=>[m,{rates:z.rates,tieAverageRate:z.tieAverageRate,tieAtCut:z.tieAtCut}]))}]))}])),crossCategoryOverlap:paired30Evidence.crossCategoryOverlap};
+          const report={mode:MODE,startDate,endDate,fitStart,fitEnd,auditStart,historyAllMainIncluded:history,replayDescription,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,positionEvidence,techniqueByLayout,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence,selectionEvidence,compactSelectionEvidence,selectionStability,descriptiveSelection,integratedSelectionEvidence,frozenSelectionComparison,paired30Evidence,limits:'Historical description only. Both scored periods exclude saved main selection; days without saved selection excluded. Dec 11–12 fit and Dec 13–14 audit are exploratory; independent fit Dec 11–14. Earlier records without main snapshots are descriptive only and not pooled with matched non-main fit. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
           fs.writeFileSync('venue-technique-motor.json',JSON.stringify(report,null,2));
           console.log('AXIS_VENUE_TECHNIQUE_MOTOR '+JSON.stringify({mode:MODE,fitStart,fitEnd,auditStart,historyAllMainIncluded:history.total,replayDescription:replayDescription.total,mainSnapshotDays:report.mainSnapshotDays,train:{total:tr.total,venues:tr.venues,motor:tr.motor,motorStrata:tr.motorStrata},test:{total:te.total,venues:te.venues,motor:te.motor,motorStrata:te.motorStrata},evaluation,positionEvidence,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence}));
           console.log('AXIS_SELECTION_LAYOUT '+JSON.stringify(selectionSummary));
@@ -489,6 +524,7 @@ jobs:
           console.log('AXIS_SELECTION_SAMPLE_SUPPORT '+JSON.stringify(descriptiveSummary));
           console.log('AXIS_SELECTION_INTEGRATED '+JSON.stringify(integratedSummary));
           console.log('AXIS_SELECTION_FROZEN '+JSON.stringify(frozenSelectionComparison));
+          console.log('AXIS_SELECTION_PAIRED30 '+JSON.stringify(paired30Summary));
           NODE
       - uses: actions/upload-artifact@v4
         with:
