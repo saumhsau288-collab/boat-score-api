@@ -2267,6 +2267,19 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
  const root=document.createElement('section'),head=document.createElement('h3'),note=document.createElement('p'),s=view.g2PayoutTrial;
  head.textContent='朝イチ一斉予想（3種類・選定比較試験）';root.append(head,note);
  note.textContent=s?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 選定対象 '+s.eligible+'R ／ 学習 '+s.trainingN+'R。単独・総合は条件適合のみ最大30R、重複は比較用に保持。着順は既存G2の参考予想。':'単独・総合：'+({not_saved:'朝固定保存未確認',invalid:'保存検証不一致',unavailable:'取得不可'}[view.g2PayoutTrialStatus]||'未確認')+'。未保存分を後から選定しません。';
+ const audit=view.g2ResearchAudit;
+ if(audit?.version==='axis_independent_quality_v1'){
+  const panel=document.createElement('details'),title=document.createElement('summary'),desc=document.createElement('p');
+  title.textContent='独立検証 12/16〜22 ／ 保存・照合の品質確認';panel.append(title,desc);
+  desc.textContent='締切前の朝保存だけを対象。既存方式を変更せず、欠損・事故・結果未確認を分離。グレードは事前証拠なし、未確認。';
+  const line=(label,t)=>{const p=document.createElement('p');p.style.cssText='font-size:13px;white-space:normal;overflow-wrap:anywhere';p.textContent=label+' '+t.n+'R ／ ST '+t.stComplete+' ／ モーター '+t.motorComplete+' ／ 当地 '+t.localComplete+' ／ ST・モーター両方 '+t.stMotorComplete+' ／ 照合 '+t.settled+' ／ 除外 '+t.excluded+' ／ 結果待ち '+t.pending+' ／ 締切前 '+t.upcoming;panel.append(p);};
+  line('正常朝保存',audit.all);
+  for(const [key,label] of [['main','本命'],['single','単独'],['combined','総合']]){
+   const t=audit.groups?.[key];if(!t||t.status!=='verified'){const p=document.createElement('p');p.textContent=label+'：朝固定未確認（後付けなし）';panel.append(p);continue;}
+   line(label+'（固定 '+axisSharedMorningDeadline(t.savedAt)+'・選定 '+t.selected+'R・証拠不備 '+t.invalid+'R）',t);
+  }
+  root.append(panel);
+ }
  const groups=[['main','本命予想',20,view.g2SelectionSavedAt?(view.g2Categories?.main||[]):[]],['single','単独方式',30,s?.groups?.single||[]],['combined','総合方式',30,s?.groups?.combined||[]]];
  for(const [k,label,max,rows] of groups){
   const g=document.createElement('details'),h=document.createElement('summary'),sub=document.createElement('p');h.textContent=label+' '+rows.length+'/'+max+'R';g.append(h,sub);g.open=k==='main';
@@ -2919,6 +2932,47 @@ async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now()){
  }catch{c.status='unavailable';view.g2BeforeTenRows=[];view.g2BeforeTenTraceRows=[];c.saved=0;c.traceSaved=0;if(date>='20261214')c.unifiedSaved=0;}
  return view;
 }
+// Independent-period audit: report quality and settlement of already frozen records only.
+function axisIndependentMorningAudit(date,records,archive,view,now=Date.now()){
+ if(!/^202612(?:1[6-9]|2[0-2])$/.test(date))return null;
+ const id=p=>p?.venue+':'+p?.race,counts=new Map(),index=new Map();
+ for(const r of Array.isArray(records)?records:[]){const k=id(r);counts.set(k,(counts.get(k)||0)+1);index.set(k,r);}
+ const validNum=(x,min,max)=>x!==null&&x!==undefined&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=min&&Number(x)<=max;
+ const perm=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+ const strict=r=>!!r&&counts.get(id(r))===1&&r.collectionPhase==='morning_08'&&validSavedMorningRecord(r,date)&&Date.parse(r.capturedAt)<=now&&new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()===8;
+ const empty=()=>({n:0,stComplete:0,motorComplete:0,localComplete:0,allComplete:0,stMotorComplete:0,nationalComplete:0,statsUnverified:0,upcoming:0,pending:0,excluded:0,settled:0,actualCourseVerified:0,gradeUnknown:0});
+ function add(t,r){
+  t.n++;
+  const stats=r.raceCard?.statsByBoat,good=Array.isArray(stats)&&perm(stats.map(x=>x?.boat));
+  const st=good&&stats.every(x=>validNum(x.averageST,.01,.5)),motor=good&&stats.every(x=>validNum(x.motor?.secondPlaceRate,.01,100)),local=good&&stats.every(x=>validNum(x.local?.winRate,.01,10));
+  const national=good&&stats.every(x=>validNum(x.nationwide?.winRate,.01,10)&&validNum(x.nationwide?.secondPlaceRate,0,100)&&validNum(x.nationwide?.thirdPlaceRate,0,100)&&Number(x.nationwide.secondPlaceRate)<=Number(x.nationwide.thirdPlaceRate));
+  t.stComplete+=+st;t.motorComplete+=+motor;t.localComplete+=+local;t.allComplete+=+(st&&motor&&local);t.stMotorComplete+=+(st&&motor);t.nationalComplete+=+national;t.statsUnverified+=+!good;
+  // No verified contemporaneous grade field in this archive schema. Never infer from win rates.
+  t.gradeUnknown++;
+  if(now<Date.parse(r.deadlineAt)){t.upcoming++;return;}
+  const f=archive?.date===date?archive.records?.[id(r)]:null,e=archive?.date===date?archive.exclusions?.[id(r)]:null;
+  const same=x=>x?.date===date&&x.venue===r.venue&&x.race===r.race;
+  if(e&&f||e&&!same(e)||f&&!same(f)){t.pending++;return;}
+  if(e||f?.refundStatus==='yes'){t.excluded++;return;}
+  const p=f?.payouts?.length===1?f.payouts[0]:null;
+  if(f?.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)||p?.combination!==f.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(p.yen)||p.yen<=0){t.pending++;return;}
+  t.settled++;
+  const tr=f.raceTraits?.rows;
+  t.actualCourseVerified+=+(f.raceTraits?.verified===true&&Array.isArray(tr)&&perm(tr.map(x=>x?.boat))&&perm(tr.map(x=>x?.course)));
+ }
+ const all=empty();for(const r of index.values())if(strict(r))add(all,r);
+ const groups={},trial=view?.g2PayoutTrial;
+ const specs=[['main',view?.g2SelectionSavedAt,view?.g2Categories?.main,20],['single',trial?.savedAt,trial?.groups?.single,30],['combined',trial?.savedAt,trial?.groups?.combined,30]];
+ for(const [key,savedAt,rows,max] of specs){
+  const at=Date.parse(savedAt||''),t=empty();
+  const ready=Number.isFinite(at)&&at<=now&&axisG2MorningFreezeWindow(date,at)&&Array.isArray(rows)&&rows.length<=max&&new Set(rows.map(id)).size===rows.length&&(key==='main'||view?.g2PayoutTrialStatus==='verified');
+  groups[key]={...t,status:ready?'verified':'not_verified',savedAt:ready?savedAt:null,selected:ready?rows.length:0,invalid:0};
+  if(!ready)continue;
+  for(const p of rows){const r=index.get(id(p));if(!strict(r)||r.capturedAt!==p.capturedAt||r.deadlineAt!==p.deadlineAt||Date.parse(r.capturedAt)>at||Date.parse(r.deadlineAt)<=at){groups[key].invalid++;continue;}add(groups[key],r);}
+ }
+ return {version:'axis_independent_quality_v1',date,period:'20261216-20261222',source:'verified_saved_morning_only',all,groups,unverifiedRecords:(Array.isArray(records)?records.length:0)-all.n};
+}
+
 async function axisG2MorningDisplaySelection(kv,date,morningG2,categories,boatOneRanking){
  const validTickets=a=>Array.isArray(a)&&a.length===10&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(n=>Number.isInteger(n)&&n>=1&&n<=6));
  const g2Index=new Map(morningG2.map(p=>[p.venue+':'+p.race,p]));
@@ -4847,6 +4901,7 @@ if (u.pathname === '/api/morning/snapshot') {
   const boatOneAudit=summarizeMorningBoatOne(date,state,resultArchive);
   const boatOneDisplay=refreshRequested?[]:await boatOneSavedDisplay(date,boatOneAudit,resultArchive,env.MORNING_KV);
   const g2MorningView=refreshRequested?null:await axisG2MorningDisplaySelection(env.MORNING_KV,date,morningG2,{...verifiedCategories,...(researchSelection?{chaos:researchSelection.rows}: {})},boatOneDisplay);
+  if(g2MorningView){const audit=axisIndependentMorningAudit(date,records,resultArchive,g2MorningView);if(audit)g2MorningView.g2ResearchAudit=audit;}
   if(g2MorningView){const memberCompact=context===axisAccessInternal&&u.searchParams.get('memberCompact')==='1';const approved=!memberCompact||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1');Object.assign(g2MorningView,approved?await axisG2BeforeTenDisplay(env.MORNING_KV,date,verifiedSourceRecords,morningG2):{g2BeforeTenCoverage:{status:'approval_pending'}});if(approved)g2MorningView.g2Supplement=await axisG2SupplementView(env.MORNING_KV,date,g2MorningView);}
   return reply(request,{date,status:completion.status,completionAudit:completion,unifiedCoverage,collectionGaps:summarizeMorningCollectionGaps(state,date),evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null,categoryViewSource:legacyNeedsVerification?'read_only_verified_archived_records':'saved_categories',legacyCandidateCount:legacyCandidates.length,categoryCandidateCounts:classifyDailyRaceCandidates(morningRankingRows(verifiedSourceRecords)).categoryCandidateCounts},updatedAt:state.updatedAt||null,venues:state.venues||[],
     completedVenues:completion.completedVenues,failedVenues:state.failedVenues||[],exhaustedVenues:state.exhaustedVenues||[],
