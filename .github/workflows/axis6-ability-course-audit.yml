@@ -1,0 +1,93 @@
+name: AXIS fresh ability rank and verified course audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-ability-course-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const data=[],coverage=[],metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,14);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a,b]=await Promise.all(['morning:','result-archive:v1:','before-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,morningAvailable:!!m,resultAvailable:!!a,source:records.length,invalid:0,excluded:0,resultMissing:0,nationalMissing:0,localMissing:0,complete:0};coverage.push(c);
+           for(const p of records){
+            const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
+            if(counts.get(id)!==1||!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[id]:null;
+            if(a?.date===date&&(a.exclusions?.[id]||f?.refundStatus==='yes')){c.excluded++;continue;}
+            if(f?.date!==date||f.venue!==p.venue||f.race!==p.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.resultMissing++;continue;}
+            const stats=p.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.nationalMissing++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,v:[num(x.nationwide?.winRate,.01,10),num(x.nationwide?.secondPlaceRate,0,100),num(x.nationwide?.thirdPlaceRate,0,100),num(x.local?.winRate,.01,10)]}));
+            if(rows.some(x=>x.v.slice(0,3).some(v=>v===null)||x.v[1]>x.v[2])){c.nationalMissing++;continue;}
+            const complete=rows.every(x=>x.v[3]!==null);c[complete?'complete':'localMissing']++;
+            const q=f.payouts?.length===1?f.payouts[0]:null,actual=f.finishOrder.slice(0,3),payout=q?.combination===actual.join('-')&&Number.isSafeInteger(q.yen)&&q.yen>0?q.yen:null;
+            for(const x of rows){x.raw=x.v.map((v,i)=>v===null?null:v/(i===0||i===3?10:100));x.pct=x.v.map((v,i)=>v===null||rows.some(y=>y.v[i]===null)?null:(rows.filter(y=>y.v[i]<v).length+(rows.filter(y=>y.v[i]===v).length-1)/2)/5);}
+            const frows=f.raceTraits?.rows,actualCourse=f.raceTraits?.verified===true&&Array.isArray(frows)&&perm(frows.map(x=>x.boat))&&perm(frows.map(x=>x.course))?frows.map(x=>({boat:x.boat,course:x.course})):null;
+            const pre=b?.date===date?b.records?.[id]:null,bt=Date.parse(pre?.capturedAt),sr=pre?.start?.rows;
+            const exhibition=pre?.date===date&&pre.venue===p.venue&&pre.race===p.race&&Date.parse(pre.deadlineAt)===dt&&mt<=bt&&bt<dt&&dt-bt<=900000&&pre.start?.verified===true&&Array.isArray(sr)&&perm(sr.map(x=>x.boat))&&perm(sr.map(x=>x.course))?sr.map(x=>({boat:x.boat,course:x.course})):null;
+            data.push({date,venue:p.venue,race:p.race,complete,rows,actual,payout,actualCourse,exhibition});
+           }
+           assert.equal(c.source,c.invalid+c.excluded+c.resultMissing+c.nationalMissing+c.localMissing+c.complete);
+          }
+          const make=()=>({n:0,win:0,top2:0,top3:0});
+          const pay=()=>({n:0,ge2000:0,ge3000:0,ge5000:0,ge10000:0});
+          const addPay=(x,r)=>{x.n++;for(const k of [2000,3000,5000,10000])x['ge'+k]+=+(r.payout>=k);};
+          const report={coverage,periods:{}};
+          for(const [period,rs] of Object.entries({train:data.filter(r=>r.date<='20261210'),test:data.filter(r=>r.date>='20261211')})){
+           const out={source:rs.length,actualCourseN:rs.filter(r=>r.actualCourse).length,exhibitionN:rs.filter(r=>r.exhibition).length,bothN:0,changed:0,changedRaces:0,exhibitionChangedFromBoat:0,models:{}};
+           for(const r of rs.filter(r=>r.actualCourse&&r.exhibition)){out.bothN++;const changed=r.actualCourse.filter(x=>r.exhibition.find(y=>y.boat===x.boat).course!==x.course).length;out.changed+=changed;out.changedRaces+=+(changed>0);out.exhibitionChangedFromBoat+=+r.exhibition.some(x=>x.boat!==x.course);}
+           for(const field of ['actualCourse','exhibition','boatSameActualCohort']){
+            const t={base:pay(),matrix:{},layout:{},course:{},ambiguous:0};out.models[field]=t;
+            for(const r of rs){const cs=field==='boatSameActualCohort'?r.actualCourse&&r.rows.map(x=>({boat:x.boat,course:x.boat})):r[field];if(!cs)continue;
+             const a=r.rows.map(x=>({boat:x.boat,course:cs.find(y=>y.boat===x.boat).course,s:75*x.raw[0]+25*x.raw[2]})).sort((x,y)=>y.s-x.s||x.boat-y.boat);
+             if(r.payout!==null)addPay(t.base,r);
+             for(const x of a){const lo=a.filter(y=>y.s>x.s+1e-9).length+1,hi=a.filter(y=>y.s>=x.s-1e-9).length;const rank=hi<=2?'1-2':lo>=5?'5-6':lo>=3&&hi<=4?'3-4':'tie';const cell=t.matrix[rank+'|'+x.course]??=make(),c=t.course[x.course]??=make();for(const z of [cell,c]){z.n++;z.win+=+(r.actual[0]===x.boat);z.top2+=+r.actual.slice(0,2).includes(x.boat);z.top3+=+r.actual.includes(x.boat);}}
+             const one=a.find(x=>x.course===1),lo=a.filter(x=>x.s>one.s+1e-9).length+1,hi=a.filter(x=>x.s>=one.s-1e-9).length,bin=k=>k===1?'1':k<=3?'2-3':'4-6',outer=a[2].s-a[3].s>1e-9?a.slice(0,3).filter(x=>x.course>=4).length:null;
+             if(bin(lo)!==bin(hi)||outer===null){t.ambiguous++;continue;}
+             if(r.payout!==null)addPay(t.layout[bin(lo)+'|'+outer]??=pay(),r);
+            }
+           }
+           report.periods[period]=out;
+          }
+          report.limits='Historical course diagnostic only. Actual course from verified official result start rows; exhibition from predeadline archived verified start. Boat number proxy separately on identical actual course cohort. Actual course and payouts are postrace outcomes, never pre-race inputs. No live forecasts or app changes.';
+          fs.writeFileSync('ability-course-audit.json',JSON.stringify(report,null,2));
+          console.log('AXIS_ABILITY_COURSE_AUDIT '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ability-course-audit
+          path: ability-course-audit.json
+          retention-days: 90
+          if-no-files-found: error
