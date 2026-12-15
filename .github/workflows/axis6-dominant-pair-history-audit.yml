@@ -1,0 +1,87 @@
+name: AXIS dominant pair expanded history audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dominant-pair-history-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a162e0c678406f9fed4a32cf275028b541f978bc
+          persist-credentials: false
+      - name: Read approved morning, before and result archives
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.dominant-validate.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.dominant-validate.mjs');
+          fs.unlinkSync('.dominant-validate.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const metric=(v,lo,hi)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=lo&&Number(v)<=hi?Number(v):null;
+          const pct=(rows,x,k,low=false)=>(rows.filter(y=>low?y[k]>x[k]:y[k]<x[k]).length+(rows.filter(y=>y[k]===x[k]).length-1)/2)/5;
+          const all=[],coverage=[];
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,14);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,b,r]=await Promise.all(['morning:','before-archive:v1:','result-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const row of records){const k=row?.venue+':'+row?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,source:records.length,invalid:0,result:0,ability:0,verifiedCourse:0,boatProxyOnly:0};coverage.push(c);
+           for(const row of records){
+            const k=row.venue+':'+row.race,mt=Date.parse(row.capturedAt),dt=Date.parse(row.deadlineAt);
+            if(counts.get(k)!==1||!validSavedMorningRecord(row,date)||new Date(mt+32400000).getUTCHours()!==8||(row.collectionPhase&&row.collectionPhase!=='morning_08')||dt>Date.now()){c.invalid++;continue;}
+            const f=r?.date===date?r.records?.[k]:null;
+            if(r?.exclusions?.[k]||f?.date!==date||f.venue!==row.venue||f.race!==row.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.result++;continue;}
+            const stats=row.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.ability++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,win:metric(x.nationwide?.winRate,.01,10),two:metric(x.nationwide?.secondPlaceRate,0,100),three:metric(x.nationwide?.thirdPlaceRate,0,100),avg:metric(x.averageST,.001,.5),motor:metric(x.motor?.secondPlaceRate,.01,100)}));
+            if(rows.some(x=>['win','two','three','avg'].some(k=>x[k]===null)||x.two>x.three)){c.ability++;continue;}
+            const before=b?.date===date?b.records?.[k]:null,bt=Date.parse(before?.capturedAt),sr=before?.start?.rows;
+            const verified=before?.date===date&&before.venue===row.venue&&before.race===row.race&&Date.parse(before.deadlineAt)===dt&&mt<=bt&&bt<dt&&dt-bt<=900000&&before.start?.verified===true&&Array.isArray(sr)&&perm(sr.map(x=>x.boat))&&perm(sr.map(x=>x.course));
+            if(verified)c.verifiedCourse++;else c.boatProxyOnly++;
+            for(const x of rows){x.course=verified?sr.find(y=>y.boat===x.boat).course:x.boat;x.score=100*(.4*pct(rows,x,'win')+.2*pct(rows,x,'two')+.2*pct(rows,x,'three')+.2*pct(rows,x,'avg',true));}
+            rows.sort((a,b)=>b.score-a.score||a.boat-b.boat);rows.forEach((x,i)=>x.rank=i+1);
+            all.push({date,rows,verified,actual:f.finishOrder});
+           }
+           assert.equal(c.source,c.invalid+c.result+c.ability+c.verifiedCourse+c.boatProxyOnly);
+          }
+          const relation=(x,i,o)=>{const a=x.course-i.course,b=x.course-o.course;return [a===-1?'I_in':a===1?'I_out':'I_other',b===-1?'O_in':b===1?'O_out':'O_other',x.course>Math.min(i.course,o.course)&&x.course<Math.max(i.course,o.course)?'between':'outside'].join('|');};
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const shape=r=>{const i=r.rows.slice(0,2).find(x=>x.boat<=2),o=r.rows.slice(0,2).find(x=>x.boat>=4);return i&&o?{i,o,gap:r.rows[1].score-r.rows[2].score}:null;};
+          const empty=()=>({n:0,hit:0,exposure:{},selected:{},boats:{},rank:{},stRank:{},motorRank:{}});
+          const report={};
+          for(const r of all){const g=shape(r);if(!g||g.gap<10)continue;const {i,o}=g;
+           const label=r.actual.slice(0,3).map(b=>b===i.boat?'I':b===o.boat?'O':'X').join('');
+           const pair=i.boat+'-'+o.boat;
+           for(const cut of [10,20])if(g.gap>=cut)for(const p of ['all',pair]){
+            const key=[r.date<'20261213'?'train':'test',r.verified?'verified_course':'boat_proxy',cut,p].join(':');
+            const z=report[key]??={n:0,patterns:{},cases:{}};z.n++;inc(z.patterns,label);
+            if(!['IOX','IXO','OIX','OXI','XIO','XOI'].includes(label))continue;
+            const v=z.cases[label]??=empty(),x=r.rows.find(x=>x.boat===r.actual[label.indexOf('X')]);v.n++;
+            inc(v.selected,relation(x,i,o));inc(v.boats,x.boat);inc(v.rank,x.rank);
+            inc(v.stRank,1+r.rows.filter(y=>y.avg<x.avg).length);
+            if(r.rows.every(y=>y.motor!==null))inc(v.motorRank,1+r.rows.filter(y=>y.motor>x.motor).length);
+            for(const y of r.rows.filter(y=>y.boat!==i.boat&&y.boat!==o.boat))inc(v.exposure,relation(y,i,o));
+           }
+          }
+          for(const z of Object.values(report)){assert.equal(Object.values(z.patterns).reduce((a,b)=>a+b,0),z.n);for(const v of Object.values(z.cases)){assert.equal(Object.values(v.selected).reduce((a,b)=>a+b,0),v.n);assert.equal(Object.values(v.exposure).reduce((a,b)=>a+b,0),4*v.n);}}
+          console.log('AXIS_DOMINANT_HISTORY_COVERAGE '+JSON.stringify(coverage));
+          for(const [key,value] of Object.entries(report))console.log('AXIS_DOMINANT_HISTORY '+JSON.stringify({key,...value}));
+          console.log('AXIS_DOMINANT_HISTORY_LIMITS Verified exhibition course separated from boat proxy; outcome conditional descriptive counts; no predicted hit rate, no deployment, no new independent holdout.');
+          NODE
