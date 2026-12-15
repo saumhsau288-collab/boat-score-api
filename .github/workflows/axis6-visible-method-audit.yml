@@ -1,0 +1,70 @@
+name: AXIS visible forecast audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-visible-method-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9814a282c1921dfea00617ed90525de74a8c75e8
+          persist-credentials: false
+      - name: Compare validated stored forecasts without writes
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.visible-audit-worker.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {axisG2MorningRows,axisG2FrozenBefore,axisG2FrozenIntegratedTrace,axisG2TracePredictionValid,axisVenueLegacySaved};\n');
+          const m=await import('./.visible-audit-worker.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const keys=['G','Gplus','G2','G2before','weather','integrated','trace','beforeTrace','integratedTrace'];
+          const listOK=(a,n=10)=>Array.isArray(a)&&a.length===n&&a.every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set(a.map(x=>x.join('-'))).size===n;
+          const sig=a=>a.map(x=>x.join('-')).sort().join('|');
+          const make=()=>({n:0,hit:0});
+          const report={dates:{},methods:{},pairs:{},limits:'Dec15 exploratory read-only audit. G/Gplus hole 4 points excluded from ten-point comparisons; missing or unvalidated forecasts are not misses.'};
+          for(const date of ['20261215']){
+           const [morning,archive]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+           assert.equal(morning?.date,date);assert.equal(archive?.date,date);
+           const rows=m.axisG2MorningRows(morning.records,date,archive),raw=new Map(morning.records.map(p=>[p.venue+':'+p.race,p]));
+           const valid=rows.filter(p=>p.hit&&['match','different'].includes(p.status)&&!p.motorPolicy&&!p.stPolicy);
+           report.dates[date]={morning:morning.records.length,g2:rows.length,eligible:valid.length,excluded:rows.filter(p=>p.status==='excluded').length};
+           for(let i=0;i<valid.length;i+=6)await Promise.all(valid.slice(i,i+6).map(async p=>{
+            const id=date+':'+p.venue+':'+p.race,r=raw.get(p.venue+':'+p.race);
+            const [s,g,gp]=await Promise.all(['g2-before-frozen:v1:','research-g:v1:','yellow-final:v2:'].map((k,i)=>read(k+id+(i===2?':pair':''))));
+            const legacy=m.axisVenueLegacySaved(r,date,p.actual,g,gp),before=m.axisG2FrozenBefore(s,r,date,p);
+            const forecasts={G:legacy?.morning?g.prediction:null,Gplus:legacy?.plus?gp.snapshots[1].researchGOfficial:null,G2:p,G2before:before,weather:m.axisG2FrozenBefore(s,r,date,p,Date.now(),true),integrated:m.axisG2FrozenBefore(s,r,date,p,Date.now(),false,true),trace:p.traceComparison,beforeTrace:s?.tracePrediction&&m.axisG2TracePredictionValid(s.tracePrediction,r,date,{capturedAt:s.beforeCapturedAt})?m.axisG2FrozenBefore({...s,prediction:s.tracePrediction},r,date,p,Date.now(),false,false,true):null,integratedTrace:m.axisG2FrozenIntegratedTrace(s,r,date,p)};
+            for(const role of ['main','upset']){
+             const present=keys.filter(k=>listOK(forecasts[k]?.[role])&&!forecasts[k].motorPolicy&&!forecasts[k].stPolicy);
+             for(const k of present){const t=report.methods[k]??={main:make(),upset:make()},a=forecasts[k][role];t[role].n++;t[role].hit+=+a.some(x=>x.join('-')===p.actual);}
+             for(let a=0;a<present.length;a++)for(let b=a+1;b<present.length;b++){
+              const x=present[a],y=present[b],l=forecasts[x][role],r=forecasts[y][role],key=x+' vs '+y+' '+role,t=report.pairs[key]??={n:0,left:0,right:0,sameSet:0,sameOrdered:0,leftOnly:0,rightOnly:0};
+              const lh=l.some(x=>x.join('-')===p.actual),rh=r.some(x=>x.join('-')===p.actual);
+              t.n++;t.left+=+lh;t.right+=+rh;t.sameSet+=+(sig(l)===sig(r));t.sameOrdered+=+(JSON.stringify(l)===JSON.stringify(r));t.leftOnly+=+(lh&&!rh);t.rightOnly+=+(rh&&!lh);
+             }
+            }
+           }));
+          }
+          console.log('AXIS_VISIBLE_METHOD_AUDIT '+JSON.stringify(report));
+          fs.writeFileSync('visible-method-audit.json',JSON.stringify(report,null,2));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visible-method-audit
+          path: visible-method-audit.json
+          retention-days: 90
+          if-no-files-found: error
