@@ -76,6 +76,15 @@ jobs:
                 features.rank12=p.slice(0,2).join('-');
                 features.stRank=avg(p[0])===null||p.some(b=>avg(b)===null)?'missing':String(p.slice().sort((a,b)=>avg(a)-avg(b)||a-b).indexOf(p[0])+1);
 
+
+                const abNum=(x,lo,hi)=>x==null||typeof x==='boolean'||String(x).trim()===''?null:Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+                const abCard=row.raceCard?.statsByBoat??[],abBefore=entry.before;
+                const abRows=[1,2,3,4,5,6].map(boat=>{
+                 const x=lookup(abCard,boat),e=lookup(abBefore?.exhibition?.rows,boat),st=lookup(abBefore?.start?.rows,boat);
+                 return {boat,win:abNum(x?.nationwide?.winRate,.01,10),two:abNum(x?.nationwide?.secondPlaceRate,0,100),three:abNum(x?.nationwide?.thirdPlaceRate,0,100),avg:abNum(x?.averageST,.001,.5),motor:abNum(x?.motor?.secondPlaceRate,.01,100),local:abNum(x?.local?.winRate,.01,10),ex:abNum(e?.exhibitionTime,5,9),exST:abNum(st?.startTiming,0,.5),course:abNum(st?.course,1,6)};
+                });
+                (coverage.abilityStageRows??=[]).push({part,date:row.date,venue:row.venue,rows:abRows,wind:abNum(abBefore?.weather?.windSpeed,0,60),wave:abNum(abBefore?.weather?.waveHeight,0,500),actual:entry.result.finishOrder.slice(),pay:q.pay,controls:Object.fromEntries(names.map(n=>[n,rankMixNine(q.valid,[n,n,n]).slice(0,10).map(key)]))});
+
                 const posModels=Object.fromEntries(names.map(n=>[n,nm[n].map]));
                 (coverage.orderOnlyRows??=[]).push({part,venue:row.venue,race:row.race,date:row.date,main,hole:hole.map(key),groups:data,actual:key(actual),pay:q.pay,native,features,posModels,evalOrder:p.slice(),rankPool:allowed.map(o=>({k:key(o),s:score(o)})),variantHits:{}});
                }
@@ -495,6 +504,47 @@ jobs:
            }
            coverage.inverseVenueAudit=inverseVenueAudit;
 
+           // Fixed, exploratory hypotheses. No test-period fitting or deployment.
+           const abAll=coverage.abilityStageRows??[];delete coverage.abilityStageRows;
+           const abFields=['win','two','three','avg','motor','ex','course'];
+           const abOK=r=>abFields.every(k=>r.rows.every(x=>x[k]!==null))&&r.rows.every(x=>x.two<=x.three&&Number.isInteger(x.course))&&new Set(r.rows.map(x=>x.course)).size===6;
+           const abAudit={input:abAll.length,missing:{train:{},test:{}},test:{},limits:'Complete common five-method cohort, fixed rank weights, earlier-only priors, before-info course not actual course; retrospective. Motor is 2-place rate; local missing omitted, not zero. No deployment.'};
+           for(const r of abAll){const m=abAudit.missing[r.part];m.input=(m.input??0)+1;for(const k of [...abFields,'local','exST'])if(r.rows.some(x=>x[k]===null))m[k]=(m[k]??0)+1;if(r.rows.some(x=>x.two>x.three))m.inconsistentRates=(m.inconsistentRates??0)+1;if(abOK(r))m.complete=(m.complete??0)+1;}
+           const abTrain=abAll.filter(r=>r.part==='train'&&abOK(r)),abTest=abAll.filter(r=>r.part==='test'&&abOK(r));
+           const abNew=()=>({n:0,boat:Array.from({length:3},()=>Array(7).fill(0)),course:Array.from({length:3},()=>Array(7).fill(0))});
+           const abG=abNew(),abV={};
+           for(const r of abTrain)for(const t of [abG,abV[r.venue]??=abNew()]){t.n++;for(let j=0;j<3;j++){const b=r.actual[j];t.boat[j][b]++;t.course[j][r.rows.find(x=>x.boat===b).course]++;}}
+           const abPrior=(r,b,j,k,local)=>{const p=(abG[k][j][b]+1)/(abG.n+6),v=abV[r.venue];return local&&v?(v[k][j][b]+20*p)/(v.n+20):p;};
+           const abPct=(rows,x,k,low=false)=>{const a=rows.map(q=>q[k]),v=x[k];return (a.filter(y=>low?y>v:y<v).length+(a.filter(y=>y===v).length-1)/2)/5;};
+           assert.equal(abPct(Array(6).fill({v:1}),{v:1},'v'),.5);
+           const abDefs=[['win_only',[1,0,0,0],0],['ability',[.4,.2,.2,.2],0],['equal_ability',[.25,.25,.25,.25],0],['win_st',[.7,0,0,.3],0],['ability_motor',[.4,.2,.2,.2],1],['ability_motor_boat',[.4,.2,.2,.2],2],['ability_motor_venue',[.4,.2,.2,.2],3],['ability_motor_local_venue',[.4,.2,.2,.2],4],['ability_before',[.4,.2,.2,.2],5],['ability_before_st_weather',[.4,.2,.2,.2],6]];
+           const abMetric=()=>({n:0,top10:0,top1:[0,0,0],topThreeSet:0,high3:0,hit3:0});
+           for(const r of abTest){
+            const actual=r.actual.slice(0,3).join('-'),results={};
+            for(const [name,w,stage] of abDefs){
+             const by=Object.fromEntries(r.rows.map(x=>{
+              const core=100*w.reduce((sum,v,j)=>sum+v*abPct(r.rows,x,['win','two','three','avg'][j],j===3),0);
+              const motor=stage>=1?20*(abPct(r.rows,x,'motor')-.5):0;
+              const local=stage>=4&&x.local!==null?Math.max(-10,Math.min(10,5*(x.local-x.win))):0;
+              const ex=stage>=5?16*(abPct(r.rows,x,'ex',true)-.5):0;
+              const st=stage>=6&&r.rows.every(y=>y.exST!==null)?8*(abPct(r.rows,x,'exST',true)-.5):0;
+              return [x.boat,[1,.75,.6].map((w,j)=>w*(core+motor+local+ex+st)/25+(stage>=2?Math.log(abPrior(r,stage>=5?x.course:x.boat,j,stage>=5?'course':'boat',stage>=3)):0)+(stage>=6&&j===0&&x.course>=4&&r.wind!==null&&r.wave!==null?-.13485859173744177*r.wind/5-.08843703277798194*r.wave/5:0))];
+             }));
+             results[name]=invOrders.map(o=>({k:o.join('-'),s:o.reduce((t,b,j)=>t+by[b][j],0)})).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k)).slice(0,10).map(x=>x.k);
+            }
+            Object.assign(results,r.controls);
+            for(const [name,orders] of Object.entries(results)){
+             assert.equal(new Set(orders).size,10);
+             const first=orders[0].split('-').map(Number),hit=orders.includes(actual),p=abAudit.test;
+             for(const t of [(p.all??={})[name]??=abMetric(),((p.byDate??={})[r.date]??={})[name]??=abMetric(),((p.byVenue??={})[r.venue]??={})[name]??=abMetric()]){
+              t.n++;t.top10+=+hit;t.topThreeSet+=+orders.some(k=>k.split('-').sort().join('-')===actual.split('-').sort().join('-'));for(let j=0;j<3;j++)t.top1[j]+=+(first[j]===r.actual[j]);t.high3+=+(r.pay!==null&&r.pay>=3000);t.hit3+=+(hit&&r.pay!==null&&r.pay>=3000);
+             }
+            }
+           }
+           abAudit.venueTrainN=Object.fromEntries(Object.entries(abV).map(([k,v])=>[k,v.n]));
+           coverage.abilityStageAudit=abAudit;
+
+
 
 
            // Position-specific venue calibration. Boat numbers only, not inferred entry courses.
@@ -566,6 +616,7 @@ jobs:
             assert.ok(coverageCheck.testN>0,'no forward evidence');
            }
 
+           console.log('AXIS_ABILITY_STAGE_AUDIT '+JSON.stringify(result.coverage.abilityStageAudit));
            for(const [threshold,audit] of Object.entries(result.coverage.inverseVenueAudit))console.log('AXIS_INVERSE_VENUE_AUDIT '+JSON.stringify({threshold,audit,limits:'Standalone conditional finish models, earlier-only rank or boat sequences; fixed national fallback, reused retrospective evidence cohort, no deployment.'}));
            console.log('AXIS_PAYOUT_INCREMENTAL_AUDIT '+JSON.stringify({audit:result.coverage.payoutIncrementalAudit,limits:'Same-three-boats one replacement versus existing swap reference; fixed hole10, earlier-only priors, exploratory reused dates, no deployment.'}));
            console.log('AXIS_PAYOUT_RANK_PRIOR_AUDIT '+JSON.stringify({audit:result.coverage.payoutRankPriorAudit,limits:'Exploratory earlier-only marginal rank priors; 110 non-main orders, fixed hole10, reused outcome-filtered cohort; no deployment.'}));
