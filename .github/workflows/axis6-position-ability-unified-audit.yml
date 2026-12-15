@@ -1,0 +1,119 @@
+name: AXIS position ability unified research
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-position-ability-unified-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const data=[],coverage=[],metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,14);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a]=await Promise.all(['morning:','result-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,morningAvailable:!!m,resultAvailable:!!a,source:records.length,invalid:0,excluded:0,resultMissing:0,nationalMissing:0,localMissing:0,complete:0};coverage.push(c);
+           for(const p of records){
+            const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
+            if(counts.get(id)!==1||!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[id]:null;
+            if(a?.date===date&&(a.exclusions?.[id]||f?.refundStatus==='yes')){c.excluded++;continue;}
+            if(f?.date!==date||f.venue!==p.venue||f.race!==p.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.resultMissing++;continue;}
+            const stats=p.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.nationalMissing++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,v:[num(x.nationwide?.winRate,.01,10),num(x.nationwide?.secondPlaceRate,0,100),num(x.nationwide?.thirdPlaceRate,0,100),num(x.local?.winRate,.01,10)]}));
+            if(rows.some(x=>x.v.slice(0,3).some(v=>v===null)||x.v[1]>x.v[2])){c.nationalMissing++;continue;}
+            const complete=rows.every(x=>x.v[3]!==null);c[complete?'complete':'localMissing']++;
+            const q=f.payouts?.length===1?f.payouts[0]:null,actual=f.finishOrder.slice(0,3),payout=q?.combination===actual.join('-')&&Number.isSafeInteger(q.yen)&&q.yen>0?q.yen:null;
+            for(const x of rows){x.raw=x.v.map((v,i)=>v===null?null:v/(i===0||i===3?10:100));x.pct=x.v.map((v,i)=>v===null||rows.some(y=>y.v[i]===null)?null:(rows.filter(y=>y.v[i]<v).length+(rows.filter(y=>y.v[i]===v).length-1)/2)/5);}
+            for(const x of rows){const raw=stats.find(y=>y.boat===x.boat);x.st=num(raw.averageST,.01,.5);x.motor=num(raw.motor?.secondPlaceRate,.01,100);}
+            data.push({date,venue:p.venue,race:p.race,complete,rows,actual,finish:f.finishOrder,payout});
+           }
+           assert.equal(c.source,c.invalid+c.excluded+c.resultMissing+c.nationalMissing+c.localMissing+c.complete);
+          }
+          const B=[1,2,3,4,5,6];
+          const base=[0,1,2,3,4,5], cum=[...base,6,7], split=[...base,6,9], ability=[...cum,8], abilitySplit=[...split,8], high=[...base,10,11], adj=[...base,12,13,14,15,16], pos=[...adj,17,18,19,20,21,22];
+          const z=a=>{const m=a.reduce((s,x)=>s+x,0)/6,sd=Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/6)||1;return a.map(x=>Math.max(-3,Math.min(3,(x-m)/sd)));};
+          function features(r){
+           const a=B.map(b=>r.rows.find(x=>x.boat===b));
+           const [n,two,three,l,third]=[0,1,2,3,4].map(i=>z(a.map(x=>i===4?x.v[2]-x.v[1]:i===3?(x.v[3]??0):x.v[i])));
+           r.v=a.map(x=>x.v[0]);r.high=r.v.reduce((s,v)=>s+v,0)/6>=6.5;
+           r.X=B.map((b,i)=>[...B.slice(0,5).map(q=>+(q===b)),n[i],two[i],three[i],l[i],third[i],+(b===1&&r.high),+(b===1&&r.v[0]>=5)]);
+          }
+          function feat(r,b,prev){
+           const i=b-1,f=prev[0],last=prev.at(-1),d=prev.length?r.v[i]-r.v[f-1]:0;
+           return [...r.X[i],+(b===last+1),+(b===last-1),+(f===1&&b>=4),+(f>=4&&b===1),+(f>=4&&b===f+1),prev.length?+(b>last):0,prev.length?Math.abs(b-last):0,+(f===1)*r.X[i][5],+(f>=4)*r.X[i][5],+(f>=4&&b<=3)*d,+(f<=3&&b>=4)*d];
+          }
+          function prob(r,w,ix,rem,prev){
+           let a=rem.map(b=>ix.reduce((s,k,i)=>s+w[i]*feat(r,b,prev)[k],0)),mx=Math.max(...a);a=a.map(x=>Math.exp(x-mx));let s=a.reduce((s,x)=>s+x,0);return a.map(x=>x/s);
+          }
+          function fit(rs,j,ix){
+           let w=ix.map(()=>0);for(let it=0;it<160;it++){let g=ix.map(()=>0);for(let r of rs){let prev=r.finish.slice(0,j),rem=B.filter(b=>!prev.includes(b)),p=prob(r,w,ix,rem,prev);rem.forEach((b,k)=>ix.forEach((f,i)=>g[i]+=(+(b===r.finish[j])-p[k])*feat(r,b,prev)[f]));}w=w.map((x,i)=>x+.35*(g[i]/rs.length-.12*x));}return w;
+          }
+          function evaluate(rs,selection,models){
+           const out={n:rs.length,hit:0,top1:0,wrongOrder:0,missingSet:0,rank11to20:0,logloss:0,days:{},conditional:[],bands:{}};
+           for(let j=0;j<3;j++){
+            let n=0,loss=0;for(let r of rs){let prev=r.finish.slice(0,j),rem=B.filter(b=>!prev.includes(b)),p=prob(r,models[j],selection[j],rem,prev),i=rem.indexOf(r.finish[j]),best=Math.max(...p);n+=p[i]===best?1/p.filter(x=>x===best).length:0;loss-=Math.log(p[i]);}out.conditional.push({hit:n,logloss:loss/rs.length});
+           }
+           for(let r of rs){
+            let c=[{a:[],p:1}];for(let j=0;j<3;j++){c=c.flatMap(x=>{let rem=B.filter(b=>!x.a.includes(b)),p=prob(r,models[j],selection[j],rem,x.a);return rem.map((b,i)=>({a:[...x.a,b],p:x.p*p[i]}));});}
+            assert.equal(c.length,120);assert.ok(Math.abs(c.reduce((s,x)=>s+x.p,0)-1)<1e-8);
+            c.sort((a,b)=>b.p-a.p||a.a.join('').localeCompare(b.a.join('')));
+            const rank=c.findIndex(x=>x.a.join('')===r.actual.join('')),hit=rank<10,top=c.slice(0,10),set=top.some(x=>x.a.every(b=>r.actual.includes(b)));
+            assert.ok(rank>=0);out.hit+=+hit;out.top1+=+(rank===0);out.wrongOrder+=+(!hit&&set);out.missingSet+=+!set;out.rank11to20+=+(rank>=10&&rank<20);out.logloss-=Math.log(c[rank].p);
+            let d=out.days[r.date]??={n:0,hit:0};d.n++;d.hit+=+hit;
+            for(let t of [2000,3000,5000])if(r.payout>=t){let q=out.bands[t]??={n:0,hit:0};q.n++;q.hit+=+hit;}
+           }
+           out.logloss/=rs.length;assert.equal(out.n,out.hit+out.wrongOrder+out.missingSet);return out;
+          }
+          function run(label,good,local){
+           good.forEach(features);
+           const early=good.filter(r=>r.date<='20261207'),validation=good.filter(r=>r.date>='20261208'&&r.date<='20261210'),train=good.filter(r=>r.date<='20261210'),test=good.filter(r=>r.date>='20261211');
+           assert.ok(early.length>=20&&validation.length>=10&&test.length>=10);
+           const all=(x)=>[x,x,x];
+           const specs={base:all(base),cumulative:all(cum),decomposed:all(split),position55:[high,adj,adj],position557:[high,pos,adj],positionCum:[high,[...pos,6,7],[...adj,6,7]],positionSplit:[high,[...pos,6,9],[...adj,6,9]],positionSplitAll:[[...high,6,9],[...pos,6,9],[...adj,6,9]],positionThird:[high,pos,[...adj,9]]};
+           if(local)Object.assign(specs,{ability:all(ability),positionAbility:[[...high,6,7,8],[...pos,6,7,8],[...adj,6,7,8]],positionAbilitySplit:[[...high,6,9,8],[...pos,6,9,8],[...adj,6,9,8]]});
+           let inner=Object.entries(specs).map(([name,ix])=>({name,...evaluate(validation,ix,ix.map((v,j)=>fit(early,j,v)))}));
+           const chosen=inner.slice().sort((a,b)=>b.hit-a.hit||a.logloss-b.logloss||a.name.localeCompare(b.name))[0].name;
+           const results=Object.entries(specs).map(([name,ix])=>({name,...evaluate(test,ix,ix.map((v,j)=>fit(train,j,v)))}));
+           return {label,train:train.length,test:test.length,early:early.length,validation:validation.length,chosen,inner,results};
+          }
+          const common=data.filter(r=>r.complete&&r.payout!==null&&r.rows.every(x=>x.motor!==null&&x.st!==null));
+          const national=data.filter(r=>r.payout!==null);
+          const report={coverage,cohorts:[run('commonComplete',common,true),run('nationalAvailable',national,false)],limits:'Position55 and position557 reproduce earlier feature families with identical common training periods and fixed regularization, not their earlier fitted coefficients. Predicted prefixes only at inference. Previously explored retrospective dates; no prospective validation. Read-only archive research.'};
+          fs.writeFileSync('position-ability-unified.json',JSON.stringify(report,null,2));console.log('AXIS_POSITION_ABILITY_UNIFIED '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: position-ability-unified
+          path: position-ability-unified.json
+          retention-days: 90
+          if-no-files-found: error
