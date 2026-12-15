@@ -1,0 +1,55 @@
+name: AXIS new research forecast offline regression
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis-new-research-forecast-regression-20261215.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '78ed7bb29cfd78618491380dee0e990a0001fbeb'
+          persist-credentials: false
+      - name: Test new role-specific forecast and archived result separation
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const src=fs.readFileSync('worker.js','utf8');
+          fs.writeFileSync('.forecast-fixture.mjs',src+'\nexport {axisNewResearchForecast as forecast,axisNewResearchSaved as saved,axisNewResearchSettlement as settle,axisNewResearchIndividual as individual,axisSharedG2Cards as cards,axisIndependentMorningAudit as audit,manualYellowFormation as manual};\n');
+          const {forecast,saved,settle,individual,audit,manual}=await import('./.forecast-fixture.mjs');
+          const date='20261216',capture='2026-12-16T08:15:00+09:00',deadline='2026-12-16T10:00:00+09:00',bt='2026-12-16T09:50:00+09:00';
+          const old=Date.now;Date.now=()=>Date.parse('2026-12-16T09:52:00+09:00');
+          const boats=[1,2,3,4,5,6],row={date,venue:1,race:1,ready:true,officialVerified:true,statsVerified:true,collectionPhase:'morning_08',capturedAt:capture,deadlineAt:deadline,rankedScores:boats.map(boat=>({boat,score:60-boat*5})),predictedOrder:boats,morningRecent:{status:'unavailable'},raceCard:{racers:boats.map(boat=>({boat,name:'選手'+boat})),statsByBoat:boats.map(boat=>({boat,averageST:.1+boat*.01,nationwide:{winRate:7-boat*.4,secondPlaceRate:45-boat*2,thirdPlaceRate:65-boat*2},local:{winRate:5},motor:{secondPlaceRate:40}}))}};
+          const baseline=JSON.stringify(row),p=forecast(row,date);
+          assert.ok(p);assert.equal(p.version,'axis_role_rank_hypothesis_v1');assert.equal(p.phase,'morning');assert.equal(p.order.length,3);assert.equal(new Set(p.order).size,3);assert.equal(p.coverage.trace,false);assert.equal(p.coverage.course,false);assert.deepEqual(forecast(row,date),p);assert.equal(JSON.stringify(row),baseline);
+          assert.equal(forecast({...row,collectionPhase:'outside_morning_window'},date),null);assert.equal(forecast(row,'20261215'),null);
+          const missing=structuredClone(row);missing.raceCard.statsByBoat[5].averageST=null;missing.raceCard.statsByBoat[3].motor.secondPlaceRate=0;
+          const m=forecast(missing,date);assert.ok(m);assert.equal(m.coverage.averageST,false);assert.equal(m.coverage.motor,false);
+          const absent=structuredClone(row);delete absent.raceCard.statsByBoat[0].nationwide.thirdPlaceRate;assert.equal(forecast(absent,date),null);
+          const now=Date.parse('2026-12-16T11:00:00+09:00');
+          const f={date,venue:1,race:1,verified:true,refundStatus:'none',finishOrder:boats,payouts:[{combination:'1-2-3',yen:500}]};
+          const v=saved(p,row,date,'morning',null,null,now);assert.ok(v?.saved);assert.equal(settle(v,row,{date,records:{'1:1':f}},date,now).status,'settled');
+          assert.equal(settle(v,row,{date,records:{'1:1':{...f,refundStatus:'unknown'}}},date,now).status,'pending');
+          assert.equal(settle(v,row,{date,exclusions:{'1:1':{date,venue:1,race:1}}},date,now).status,'excluded');
+          assert.equal(settle(v,row,{date,records:{'1:1':f},exclusions:{'1:1':{date,venue:1,race:1}}},date,now).status,'pending');
+          assert.equal(saved({...p,manual:true},row,date,'morning',null,null,now),null);
+          assert.equal(saved({...p,phase:'before',beforeCapturedAt:bt},row,date,'before',bt,'2026-12-16T10:01:00+09:00',now),null);
+          assert.equal(individual(row,date,null,null,null,null).morning,null);
+          row.morningNewResearch=p;
+          assert.equal(audit(date,[row],{date,records:{'1:1':f}},{},now).newResearch.saved,1);
+          assert.equal(audit(date,[row,row],{date,records:{'1:1':f}},{},now).newResearch.saved,0);
+          // Source-level linkage: both morning and pre-deadline capture preserve separate fields.
+          assert.equal(src.split('morningNewResearch?{morningNewResearch}').length,2);
+          assert.equal(src.split('newResearchPrediction?{newResearchPrediction}').length,2);
+          assert.ok(src.includes("newHead.textContent='新規研究方式'"));
+          assert.equal(src.split('axisSharedG2Cards.toString()').length,3);
+          Date.now=old;
+          console.log('AXIS_NEW_RESEARCH_FIXTURES_OK');
+          NODE
