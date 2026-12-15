@@ -51,13 +51,34 @@ globalThis.document={createElement:tag=>new Element(tag),createDocumentFragment:
 try{
  const fixed=m.axisG2ReadMorningSelection(snapshot.inverseSelection,day,m.axisG2InverseSelectionRows(rows),freeze);
  const p={...fixed.categories.main[0],status:'upcoming',g2Saved:true};
- const rendered=m.axisSharedG2InverseSection({g2InverseSelection:{eligible:1,categories:{main:[p],upset:[],chaos:[]}}},['桐生'],x=>clickCalls.push(x));
+ const second={...p,venue:2,race:3,main:p.upset,upset:p.main},third={...p,venue:1,race:4,main:p.main.slice().reverse(),upset:p.upset.slice().reverse()};
+ const rendered=m.axisSharedG2InverseSection({g2InverseSelection:{eligible:3,categories:{main:[p,second,third],upset:[],chaos:[]}}},['桐生','戸田'],x=>clickCalls.push(x));
  assert.ok(rendered);
  const all=node=>[node,...node.children.flatMap(x=>x instanceof Element?all(x):[])];
  const nodes=all(rendered);
  assert.ok(nodes.some(x=>x.textContent.includes('逆算選定')));
  assert.ok(nodes.some(x=>x.textContent.includes('逆算重み')));
  const button=nodes.find(x=>typeof x.onclick==='function'&&x.textContent.includes('桐生 1R'));assert.ok(button);button.onclick();assert.equal(clickCalls[0].race,1);
+ // Exercise actual rendered race cards and click handlers, not just the copy helper.
+ const formerNavigator=Object.getOwnPropertyDescriptor(globalThis,'navigator'),copied=[];
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async value=>copied.push(value)}}});
+ try{
+  for(const [race,label] of [[p,'桐生 1R'],[second,'戸田 3R'],[third,'桐生 4R']]){
+   const card=nodes.find(x=>x.tagName==='article'&&x.children.some(c=>c.textContent.includes(label)));
+   assert.ok(card,'missing '+label);
+   const buttons=all(card).filter(x=>x.textContent==='本命コピー'||x.textContent==='穴コピー');
+   assert.equal(buttons.length,2);
+   const prior=copied.length;await buttons[0].onclick();await buttons[1].onclick();
+   assert.deepEqual(copied.slice(prior),[race.main.map(t=>t.join('-')).join('\n'),race.upset.map(t=>t.join('-')).join('\n')],label+' must copy only its own separate lists');
+  }
+  const individual=new Element('div');m.axisSharedG2Cards(individual,{g2Comparison:p,g2BeforeReference:{...second,frozenBefore:true}});
+  for(const [method,race] of [['g2Comparison',p],['g2BeforeReference',second]]){
+   const card=all(individual).find(x=>x.dataset.axisG2Method===method);assert.ok(card);
+   const buttons=all(card).filter(x=>x.textContent==='本命コピー'||x.textContent==='穴コピー');
+   assert.equal(buttons.length,2);const prior=copied.length;await buttons[0].onclick();await buttons[1].onclick();
+   assert.deepEqual(copied.slice(prior),[race.main.map(t=>t.join('-')).join('\n'),race.upset.map(t=>t.join('-')).join('\n')]);
+  }
+ }finally{if(formerNavigator)Object.defineProperty(globalThis,'navigator',formerNavigator);else delete globalThis.navigator;}
  assert.equal(m.axisSharedG2InverseSection({},[],()=>{}),null);
  const cards=new Element('div');m.axisSharedG2Cards(cards,{g2Comparison:{...p,inverseSelectionMetrics:p.inverseSelectionMetrics}});
  assert.ok(all(cards).some(x=>x.textContent.includes('逆算適合度')));
@@ -100,7 +121,7 @@ try{
  const all=n=>[n,...n.children.flatMap(x=>x instanceof Element?all(x):[])];
  assert.ok(all(node).some(x=>x.textContent.includes('G2＋TRACE 逆算選定')));
  assert.ok(all(node).some(x=>x.textContent.includes('払戻金')&&x.textContent.includes('本命')&&x.textContent.includes('穴')));
- all(node).find(x=>typeof x.onclick==='function').onclick();assert.equal(clickCalls.at(-1).race,1);
+ all(node).find(x=>typeof x.onclick==='function'&&x.textContent.includes('桐生 1R')).onclick();assert.equal(clickCalls.at(-1).race,1);
 }finally{globalThis.document=formerDocument;}
 const realNow=Date.now;
 try{
