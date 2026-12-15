@@ -1,0 +1,73 @@
+name: AXIS finish morning provenance audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-finish-morning-provenance-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const days=[];
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const hour=r=>{const t=Date.parse(r?.capturedAt||'');return Number.isFinite(t)?new Date(t+32400000).getUTCHours():null;};
+          const id=r=>r?.venue+':'+r?.race;
+          const groups=rows=>{const m=new Map();for(const r of rows){const k=id(r),v=m.get(k)||[];v.push(r);m.set(k,v);}return m;};
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,q]=await Promise.all(['morning:','morning-recovery:v1:'].map(k=>read(k+date)));
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],recovery=q?.date===date&&q.version===1&&Array.isArray(q.records)?q.records:[];
+           const original=groups(rows),later=groups(recovery);
+           const day={date,originalRows:rows.length,recoveryRows:recovery.length,strictMorning:0,legacyMorningOnly:0,invalidOriginal:0,validRecovery:0,recoveryOnly:0,invalidOriginalWithRecovery:0,missingFields:{},invalidFieldTypes:{},legacySchema:{},invalidSchema:{},recoveryHour:{},storedStatus:m?.status??null,storedCompletedVenues:Array.isArray(m?.completedVenues)?m.completedVenues.length:null};
+           for(const r of rows){
+            const valid=original.get(id(r)).length===1&&validSavedMorningRecord(r,date)&&hour(r)===8;
+            if(valid&&r.collectionPhase==='morning_08'){day.strictMorning++;continue;}
+            if(valid&&r.collectionPhase==null){day.legacyMorningOnly++;inc(day.legacySchema,String(r.morningCaptureSchema??'missing').slice(0,80));continue;}
+            day.invalidOriginal++;inc(day.invalidSchema,String(r?.morningCaptureSchema??'missing').slice(0,80));
+            for(const k of ['capturedAt','deadlineAt','predictedOrder','collectionPhase']){if(r?.[k]==null||r[k]==='')inc(day.missingFields,k);else inc(day.invalidFieldTypes,k+':'+(Array.isArray(r[k])?'array':typeof r[k]));}
+           }
+           for(const r of recovery){
+            const h=hour(r),valid=later.get(id(r)).length===1&&validSavedMorningRecord(r,date)&&r.collectionPhase==='outside_morning_window'&&h!==null&&h>=9;
+            inc(day.recoveryHour,String(h??'invalid'));
+            if(!valid)continue;day.validRecovery++;
+            const old=original.get(id(r))||[];
+            if(!old.length)day.recoveryOnly++;
+            else if(!(old.length===1&&validSavedMorningRecord(old[0],date)&&hour(old[0])===8&&old[0].collectionPhase==='morning_08'))day.invalidOriginalWithRecovery++;
+           }
+           assert.equal(day.strictMorning+day.legacyMorningOnly+day.invalidOriginal,rows.length);days.push(day);
+          }
+          const report={days,limits:'Read-only evidence inventory. Legacy and after-09 recovery remain separate; no substitution, synthesized timestamp, eligibility change, model training or app/KV write. Missing-field counts overlap.'};
+          fs.writeFileSync('finish-morning-provenance-audit.json',JSON.stringify(report,null,2));console.log('AXIS_FINISH_MORNING_PROVENANCE_AUDIT '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finish-morning-provenance-audit
+          path: finish-morning-provenance-audit.json
+          retention-days: 90
+          if-no-files-found: error
