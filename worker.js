@@ -3292,16 +3292,15 @@ async function axisMorningLiveSettlement(request,env,date,key){
   const full=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
   const existing=archive?.date===date?archive.records?.[key]:null,ex=archive?.date===date?archive.exclusions?.[key]:null;
   const present=(r,excluded=false)=>{const actual=excluded?excludedDisplayOrder(r,date,venue,race):r?.verified===true&&full(r.finishOrder)?r.finishOrder.slice(0,3).join('-'):null;const pay=r?.payouts?.length===1?r.payouts[0]:null;return {...pending,status:excluded?'excluded':actual&&r.refundStatus==='none'?'settled':'pending',actual,payout:actual&&pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0?pay.yen:null};};
-  if(same(ex))return reply(request,present(ex,true));
-  const archived=same(existing)?present(existing,existing.refundStatus==='yes'):pending;
-  if(archived.status==='excluded'||archived.status==='settled'&&archived.payout!==null)return reply(request,archived);
+  const archived=same(ex)?present(ex,true):same(existing)?present(existing,existing.refundStatus==='yes'):pending;
+  if(['excluded','settled'].includes(archived.status)&&archived.actual&&archived.payout!==null)return reply(request,archived);
   try{
    const source='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
    const res=await fetch(source,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(12000)});
    if(!res.ok)return reply(request,archived);
    const html=await res.text();if(html.length>1000000)return reply(request,archived);
    const result=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html),excluded=settlement.refundStatus==='yes'||result.reason==='official_nonfinish_excluded'&&!!result.excludedBoats?.length;
-   const fresh=present({...identity,...result,...settlement},excluded);
+   const fresh=present({...identity,...result,...settlement},excluded||archived.status==='excluded');
    if(archived.actual&&fresh.actual&&archived.actual!==fresh.actual)return reply(request,archived);
    if(fresh.status==='excluded'||fresh.status==='settled')return reply(request,{...fresh,actual:fresh.actual||archived.actual,payout:fresh.payout??archived.payout});
    return reply(request,archived.status==='settled'?archived:{...fresh,actual:fresh.actual||archived.actual,payout:fresh.payout??archived.payout});
@@ -9913,15 +9912,15 @@ async function axisPairPriorityResearchPage(env){
  const cards=snap.rows.map((p,index)=>{
   const id=p.venue+':'+p.race,f=archive?.records?.[id],ex=archive?.exclusions?.[id];let actual=null,rank=0,payout=null,status='pending';
   if(Date.parse(p.deadlineAt)<=now){
-   if(ex||f?.refundStatus==='yes'){excluded++;status='excluded';}
+   if(ex||f?.refundStatus==='yes'){excluded++;status='excluded';const q=ex||f;actual=excludedDisplayOrder(q,snap.date,p.venue,p.race);if(actual){rank=p.prediction.indexOf(actual)+1;const pay=q.payouts?.length===1?q.payouts[0]:null;if(pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0)payout=pay.yen;}}
    else if(f?.date===snap.date&&f.venue===p.venue&&f.race===p.race&&f.verified===true&&f.refundStatus==='none'&&Array.isArray(f.finishOrder)&&f.finishOrder.length===6&&new Set(f.finishOrder).size===6&&f.finishOrder.every(x=>Number.isInteger(x)&&x>=1&&x<=6)){
     settled++;actual=f.finishOrder.slice(0,3).join('-');rank=p.prediction.indexOf(actual)+1;status=rank?'hit':'miss';if(rank)hit++;
     const q=f.payouts?.length===1?f.payouts[0]:null;
     if(q?.combination===actual&&Number.isSafeInteger(q.yen)&&q.yen>0){payout=q.yen;known++;if(rank)received+=payout;}
    }
   }
-  const labels={hit:'🎯 的中',miss:'ハズレ',excluded:'集計除外',pending:'未確定'};
-  return '<article class="'+status+'"><h2>'+ (index+1)+'．'+names[p.venue]+' '+p.race+'R <span>'+labels[status]+'</span></h2><p>締切 '+fmt(p.deadlineAt)+' ／ 上位艇 '+p.pair.join('・')+' ／ 評価点差 '+p.gap.toFixed(1)+'<br>配置別過去成績 '+p.historyHit+'/'+p.historyN+'R ／ '+(p.courseEvidence==='verified_exhibition'?'進入確認済み':'進入暫定')+'</p><p>確定着順：'+(actual??'—')+' ／ 払戻金：'+(payout===null?'—':payout.toLocaleString('ja-JP')+'円')+'<br>的中予想順位：'+(rank?rank+'位':status==='miss'?'該当なし':'—')+'</p><ol>'+p.prediction.map((order,i)=>'<li'+(rank===i+1?' class="winner"':'')+'>'+order+(rank===i+1?' 🎯':'')+'</li>').join('')+'</ol></article>';
+  const labels={hit:'🎯 的中',miss:'ハズレ',excluded:(actual?(rank?'🎯 的中':'ハズレ'):'照合待ち')+'（集計除外）',pending:'未確定'};const displayStatus=status==='excluded'&&actual?(rank?'hit':'miss'):status;
+  return '<article class="'+displayStatus+'"><h2>'+ (index+1)+'．'+names[p.venue]+' '+p.race+'R <span>'+labels[status]+'</span></h2><p>締切 '+fmt(p.deadlineAt)+' ／ 上位艇 '+p.pair.join('・')+' ／ 評価点差 '+p.gap.toFixed(1)+'<br>配置別過去成績 '+p.historyHit+'/'+p.historyN+'R ／ '+(p.courseEvidence==='verified_exhibition'?'進入確認済み':'進入暫定')+'</p><p>確定着順：'+(actual??'—')+' ／ 払戻金：'+(payout===null?'—':payout.toLocaleString('ja-JP')+'円')+'<br>的中予想順位：'+(rank?rank+'位':actual?'該当なし':'—')+'</p><ol>'+p.prediction.map((order,i)=>'<li'+(rank===i+1?' class="winner"':'')+'>'+order+(rank===i+1?' 🎯':'')+'</li>').join('')+'</ol></article>';
  }).join('');
  const rate=settled?(100*hit/settled).toFixed(1)+'%':'—',roi=known?(100*received/(1000*known)).toFixed(1)+'%':'—';
  const html='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>配置別選定20R</title><style>body{font:16px system-ui;background:#0b1424;color:#e5f0ff;margin:0}main{max-width:720px;margin:auto;padding:12px}a{color:#72c8ff}article{background:#17253b;border:2px solid #e5f0ff;padding:12px;margin:12px 0;border-radius:10px}article.hit{border-color:#43c782}article.miss{border-color:#f87171}article.excluded{border-color:#8994a6}h2{font-size:1.1rem;margin:0}h2 span{float:right}article.hit span,.winner{color:#7de5a2;font-weight:bold}article.miss span{color:#ff9999}p{line-height:1.55}ol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding-left:2em;margin-bottom:0}small{color:#a9bdd5}</style></head><body><main><p><a href="/">アプリへ戻る</a> ／ <a href="/admin/pair-priority">結果を再読み込み</a></p><h1>配置別選定20R</h1><p>2026年12月15日 ／ 固定保存 '+fmt(snap.frozenAt)+' JST<br>選定 '+snap.rows.length+'R ／ 照合済 '+settled+'R ／ 未確定 '+(snap.rows.length-settled-excluded)+'R ／ 除外 '+excluded+'R<br>的中率 '+rate+'（'+hit+'/'+settled+'R）<br>仮想回収率 '+roi+'（払戻確認 '+known+'/'+settled+'R、1通り100円換算）</p><small>締切前の固定予想のみ。払戻未確認は回収率の分母から除外。実購入なし。結果はページを開いた時点の保存済み公式照合記録を使用。</small>'+(readError?'<p>結果保存先の取得に失敗しました。未確定として表示しています。</p>':'')+cards+'</main></body></html>';
