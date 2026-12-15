@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'd896af7beda3b2278ffafbb2f3b3c78aba2b377d'
+          ref: 'cead7b053d33c1add1dbe3fe60587773e4268196'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -39,8 +39,8 @@ jobs:
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
           const src=fs.readFileSync('worker.js','utf8');
-          fs.writeFileSync('.pair-fixture.mjs',src+'\nexport {axisPairBatchForecast as forecast,axisPairBatchSelect as select,axisPairBatchRead as read,freezeAxisPairBatch as freeze,axisPairBatchOverlay as overlay,axisPairBatchBeforeRead as beforeRead,axisSharedG2PayoutTrialSection as panel,AXIS_PAIR_BATCH_MODEL as model};\n');
-          const {forecast,select,read,freeze,overlay,beforeRead,panel,model}=await import('./.pair-fixture.mjs');
+          fs.writeFileSync('.pair-fixture.mjs',src+'\nexport {axisPairBatchForecast as forecast,axisPairBatchSelect as select,axisPairBatchRead as read,freezeAxisPairBatch as freeze,axisPairBatchOverlay as overlay,axisPairBatchBeforeRead as beforeRead,axisSharedG2PayoutTrialSection as panel,AXIS_PAIR_BATCH_MODEL as model,axisG2PayoutTrialChoose as choose,axisG2PayoutTrialRead as trialRead,axisG2PayoutTrialFit as fit,axisG2PayoutTrialKeys as keys};\n');
+          const {forecast,select,read,freeze,overlay,beforeRead,panel,model,choose,trialRead,fit,keys}=await import('./.pair-fixture.mjs');
           assert.equal(model.trainN,1081);assert.equal(Object.keys(model.cells).length,44);
           const date='20261216',capturedAt='2026-12-16T08:15:00+09:00',deadlineAt='2026-12-16T10:00:00+09:00',at=Date.parse('2026-12-16T09:05:00+09:00'),bt='2026-12-16T09:50:00+09:00',st='2026-12-16T09:52:00+09:00',late=Date.parse('2026-12-16T11:00:00+09:00');
           const boats=[1,2,3,4,5,6];
@@ -61,5 +61,22 @@ jobs:
           globalThis.document={createElement(tag){return {tag,style:{},textContent:'',children:[],append(...a){this.children.push(...a)}}}};
           const tree=panel({g2PayoutTrialStatus:'not_saved',g2PairMain:{rows:out},g2ResearchAssignments:{version:'axis_batch_assignment_v1',main:out,single:null,combined:null}},[],()=>{});
           const flat=n=>[n.textContent,...n.children.flatMap(flat)].join(' ');assert.ok(flat(tree).includes('配置別本命専用'));assert.ok(flat(tree).includes('本命予想 20/20R'));assert.ok(!flat(tree).includes('本命専用（暫定）'));
+          assert.ok(flat(tree).includes('的中🎯'));assert.ok(flat(tree).includes('800円'));assert.ok(flat(tree).includes('照合待ち'));assert.ok(flat(tree).includes('選定 20/80R'));
+          const bad=structuredClone(out);bad[0].morning.matched=false;bad[0].morning.status='settled';bad[0].status='miss';bad[0].before=null;
+          const missTree=panel({g2PayoutTrialStatus:'not_saved',g2PairMain:{rows:bad},g2ResearchAssignments:{version:'axis_batch_assignment_v1',main:bad,single:null,combined:null}},[],()=>{});
+          assert.ok(flat(missTree).includes('ハズレ'));assert.ok(flat(missTree).includes('直前10通り：未保存'));
+          // New cohort accepts a former G2-main race, rejects the actual pair main,
+          // requires independent saved research evidence, and keeps legacy reads intact.
+          const q=mk(2,[1,2,4,5,6,3]),newOnly=mk(3,[1,2,4,5,6,3]);
+          const forecastEvidence=r=>({version:'axis_role_rank_hypothesis_v2',date,venue:r.venue,race:r.race,capturedAt,deadlineAt,phase:'morning',beforeCapturedAt:null,manual:false,order:p.order,orders:p.orders,favorite:{version:'axis_favorite_head_hypothesis_v1',order:[1,2,3],orders:[2,3,4,5,6].flatMap(a=>[2,3,4,5,6].filter(b=>a!==b).map(b=>[1,a,b])).slice(0,10)},coverage:{}});
+          q.morningNewResearch=forecastEvidence(q);row.morningNewResearch=forecastEvidence(row);
+          const baseRows=[row,q,newOnly].map(r=>({...r,g2Saved:true,order:boats,upset:p.orders,status:'upcoming'}));
+          const k=keys(q),otherKey={coarse:'other',top2:'other',top3:'other',separation:'other'};
+          const fitted=fit([...Array.from({length:60},()=>({keys:k,payout:6000})),...Array.from({length:60},()=>({keys:otherKey,payout:1000}))]);
+          const result=choose([row,q,newOnly],baseRows,[row],fitted,at,true,date);
+          assert.equal(result.eligible,1);assert.equal(result.groups.single.length,1);assert.equal(result.groups.combined.length,1);assert.equal(result.groups.single[0].race,2);
+          const oldFixed={savedAt:snap.savedAt,categories:{main:[q]}},pair={...snap,rows:[p]};
+          const trial={version:'axis_payout_layout_30_v1',date,savedAt:new Date(at+1000).toISOString(),mainSavedAt:snap.savedAt,mainSource:'axis_dominant_pair_rate_priority_v1',trainingDates:['20261211','20261212','20261213','20261214'],trainingN:120,...result};
+          assert.ok(trialRead(trial,date,baseRows,oldFixed,late,pair));assert.equal(trialRead(trial,date,baseRows,oldFixed,late,null),null);assert.equal(trialRead({...trial,mainSource:undefined},date,baseRows,oldFixed,late),null);
           console.log('AXIS_PAIR_BATCH_FIXTURES_OK');
           NODE
