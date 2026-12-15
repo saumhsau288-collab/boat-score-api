@@ -1,0 +1,97 @@
+name: AXIS finish evidence cohort audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-finish-evidence-cohort-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const days=[];
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const hour=r=>{const t=Date.parse(r?.capturedAt||'');return Number.isFinite(t)?new Date(t+32400000).getUTCHours():null;};
+          const id=r=>r?.venue+':'+r?.race;
+          const groups=rows=>{const m=new Map();for(const r of rows){const k=id(r),v=m.get(k)||[];v.push(r);m.set(k,v);}return m;};
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,q,a]=await Promise.all(['morning:','morning-recovery:v1:','result-archive:v1:'].map(k=>read(k+date)));
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],recovery=q?.date===date&&q.version===1&&Array.isArray(q.records)?q.records:[];
+           const original=groups(rows),later=groups(recovery),day={date,cohorts:{},unrecoveredInvalid:0};
+           const validOriginal=r=>original.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&hour(r)===8;
+           const validRecovery=r=>later.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&r.collectionPhase==='outside_morning_window'&&hour(r)!==null&&hour(r)>=9;
+           const identity=(f,r)=>f?.date===date&&f.venue===r.venue&&f.race===r.race;
+           function audit(r,cohort){
+            const g=day.cohorts[cohort]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};g.source++;
+            const f=a?.date===date?a.records?.[id(r)]:null,e=a?.date===date?a.exclusions?.[id(r)]:null;
+            let state;
+            if(Date.parse(r.deadlineAt)>Date.now())state='notClosed';
+            else if(e&&!identity(e,r)||f&&!identity(f,r))state='identityMismatch';
+            else if(e&&f)state='archiveOverlap';
+            else if(e||f?.refundStatus==='yes')state='excluded';
+            else if(!f)state='resultMissing';
+            else if(f.verified!==true||!perm(f.finishOrder))state='unverified';
+            else if(f.refundStatus!=='none')state='refundUnknown';
+            else {
+             const stats=r.raceCard?.statsByBoat, pay=f.payouts?.length===1?f.payouts[0]:null;
+             if(!Array.isArray(stats)||!perm(stats.map(x=>x?.boat))||stats.some(x=>{const w=num(x.nationwide?.winRate,.01,10),t=num(x.nationwide?.secondPlaceRate,0,100),z=num(x.nationwide?.thirdPlaceRate,0,100);return w===null||t===null||z===null||t>z;}))state='nationalMissing';
+             else if(pay?.combination!==f.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(pay.yen)||pay.yen<=0)state='payoutMissingOrMismatch';
+             else {state='eligible';g.motorSTComplete+=+stats.every(x=>num(x.averageST,.01,.5)!==null&&num(x.motor?.secondPlaceRate,.01,100)!==null);g.localComplete+=+stats.every(x=>num(x.local?.winRate,.01,10)!==null);const tr=f.raceTraits?.rows;g.actualCourseComplete+=+(f.raceTraits?.verified===true&&Array.isArray(tr)&&perm(tr.map(x=>x.boat))&&perm(tr.map(x=>x.course)));}
+            }
+            inc(g.disposition,state);
+           }
+           for(const r of rows){
+            if(validOriginal(r)&&r.collectionPhase==='morning_08')audit(r,'strictMorning');
+            else if(validOriginal(r)&&r.collectionPhase==null)audit(r,'legacyMorning');
+            else if(!(later.get(id(r))||[]).some(validRecovery))day.unrecoveredInvalid++;
+           }
+           for(const r of recovery){
+            if(!validRecovery(r))continue;
+            const old=original.get(id(r))||[];
+            if(!old.length)audit(r,'recoveryOnly');
+            else if(!old.some(x=>validOriginal(x)&&(x.collectionPhase==='morning_08'||x.collectionPhase==null)))audit(r,'recoveryOfInvalid');
+           }
+           for(const g of Object.values(day.cohorts))assert.equal(Object.values(g.disposition).reduce((x,y)=>x+y,0),g.source);
+           days.push(day);
+          }
+          const totals={};
+          for(const day of days)for(const [k,v] of Object.entries(day.cohorts)){
+           const g=totals[k]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};
+           for(const x of ['source','motorSTComplete','localComplete','actualCourseComplete'])g[x]+=v[x];
+           for(const [x,n] of Object.entries(v.disposition))g.disposition[x]=(g.disposition[x]??0)+n;
+          }
+          const report={days,totals,limits:'Historical read-only evidence availability audit. Cohorts separate, no outcome-based candidate selection, no prediction training, no timestamp fabrication, no app/KV write, no change to frozen forward comparison. Actual course is post-race diagnostic evidence only.'};
+          fs.writeFileSync('finish-evidence-cohort-audit.json',JSON.stringify(report,null,2));console.log('AXIS_FINISH_EVIDENCE_COHORT_AUDIT '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finish-evidence-cohort-audit
+          path: finish-evidence-cohort-audit.json
+          retention-days: 90
+          if-no-files-found: error
