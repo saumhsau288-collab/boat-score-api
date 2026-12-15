@@ -361,11 +361,62 @@ jobs:
           }
           const compactSelectionEvidence={morning:compactSelectionAudit(train,test,false),predeadline:compactSelectionAudit(train,test,true)};
           const compactSummary=Object.fromEntries(Object.entries(compactSelectionEvidence).map(([p,v])=>[p,{trainRaces:v.trainRaces,testRaces:v.testRaces,results:Object.fromEntries(Object.entries(v.results).map(([t,x])=>[t,{scores:x.scores,support:x.support,daily:x.daily}]))}]));
-          const report={mode:MODE,startDate,endDate,fitStart,fitEnd,auditStart,historyAllMainIncluded:history,replayDescription,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,positionEvidence,techniqueByLayout,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence,selectionEvidence,compactSelectionEvidence,limits:'Historical description only. Both scored periods exclude saved main selection; days without saved selection excluded. Dec 11–12 fit and Dec 13–14 audit are exploratory; independent fit Dec 11–14. Earlier records without main snapshots are descriptive only and not pooled with matched non-main fit. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
+          // Fixed exploratory candidates from previous replay, not an independent validation.
+          const fixedCandidates={2000:[['compact','pattern'],['compact','zone'],['compact','techniquePrior']],3000:[['exact','full'],['exact','coarse'],['exact','top3']],5000:[['exact','top3'],['compact','separation'],['exact','coarse']]};
+          function walkForwardSelection(){
+           const days=[...new Set(replayAll.map(r=>r.date))].sort(),out={};
+           for(const pre of [false,true]){
+            const phase=pre?'predeadline':'morning',folds=[];
+            for(let i=1;i<days.length;i++){
+             const d=days[i],fit=replayAll.filter(r=>r.date<d),audit=replayAll.filter(r=>r.date===d);
+             const exact=selectionAudit(fit,audit,pre),compact=compactSelectionAudit(fit,audit,pre);
+             if(!exact.trainRaces||!exact.testRaces)continue;
+             const results={};
+             for(const threshold of [2000,3000,5000]){
+              const e=exact.results[threshold],c=compact.results[threshold],candidates={};
+              for(const [source,model] of [['exact','prior'],['exact','venue'],...fixedCandidates[threshold]]){
+               const row=source==='exact'?e.dailySelection[model]?.[d]:c.daily[model]?.[d],scores=source==='exact'?e.scores:c.scores,coverage=source==='exact'?e.coverage:c.support;
+               candidates[source+'|'+model]={brier:scores[model],support:coverage[model],rate20:row?.cuts[20]?.rate??null,rate30:row?.cuts[30]?.rate??null,n20:row?.cuts[20]?.selected??row?.cuts[20]?.count??0,n30:row?.cuts[30]?.selected??row?.cuts[30]?.count??0};
+              }
+              results[threshold]={baseRate:e.testRate,candidates};
+             }
+             folds.push({date:d,trainRaces:exact.trainRaces,testRaces:exact.testRaces,results});
+            }
+            const summary={};
+            for(const threshold of [2000,3000,5000]){
+             summary[threshold]={};
+             for(const [source,model] of [['exact','prior'],['exact','venue'],...fixedCandidates[threshold]]){
+              const key=source+'|'+model,rows=folds.map(f=>({n:f.testRaces,...f.results[threshold].candidates[key],base:f.results[threshold].baseRate}));
+              const sum=rows.reduce((s,r)=>s+r.n,0),n20=rows.reduce((s,r)=>s+r.n20,0),n30=rows.reduce((s,r)=>s+r.n30,0);
+              summary[threshold][key]={days:rows.length,brier:sum?rows.reduce((s,r)=>s+r.brier*r.n,0)/sum:null,rate20:n20?rows.reduce((s,r)=>s+(r.rate20??0)*r.n20,0)/n20:null,rate30:n30?rows.reduce((s,r)=>s+(r.rate30??0)*r.n30,0)/n30:null,positiveDays20:rows.filter(r=>r.rate20!=null&&r.rate20>r.base).length,positiveDays30:rows.filter(r=>r.rate30!=null&&r.rate30>r.base).length};
+             }
+            }
+            out[phase]={folds,summary};
+           }
+           return out;
+          }
+          // Earlier archives are kept separate because their saved main-selection membership is unknown.
+          function descriptiveLayout(rs,pre){
+           const groups={venue:{},top2:{},venueTop2:{},zone:{},separation:{},pattern:{}},eligible=rs.filter(r=>!pre||r.courses);
+           for(const r of eligible){
+            const a=abilityMap(r,[0]),order=Object.keys(a).map(Number).sort((b,c)=>a[c]-a[b]||b-c),p=order.map(b=>pre?r.courses[b]:b),s=order.map(b=>a[b]*100);
+            const tie=Math.abs(s[0]-s[1])<1e-8||Math.abs(s[1]-s[2])<1e-8,top2=tie?'ambiguous':p.slice(0,2).join('-'),zone=tie?'ambiguous':p.slice(0,2).map(c=>c<=3?'I':'O').join(''),separation=tie?'ambiguous':Math.abs(p[0]-p[1])<=1?'adjacent':'separated';
+            const leader=tie?'ambiguous':p.slice(0,2).map(c=>c===1?'one':c<=3?'inner':'outer').join('|'),gap=s[1]-s[2]>=5?'gap5':'close',keys={venue:r.venue,top2,venueTop2:r.venue+'|'+top2,zone,separation,pattern:leader+'|'+separation+'|'+gap};
+            for(const [k,v] of Object.entries(keys)){const t=groups[k][v]??={n:0,ge2000:0,ge3000:0,ge5000:0,methodKnown:0,methods:{}};t.n++;for(const h of [2000,3000,5000])t['ge'+h]+=+(r.payout>=h);if(r.method){t.methodKnown++;inc(t.methods,r.method);}}
+           }
+           return {n:eligible.length,groups};
+          }
+          const selectionStability=walkForwardSelection();
+          const descriptiveSelection={historicalAllMainIncluded:{morning:descriptiveLayout(historical,false),predeadline:descriptiveLayout(historical,true)},matchedNonMain:{morning:descriptiveLayout(replayAll,false),predeadline:descriptiveLayout(replayAll,true)},limits:'Descriptive cohorts not pooled. Walk-forward on reused Dec 11–14 only; independent evaluation remains Dec 16 onward.'};
+          const stabilitySummary=Object.fromEntries(Object.entries(selectionStability).map(([p,v])=>[p,{folds:v.folds.map(f=>({date:f.date,trainRaces:f.trainRaces,testRaces:f.testRaces})),summary:v.summary}]));
+          const descriptiveSummary=Object.fromEntries(['historicalAllMainIncluded','matchedNonMain'].map(k=>[k,Object.fromEntries(['morning','predeadline'].map(p=>{const v=descriptiveSelection[k][p];return [p,{n:v.n,support:Object.fromEntries(Object.entries(v.groups).map(([g,t])=>[g,{groups:Object.keys(t).length,groupsGe20:Object.values(t).filter(x=>x.n>=20).length,racesGe20:Object.values(t).filter(x=>x.n>=20).reduce((s,x)=>s+x.n,0)}]))}];}))]));
+          const report={mode:MODE,startDate,endDate,fitStart,fitEnd,auditStart,historyAllMainIncluded:history,replayDescription,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,positionEvidence,techniqueByLayout,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence,selectionEvidence,compactSelectionEvidence,selectionStability,descriptiveSelection,limits:'Historical description only. Both scored periods exclude saved main selection; days without saved selection excluded. Dec 11–12 fit and Dec 13–14 audit are exploratory; independent fit Dec 11–14. Earlier records without main snapshots are descriptive only and not pooled with matched non-main fit. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
           fs.writeFileSync('venue-technique-motor.json',JSON.stringify(report,null,2));
           console.log('AXIS_VENUE_TECHNIQUE_MOTOR '+JSON.stringify({mode:MODE,fitStart,fitEnd,auditStart,historyAllMainIncluded:history.total,replayDescription:replayDescription.total,mainSnapshotDays:report.mainSnapshotDays,train:{total:tr.total,venues:tr.venues,motor:tr.motor,motorStrata:tr.motorStrata},test:{total:te.total,venues:te.venues,motor:te.motor,motorStrata:te.motorStrata},evaluation,positionEvidence,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence}));
           console.log('AXIS_SELECTION_LAYOUT '+JSON.stringify(selectionSummary));
           console.log('AXIS_SELECTION_COMPACT '+JSON.stringify(compactSummary));
+          console.log('AXIS_SELECTION_STABILITY '+JSON.stringify(stabilitySummary));
+          console.log('AXIS_SELECTION_SAMPLE_SUPPORT '+JSON.stringify(descriptiveSummary));
           NODE
       - uses: actions/upload-artifact@v4
         with:
