@@ -81,6 +81,38 @@ jobs:
            }
           }
           for(const z of Object.values(report)){assert.equal(Object.values(z.patterns).reduce((a,b)=>a+b,0),z.n);for(const v of Object.values(z.cases)){assert.equal(Object.values(v.selected).reduce((a,b)=>a+b,0),v.n);assert.equal(Object.values(v.exposure).reduce((a,b)=>a+b,0),4*v.n);}}
+          const train=all.filter(r=>r.verified&&r.date<'20261213'),test=all.filter(r=>r.verified&&r.date>='20261213');
+          const stat=()=>({n:0,h:0,e:0});
+          const rs=Array.from({length:7},()=>Array.from({length:3},stat)),cs=Array.from({length:7},()=>Array.from({length:3},stat));
+          for(const r of train)for(const x of r.rows)for(let j=0;j<3;j++)for(const t of [rs[x.rank][j],cs[x.course][j]]){t.n++;t.h+=+(r.actual[j]===x.boat);}
+          const z=(x,j)=>Math.log((rs[x.rank][j].h+1)/(rs[x.rank][j].n+6))+Math.log((cs[x.course][j].h+1)/(cs[x.course][j].n+6));
+          const patterns=['IOX','IXO','OIX','OXI','XIO','XOI'];
+          const label=(a,i,o)=>a.map(b=>b===i.boat?'I':b===o.boat?'O':'X').join('');
+          const cells={};
+          for(const r of train){const g=shape(r);if(!g||g.gap<10)continue;const {i,o}=g,p=label(r.actual.slice(0,3),i,o);if(!patterns.includes(p))continue;
+           const j=p.indexOf('X'),rem=r.rows.filter(x=>x.boat!==i.boat&&x.boat!==o.boat),v=rem.map(x=>Math.exp(z(x,j))),sum=v.reduce((a,b)=>a+b,0);
+           rem.forEach((x,k)=>{const t=cells[p+':'+relation(x,i,o)]??=stat();t.n++;t.h+=+(r.actual[j]===x.boat);t.e+=v[k]/sum;});
+          }
+          const orders=[1,2,3,4,5,6].flatMap(a=>[1,2,3,4,5,6].filter(b=>b!==a).flatMap(b=>[1,2,3,4,5,6].filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+          assert.equal(orders.length,120);
+          const comparison={train:train.length,test:test.length,cells,results:{},limits:'Earlier-only rank/course marginal baseline and smoothed geometry residuals. Fixed ten unique orders. Fixed-pattern variants preserve exact candidate counts for each high-rated pair pattern (including all nonpair patterns). Reused test dates; no deployment.'};
+          for(const r of test){const g=shape(r);if(!g||g.gap<10)continue;const {i,o}=g,map=new Map(r.rows.map(x=>[x.boat,x])),actual=r.actual.slice(0,3).join('-');
+           const pool=orders.map(a=>({a,k:a.join('-'),p:label(a,i,o),s:a.reduce((v,b,j)=>v+z(map.get(b),j),0)})).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k));
+           const base=pool.slice(0,10),bs=new Set(base.map(x=>x.k)),bh=bs.has(actual);
+           const modes=[['base',0,false,'all'],['third_fixed',1,true,'third'],['second_fixed',1,true,'second'],['second_third_fixed',1,true,'later'],['all_fixed',1,true,'all'],['all_free',1,false,'all']];
+           for(const [name,weight,fixed,which] of modes){
+            const ranked=pool.map(p=>{let d=0;if(patterns.includes(p.p)){const j=p.p.indexOf('X');if(which==='all'||which==='third'&&j===2||which==='second'&&j===1||which==='later'&&j>=1){const t=cells[p.p+':'+relation(map.get(p.a[j]),i,o)];if(t)d=Math.log((t.h+8)/(t.e+8));}}return {...p,score:p.s+weight*d};}).sort((a,b)=>b.score-a.score||a.k.localeCompare(b.k));
+            const quota={};for(const p of base)inc(quota,p.p);
+            const out=[];for(const p of ranked){if(out.length===10)break;if(!fixed||quota[p.p]>0){out.push(p.k);if(fixed)quota[p.p]--;}}
+            assert.equal(new Set(out).size,10);if(fixed)assert.ok(Object.values(quota).every(x=>x===0));
+            const h=out.includes(actual);
+            for(const scope of ['gap10',...(g.gap>=20?['gap20']:[]),'date:'+r.date,'pair:'+i.boat+'-'+o.boat]){
+             const t=(comparison.results[scope]??={})[name]??={n:0,hit:0,gain:0,loss:0,changed:0};t.n++;t.hit+=+h;t.gain+=+(h&&!bh);t.loss+=+(!h&&bh);t.changed+=+out.some(k=>!bs.has(k));
+            }
+           }
+          }
+          for(const scope of Object.values(comparison.results))for(const t of Object.values(scope))assert.equal(t.hit-scope.base.hit,t.gain-t.loss);
+          console.log('AXIS_DOMINANT_HISTORY_COMPARE '+JSON.stringify(comparison));
           console.log('AXIS_DOMINANT_HISTORY_COVERAGE '+JSON.stringify(coverage));
           for(const [key,value] of Object.entries(report))console.log('AXIS_DOMINANT_HISTORY '+JSON.stringify({key,...value}));
           console.log('AXIS_DOMINANT_HISTORY_LIMITS Verified exhibition course separated from boat proxy; outcome conditional descriptive counts; no predicted hit rate, no deployment, no new independent holdout.');
