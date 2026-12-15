@@ -372,10 +372,10 @@ async function axisG2PayoutTrialTraining(kv){
  }
  return axisG2PayoutTrialFit(training);
 }
-function axisG2PayoutTrialChoose(records,rows,main,model,at){
+function axisG2PayoutTrialChoose(records,rows,main,model,at,requireResearch=false,date=null){
  const id=p=>p.venue+':'+p.race,excluded=new Set(main.map(id)),counts=new Map(),index=new Map();
  for(const p of records){counts.set(id(p),(counts.get(id(p))||0)+1);index.set(id(p),p);}
- const pool=rows.filter(p=>p.g2Saved===true&&!excluded.has(id(p))&&counts.get(id(p))===1&&Date.parse(p.capturedAt)<=at&&at<Date.parse(p.deadlineAt)).map(p=>({p,keys:axisG2PayoutTrialKeys(index.get(id(p)))})).filter(r=>r.keys);
+ const pool=rows.filter(p=>p.g2Saved===true&&!excluded.has(id(p))&&counts.get(id(p))===1&&Date.parse(p.capturedAt)<=at&&at<Date.parse(p.deadlineAt)&&(!requireResearch||!!axisNewResearchSaved(index.get(id(p))?.morningNewResearch,index.get(id(p)),date,'morning',null,null,at))).map(p=>({p,keys:axisG2PayoutTrialKeys(index.get(id(p)))})).filter(r=>r.keys);
  const hash=s=>{let h=2166136261;for(const ch of s)h=Math.imul(h^ch.charCodeAt(0),16777619);return h>>>0;};
  const groups={};
  for(const method of ['single','combined']){
@@ -387,14 +387,14 @@ async function freezeAxisG2PayoutTrial(env,date,clock=()=>Date.now(),pairMain=nu
  const kv=env?.MORNING_KV;if(!kv||date<AXIS_PAYOUT_TRIAL_START||!axisG2MorningFreezeWindow(date,clock()))return 'outside_window';
  const key='g2-payout-trial:v1:'+date;if(await kv.get(key))return 'exists';
  const [raw,snap]=await Promise.all([kv.get('morning:'+date),kv.get('g2-morning-selection:v1:'+date)]),state=JSON.parse(raw||'null'),snapshot=JSON.parse(snap||'null');
- if(state?.date!==date||!Array.isArray(state.records)||!snapshot)return 'morning_unavailable';
+ if(state?.date!==date||!Array.isArray(state.records)||(!snapshot&&!pairMain))return 'morning_unavailable';
  const rows=axisG2MorningRows(state.records,date,null,clock()).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'})),fixed=axisG2ReadMorningSelection(snapshot,date,rows,clock());
- if(!fixed)return 'main_unavailable';
+ if(!fixed&&!pairMain)return 'main_unavailable';
  const pair=pairMain?axisPairBatchRead(pairMain,state.records,date,clock()):null;if(pairMain&&!pair)return 'pair_main_invalid';
  const model=await axisG2PayoutTrialTraining(kv);if(!model)return 'training_unavailable';
  const at=clock();if(!axisG2MorningFreezeWindow(date,at))return 'outside_window';
  // Preserve the original training cohort, but exclude only the actual new main selection at capture.
- const result=axisG2PayoutTrialChoose(state.records,rows,pair?pair.rows:fixed.categories.main,model,at);
+ const result=axisG2PayoutTrialChoose(state.records,rows,pair?pair.rows:fixed.categories.main,model,at,!!pair,date);
  if(!axisG2MorningFreezeWindow(date,clock())||Object.values(result.groups).flat().some(p=>Date.parse(p.deadlineAt)<=clock()))return 'outside_window';
  if(await kv.get(key))return 'exists';
  if(!axisG2MorningFreezeWindow(date,clock()))return 'outside_window';
