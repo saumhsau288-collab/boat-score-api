@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '78ed7bb29cfd78618491380dee0e990a0001fbeb'
+          ref: '31af50aa7181d5b47ea274b780fbc5fad08ebb17'
           persist-credentials: false
       - name: Test new role-specific forecast and archived result separation
         run: |
@@ -22,13 +22,13 @@ jobs:
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
           const src=fs.readFileSync('worker.js','utf8');
-          fs.writeFileSync('.forecast-fixture.mjs',src+'\nexport {axisNewResearchForecast as forecast,axisNewResearchSaved as saved,axisNewResearchSettlement as settle,axisNewResearchIndividual as individual,axisSharedG2Cards as cards,axisIndependentMorningAudit as audit,manualYellowFormation as manual};\n');
-          const {forecast,saved,settle,individual,audit,manual}=await import('./.forecast-fixture.mjs');
+          fs.writeFileSync('.forecast-fixture.mjs',src+'\nexport {axisNewResearchForecast as forecast,axisNewResearchSaved as saved,axisNewResearchSettlement as settle,axisNewResearchIndividual as individual,axisSharedG2Cards as cards,axisIndependentMorningAudit as audit,axisNewResearchAssignments as assignments,manualYellowFormation as manual};\n');
+          const {forecast,saved,settle,individual,audit,assignments,manual}=await import('./.forecast-fixture.mjs');
           const date='20261216',capture='2026-12-16T08:15:00+09:00',deadline='2026-12-16T10:00:00+09:00',bt='2026-12-16T09:50:00+09:00';
           const old=Date.now;Date.now=()=>Date.parse('2026-12-16T09:52:00+09:00');
           const boats=[1,2,3,4,5,6],row={date,venue:1,race:1,ready:true,officialVerified:true,statsVerified:true,collectionPhase:'morning_08',capturedAt:capture,deadlineAt:deadline,rankedScores:boats.map(boat=>({boat,score:60-boat*5})),predictedOrder:boats,morningRecent:{status:'unavailable'},raceCard:{racers:boats.map(boat=>({boat,name:'選手'+boat})),statsByBoat:boats.map(boat=>({boat,averageST:.1+boat*.01,nationwide:{winRate:7-boat*.4,secondPlaceRate:45-boat*2,thirdPlaceRate:65-boat*2},local:{winRate:5},motor:{secondPlaceRate:40}}))}};
           const baseline=JSON.stringify(row),p=forecast(row,date);
-          assert.ok(p);assert.equal(p.version,'axis_role_rank_hypothesis_v1');assert.equal(p.phase,'morning');assert.equal(p.order.length,3);assert.equal(new Set(p.order).size,3);assert.equal(p.coverage.trace,false);assert.equal(p.coverage.course,false);assert.deepEqual(forecast(row,date),p);assert.equal(JSON.stringify(row),baseline);
+          assert.ok(p);assert.equal(p.version,'axis_role_rank_hypothesis_v2');assert.equal(p.phase,'morning');assert.equal(p.order.length,3);assert.equal(new Set(p.order).size,3);assert.equal(p.coverage.trace,false);assert.equal(p.coverage.course,false);assert.deepEqual(forecast(row,date),p);assert.equal(JSON.stringify(row),baseline);
           assert.equal(forecast({...row,collectionPhase:'outside_morning_window'},date),null);assert.equal(forecast(row,'20261215'),null);
           const missing=structuredClone(row);missing.raceCard.statsByBoat[5].averageST=null;missing.raceCard.statsByBoat[3].motor.secondPlaceRate=0;
           const m=forecast(missing,date);assert.ok(m);assert.equal(m.coverage.averageST,false);assert.equal(m.coverage.motor,false);
@@ -56,6 +56,15 @@ jobs:
           assert.equal(saved({...p,phase:'before',beforeCapturedAt:bt},row,date,'before',bt,'2026-12-16T10:01:00+09:00',now),null);
           assert.equal(individual(row,date,null,null,null,null).morning,null);
           row.morningNewResearch=p;
+          assert.equal(p.orders.length,10);assert.equal(new Set(p.orders.map(x=>x.join('-'))).size,10);assert.deepEqual(p.orders[0],p.order);
+          assert.equal(p.favorite.orders.length,10);assert.ok(p.favorite.orders.every(x=>x[0]===p.favorite.order[0]));
+          const savedAt='2026-12-16T09:05:00+09:00',batch={g2SelectionSavedAt:savedAt,g2Categories:{main:[row]},g2PayoutTrialStatus:'verified',g2PayoutTrial:{savedAt,groups:{single:[row],combined:[row]}},g2NewResearchBeforeRows:[saved(b,tr,date,'before',bt,'2026-12-16T09:52:00+09:00',now)]};
+          const aa=assignments(date,[row],{date,records:{'1:1':f}},batch,now);
+          assert.deepEqual(aa.main[0].morning.orders,p.favorite.orders);assert.deepEqual(aa.single[0].morning.orders,p.orders);assert.deepEqual(aa.combined[0].morning.orders,p.orders);assert.deepEqual(aa.main[0].before.orders,b.favorite.orders);assert.equal(aa.main[0].morning.status,'settled');
+          assert.equal(assignments(date,[row,row],null,batch,now).main[0].morning,null);
+          assert.equal(assignments(date,[{...row,morningNewResearch:null}],null,batch,now).main[0].morning,null);
+          assert.equal(assignments(date,[row],null,{...batch,g2PayoutTrialStatus:'invalid'},now).single,null);
+
           assert.equal(audit(date,[row],{date,records:{'1:1':f}},{},now).newResearch.saved,1);
           assert.equal(audit(date,[row,row],{date,records:{'1:1':f}},{},now).newResearch.saved,0);
           // Source-level linkage: both morning and pre-deadline capture preserve separate fields.
