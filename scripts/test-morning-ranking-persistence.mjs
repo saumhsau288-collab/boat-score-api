@@ -1328,11 +1328,23 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   }
   assert.equal(JSON.stringify([fixtureG,fixtureI,fixtureMain,fixtureStats]),beforeSwap);
   assert.equal(swap({},fixtureI,fixtureMain,[],fixtureStats),null);
-  assert.ok(read(host.children.at(-1)).includes('独立検証前'));
-  assert.ok(!host.children.at(-1).dataset.axisG2Method,'research card must not participate in blue-frame comparison');
+  // Retire only the unadopted display; computation above is still tested.
+  assert.equal(host.children.length,2,'only G2 and G2 before placeholders when no research data exists');
   const swapHost=node();cards(swapHost,{positionSwapResearch:trial});
-  assert.ok(read(swapHost.children.at(-1)).includes('5種類統合・穴10点（変更 1点）'));
-  assert.ok(read(swapHost.children.at(-1)).includes('試験再計算・未保存'));
+  assert.equal(swapHost.children.length,2);
+  assert.ok(!read(swapHost).includes('5種類統合')&&!read(swapHost).includes('着順補正・統合研究'));
+  const base={order:fixtureMain[0],main:fixtureMain,upset:trial.baseline,actual:fixtureMain[0].join('-'),status:'excluded',payout:1230,extensionVersion:'g2_order_20_v1'};
+  const view=node();cards(view,{g2Comparison:base,g2BeforeReference:{...base,frozenBefore:true},g2WeatherTrial:base,g2IntegratedTrial:{...base,integratedTrial:true},newResearch:{morning:{order:base.order,orders:base.main,favorite:{orders:base.main},actual:base.order,status:'excluded',saved:true,payout:1230}}});
+  assert.equal(view.children.length,4,'G2, before, new research, optional research group');
+  assert.equal(view._axisMethodCards.length,3);
+  assert.ok(!view._axisMethodCards.some(x=>x.dataset.axisG2Method==='g2WeatherTrial'));
+  assert.ok(view._axisMethodCards.some(x=>x.dataset.axisG2Method==='g2IntegratedTrial'));
+  assert.ok(read(view).includes('重複一覧省略')&&read(view).includes('同じ10通り'));
+  assert.ok(read(view).includes('🎯 的中（集計対象外）')&&read(view).includes('1,230円'));
+  assert.ok(read(view.children[2]).includes('独立検証中'));
+  assert.ok(!view.children[2].dataset.axisG2Method,'new research not eligible for historical nine-method blue frames');
+  assert.ok(read(view.children.at(-1)).includes('研究比較 1方式'));
+  assert.ok(!read(view).includes('グレード補正未実装'));
 
   // Fixed timestamps avoid depending on test runner's current day.
   const now=Date.parse('2026-12-14T10:00:00+09:00'),cutoff=now+60000,deadlineAt=new Date(cutoff).toISOString();
