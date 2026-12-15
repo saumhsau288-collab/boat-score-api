@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '31af50aa7181d5b47ea274b780fbc5fad08ebb17'
+          ref: '5d4434d9d2ff7e90cae56c5922093756dc82db16'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -33,3 +33,33 @@ jobs:
           node scripts/test-g2-inverse-integration.mjs
       - name: Existing beforeinfo lifecycle
         run: node scripts/test-partial-beforeinfo-chain.mjs
+      - name: Dominant pair selection, frozen evidence, settlement and UI fixtures
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const src=fs.readFileSync('worker.js','utf8');
+          fs.writeFileSync('.pair-fixture.mjs',src+'\nexport {axisPairBatchForecast as forecast,axisPairBatchSelect as select,axisPairBatchRead as read,freezeAxisPairBatch as freeze,axisPairBatchOverlay as overlay,axisPairBatchBeforeRead as beforeRead,axisSharedG2PayoutTrialSection as panel,AXIS_PAIR_BATCH_MODEL as model};\n');
+          const {forecast,select,read,freeze,overlay,beforeRead,panel,model}=await import('./.pair-fixture.mjs');
+          assert.equal(model.trainN,1081);assert.equal(Object.keys(model.cells).length,44);
+          const date='20261216',capturedAt='2026-12-16T08:15:00+09:00',deadlineAt='2026-12-16T10:00:00+09:00',at=Date.parse('2026-12-16T09:05:00+09:00'),bt='2026-12-16T09:50:00+09:00',st='2026-12-16T09:52:00+09:00',late=Date.parse('2026-12-16T11:00:00+09:00');
+          const boats=[1,2,3,4,5,6];
+          const mk=(race,order=[1,5,2,3,4,6],venue=1)=>({date,venue,race,ready:true,officialVerified:true,statsVerified:true,capturedAt,deadlineAt,collectionPhase:'morning_08',rankedScores:boats.map(boat=>({boat,score:7-boat})),predictedOrder:boats,raceCard:{statsByBoat:boats.map(boat=>{const n=order.indexOf(boat);return {boat,nationwide:{winRate:8-n,secondPlaceRate:60-5*n,thirdPlaceRate:80-5*n},averageST:.10+.02*n};})}});
+          const row=mk(1),p=forecast(row,date,null,at);assert.ok(p);assert.deepEqual(p.pair,[1,5]);assert.equal(p.orders.length,10);assert.equal(new Set(p.orders.map(x=>x.join('-'))).size,10);assert.equal(p.courseEvidence,'provisional_boat_order');assert.equal(p.historyHit,9);assert.equal(p.historyN,11);
+          const other=mk(2,[1,2,4,5,6,3]);assert.equal(forecast(other,date,null,at),null);assert.equal(forecast(mk(3,[3,4,1,2,5,6]),date,null,at),null);assert.equal(forecast(row,date,null,late),null);
+          const rows=[row,other,...Array.from({length:23},(_,i)=>mk(1+i%12,[2,6,1,3,4,5],2+Math.floor(i/12)))];const selected=select(rows,date,at);assert.equal(selected.length,20);assert.equal(selected[0].race,1);assert.equal(selected[0].venue,1);assert.equal(select([row,row],date,at).length,0);
+          const db=new Map([['morning:'+date,JSON.stringify({date,records:rows})]]);let puts=0;const env={MORNING_KV:{async get(k){return db.get(k)||null},async put(k,v){puts++;db.set(k,v)}}};
+          const snap=await freeze(env,date,()=>at);assert.ok(snap);assert.equal(snap.rows.length,20);assert.deepEqual(await freeze(env,date,()=>at+1000),snap);assert.equal(puts,1);assert.equal(await freeze(env,date,()=>late),null);assert.deepEqual(read(snap,rows,date,late),snap);
+          const tampered=structuredClone(snap);tampered.rows[0].orders.reverse();assert.equal(read(tampered,rows,date,late),null);
+          const before={date,venue:1,race:1,capturedAt:bt,deadlineAt,start:{verified:true,rows:boats.map(boat=>({boat,course:boat===4?5:boat===5?4:boat}))}};
+          const b=forecast(row,date,before,Date.parse(st));assert.equal(b.courseEvidence,'verified_exhibition');assert.equal(b.orders.length,10);
+          const bs={version:1,date,venue:1,race:1,morningCapturedAt:capturedAt,deadlineAt,beforeCapturedAt:bt,savedAt:st,pairBatchPrediction:b};
+          assert.deepEqual(beforeRead(bs,row,date,late),b);assert.equal(beforeRead({...bs,savedAt:'2026-12-16T10:01:00+09:00'},row,date,late),null);
+          const actual=[...p.order,...boats.filter(x=>!p.order.includes(x))],archive={date,records:{'1:1':{date,venue:1,race:1,verified:true,refundStatus:'none',finishOrder:actual,payouts:[{combination:p.order.join('-'),yen:800}]}}};
+          const out=overlay(snap,rows,archive,[b],late);assert.equal(out[0].morning.matched,true);assert.equal(out[0].status,'hit');assert.ok(out[0].before);
+          assert.equal(overlay(snap,rows,{date,exclusions:{'1:1':{date,venue:1,race:1}}},[],late)[0].status,'excluded');
+          globalThis.document={createElement(tag){return {tag,style:{},textContent:'',children:[],append(...a){this.children.push(...a)}}}};
+          const tree=panel({g2PayoutTrialStatus:'not_saved',g2PairMain:{rows:out},g2ResearchAssignments:{version:'axis_batch_assignment_v1',main:out,single:null,combined:null}},[],()=>{});
+          const flat=n=>[n.textContent,...n.children.flatMap(flat)].join(' ');assert.ok(flat(tree).includes('配置別本命専用'));assert.ok(flat(tree).includes('本命予想 20/20R'));assert.ok(!flat(tree).includes('本命専用（暫定）'));
+          console.log('AXIS_PAIR_BATCH_FIXTURES_OK');
+          NODE
