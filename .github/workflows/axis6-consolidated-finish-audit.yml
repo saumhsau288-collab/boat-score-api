@@ -1,0 +1,197 @@
+name: AXIS consolidated finish research
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-consolidated-finish-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const data=[],coverage=[],metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
+          for(let d=Date.UTC(2026,10,30);d<=Math.min(Date.UTC(2026,11,22),Date.now()+32400000);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a]=await Promise.all(['morning:','result-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,morningAvailable:!!m,resultAvailable:!!a,source:records.length,invalid:0,excluded:0,resultMissing:0,nationalMissing:0,localMissing:0,complete:0};coverage.push(c);
+           for(const p of records){
+            const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
+            if(counts.get(id)!==1||!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[id]:null;
+            if(a?.date===date&&(a.exclusions?.[id]||f?.refundStatus==='yes')){c.excluded++;continue;}
+            if(f?.date!==date||f.venue!==p.venue||f.race!==p.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.resultMissing++;continue;}
+            const stats=p.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.nationalMissing++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,v:[num(x.nationwide?.winRate,.01,10),num(x.nationwide?.secondPlaceRate,0,100),num(x.nationwide?.thirdPlaceRate,0,100),num(x.local?.winRate,.01,10)]}));
+            if(rows.some(x=>x.v.slice(0,3).some(v=>v===null)||x.v[1]>x.v[2])){c.nationalMissing++;continue;}
+            const complete=rows.every(x=>x.v[3]!==null);c[complete?'complete':'localMissing']++;
+            const q=f.payouts?.length===1?f.payouts[0]:null,actual=f.finishOrder.slice(0,3),payout=q?.combination===actual.join('-')&&Number.isSafeInteger(q.yen)&&q.yen>0?q.yen:null;
+            for(const x of rows){x.raw=x.v.map((v,i)=>v===null?null:v/(i===0||i===3?10:100));x.pct=x.v.map((v,i)=>v===null||rows.some(y=>y.v[i]===null)?null:(rows.filter(y=>y.v[i]<v).length+(rows.filter(y=>y.v[i]===v).length-1)/2)/5);}
+            for(const x of rows){const raw=stats.find(y=>y.boat===x.boat);x.st=num(raw.averageST,.01,.5);x.motor=num(raw.motor?.secondPlaceRate,.01,100);}
+            data.push({date,venue:p.venue,race:p.race,complete,rows,actual,finish:f.finishOrder,payout});
+           }
+           assert.equal(c.source,c.invalid+c.excluded+c.resultMissing+c.nationalMissing+c.localMissing+c.complete);
+          }
+          const B=[1,2,3,4,5,6], P=B.flatMap(a=>B.filter(b=>b!==a).flatMap(b=>B.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+          const key=a=>a.slice().sort((a,b)=>a-b).join(''), pairkey=p=>p[0]+':'+p.slice(1).sort((a,b)=>a-b).join(''), pk=[...new Set(P.map(pairkey))], groups=pk.map(k=>P.map((p,i)=>pairkey(p)===k?i:-1).filter(i=>i>=0));assert.equal(groups.length,60);assert.ok(groups.every(g=>g.length===2));
+          const firstKey=p=>p[2]+':'+p.slice(0,2).sort((a,b)=>a-b).join(''), fk=[...new Set(P.map(firstKey))], firstGroups=fk.map(k=>P.map((p,i)=>firstKey(p)===k?i:-1).filter(i=>i>=0));assert.equal(firstGroups.length,60);assert.ok(firstGroups.every(g=>g.length===2));
+          const base=[0,1,2,3,4,5], high=[...base,10,11], adj=[...base,12,13,14,15,16],pos=[...adj,17,18,19,20,21,22],spec=[high,pos,[...adj,9]];
+          const z=a=>{let m=a.reduce((s,v)=>s+v,0)/6,sd=Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/6)||1;return a.map(v=>Math.max(-3,Math.min(3,(v-m)/sd)));};
+          function prepare(r){
+           const a=B.map(b=>r.rows.find(x=>x.boat===b)),v=a.map(x=>x.v[0]),high=v.reduce((s,x)=>s+x,0)/6>=6.5;
+           const [n,two,three,l,third]=[0,1,2,3,4].map(i=>z(a.map(x=>i===4?x.v[2]-x.v[1]:i===3?(x.v[3]??0):x.v[i])));
+           const X=B.map((b,i)=>[...B.slice(0,5).map(q=>+(q===b)),n[i],two[i],three[i],l[i],third[i],+(b===1&&high),+(b===1&&v[0]>=5)]);
+           const f=(b,prev)=>{let i=b-1,h=prev[0],last=prev.at(-1),d=prev.length?v[i]-v[h-1]:0;return [...X[i],+(b===last+1),+(b===last-1),+(h===1&&b>=4),+(h>=4&&b===1),+(h>=4&&b===h+1),prev.length?+(b>last):0,prev.length?Math.abs(b-last):0,+(h===1)*n[i],+(h>=4)*n[i],+(h>=4&&b<=3)*d,+(h<=3&&b>=4)*d];};
+           r.paths=P.map(p=>p.map((b,j)=>spec[j].map(k=>f(b,p.slice(0,j))[k])));
+           const motor=z(a.map(x=>x.motor??0)),st=z(a.map(x=>-(x.st??0)));
+           r.ord=P.map(([h,b,c])=>{
+            let i=b-1,j=c-1,D=q=>q[i]-q[j],near=x=>+(Math.abs(x-h)===1),g=x=>+(x>=4),f=x=>+(x===1);
+            return [...B.slice(0,5).map(q=>+(b===q)-(c===q)),D(n),D(two),D(third),near(b)-near(c),+(b===h+1)-+(c===h+1),Math.abs(b-h)-Math.abs(c-h),+(h===1)*(g(b)-g(c)),+(h>=4)*(f(b)-f(c)),+(h>=4)*D(n),D(motor),D(st),D(motor)*+(h>=4),D(third)*+(h===1)];
+           });
+           const rank=v.map(x=>1+v.filter(y=>y>x).length),band=x=>x>=7?2:x>=5?1:0;
+           r.firstOrd=P.map(([b,c,h])=>{
+            const i=b-1,j=c-1,D=q=>q[i]-q[j],one=x=>+(x===1),outer=x=>+(x>=4),near=x=>+(Math.abs(x-h)===1),gap=v[i]-v[j];
+            return [...B.slice(0,5).map(q=>+(b===q)-(c===q)),D(n),D(two),gap,D(rank),outer(b)-outer(c),near(b)-near(c),gap*(outer(b)+outer(c)),gap*(one(b)+one(c)),(one(b)-one(c))*+(v[0]>=5),band(v[i])-band(v[j]),(one(b)-one(c))*+high,(one(b)-one(c))*v.filter(x=>x>=7).length,(outer(b)-outer(c))*v.filter(x=>x<5).length,D(st),D(st)*(one(b)+one(c)),D(st)*(outer(b)+outer(c)),D(motor)];
+           });
+           r.firstGroup=fk.indexOf(firstKey(r.actual));
+           r.bandLabel='A'+v.filter(x=>x>=7).length+'B'+v.filter(x=>x>=5&&x<7).length;
+           r.actualIndex=P.findIndex(p=>p.join('')===r.actual.join(''));r.group=pk.indexOf(pairkey(r.actual));assert.ok(r.actualIndex>=0);
+           r.steps=[0,1,2].map(j=>{let prev=r.actual.slice(0,j),rem=B.filter(b=>!prev.includes(b));return {x:rem.map(b=>spec[j].map(k=>f(b,prev)[k])),y:rem.indexOf(r.actual[j])};});
+           r.prefix=[0,1,2].map(j=>{let m=new Map();P.forEach((p,i)=>{let k=p.slice(0,j).join(''),a=m.get(k)??new Map();a.set(p[j],r.paths[i][j]);m.set(k,a);});return m;});
+           r.fullPrefix=r.prefix.map(map=>new Map([...map].map(([k,a])=>[k,new Map([...a.keys()].map(b=>[b,f(b,k.split('').map(Number))]))])));
+          }
+          const dot=(x,w)=>x.reduce((s,v,i)=>s+v*w[i],0);
+          function soft(a){let m=Math.max(...a),b=a.map(v=>Math.exp(v-m)),s=b.reduce((s,x)=>s+x,0);return b.map(x=>x/s);}
+          function fit(rs,example,n){let w=Array(n).fill(0);for(let t=0;t<160;t++){let g=Array(n).fill(0);for(let r of rs){let {x,y}=example(r),p=soft(x.map(v=>dot(v,w)));x.forEach((v,i)=>{let d=+(i===y)-p[i];for(let k=0;k<n;k++)g[k]+=d*v[k];});}w=w.map((v,k)=>v+.35*(g[k]/rs.length-.12*v));}return w;}
+          
+          function context(r){
+           const a=B.map(b=>r.rows.find(x=>x.boat===b)),v=a.map(x=>x.v[0]),n=z(v),t=z(a.map(x=>x.v[1])),third=z(a.map(x=>x.v[2]-x.v[1])),st=z(a.map(x=>-(x.st??0))),motor=z(a.map(x=>x.motor??0));
+           const ranks=B.slice().sort((i,j)=>v[j-1]-v[i-1]||i-j),gap=v[ranks[0]-1]-v[ranks[1]-1],gap23=v[ranks[1]-1]-v[ranks[2]-1],sep=(ranks[0]<=3)!==(ranks[1]<=3),near=Math.abs(ranks[0]-ranks[1])===1,A=v.filter(x=>x>=7).length,C=v.filter(x=>x<5).length;
+           r.layout=(sep?'split':near?'adjacent':'sameSide')+':'+(gap23>=.5?'gap':'close');
+           r.context={a,v,n,t,third,st,motor,ranks,gap,gap23,sep,near,A,C};
+          }
+          const defs={base:[],bandVenue:['band','venue'],all:['band','layout','venue'],outer2:['band','venue','outer2'],outer3:['band','venue','outer3'],outer23:['band','venue','outer2','outer3'],outerAll:['band','layout','venue','outer2','outer3'],outerST:['band','venue','outer2','outer3','outerST']};
+          function extra(r,b,prev,terms,j){
+           const {v,n,t,third,st,motor,ranks,gap,gap23,sep,near,A,C}=r.context,i=b-1,h=prev[0],out=+(b>=4),one=+(b===1),d=[];
+           for(let term of terms){
+           if(term==='band')d.push(+(v[i]>=7),+(v[i]<5),one*A/6,one*C/6,out*C/6,n[i]*A/6,third[i]*C/6,t[i]*C/6,+(h===1)*out*C/6);
+           if(term==='layout')d.push(+(b===ranks[0]),+(b===ranks[1]),+(b===ranks[2]),+(b===ranks[0])*Math.min(2,gap),+(ranks.slice(0,2).includes(b))*Math.min(2,gap23),out*+sep,one*+sep,n[i]*+sep,+(Math.abs(b-ranks[0])===1)*+near,+(h===ranks[0]&&Math.abs(b-h)===1),+(h>=4&&b===1)*+sep);
+           if(term==='venue')for(let venue=1;venue<=24;venue++){let m=+(Number(r.venue)===venue);d.push(m*one,m*out,m*n[i],m*+(h===1)*out);}
+           if(term==='st')d.push(st[i],motor[i],st[i]*one,st[i]*out,motor[i]*out,motor[i]*Math.max(0,-n[i]),st[i]*Math.max(0,-n[i]),+(h===1)*motor[i],+(h>=4)*st[i],st[i]*(b>1?st[i-1]:0));
+           if(term==='outer2'||term==='outer3'){
+            let on=+(j===(term==='outer2'?1:2))*out,rr=ranks.indexOf(b)+1,inner=b>1?v[i-1]:v[i],outer=b<6?v[i+1]:v[i],prevRank=h?ranks.indexOf(h)+1:7;
+            d.push(on*+(b===4),on*+(b===5),on*+(b===6),on*+(rr<=2),on*+(rr>=5),on*+(v[i]>=5),on*Math.max(-2,Math.min(2,v[i]-inner)),on*Math.max(-2,Math.min(2,v[i]-outer)),on*+(b>1&&ranks.slice(0,2).includes(b-1)),on*+(b<6&&ranks.slice(0,2).includes(b+1)),on*+(h===1)*third[i],on*+(h>=4)*third[i],on*+(prevRank<=2&&Math.abs(b-h)===1),on*+sep*Math.min(2,gap23),on*+(h===1)*+(rr>=5),on*+(b===6)*third[i]);
+           }
+           if(term==='outerST'){
+            let on=+(j>0)*out;
+            d.push(on*st[i],on*motor[i],on*st[i]*+(b>1),on*(b>1?st[i]-st[i-1]:0),on*motor[i]*Math.max(0,-n[i]),on*motor[i]*+sep,on*st[i]*+(h===1),on*motor[i]*+(h>=4));
+           }
+           }return d;
+          }
+          function features(r,j,prev,terms){let raw=r.prefix[j].get(prev.join(''));return [...raw].map(([b,x])=>({b,x:[...x,...extra(r,b,prev,terms,j)]}));}
+          function trainModel(rs,terms){
+           return [0,1,2].map(j=>{let ex=rs.map(r=>{let q=features(r,j,r.actual.slice(0,j),terms);return {x:q.map(v=>v.x),y:q.findIndex(v=>v.b===r.actual[j])};});
+           let n=ex[0].x[0].length,w=Array(n).fill(0);
+           for(let t=0;t<160;t++){let g=Array(n).fill(0);for(let {x,y} of ex){let p=soft(x.map(v=>dot(v,w)));x.forEach((v,i)=>{let d=+(i===y)-p[i];for(let k=0;k<n;k++)g[k]+=d*v[k];});}w=w.map((v,k)=>v+.35*(g[k]/rs.length-(k<spec[j].length?.12:.22)*v));}return w;});
+          }
+          function probabilities(r,terms,w){
+           const q=r.prefix.map((map,j)=>new Map([...map.keys()].map(k=>{let prev=k.split('').map(Number),a=features(r,j,prev,terms),p=soft(a.map(v=>dot(v.x,w[j])));return [k,new Map(a.map((v,i)=>[v.b,p[i]]))];})));
+           return P.map(p=>p.reduce((s,b,j)=>s*q[j].get(p.slice(0,j).join('')).get(b),1));
+          }
+          const frozenDefs={base:defs.base,bandVenue:defs.bandVenue,all:defs.all,outer3:defs.outer3,outer23:defs.outer23};
+          const nationalIx=Array.from({length:14},(_,i)=>i).concat(17);
+          const candidates=['base','bandVenue','all','outer3','outer23','second50','blend'];
+          const good=data.filter(r=>r.payout!==null);good.forEach(r=>{prepare(r);context(r);});
+          const train=good.filter(r=>r.date<='20261210');assert.ok(train.length>=100);
+          const models=Object.fromEntries(Object.entries(frozenDefs).map(([k,v])=>[k,trainModel(train,v)]));
+          const pairW=fit(train,r=>({x:groups[r.group].map(i=>nationalIx.map(k=>r.ord[i][k])),y:groups[r.group].indexOf(r.actualIndex)}),nationalIx.length);
+          const frozen={trainThrough:'20261210',trainN:train.length,primary:'bandVenue',candidates,frozenDefs,models,pairW,blend:{bandVenue:1/3,all:1/3,outer3:1/3}};
+          const fingerprint=createHash('sha256').update(JSON.stringify(frozen)).digest('hex');
+          function predict(r){
+           let p=Object.fromEntries(Object.entries(frozenDefs).map(([k,v])=>[k,probabilities(r,v,models[k])]));
+           p.second50=p.base.slice();
+           for(let g of groups){let s=g.reduce((a,i)=>a+p.base[i],0),q=soft(g.map(i=>dot(nationalIx.map(k=>r.ord[i][k]),pairW)));g.forEach((i,j)=>p.second50[i]=.5*p.base[i]+.5*s*q[j]);}
+           p.blend=p.base.map((_,i)=>(p.bandVenue[i]+p.all[i]+p.outer3[i])/3);
+           for(let k of candidates)assert.ok(Math.abs(p[k].reduce((a,x)=>a+x,0)-1)<1e-8);
+           return p;
+          }
+          assert.equal(fingerprint,'fb83b4331bd504136301bccad1ada4e18b118f4c62f16d6fc48bec005da2326a','frozen model drift');
+          const cum=[...base,6,7],split=[...base,6,9],same=x=>[x,x,x];
+          const older={abilityBase:same(base),cumulative:same(cum),pureThird:same(split),position55:[high,adj,adj],position557:[high,pos,adj],positionCum:[high,[...pos,6,7],[...adj,6,7]],positionSplit:[high,[...pos,6,9],[...adj,6,9]],positionSplitAll:[[...high,6,9],[...pos,6,9],[...adj,6,9]]};
+          const localSpecs={localAbility:same([...cum,8]),localPosition:[[...high,6,7,8],[...pos,6,7,8],[...adj,6,7,8]],localPureThird:[[...high,6,9,8],[...pos,6,9,8],[...adj,6,9,8]]};
+          function featureRows(r,j,prev,ix,addST=false){
+           let m=r.fullPrefix[j].get(prev.join(''));return [...m].map(([b,x])=>({b,x:[...ix.map(k=>x[k]),...(addST?[r.context.st[b-1],r.context.motor[b-1]]:[])]}));
+          }
+          function fitSpec(rs,sp,addST=false){
+           return sp.map((ix,j)=>{let ex=new Map(rs.map(r=>{let a=featureRows(r,j,r.actual.slice(0,j),ix,addST);return [r,{x:a.map(v=>v.x),y:a.findIndex(v=>v.b===r.actual[j])}]}));return fit(rs,r=>ex.get(r),ix.length+(addST?2:0));});
+          }
+          function predictSpec(r,sp,w,addST=false){
+           let q=r.prefix.map((m,j)=>new Map([...m.keys()].map(k=>{let a=featureRows(r,j,k.split('').map(Number),sp[j],addST),p=soft(a.map(v=>dot(v.x,w[j])));return [k,new Map(a.map((v,i)=>[v.b,p[i]]))];})));
+           return P.map(p=>p.reduce((s,b,j)=>s*q[j].get(p.slice(0,j).join('')).get(b),1));
+          }
+          function evaluate(rs,predictor,names){
+           const out=Object.fromEntries(names.map(k=>[k,{n:rs.length,hit:0,top1:0,wrongOrder:0,missingSet:0,logloss:0,days:{},layout:{},payoutBands:{},stageMarginal:[0,0,0],gain:0,loss:0}]));
+           for(let r of rs){let probs=predictor(r),baseline=false;
+            for(let k of names){let o=out[k],p=probs[k];assert.equal(p.length,120);assert.ok(Math.abs(p.reduce((a,x)=>a+x,0)-1)<1e-8);
+             let order=p.map((_,i)=>i).sort((a,b)=>p[b]-p[a]||a-b),rank=order.indexOf(r.actualIndex),hit=rank<10,sameSet=order.slice(0,10).some(i=>key(P[i])===key(r.actual));
+             if(k===names[0])baseline=hit;o.hit+=+hit;o.top1+=+(rank===0);o.wrongOrder+=+(!hit&&sameSet);o.missingSet+=+(!sameSet);o.gain+=+(!baseline&&hit);o.loss+=+(baseline&&!hit);o.logloss-=Math.log(p[r.actualIndex]);
+             for(let j=0;j<3;j++){let m=Array(7).fill(0);P.forEach((a,i)=>m[a[j]]+=p[i]);let max=Math.max(...m),t=B.filter(b=>Math.abs(m[b]-max)<1e-12);o.stageMarginal[j]+=t.includes(r.actual[j])?1/t.length:0;}
+             for(let [obj,id] of [[o.days,r.date],[o.layout,r.layout],[o.payoutBands,r.payout<2000?'under2000':r.payout<3000?'2000-2999':'3000plus']]){let v=obj[id]??={n:0,hit:0};v.n++;v.hit+=+hit;}
+            }
+           }
+           for(let o of Object.values(out)){o.logloss=rs.length?o.logloss/rs.length:null;assert.equal(o.hit+o.wrongOrder+o.missingSet,o.n);}return out;
+          }
+          function run(label,rs,local,motor){
+           let tr=rs.filter(r=>r.date<='20261210'),hist=rs.filter(r=>r.date>='20261211'&&r.date<='20261214'),d15=rs.filter(r=>r.date==='20261215');
+           assert.ok(tr.length>=100&&hist.length>0);
+           let families=local?{...older,...localSpecs}:older;
+           let fitted=Object.fromEntries(Object.entries(families).map(([k,v])=>[k,fitSpec(tr,v)]));
+           let localBase=fitSpec(tr,spec);
+           let fittedST=motor?fitSpec(tr,spec,true):null,localST=local&&motor?fitSpec(tr,localSpecs.localPureThird,true):null;
+           let names=[...candidates,'cohortPositionThird',...Object.keys(families),...(motor?['cohortSTMotor']:[]),...(localST?['cohortLocalSTMotor']:[])];
+           let allPredict=r=>{let p=predict(r);p.cohortPositionThird=predictSpec(r,spec,localBase);for(let [k,v] of Object.entries(families))p[k]=predictSpec(r,v,fitted[k]);if(fittedST)p.cohortSTMotor=predictSpec(r,spec,fittedST,true);if(localST)p.cohortLocalSTMotor=predictSpec(r,localSpecs.localPureThird,localST,true);return p;};
+           let historical=evaluate(hist,allPredict,names),dec15=evaluate(d15,allPredict,names);
+           if(label==='national')assert.ok(hist.length===462&&historical.base.hit===240&&historical.cohortPositionThird.hit===240,'national baseline mismatch');
+           return {label,training:tr.length,historical,dec15};
+          }
+          const commonMotor=good.filter(r=>r.rows.every(x=>x.motor!==null&&x.st!==null)),commonLocal=commonMotor.filter(r=>r.complete);
+          const forward=good.filter(r=>r.date>='20261216'&&r.date<='20261222');
+          const report={coverage,fingerprint,primary:'bandVenue',cohorts:[run('national',good,false,false),run('motorSTComplete',commonMotor,false,true),run('localMotorSTComplete',commonLocal,true,true)],forward:evaluate(forward,predict,candidates),limits:'Single archive read, identical 10 predictions and chronology. Older duplicate feature families consolidated into unique named specs; national frozen candidate predictions used on all subsets, cohort-specific refits labeled separately. Compare local/ST additions to cohortPositionThird, not different denominators. Dec11-15 explored data; forward only previously fixed seven candidates, no new selection. Payout bands are outcome-only diagnostics, not prediction inputs. No actual course or pre-deadline exhibition information available. No app or KV writes.'};
+          fs.writeFileSync('consolidated-finish.json',JSON.stringify({report,frozen},null,2));
+          const slim=Object.fromEntries(report.cohorts.map(c=>[c.label,{training:c.training,historical:Object.fromEntries(Object.entries(c.historical).map(([k,v])=>[k,{n:v.n,hit:v.hit,wrongOrder:v.wrongOrder,missingSet:v.missingSet,logloss:v.logloss,stageMarginal:v.stageMarginal,payoutBands:v.payoutBands}])),dec15:Object.fromEntries(Object.entries(c.dec15).map(([k,v])=>[k,{n:v.n,hit:v.hit,wrongOrder:v.wrongOrder,missingSet:v.missingSet}]))}]));
+          console.log('AXIS_CONSOLIDATED_FINISH '+JSON.stringify({fingerprint,coverage,cohorts:slim,forward:report.forward,limits:report.limits}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: consolidated-finish
+          path: consolidated-finish.json
+          retention-days: 90
+          if-no-files-found: error
