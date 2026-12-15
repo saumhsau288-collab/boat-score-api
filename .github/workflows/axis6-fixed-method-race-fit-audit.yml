@@ -766,6 +766,60 @@ jobs:
            for(const part of ['train','test'])for(const mode of ['ability','original'])for(const [k,t] of Object.entries(splitAudit[part][mode]??{}))if(k!=='all'){assert.equal(t.innerWin+t.outerWin+t.otherWin,t.n);assert.equal(t.bothPodium,t.remainingPodium);}
            coverage.splitDominanceAudit=splitAudit;
 
+           // Third-place geometry for two dominant boats; no outcomes in cohort membership.
+           const thirdGeometry={train:{},test:{},compare:{},limits:'Predeadline evaluation ranks and exhibition entry. Conditional actual first-two counts are descriptive only. Forecast comparison fixes the first-two pair quota of the rank/course top10. Earlier-only fitted residuals, reused retrospective dates.'};
+           const tgScore=(r,x)=>100*(.4*abPct(r.rows,x,'win')+.2*abPct(r.rows,x,'two')+.2*abPct(r.rows,x,'three')+.2*abPct(r.rows,x,'avg',true));
+           const tgShape=(r,mode)=>{
+            const scores=r.rows.map(x=>({...x,s:mode==='original'?x.original:tgScore(r,x)})).sort((a,b)=>b.s-a.s||a.boat-b.boat);
+            if(scores.some(x=>!Number.isFinite(x.s)))return null;
+            const i=scores.slice(0,2).find(x=>x.boat<=2),o=scores.slice(0,2).find(x=>x.boat>=4),gap=scores[1].s-scores[2].s;
+            if(!i||!o||gap<=0)return null;
+            return {i,o,gap,ranks:new Map(scores.map((x,j)=>[x.boat,j+1]))};
+           };
+           const tgRel=(x,i,o)=>{
+            const a=x.course-i.course,b=x.course-o.course;
+            return [a===-1?'I_in':a===1?'I_out':'I_other',b===-1?'O_in':b===1?'O_out':'O_other',x.course>Math.min(i.course,o.course)&&x.course<Math.max(i.course,o.course)?'between':'outside'].join('|');
+           };
+           const tgInc=(obj,k)=>obj[k]=(obj[k]??0)+1;
+           const tgBucket=()=>({n:0,pairFirstTwo:0,pairBothPodium:0,thirdBoat:{},thirdCourse:{},thirdRank:{},thirdPosition:{},remainingBoatByActualOrder:{},conditionalThird:{IO:{n:0,boats:{},courses:{},positions:{},ranks:{},exposure:{}},OI:{n:0,boats:{},courses:{},positions:{},ranks:{},exposure:{}}}});
+           for(const [part,rr] of [['train',abTrain],['test',abTest]])for(const r of rr)for(const mode of ['ability','original']){
+            const g=tgShape(r,mode);if(!g)continue;
+            const {i,o,gap,ranks}=g,rows=new Map(r.rows.map(x=>[x.boat,x])),actual=r.actual.slice(0,3),third=rows.get(actual[2]),label=actual.map(b=>b===i.boat?'I':b===o.boat?'O':'X').join('');
+            for(const cutoff of [5,10,15,20])if(gap>=cutoff)for(const pair of ['all',i.boat+'-'+o.boat]){
+             const t=(((thirdGeometry[part][mode]??={})['gap'+cutoff]??={})[pair]??=tgBucket());
+             t.n++;tgInc(t.thirdBoat,third.boat);tgInc(t.thirdCourse,third.course);tgInc(t.thirdRank,ranks.get(third.boat));tgInc(t.thirdPosition,tgRel(third,i,o));
+             if(actual.includes(i.boat)&&actual.includes(o.boat)){
+              t.pairBothPodium++;const x=rows.get(actual.find(b=>b!==i.boat&&b!==o.boat));tgInc(t.remainingBoatByActualOrder,label+':'+x.boat);
+             }
+             if(label==='IOX'||label==='OIX'){
+              t.pairFirstTwo++;const d=t.conditionalThird[label.slice(0,2)];d.n++;
+              tgInc(d.boats,third.boat);tgInc(d.courses,third.course);tgInc(d.positions,tgRel(third,i,o));tgInc(d.ranks,ranks.get(third.boat));
+              for(const x of r.rows.filter(x=>x.boat!==i.boat&&x.boat!==o.boat))tgInc(d.exposure,tgRel(x,i,o));
+             }
+            }
+           }
+           // Position-only shrinkage for the third place, learned on earlier top-two outcomes.
+           const tgCells={};
+           for(const r of abTrain){const g=tgShape(r,'ability');if(!g||g.gap<10)continue;const {i,o}=g,a=r.actual.slice(0,2);if(!a.includes(i.boat)||!a.includes(o.boat))continue;
+            const ranks=rcRank(r,'ability'),remaining=r.rows.filter(x=>!a.includes(x.boat)),probs=nrProb(r,remaining,2,ranks),direction=a[0]===i.boat?'IO':'OI';
+            for(let k=0;k<remaining.length;k++){const x=remaining[k],rel=tgRel(x,i,o),t=tgCells[direction+':'+rel]??={n:0,h:0,e:0};t.n++;t.h+=+(x.boat===r.actual[2]);t.e+=probs[k];}
+           }
+           thirdGeometry.trainingCells=tgCells;
+           for(const r of abTest){const g=tgShape(r,'ability');if(!g||g.gap<10)continue;
+            const {i,o}=g,ranks=rcRank(r,'ability'),rows=new Map(r.rows.map(x=>[x.boat,x])),actual=r.actual.slice(0,3).join('-');
+            const pool=invOrders.map(a=>({a,k:a.join('-'),s:a.reduce((v,b,j)=>v+nrZ(r,rows.get(b),j,ranks),0)})).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k));
+            const base=pool.slice(0,10),quotas={};for(const p of base){const k=p.a.slice(0,2).join('-');quotas[k]=(quotas[k]??0)+1;}
+            const rank=pool.map(p=>{const [a,b,c]=p.a;let delta=0;if((a===i.boat&&b===o.boat)||(a===o.boat&&b===i.boat)){const d=a===i.boat?'IO':'OI',t=tgCells[d+':'+tgRel(rows.get(c),i,o)];if(t)delta=Math.log((t.h+4)/(t.e+4));}return {...p,z:p.s+delta};}).sort((a,b)=>b.z-a.z||a.k.localeCompare(b.k));
+            const q={...quotas},out=[];for(const p of rank){const k=p.a.slice(0,2).join('-');if(q[k]>0){q[k]--;out.push(p.k);}}
+            assert.equal(out.length,10);assert.ok(Object.values(q).every(x=>x===0));
+            const bh=base.some(x=>x.k===actual),h=out.includes(actual);
+            for(const scope of ['all',i.boat+'-'+o.boat,'date:'+r.date]){
+             const t=thirdGeometry.compare[scope]??={n:0,base:0,new:0,gain:0,loss:0,changed:0};t.n++;t.base+=+bh;t.new+=+h;t.gain+=+(h&&!bh);t.loss+=+(!h&&bh);t.changed+=+out.some(k=>!base.some(x=>x.k===k));
+            }
+           }
+           coverage.thirdGeometryAudit=thirdGeometry;
+
+
 
 
 
@@ -842,6 +896,7 @@ jobs:
             assert.ok(coverageCheck.testN>0,'no forward evidence');
            }
 
+           console.log('AXIS_THIRD_GEOMETRY_AUDIT '+JSON.stringify(result.coverage.thirdGeometryAudit));
            console.log('AXIS_SPLIT_DOMINANCE_AUDIT '+JSON.stringify(result.coverage.splitDominanceAudit));
            console.log('AXIS_NEIGHBOR_RESIDUAL_AUDIT '+JSON.stringify(result.coverage.neighborResidualAudit));
            console.log('AXIS_POSITION_FLOW_AUDIT '+JSON.stringify(result.coverage.positionFlowAudit));
