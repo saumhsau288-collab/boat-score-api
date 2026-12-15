@@ -1,0 +1,189 @@
+name: AXIS dominant pair two-venue 20R trial
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dominant-pair-20r-trial.yml']
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [capture, settle]
+        default: capture
+        required: true
+      capture_run_id:
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: axis-dominant-pair-20r-20261215
+  cancel-in-progress: false
+jobs:
+  trial:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a162e0c678406f9fed4a32cf275028b541f978bc
+          persist-credentials: false
+      - name: Prevent duplicate capture
+        if: github.event_name == 'push' || inputs.mode == 'capture'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const e=process.env,r=await fetch('https://api.github.com/repos/'+e.GITHUB_REPOSITORY+'/actions/artifacts?name=axis-dominant-pair-20r-20261215-encrypted&per_page=100',{headers:{Authorization:'Bearer '+e.GH_TOKEN,Accept:'application/vnd.github+json'},redirect:'error'});
+          assert.ok(r.ok);const j=await r.json();assert.ok(!j.artifacts.some(x=>!x.expired),'capture already exists');
+          NODE
+      - name: Capture frozen predictions before deadlines
+        if: github.event_name == 'push' || inputs.mode == 'capture'
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.dominant-validate.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.dominant-validate.mjs');
+          fs.unlinkSync('.dominant-validate.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const metric=(v,lo,hi)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=lo&&Number(v)<=hi?Number(v):null;
+          const pct=(rows,x,k,low=false)=>(rows.filter(y=>low?y[k]>x[k]:y[k]<x[k]).length+(rows.filter(y=>y[k]===x[k]).length-1)/2)/5;
+          const all=[],coverage=[];
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,12);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,b,r]=await Promise.all(['morning:','before-archive:v1:','result-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const row of records){const k=row?.venue+':'+row?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,source:records.length,invalid:0,result:0,ability:0,verifiedCourse:0,boatProxyOnly:0};coverage.push(c);
+           for(const row of records){
+            const k=row.venue+':'+row.race,mt=Date.parse(row.capturedAt),dt=Date.parse(row.deadlineAt);
+            if(counts.get(k)!==1||!validSavedMorningRecord(row,date)||new Date(mt+32400000).getUTCHours()!==8||(row.collectionPhase&&row.collectionPhase!=='morning_08')||dt>Date.now()){c.invalid++;continue;}
+            const f=r?.date===date?r.records?.[k]:null;
+            if(r?.exclusions?.[k]||f?.date!==date||f.venue!==row.venue||f.race!==row.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.result++;continue;}
+            const stats=row.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.ability++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,win:metric(x.nationwide?.winRate,.01,10),two:metric(x.nationwide?.secondPlaceRate,0,100),three:metric(x.nationwide?.thirdPlaceRate,0,100),avg:metric(x.averageST,.001,.5),motor:metric(x.motor?.secondPlaceRate,.01,100)}));
+            if(rows.some(x=>['win','two','three','avg'].some(k=>x[k]===null)||x.two>x.three)){c.ability++;continue;}
+            const before=b?.date===date?b.records?.[k]:null,bt=Date.parse(before?.capturedAt),sr=before?.start?.rows;
+            const verified=before?.date===date&&before.venue===row.venue&&before.race===row.race&&Date.parse(before.deadlineAt)===dt&&mt<=bt&&bt<dt&&dt-bt<=900000&&before.start?.verified===true&&Array.isArray(sr)&&perm(sr.map(x=>x.boat))&&perm(sr.map(x=>x.course));
+            if(verified)c.verifiedCourse++;else c.boatProxyOnly++;
+            for(const x of rows){x.course=verified?sr.find(y=>y.boat===x.boat).course:x.boat;x.score=100*(.4*pct(rows,x,'win')+.2*pct(rows,x,'two')+.2*pct(rows,x,'three')+.2*pct(rows,x,'avg',true));}
+            rows.sort((a,b)=>b.score-a.score||a.boat-b.boat);rows.forEach((x,i)=>x.rank=i+1);
+            all.push({date,rows,verified,actual:f.finishOrder});
+           }
+           assert.equal(c.source,c.invalid+c.result+c.ability+c.verifiedCourse+c.boatProxyOnly);
+          }
+          const relation=(x,i,o)=>{const a=x.course-i.course,b=x.course-o.course;return [a===-1?'I_in':a===1?'I_out':'I_other',b===-1?'O_in':b===1?'O_out':'O_other',x.course>Math.min(i.course,o.course)&&x.course<Math.max(i.course,o.course)?'between':'outside'].join('|');};
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const shape=r=>{const i=r.rows.slice(0,2).find(x=>x.boat<=2),o=r.rows.slice(0,2).find(x=>x.boat>=4);return i&&o?{i,o,gap:r.rows[1].score-r.rows[2].score}:null;};
+          const train=all.filter(r=>r.verified&&r.date<'20261213'),test=all.filter(r=>r.verified&&r.date>='20261213');
+          const stat=()=>({n:0,h:0,e:0});
+          const rs=Array.from({length:7},()=>Array.from({length:3},stat)),cs=Array.from({length:7},()=>Array.from({length:3},stat));
+          for(const r of train)for(const x of r.rows)for(let j=0;j<3;j++)for(const t of [rs[x.rank][j],cs[x.course][j]]){t.n++;t.h+=+(r.actual[j]===x.boat);}
+          const z=(x,j)=>Math.log((rs[x.rank][j].h+1)/(rs[x.rank][j].n+6))+Math.log((cs[x.course][j].h+1)/(cs[x.course][j].n+6));
+          const patterns=['IOX','IXO','OIX','OXI','XIO','XOI'];
+          const label=(a,i,o)=>a.map(b=>b===i.boat?'I':b===o.boat?'O':'X').join('');
+          const cells={};
+          for(const r of train){const g=shape(r);if(!g||g.gap<10)continue;const {i,o}=g,p=label(r.actual.slice(0,3),i,o);if(!patterns.includes(p))continue;
+           const j=p.indexOf('X'),rem=r.rows.filter(x=>x.boat!==i.boat&&x.boat!==o.boat),v=rem.map(x=>Math.exp(z(x,j))),sum=v.reduce((a,b)=>a+b,0);
+           rem.forEach((x,k)=>{const t=cells[p+':'+relation(x,i,o)]??=stat();t.n++;t.h+=+(r.actual[j]===x.boat);t.e+=v[k]/sum;});
+          }
+          const orders=[1,2,3,4,5,6].flatMap(a=>[1,2,3,4,5,6].filter(b=>b!==a).flatMap(b=>[1,2,3,4,5,6].filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+          assert.equal(orders.length,120);
+          
+          const date='20261215',now=Date.now();
+          assert.equal(new Date(now+32400000).toISOString().slice(0,10).replaceAll('-',''),date,'trial date');
+          const [m,b]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date)]);
+          const rec=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+          for(const row of rec){const k=row.venue+':'+row.race;counts.set(k,(counts.get(k)||0)+1);}
+          const candidates=[],quality={source:rec.length,invalid:0,closed:0,missingAbility:0,eligible:0,notShape:0};
+          for(const row of rec){
+           const k=row.venue+':'+row.race,mt=Date.parse(row.capturedAt),dt=Date.parse(row.deadlineAt);
+           if(counts.get(k)!==1||!validSavedMorningRecord(row,date)||mt>now||new Date(mt+32400000).getUTCHours()!==8||(row.collectionPhase&&row.collectionPhase!=='morning_08')){quality.invalid++;continue;}
+           if(dt<=now+120000){quality.closed++;continue;}
+           const stats=row.raceCard?.statsByBoat;
+           if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){quality.missingAbility++;continue;}
+           const rows=stats.map(x=>({boat:x.boat,win:metric(x.nationwide?.winRate,.01,10),two:metric(x.nationwide?.secondPlaceRate,0,100),three:metric(x.nationwide?.thirdPlaceRate,0,100),avg:metric(x.averageST,.001,.5)}));
+           if(rows.some(x=>['win','two','three','avg'].some(k=>x[k]===null)||x.two>x.three)){quality.missingAbility++;continue;}
+           const before=b?.date===date?b.records?.[k]:null,bt=Date.parse(before?.capturedAt),sr=before?.start?.rows;
+           const verified=before?.date===date&&before.venue===row.venue&&before.race===row.race&&Date.parse(before.deadlineAt)===dt&&mt<=bt&&bt<=now&&bt<dt&&dt-bt<=900000&&before.start?.verified===true&&Array.isArray(sr)&&perm(sr.map(x=>x.boat))&&perm(sr.map(x=>x.course));
+           for(const x of rows){x.course=verified?sr.find(y=>y.boat===x.boat).course:x.boat;x.score=100*(.4*pct(rows,x,'win')+.2*pct(rows,x,'two')+.2*pct(rows,x,'three')+.2*pct(rows,x,'avg',true));}
+           rows.sort((a,b)=>b.score-a.score||a.boat-b.boat);rows.forEach((x,i)=>x.rank=i+1);
+           const g=shape({rows});if(!g||g.gap<10){quality.notShape++;continue;}
+           const {i,o}=g,map=new Map(rows.map(x=>[x.boat,x]));
+           const pool=orders.map(a=>({a,k:a.join('-'),p:label(a,i,o),s:a.reduce((v,b,j)=>v+z(map.get(b),j),0)})).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k));
+           const base=pool.slice(0,10),quota={};for(const p of base)inc(quota,p.p);
+           const ranked=pool.map(p=>{let delta=0;if(patterns.includes(p.p)&&p.p.indexOf('X')===2){const t=cells[p.p+':'+relation(map.get(p.a[2]),i,o)];if(t)delta=Math.log((t.h+8)/(t.e+8));}return {...p,score:p.s+delta};}).sort((a,b)=>b.score-a.score||a.k.localeCompare(b.k));
+           const corrected=[];for(const p of ranked){if(quota[p.p]>0){corrected.push(p.k);quota[p.p]--;}}
+           assert.equal(new Set(corrected).size,10);assert.ok(Object.values(quota).every(x=>x===0));
+           candidates.push({date,venue:row.venue,race:row.race,deadlineAt:row.deadlineAt,courseSource:verified?'exhibition':'boat_proxy',pair:[i.boat,o.boat],gap:g.gap,base:base.map(x=>x.k),corrected});
+           quality.eligible++;
+          }
+          assert.equal(quality.source,quality.invalid+quality.closed+quality.missingAbility+quality.eligible+quality.notShape);
+          const by={};for(const c of candidates)(by[c.venue]??=[]).push(c);
+          const venues=Object.keys(by).sort((a,b)=>by[b].length-by[a].length||by[b].reduce((s,x)=>s+x.gap,0)-by[a].reduce((s,x)=>s+x.gap,0)||Number(a)-Number(b)).slice(0,2);
+          const priority=(a,b)=>b.gap-a.gap||Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race;
+          const chosen=venues.flatMap(v=>by[v]).sort(priority).slice(0,20);
+          const capturedAt=new Date().toISOString(),saved=chosen.filter(x=>Date.parse(x.deadlineAt)>Date.parse(capturedAt));
+          assert.ok(saved.length<=20&&new Set(saved.map(x=>x.venue+':'+x.race)).size===saved.length);
+          const snapshot={schema:'dominant_pair_20_v1',date,capturedAt,model:'d63a6e26',trainN:train.length,target:20,venues:venues.map(Number),quality,picks:saved};
+          const crypto=await import('node:crypto'),salt=crypto.randomBytes(16),iv=crypto.randomBytes(12),key=crypto.scryptSync(TOKEN,salt,32),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+          cipher.setAAD(Buffer.from('dominant-pair-20-v1'));
+          const enc=Buffer.concat([cipher.update(JSON.stringify(snapshot)),cipher.final()]);
+          fs.writeFileSync('axis-dominant-pair-20.enc',Buffer.concat([salt,iv,cipher.getAuthTag(),enc]),{flag:'wx',mode:0o600});
+          console.log('AXIS_PAIR20_CAPTURE '+JSON.stringify({date,capturedAt,trainN:train.length,target:20,quality,venues:venues.map(v=>({venue:Number(v),eligible:by[v].length,selected:saved.filter(x=>x.venue===Number(v)).length})),selected:saved.length,shortfall:20-saved.length,expiredDuringRun:chosen.length-saved.length,exhibition:saved.filter(x=>x.courseSource==='exhibition').length,boatProxy:saved.filter(x=>x.courseSource==='boat_proxy').length,changed:saved.filter(x=>x.corrected.some(k=>!x.base.includes(k))).length}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' || inputs.mode == 'capture'
+        with:
+          name: axis-dominant-pair-20r-20261215-encrypted
+          path: axis-dominant-pair-20.enc
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'settle'
+        with:
+          name: axis-dominant-pair-20r-20261215-encrypted
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.capture_run_id }}
+      - name: Settle immutable capture aggregate only
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'settle'
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          const buf=fs.readFileSync('axis-dominant-pair-20.enc'),dec=crypto.createDecipheriv('aes-256-gcm',crypto.scryptSync(TOKEN,buf.subarray(0,16),32),buf.subarray(16,28));
+          dec.setAAD(Buffer.from('dominant-pair-20-v1'));dec.setAuthTag(buf.subarray(28,44));
+          const s=JSON.parse(Buffer.concat([dec.update(buf.subarray(44)),dec.final()]).toString());
+          assert.equal(s.schema,'dominant_pair_20_v1');assert.equal(s.date,'20261215');assert.ok(s.picks.length<=20);
+          const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/'+encodeURIComponent('result-archive:v1:'+s.date),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});
+          assert.ok(r.ok,'archive HTTP '+r.status);const j=await r.json();assert.equal(j.date,s.date);
+          const report={selected:s.picks.length,settled:0,pending:0,excluded:0,base:0,corrected:0,gain:0,loss:0,byVenue:{},bySource:{}};
+          for(const p of s.picks){assert.ok(Date.parse(s.capturedAt)<Date.parse(p.deadlineAt));const k=p.venue+':'+p.race,f=j.records?.[k];
+           const init=()=>({selected:0,settled:0,pending:0,excluded:0,base:0,corrected:0,gain:0,loss:0});
+           const buckets=[report,report.byVenue[p.venue]??=init(),report.bySource[p.courseSource]??=init()];
+           for(const t of buckets){if(t!==report)t.selected++;if(j.exclusions?.[k]||f?.refundStatus==='yes'){t.excluded++;continue;}if(f?.date!==p.date||f.venue!==p.venue||f.race!==p.race||f.verified!==true||f.refundStatus!=='none'||!Array.isArray(f.finishOrder)||f.finishOrder.length!==6||new Set(f.finishOrder).size!==6||!f.finishOrder.every(x=>Number.isInteger(x)&&x>=1&&x<=6)){t.pending++;continue;}
+            const a=f.finishOrder.slice(0,3).join('-'),b=p.base.includes(a),c=p.corrected.includes(a);t.settled++;t.base+=+b;t.corrected+=+c;t.gain+=+(c&&!b);t.loss+=+(b&&!c);
+           }
+          }
+          assert.equal(report.selected,report.settled+report.pending+report.excluded);
+          console.log('AXIS_PAIR20_SETTLE '+JSON.stringify(report));
+          NODE
