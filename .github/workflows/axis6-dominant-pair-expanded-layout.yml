@@ -96,6 +96,31 @@ jobs:
           }
           assert.equal(audit.modes.old.results.gap10.n,70);assert.equal(audit.modes.old.results.gap10.base,37);assert.equal(audit.modes.old.results.gap10.hit,39);
           console.log('AXIS_EXPANDED_LAYOUT '+JSON.stringify(audit));
+
+          // Separate 3-outer cohort: learn relative residuals versus the existing model,
+          // not unconditional bonuses for the two highest-rated boats.
+          const newShape=r=>{const g=shapeMode(r,'expanded');return g&&g.i.boat===3&&g.gap>=10?g:null;};
+          const newPool=(r,g)=>{const map=new Map(r.rows.map(x=>[x.boat,x]));return orders.map(a=>({a,k:a.join('-'),p:label(a,g.i,g.o),s:a.reduce((v,b,j)=>v+z(map.get(b),j),0)})).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k));};
+          const nt={first:{},pattern:{}},newTrain=train.filter(newShape),newTest=test.filter(newShape);
+          for(const r of newTrain){const g=newShape(r),pool=newPool(r,g),pat=label(r.actual.slice(0,3),g.i,g.o),weights=pool.map(x=>Math.exp(x.s)),sum=weights.reduce((a,b)=>a+b,0);
+           for(const [key,fn,actualKey] of [['first',p=>p[0],pat[0]],['pattern',p=>p,pat]]){
+            const probs={};pool.forEach((x,k)=>{const v=fn(x.p);probs[v]=(probs[v]??0)+weights[k]/sum;});
+            for(const [v,e] of Object.entries(probs)){const t=nt[key][v]??=stat();t.n++;t.h+=+(v===actualKey);t.e+=e;}
+           }
+          }
+          const newAudit={trainN:newTrain.length,testN:newTest.length,cells:nt,results:{},limits:'Earlier-only fit, fixed smoothing 12, first or full pattern residual separately. Reused retrospective test dates. No selection or application change.'};
+          for(const r of newTest){const g=newShape(r),pool=newPool(r,g),actual=r.actual.slice(0,3).join('-'),bh=pool.slice(0,10).some(x=>x.k===actual);
+           for(const mode of ['baseline','first_residual','pattern_residual']){
+            const key=mode==='first_residual'?'first':'pattern';
+            const rank=pool.map(x=>{const t=nt[key][key==='first'?x.p[0]:x.p];return {...x,score:x.s+(mode==='baseline'||!t?0:Math.log((t.h+12)/(t.e+12)))};}).sort((a,b)=>b.score-a.score||a.k.localeCompare(b.k));
+            const out=rank.slice(0,10),hit=out.some(x=>x.k===actual);assert.equal(new Set(out.map(x=>x.k)).size,10);
+            for(const scope of ['all','date:'+r.date,'pair:3-'+g.o.boat]){
+             const t=(newAudit.results[scope]??={})[mode]??={n:0,hit:0,gain:0,loss:0,first:0};t.n++;t.hit+=+hit;t.gain+=+(hit&&!bh);t.loss+=+(!hit&&bh);t.first+=+(out[0].a[0]===r.actual[0]);
+            }
+           }
+          }
+          assert.equal(newAudit.testN,20);assert.equal(newAudit.results.all.baseline.hit,7);
+          console.log('AXIS_THREE_OUTER_LAYOUT '+JSON.stringify(newAudit));
           const date='20261215';
           const [m,b]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date)]);
           const now=Date.now(),capturedAt=new Date(now).toISOString();
