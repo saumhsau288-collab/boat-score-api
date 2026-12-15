@@ -1,0 +1,145 @@
+name: AXIS read-only exclusion evidence audit
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis6-exclusion-evidence-audit-20261215.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1'
+          persist-credentials: false
+      - name: Read-only joint descriptive audit
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord,parseOfficialFinishOrder as auditParseFinish,axisOfficialSettlement as auditParseSettlement,parseOfficialRaceTraits as auditParseTraits};\n');
+          const {validSavedMorningRecord,auditParseFinish:parseOfficialFinishOrder,auditParseSettlement:axisOfficialSettlement,auditParseTraits:parseOfficialRaceTraits}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const days=[],sample=[],excluded=[];
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const hour=r=>{const t=Date.parse(r?.capturedAt||'');return Number.isFinite(t)?new Date(t+32400000).getUTCHours():null;};
+          const id=r=>r?.venue+':'+r?.race;
+          const groups=rows=>{const m=new Map();for(const r of rows){const k=id(r),v=m.get(k)||[];v.push(r);m.set(k,v);}return m;};
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,q,a]=await Promise.all(['morning:','morning-recovery:v1:','result-archive:v1:'].map(k=>read(k+date)));
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],recovery=q?.date===date&&q.version===1&&Array.isArray(q.records)?q.records:[];
+           const candidates=[]; const original=groups(rows),later=groups(recovery),day={date,cohorts:{},unrecoveredInvalid:0};
+           const validOriginal=r=>original.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&hour(r)===8;
+           const validRecovery=r=>later.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&r.collectionPhase==='outside_morning_window'&&hour(r)!==null&&hour(r)>=9;
+           const identity=(f,r)=>f?.date===date&&f.venue===r.venue&&f.race===r.race;
+           function audit(r,cohort){
+            const g=day.cohorts[cohort]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};g.source++;
+            const f=a?.date===date?a.records?.[id(r)]:null,e=a?.date===date?a.exclusions?.[id(r)]:null;
+            let state;
+            if(Date.parse(r.deadlineAt)>Date.now())state='notClosed';
+            else if(e&&!identity(e,r)||f&&!identity(f,r))state='identityMismatch';
+            else if(e&&f)state='archiveOverlap';
+            else if(e||f?.refundStatus==='yes')state='excluded';
+            else if(!f)state='resultMissing';
+            else if(f.verified!==true||!perm(f.finishOrder))state='unverified';
+            else if(f.refundStatus!=='none')state='refundUnknown';
+            else {
+             const stats=r.raceCard?.statsByBoat, pay=f.payouts?.length===1?f.payouts[0]:null;
+             if(!Array.isArray(stats)||!perm(stats.map(x=>x?.boat))||stats.some(x=>{const w=num(x.nationwide?.winRate,.01,10),t=num(x.nationwide?.secondPlaceRate,0,100),z=num(x.nationwide?.thirdPlaceRate,0,100);return w===null||t===null||z===null||t>z;}))state='nationalMissing';
+             else if(pay?.combination!==f.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(pay.yen)||pay.yen<=0)state='payoutMissingOrMismatch';
+             else {state='eligible';g.motorSTComplete+=+stats.every(x=>num(x.averageST,.01,.5)!==null&&num(x.motor?.secondPlaceRate,.01,100)!==null);g.localComplete+=+stats.every(x=>num(x.local?.winRate,.01,10)!==null);const tr=f.raceTraits?.rows;g.actualCourseComplete+=+(f.raceTraits?.verified===true&&Array.isArray(tr)&&perm(tr.map(x=>x.boat))&&perm(tr.map(x=>x.course)));}
+            }
+            inc(g.disposition,state);
+            if(state==='excluded'){
+              const old=e||f;
+              const boats=Array.isArray(old.boats)?old.boats.map(x=>({boat:x?.boat,status:x?.status})):[];
+              const validBoats=boats.length>0&&new Set(boats.map(x=>x.boat)).size===boats.length&&boats.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&/^(?:転|落|F|L|欠|失|妨|不|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/.test(x.status));
+              const evidence=validBoats&&old.refundStatus==='yes'?'both':validBoats?'nonfinish':old.refundStatus==='yes'?'refund':'missing';
+              const info={date,venue:r.venue,race:r.race,cohort,evidence,boats,refundStatus:old.refundStatus||'unknown',sourceType:e?'exclusion':'record'};
+              excluded.push(info);
+              const g2=g.exclusionEvidence??={};inc(g2,evidence);
+              if(cohort==='strictMorning')candidates.push(info);
+            }
+            return;
+
+           }
+           for(const r of rows){
+            if(validOriginal(r)&&r.collectionPhase==='morning_08')audit(r,'strictMorning');
+            else if(validOriginal(r)&&r.collectionPhase==null)audit(r,'legacyMorning');
+            else if(!(later.get(id(r))||[]).some(validRecovery))day.unrecoveredInvalid++;
+           }
+           for(const r of recovery){
+            if(!validRecovery(r))continue;
+            const old=original.get(id(r))||[];
+            if(!old.length)audit(r,'recoveryOnly');
+            else if(!old.some(x=>validOriginal(x)&&(x.collectionPhase==='morning_08'||x.collectionPhase==null)))audit(r,'recoveryOfInvalid');
+           }
+           for(const g of Object.values(day.cohorts))assert.equal(Object.values(g.disposition).reduce((x,y)=>x+y,0),g.source);
+           days.push(day);
+          }
+          const totals={};
+          for(const day of days)for(const [k,v] of Object.entries(day.cohorts)){
+           const g=totals[k]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};
+           for(const x of ['source','motorSTComplete','localComplete','actualCourseComplete'])g[x]+=v[x];
+           for(const [x,n] of Object.entries(v.disposition))g.disposition[x]=(g.disposition[x]??0)+n;
+          }
+          const inventory={};
+          for(const a of excluded){
+            const g=inventory[a.cohort]??={n:0,evidence:{},boatStatuses:{},sourceType:{},refundStatus:{}};
+            g.n++;inc(g.evidence,a.evidence);inc(g.sourceType,a.sourceType);inc(g.refundStatus,a.refundStatus);
+            for(const b of a.boats)inc(g.boatStatuses,b.status||'missing');
+          }
+          for(const [cohort,g] of Object.entries(totals))assert.equal(inventory[cohort]?.n||0,g.disposition.excluded||0);
+          const strict=excluded.filter(x=>x.cohort==='strictMorning').sort((a,b)=>a.date.localeCompare(b.date)||a.venue-b.venue||a.race-b.race);
+          // Cover each evidence group, up to two deterministic samples per group.
+          for(const kind of ['both','nonfinish','refund','missing']){
+            const g=strict.filter(x=>x.evidence===kind);
+            if(g.length){sample.push(g[0]);if(g.length>1)sample.push(g[g.length-1]);}
+          }
+          const rows=[];
+          for(const a of sample){
+            const url='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+a.race+'&jcd='+String(a.venue).padStart(2,'0')+'&hd='+a.date;
+            const row={date:a.date,venue:a.venue,race:a.race,url,savedEvidence:a.evidence,status:'unverified'};
+            try{
+              const res=await fetch(url,{headers:{Accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(12000)});
+              if(!res.ok){row.status='http_'+res.status;rows.push(row);continue;}
+              const html=await res.text();if(html.length>1000000){row.status='oversize';rows.push(row);continue;}
+              const order=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html);
+              const nonfinish=order.reason==='official_nonfinish_excluded'&&!!order.excludedBoats?.length;
+              row.freshRefund=settlement.refundStatus;
+              row.freshBoats=order.excludedBoats||[];
+              row.status=nonfinish||settlement.refundStatus==='yes'?'exclusion_confirmed':order.verified===true&&settlement.refundStatus==='none'?'exclusion_contradicted':'unverified';
+              const canon=x=>JSON.stringify(x.map(v=>[v.boat,v.status]).sort((a,b)=>a[0]-b[0]));
+              row.boatEvidence=a.boats.length&&nonfinish?(canon(a.boats)===canon(row.freshBoats)?'match':'mismatch'):'not_comparable';
+              row.refundEvidence=['none','yes'].includes(a.refundStatus)&&['none','yes'].includes(row.freshRefund)?(a.refundStatus===row.freshRefund?'match':'mismatch'):'not_comparable';
+            }catch(e){row.status=e?.name==='TimeoutError'?'timeout':'fetch_or_parse_error';}
+            rows.push(row);
+          }
+          const counts={},boatEvidence={},refundEvidence={};
+          for(const r of rows){inc(counts,r.status);inc(boatEvidence,r.boatEvidence||'not_checked');inc(refundEvidence,r.refundEvidence||'not_checked');}
+          assert.equal(rows.length,sample.length);
+          const report={days,totals,inventory,excluded,rows,counts,boatEvidence,refundEvidence,limits:'Read-only evidence inventory of valid saved cohorts and excluded records; no review of all excluded results or missing archives. Deterministic sample up to 2 per evidence category; not random. Same existing parser used on fresh official HTML. No app/KV writes or changes to forward comparison.'};
+          fs.writeFileSync('exclusion-evidence-audit.json',JSON.stringify(report,null,2));
+          console.log('AXIS_EXCLUSION_AUDIT '+JSON.stringify({inventory,n:rows.length,counts,boatEvidence,refundEvidence,rows}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exclusion-evidence-audit
+          path: exclusion-evidence-audit.json
+          if-no-files-found: error
+          retention-days: 90
