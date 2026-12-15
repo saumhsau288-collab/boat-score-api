@@ -1,0 +1,174 @@
+name: AXIS read-only position strata audit
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis6-position-strata-audit-20261215.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1'
+          persist-credentials: false
+      - name: Read-only joint descriptive audit
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const days=[],patterns={};
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const hour=r=>{const t=Date.parse(r?.capturedAt||'');return Number.isFinite(t)?new Date(t+32400000).getUTCHours():null;};
+          const id=r=>r?.venue+':'+r?.race;
+          const groups=rows=>{const m=new Map();for(const r of rows){const k=id(r),v=m.get(k)||[];v.push(r);m.set(k,v);}return m;};
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,q,a]=await Promise.all(['morning:','morning-recovery:v1:','result-archive:v1:'].map(k=>read(k+date)));
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],recovery=q?.date===date&&q.version===1&&Array.isArray(q.records)?q.records:[];
+           const original=groups(rows),later=groups(recovery),day={date,cohorts:{},unrecoveredInvalid:0};
+           const validOriginal=r=>original.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&hour(r)===8;
+           const validRecovery=r=>later.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&r.collectionPhase==='outside_morning_window'&&hour(r)!==null&&hour(r)>=9;
+           const identity=(f,r)=>f?.date===date&&f.venue===r.venue&&f.race===r.race;
+           function audit(r,cohort){
+            const g=day.cohorts[cohort]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};g.source++;
+            const f=a?.date===date?a.records?.[id(r)]:null,e=a?.date===date?a.exclusions?.[id(r)]:null;
+            let state;
+            if(Date.parse(r.deadlineAt)>Date.now())state='notClosed';
+            else if(e&&!identity(e,r)||f&&!identity(f,r))state='identityMismatch';
+            else if(e&&f)state='archiveOverlap';
+            else if(e||f?.refundStatus==='yes')state='excluded';
+            else if(!f)state='resultMissing';
+            else if(f.verified!==true||!perm(f.finishOrder))state='unverified';
+            else if(f.refundStatus!=='none')state='refundUnknown';
+            else {
+             const stats=r.raceCard?.statsByBoat, pay=f.payouts?.length===1?f.payouts[0]:null;
+             if(!Array.isArray(stats)||!perm(stats.map(x=>x?.boat))||stats.some(x=>{const w=num(x.nationwide?.winRate,.01,10),t=num(x.nationwide?.secondPlaceRate,0,100),z=num(x.nationwide?.thirdPlaceRate,0,100);return w===null||t===null||z===null||t>z;}))state='nationalMissing';
+             else if(pay?.combination!==f.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(pay.yen)||pay.yen<=0)state='payoutMissingOrMismatch';
+             else {state='eligible';g.motorSTComplete+=+stats.every(x=>num(x.averageST,.01,.5)!==null&&num(x.motor?.secondPlaceRate,.01,100)!==null);g.localComplete+=+stats.every(x=>num(x.local?.winRate,.01,10)!==null);const tr=f.raceTraits?.rows;g.actualCourseComplete+=+(f.raceTraits?.verified===true&&Array.isArray(tr)&&perm(tr.map(x=>x.boat))&&perm(tr.map(x=>x.course)));}
+            }
+            inc(g.disposition,state);
+            if(state!=='eligible')return;
+            const stats=r.raceCard.statsByBoat.slice().sort((a,b)=>a.boat-b.boat);
+            const metrics={win:stats.map(x=>num(x.nationwide.winRate,.01,10)),ST:stats.map(x=>num(x.averageST,.01,.5)),motor:stats.map(x=>num(x.motor?.secondPlaceRate,.01,100)),racer2:stats.map(x=>num(x.nationwide.secondPlaceRate,0,100)),racer3:stats.map(x=>num(x.nationwide.thirdPlaceRate,0,100)),local:stats.map(x=>num(x.local?.winRate,.01,10))};
+            const c=patterns[cohort]??={races:0,common:0,localComplete:0,byBoat:{},byVenue:{},byAbility:{},byVenueAbility:{},byPeriod:{},byBand:{},byPeriodAbility:{}};
+            c.races++;
+            // All five nationally available metrics on the same race sample.
+            const primary=['win','ST','motor','racer2','racer3'];
+            if(!primary.every(k=>metrics[k].every(x=>x!==null)))return;
+            c.common++;
+            const hasLocal=metrics.local.every(x=>x!==null);c.localComplete+=+hasLocal;
+            const period=date<='20261207'?'early':'late';
+            const tier=(vs,x,low)=>{const better=vs.filter(v=>low?v<x:v>x).length,equal=vs.filter(v=>v===x).length;return better+equal<=3?'top':better>=3?'bottom':'tie';};
+            const strength=vs=>vs.reduce((s,v)=>s+v,0)/6>=6.5?'high':'other';
+            for(let boat=1;boat<=6;boat++){
+              const i=boat-1,fin=f.finishOrder.indexOf(boat);
+              const rank=1+metrics.win.filter(v=>v>metrics.win[i]).length;
+              const rankBand=rank<=2?'R12':rank<=4?'R34':'R56';
+              const rateBand=metrics.win[i]>=7?'A':metrics.win[i]>=5?'B':'C';
+              const rivalRank=1+metrics.racer3.filter(v=>v>metrics.racer3[i]).length;
+              const rivalBand=rivalRank<=2?'R12':rivalRank<=4?'R34':'R56';
+              function add(map,key){const z=map[key]??={n:0,first:0,second:0,third:0,top3:0};z.n++;z.first+=+(fin===0);z.second+=+(fin===1);z.third+=+(fin===2);z.top3+=+(fin<=2);}
+              for(const name of [...primary,...(hasLocal?['local']:[])]){
+                const t=tier(metrics[name],metrics[name][i],name==='ST');
+                const control=name==='win'?rivalBand:rankBand; // not stratifying by tested rank itself
+                add(c.byBoat,name+':'+boat+':'+t);
+                add(c.byVenue,name+':'+boat+':'+r.venue+':'+t);
+                add(c.byAbility,name+':'+boat+':'+control+':'+t);
+                add(c.byVenueAbility,name+':'+boat+':'+r.venue+':'+control+':'+t);
+                add(c.byPeriod,name+':'+boat+':'+period+':'+t);
+                add(c.byBand,name+':'+boat+':'+(name==='win'?strength(metrics.win):rateBand)+':'+t);
+                add(c.byPeriodAbility,name+':'+boat+':'+period+':'+control+':'+t);
+              }
+            }
+           }
+           for(const r of rows){
+            if(validOriginal(r)&&r.collectionPhase==='morning_08')audit(r,'strictMorning');
+            else if(validOriginal(r)&&r.collectionPhase==null)audit(r,'legacyMorning');
+            else if(!(later.get(id(r))||[]).some(validRecovery))day.unrecoveredInvalid++;
+           }
+           for(const r of recovery){
+            if(!validRecovery(r))continue;
+            const old=original.get(id(r))||[];
+            if(!old.length)audit(r,'recoveryOnly');
+            else if(!old.some(x=>validOriginal(x)&&(x.collectionPhase==='morning_08'||x.collectionPhase==null)))audit(r,'recoveryOfInvalid');
+           }
+           for(const g of Object.values(day.cohorts))assert.equal(Object.values(g.disposition).reduce((x,y)=>x+y,0),g.source);
+           days.push(day);
+          }
+          const totals={};
+          for(const day of days)for(const [k,v] of Object.entries(day.cohorts)){
+           const g=totals[k]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};
+           for(const x of ['source','motorSTComplete','localComplete','actualCourseComplete'])g[x]+=v[x];
+           for(const [x,n] of Object.entries(v.disposition))g.disposition[x]=(g.disposition[x]??0)+n;
+          }
+          const summary={};
+          const outcomes=['first','second','third','top3'];
+          function contrast(map,name,min,boats,period=null){
+            const pairs={};
+            for(const [key,v] of Object.entries(map)){
+              const p=key.split(':'),t=p.pop();
+              if(p[0]!==name||!boats.includes(Number(p[1]))||!['top','bottom'].includes(t)||period&&!p.includes(period))continue;
+              const q=pairs[p.join(':')]??={};q[t]=v;
+            }
+            const result={cells:0,weight:0,nTop:0,nBottom:0,delta:{}};
+            const ds=Object.fromEntries(outcomes.map(k=>[k,0]));
+            for(const p of Object.values(pairs)){
+              const a=p.top,b=p.bottom;if(!a||!b||a.n<min||b.n<min)continue;
+              const w=Math.min(a.n,b.n);result.cells++;result.weight+=w;result.nTop+=a.n;result.nBottom+=b.n;
+              for(const k of outcomes)ds[k]+=w*(a[k]/a.n-b[k]/b.n);
+            }
+            for(const k of outcomes)result.delta[k]=result.weight?100*ds[k]/result.weight:null;
+            return result;
+          }
+          const all=[1,2,3,4,5,6];
+          for(const [cohort,c] of Object.entries(patterns)){
+            assert.equal(c.races,totals[cohort].disposition.eligible);
+            const names=['win','ST','motor','racer2','racer3','local'];
+            for(const name of names)for(const map of [c.byBoat,c.byVenue,c.byAbility,c.byVenueAbility,c.byPeriod,c.byBand,c.byPeriodAbility]){
+              const v=Object.entries(map).filter(([k])=>k.startsWith(name+':')).map(([,v])=>v),n=name==='local'?c.localComplete:c.common;
+              assert.equal(v.reduce((s,x)=>s+x.n,0),6*n);
+              for(const k of ['first','second','third'])assert.equal(v.reduce((s,x)=>s+x[k],0),n);
+              assert.equal(v.reduce((s,x)=>s+x.top3,0),3*n);
+            }
+            const contrasts={};
+            for(const name of names){
+              const q=contrasts[name]={};
+              for(const min of [5,10,20]){
+                for(const [key,map] of [['boat',c.byBoat],['venue',c.byVenue],['ability',c.byAbility],['venueAbility',c.byVenueAbility],['band',c.byBand]]){
+                  q[key+':'+min]=contrast(map,name,min,all);
+                }
+                q['inner:'+min]=contrast(c.byAbility,name,min,[1,2,3]);
+                q['outer:'+min]=contrast(c.byAbility,name,min,[4,5,6]);
+                for(const p of ['early','late'])q[p+':'+min]=contrast(c.byPeriodAbility,name,min,all,p);
+              }
+            }
+            summary[cohort]={races:c.races,common:c.common,localComplete:c.localComplete,contrasts};
+          }
+          const report={days,totals,patterns,summary,limits:'Historical descriptive only; overlap-weighted differences by boat and optionally venue or coarse ability rank. Common complete six-boat sample for five national/ST/motor metrics; local uses complete subset. Win controlled by racer3 rank; others by win rank. Early/late not independent; no adjustment for all confounding or uncertainty intervals; no forecasting, official re-fetch or app/KV writes.'};
+          fs.writeFileSync('finish-position-strata.json',JSON.stringify(report,null,2));
+          console.log('AXIS_POSITION_STRATA '+JSON.stringify(Object.fromEntries(Object.entries(summary).map(([k,s])=>[k,k==='strictMorning'?{...s,contrasts:Object.fromEntries(Object.entries(s.contrasts).map(([n,v])=>[n,Object.fromEntries(Object.entries(v).filter(([key])=>key.endsWith(':10')||['ability:20','venueAbility:5','early:5','late:5'].includes(key)))]))}:{races:s.races,common:s.common,localComplete:s.localComplete}]))));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finish-position-strata
+          path: finish-position-strata.json
+          if-no-files-found: error
+          retention-days: 90
