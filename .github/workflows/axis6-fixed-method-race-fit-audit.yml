@@ -436,6 +436,65 @@ jobs:
             for(const m of Object.values(out.modes))assert.equal(m.total.target-out.modes.existing.total.target,m.total.gain-m.total.loss);
            }
            coverage.payoutIncrementalAudit=incrementalAudit;
+           // Standalone inverse finish models by venue: conditional sequence probabilities.
+           // Fit exclusively earlier outcomes. National fallback and fixed shrinkage protect sparse venues.
+           const inverseVenueAudit={};
+           const invBoats=[1,2,3,4,5,6];
+           const invOrders=invBoats.flatMap(a=>invBoats.filter(b=>b!==a).flatMap(b=>invBoats.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+           assert.equal(invOrders.length,120);
+           const invKey=o=>o.join('-');
+           const invFresh=()=>({n:0,steps:{}});
+           const invAdd=(model,seq)=>{
+            model.n++;
+            for(let j=0;j<3;j++){
+             const prefix=invKey(seq.slice(0,j)),b=model.steps[prefix]??={n:0,counts:Array(6).fill(0)};
+             b.n++;b.counts[seq[j]-1]++;
+            }
+           };
+           const invProb=(global,local,seq,useVenue)=>{
+            let result=1;
+            for(let j=0;j<3;j++){
+             const prefix=invKey(seq.slice(0,j)),g=global.steps[prefix],v=local?.steps[prefix],i=seq[j]-1;
+             const p=((g?.counts[i]??0)+1)/((g?.n??0)+6-j);
+             result*=useVenue?((v?.counts[i]??0)+12*p)/((v?.n??0)+12):p;
+            }
+            return result;
+           };
+           const invMetric=()=>({n:0,hit:0,hit2:0,hit3:0,first:[0,0,0],payout:0,unknownPayout:0});
+           for(const threshold of [0,2000,3000]){
+            const models={rank:{global:invFresh(),venues:{}},boat:{global:invFresh(),venues:{}}};
+            const label=r=>threshold===0||paid(r)&&r.pay>=threshold;
+            for(const r of earlier.filter(label))for(const [kind,m] of Object.entries(models)){
+             const seq=kind==='rank'?toRanks(r,r.actual):r.actual.split('-').map(Number);
+             invAdd(m.global,seq);invAdd(m.venues[r.venue]??=invFresh(),seq);
+            }
+            const out=inverseVenueAudit[threshold]={trainN:models.rank.global.n,trainVenueN:Object.fromEntries(Object.entries(models.rank.venues).map(([k,v])=>[k,v.n])),modes:{}};
+            for(const r of later){
+             const actual=r.actual.split('-').map(Number),mainSet=new Set(r.main);
+             const candidates=threshold===0?invOrders:invOrders.filter(o=>!mainSet.has(invKey(o)));
+             assert.equal(candidates.length,threshold===0?120:110);
+             const refs=threshold===0?{G:r.main}:{existing:r.swapReference,baseline:r.hole};
+             const results=Object.fromEntries(Object.entries(refs).map(([k,v])=>[k,v]));
+             for(const [kind,m] of Object.entries(models))for(const local of [false,true]){
+              const ranked=invOrders.map(o=>({k:invKey(o),p:invProb(m.global,m.venues[r.venue],kind==='rank'?o.map(b=>r.evalOrder.indexOf(b)+1):o,local)}));
+              assert.ok(Math.abs(ranked.reduce((a,b)=>a+b.p,0)-1)<1e-8);
+              const allowed=ranked.filter(o=>threshold===0||!mainSet.has(o.k));
+              allowed.sort((a,b)=>b.p-a.p||a.k.localeCompare(b.k));
+              results[kind+(local?'Venue':'National')]=allowed.slice(0,10).map(o=>o.k);
+             }
+             for(const [id,orders] of Object.entries(results)){
+              assert.equal(new Set(orders).size,10);
+              if(threshold!==0)assert.equal(new Set([...r.main,...orders]).size,20);
+              const hit=orders.includes(r.actual),first=orders[0].split('-').map(Number),m=out.modes[id]??={total:invMetric(),byVenue:{},byDate:{}};
+              for(const t of [m.total,m.byVenue[r.venue]??=invMetric(),m.byDate[r.date]??=invMetric()]){
+               t.n++;t.hit+=+hit;t.hit2+=+(hit&&paid(r)&&r.pay>=2000);t.hit3+=+(hit&&paid(r)&&r.pay>=3000);
+               for(let j=0;j<3;j++)t.first[j]+=+(first[j]===actual[j]);t.payout+=hit&&paid(r)?r.pay:0;t.unknownPayout+=+!paid(r);
+              }
+             }
+            }
+           }
+           coverage.inverseVenueAudit=inverseVenueAudit;
+
 
 
            // Position-specific venue calibration. Boat numbers only, not inferred entry courses.
@@ -507,6 +566,7 @@ jobs:
             assert.ok(coverageCheck.testN>0,'no forward evidence');
            }
 
+           for(const [threshold,audit] of Object.entries(result.coverage.inverseVenueAudit))console.log('AXIS_INVERSE_VENUE_AUDIT '+JSON.stringify({threshold,audit,limits:'Standalone conditional finish models, earlier-only rank or boat sequences; fixed national fallback, reused retrospective evidence cohort, no deployment.'}));
            console.log('AXIS_PAYOUT_INCREMENTAL_AUDIT '+JSON.stringify({audit:result.coverage.payoutIncrementalAudit,limits:'Same-three-boats one replacement versus existing swap reference; fixed hole10, earlier-only priors, exploratory reused dates, no deployment.'}));
            console.log('AXIS_PAYOUT_RANK_PRIOR_AUDIT '+JSON.stringify({audit:result.coverage.payoutRankPriorAudit,limits:'Exploratory earlier-only marginal rank priors; 110 non-main orders, fixed hole10, reused outcome-filtered cohort; no deployment.'}));
            const layout=result.coverage.payoutLayoutAudit;
