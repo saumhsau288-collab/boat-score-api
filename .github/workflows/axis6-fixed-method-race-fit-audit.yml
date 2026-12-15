@@ -731,6 +731,42 @@ jobs:
            assert.equal(nrAudit.test.all?.baseline?.hit??0,rcAudit.models.ability?.total.rank_course_independent?.hit??0);
            coverage.neighborResidualAudit=nrAudit;
 
+           // Descriptive split-dominance audit: top two are one boat 1/2 and one 4/5/6.
+           // Membership uses only pre-race scores, never finish or payout.
+           const splitAudit={train:{},test:{},definitions:{gap:'second score minus third score, thresholds 5/10/15/20 inclusive',paired:'first-second gap <= second-third gap',boats:'one 1/2 and one 4/5/6, boat number not exhibition course',limits:'Retrospective descriptive cohorts, overlapping thresholds, no claim of independent validation or deployment.'}};
+           const sdNew=()=>({n:0,bothPodium:0,bothFirstTwo:0,innerWin:0,outerWin:0,otherWin:0,neitherPodium:0,innerPos:[0,0,0,0,0,0],outerPos:[0,0,0,0,0,0],thirdBoat:{},thirdCourse:{},thirdRank:{},thirdNeighbor:{},pairOrder:{},remainingPodium:0,high3:0,payoutN:0,baseHit:0,gHit:0});
+           for(const [part,rr] of [['train',abTrain],['test',abTest]])for(const r of rr){
+            const ranks=rcRank(r,'ability'),rows=new Map(r.rows.map(x=>[x.boat,x])),actual=r.actual.slice(0,3),actualKey=actual.join('-');
+            const base=invOrders.map(o=>({k:o.join('-'),s:o.reduce((v,b,j)=>v+nrZ(r,rows.get(b),j,ranks),0)})).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k)).slice(0,10).map(x=>x.k);
+            for(const mode of ['ability','original']){
+             const scores=r.rows.map(x=>({boat:x.boat,score:mode==='original'?x.original:100*(.4*abPct(r.rows,x,'win')+.2*abPct(r.rows,x,'two')+.2*abPct(r.rows,x,'three')+.2*abPct(r.rows,x,'avg',true))}));
+             if(scores.some(x=>!Number.isFinite(x.score)))continue;
+             scores.sort((a,b)=>b.score-a.score||a.boat-b.boat);
+             const [a,b,c]=scores;if(a.score===b.score&&b.score===c.score)continue;
+             const inner=[a,b].find(x=>x.boat<=2),outer=[a,b].find(x=>x.boat>=4);
+             const gap=b.score-c.score,lead=a.score-b.score;
+             const scopes=['all'];
+             if(inner&&outer&&gap>0){scopes.push('split');for(const g of [5,10,15,20])if(gap>=g){scopes.push('gap'+g);if(lead<=gap)scopes.push('paired'+g);}}
+             for(const scope of scopes){
+              const t=((splitAudit[part][mode]??={})[scope]??=sdNew());t.n++;
+              t.baseHit+=+base.includes(actualKey);t.gHit+=+r.controls.G.includes(actualKey);t.payoutN+=+(r.pay!==null);t.high3+=+(r.pay!==null&&r.pay>=3000);
+              if(!inner||!outer)continue;
+              const i=inner.boat,o=outer.boat,ip=r.actual.indexOf(i),op=r.actual.indexOf(o);
+              t.innerPos[ip]++;t.outerPos[op]++;t.innerWin+=+(ip===0);t.outerWin+=+(op===0);t.otherWin+=+(ip!==0&&op!==0);
+              t.neitherPodium+=+(ip>=3&&op>=3);t.bothPodium+=+(ip<3&&op<3);t.bothFirstTwo+=+(ip<2&&op<2);
+              if(ip<3&&op<3){const x=actual.find(y=>y!==i&&y!==o),course=rows.get(x).course,oc=rows.get(o).course,ic=rows.get(i).course,rank=scores.findIndex(y=>y.boat===x)+1;
+               const bump=(obj,k)=>obj[k]=(obj[k]??0)+1;
+               bump(t.thirdBoat,x);bump(t.thirdCourse,course);bump(t.thirdRank,rank);bump(t.pairOrder,actual.map(y=>y===i?'I':y===o?'O':'X').join(''));
+               bump(t.thirdNeighbor,course===oc-1?'outer_inner':course===oc+1?'outer_outer':course===ic+1?'inner_outer':course===ic-1?'inner_inner':'other');t.remainingPodium++;
+              }
+             }
+            }
+           }
+           // The all scope is a count/control only; positional summaries are defined for split scopes.
+           for(const part of ['train','test'])for(const mode of ['ability','original'])for(const [k,t] of Object.entries(splitAudit[part][mode]??{}))if(k!=='all'){assert.equal(t.innerWin+t.outerWin+t.otherWin,t.n);assert.equal(t.bothPodium,t.remainingPodium);}
+           coverage.splitDominanceAudit=splitAudit;
+
+
 
 
 
@@ -806,6 +842,7 @@ jobs:
             assert.ok(coverageCheck.testN>0,'no forward evidence');
            }
 
+           console.log('AXIS_SPLIT_DOMINANCE_AUDIT '+JSON.stringify(result.coverage.splitDominanceAudit));
            console.log('AXIS_NEIGHBOR_RESIDUAL_AUDIT '+JSON.stringify(result.coverage.neighborResidualAudit));
            console.log('AXIS_POSITION_FLOW_AUDIT '+JSON.stringify(result.coverage.positionFlowAudit));
            console.log('AXIS_RANK_COURSE_AUDIT '+JSON.stringify(result.coverage.rankCourseAudit));
