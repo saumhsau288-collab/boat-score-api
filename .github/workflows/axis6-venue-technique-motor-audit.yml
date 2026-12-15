@@ -53,7 +53,7 @@ jobs:
           async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
           const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
           const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
-          const data=[],coverage=[],savedMain={},weatherKeys={},metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
+          const data=[],coverage=[],savedMain={},savedCategories={},weatherKeys={},metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
           for(let d=Date.UTC(2026,10,30);d<=endUtc;d+=86400000){
            const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
            if(date>'20261214'&&date<startDate)continue;
@@ -62,6 +62,7 @@ jobs:
            for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
            const fixed=axisG2ReadMorningSelection(snapshot,date,axisG2MorningRows(records,date,a).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'})));
            savedMain[date]=fixed?fixed.categories.main.map(p=>p.venue+':'+p.race):null;
+           savedCategories[date]=fixed?Object.fromEntries(['upset','chaos'].map(k=>[k,fixed.categories[k].map(p=>p.venue+':'+p.race)])):null;
            const c={date,morningAvailable:!!m,resultAvailable:!!a,predeadlineAvailable:!!b,legacyMainAvailable:!!fixed,source:records.length,invalid:0,excluded:0,resultMissing:0,nationalMissing:0,localMissing:0,complete:0};coverage.push(c);
            for(const p of records){
             const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
@@ -455,7 +456,31 @@ jobs:
           }
           const integratedSelectionEvidence={plan:integrationPlan,replayOrIndependent:{morning:integratedAudit(train,test,false),predeadline:integratedAudit(train,test,true)},walkForward:{morning:integratedWalkForward(false),predeadline:integratedWalkForward(true)},limits:'Equal weight exploratory blend fixed before Dec 16. No app adoption. Reused historical walk-forward is not independent. Payout-band selection, not finish prediction.'};
           const integratedSummary={plan:integrationPlan,mode:MODE,walkForward:Object.fromEntries(Object.entries(integratedSelectionEvidence.walkForward).map(([p,v])=>[p,v.summary])),evaluation:Object.fromEntries(Object.entries(integratedSelectionEvidence.replayOrIndependent).map(([p,v])=>[p,{trainRaces:v.trainRaces,testRaces:v.testRaces,results:Object.fromEntries(Object.entries(v.results).map(([h,x])=>[h,x.summary]))}]))};
-          const report={mode:MODE,startDate,endDate,fitStart,fitEnd,auditStart,historyAllMainIncluded:history,replayDescription,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,positionEvidence,techniqueByLayout,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence,selectionEvidence,compactSelectionEvidence,selectionStability,descriptiveSelection,integratedSelectionEvidence,limits:'Historical description only. Both scored periods exclude saved main selection; days without saved selection excluded. Dec 11–12 fit and Dec 13–14 audit are exploratory; independent fit Dec 11–14. Earlier records without main snapshots are descriptive only and not pooled with matched non-main fit. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
+          // Frozen exploratory candidates; compare with the actual saved morning selections.
+          // Matched retrospective cohort only, not a live selection or a betting return estimate.
+          const frozenCandidates={2000:{category:'upset',parts:['c.zone','c.techniquePrior']},3000:{category:'upset',parts:['e.coarse']},5000:{category:'chaos',parts:['c.separation','e.coarse']}};
+          function frozenComparison(fit,audit){
+           const e=selectionAudit(fit,audit,false),c=compactSelectionAudit(fit,audit,false),results={};
+           const id=r=>r.venue+':'+r.race,uid=r=>r.date+'|'+id(r);
+           for(const h of [2000,3000,5000]){
+            const spec=frozenCandidates[h],er=e.results[h].predictions,cr=c.results[h].predictions,index=new Map(cr.map(r=>[uid(r),r]));
+            const rows=er.map(r=>{const q=index.get(uid(r));assert.ok(q&&q.y===r.y);const score=spec.parts.reduce((s,p)=>{const [src,key]=p.split('.');return s+(src==='e'?r:q).p[key];},0)/spec.parts.length;return {...r,score};});
+            const days={};
+            for(const date of [...new Set(rows.map(r=>r.date))]){
+             const saved=savedCategories[date]?.[spec.category];if(!saved)continue;
+             const pool=rows.filter(r=>r.date===date),legacy=pool.filter(r=>saved.includes(id(r))),n=legacy.length;
+             const d=days[date]={pool:pool.length,archived:saved.length,matched:n,missing:saved.length-n,base:pool.reduce((s,r)=>s+r.y,0)/pool.length,legacyRate:null,candidateRate:null,candidateExpected:null,tieAtCut:null};
+             if(!n||!e.trainRaces)continue;
+             const a=[...pool].sort((b,c)=>c.score-b.score),cut=a[n-1].score,above=a.filter(r=>r.score>cut+1e-12),tied=a.filter(r=>Math.abs(r.score-cut)<=1e-12),expected=above.reduce((s,r)=>s+r.y,0)+(n-above.length)/tied.length*tied.reduce((s,r)=>s+r.y,0);
+             d.legacyRate=legacy.reduce((s,r)=>s+r.y,0)/n;d.candidateRate=expected/n;d.candidateExpected=expected;d.tieAtCut=tied.length;
+            }
+            const ds=Object.values(days).filter(d=>d.candidateRate!==null),n=ds.reduce((s,d)=>s+d.matched,0);
+            results[h]={spec,days,summary:{days:ds.length,matched:n,legacyRate:n?ds.reduce((s,d)=>s+d.matched*d.legacyRate,0)/n:null,candidateRate:n?ds.reduce((s,d)=>s+d.candidateExpected,0)/n:null,positiveDays:ds.filter(d=>d.candidateRate>d.legacyRate+1e-12).length,archived:Object.values(days).reduce((s,d)=>s+d.archived,0),missing:Object.values(days).reduce((s,d)=>s+d.missing,0)}};
+           }
+           return {trainRaces:e.trainRaces,testRaces:e.testRaces,results,limits:'Saved morning upset and chaos membership compared on the same retrospective complete-result pool at equal matched counts. Missing archived entries reported. Each threshold is separate; candidate overlap not resolved. Not a production change. Candidate choices fixed Dec 15 after exploratory replay; only later dates independent.'};
+          }
+          const frozenSelectionComparison=frozenComparison(train,test);
+          const report={mode:MODE,startDate,endDate,fitStart,fitEnd,auditStart,historyAllMainIncluded:history,replayDescription,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,positionEvidence,techniqueByLayout,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence,selectionEvidence,compactSelectionEvidence,selectionStability,descriptiveSelection,integratedSelectionEvidence,frozenSelectionComparison,limits:'Historical description only. Both scored periods exclude saved main selection; days without saved selection excluded. Dec 11–12 fit and Dec 13–14 audit are exploratory; independent fit Dec 11–14. Earlier records without main snapshots are descriptive only and not pooled with matched non-main fit. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
           fs.writeFileSync('venue-technique-motor.json',JSON.stringify(report,null,2));
           console.log('AXIS_VENUE_TECHNIQUE_MOTOR '+JSON.stringify({mode:MODE,fitStart,fitEnd,auditStart,historyAllMainIncluded:history.total,replayDescription:replayDescription.total,mainSnapshotDays:report.mainSnapshotDays,train:{total:tr.total,venues:tr.venues,motor:tr.motor,motorStrata:tr.motorStrata},test:{total:te.total,venues:te.venues,motor:te.motor,motorStrata:te.motorStrata},evaluation,positionEvidence,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence}));
           console.log('AXIS_SELECTION_LAYOUT '+JSON.stringify(selectionSummary));
@@ -463,6 +488,7 @@ jobs:
           console.log('AXIS_SELECTION_STABILITY '+JSON.stringify(stabilitySummary));
           console.log('AXIS_SELECTION_SAMPLE_SUPPORT '+JSON.stringify(descriptiveSummary));
           console.log('AXIS_SELECTION_INTEGRATED '+JSON.stringify(integratedSummary));
+          console.log('AXIS_SELECTION_FROZEN '+JSON.stringify(frozenSelectionComparison));
           NODE
       - uses: actions/upload-artifact@v4
         with:
