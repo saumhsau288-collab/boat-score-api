@@ -1,0 +1,107 @@
+name: AXIS Dec15 frozen and latest role replay
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dec15-frozen-and-role-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9814a282c1921dfea00617ed90525de74a8c75e8
+          persist-credentials: false
+      - name: Verify and settle frozen selections without writes
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const date='20261215',now=Date.now();
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key+date),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const [snapshot,morning,archive]=await Promise.all(['g2-morning-selection:v1:','morning:','result-archive:v1:'].map(read));
+          const report={date,asOf:new Date(now).toISOString(),status:'not_saved',coverage:{snapshot:!!snapshot,morning:!!morning,results:!!archive,unified:!!snapshot?.unifiedSelection}};
+          if(snapshot?.unifiedSelection&&morning?.date===date&&Array.isArray(morning.records)){
+           const source=fs.readFileSync('worker.js','utf8');
+           const gate="if(date<'20261216'||!validSavedMorningRecord(row,date)||row.collectionPhase!=='morning_08'||new Date(Date.parse(row.capturedAt)+32400000).getUTCHours()!==8)return null;";
+           assert.equal(source.split(gate).length,2);
+           // Research-only date exception in a temporary module, not the deployed Worker.
+           const replay=source.replace(gate,gate.replace("date<'20261216'","(date<'20261216'&&date!=='20261215')"));
+           fs.writeFileSync('.dec15-verify.mjs',replay+'\nexport {axisG2MorningRows,axisG2UnifiedRead,axisNewResearchForecast,validSavedMorningRecord,excludedDisplayOrder};\n');
+           const {axisG2MorningRows,axisG2UnifiedRead,axisNewResearchForecast,validSavedMorningRecord,excludedDisplayOrder}=await import('./.dec15-verify.mjs');
+           const rows=axisG2MorningRows(morning.records,date,archive,now).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
+           const s=snapshot.date===date&&snapshot.version===1?axisG2UnifiedRead(snapshot.unifiedSelection,date,rows,Date.parse(snapshot.savedAt)):null;
+           report.status=s?'verified':'invalid';
+           if(s){
+            report.savedAt=s.savedAt;report.eligible=s.eligible;report.verification=s.verification;
+            const keys=['main','upset','chaos'],arms=['old','new','oldOnNew'];
+            const make=()=>({selected:0,settled:0,pending:0,excluded:0,invalid:0,hits:0,payoutKnown:0,payoutYen:0,stakeYen:0,hitRanks:Array(10).fill(0)});
+            report.groups=Object.fromEntries(keys.map(k=>[k,Object.fromEntries(arms.map(a=>[a,make()]))]));
+            report.total=Object.fromEntries(arms.map(a=>[a,make()]));report.rows=[];
+            const valid=a=>Array.isArray(a)&&a.length===10&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(x=>Number.isInteger(x)&&x>=1&&x<=6))&&new Set(a.map(t=>t.join('-'))).size===10;
+            const identity=(f,p)=>f?.date===date&&f.venue===p.venue&&f.race===p.race;
+            for(const k of keys)for(const arm of arms){
+             const group=s[arm==='old'?'baseline':'unified'][k];
+             for(const p of group){
+              const a=arm==='new'?p.unifiedOrders[k]:p[{main:'oldMain',upset:'oldUpset',chaos:'oldChaos'}[k]];
+              const id=p.venue+':'+p.race,f=archive?.date===date?archive.records?.[id]:null,ex=archive?.date===date?archive.exclusions?.[id]:null;
+              let status='pending',actual=null,payout=null,rank=null;
+              if(!valid(a)||!(Date.parse(p.capturedAt)<=Date.parse(s.savedAt)&&Date.parse(s.savedAt)<Date.parse(p.deadlineAt)))status='invalid';
+              else if(Date.parse(p.deadlineAt)<=now){
+               if(identity(ex,p)||(identity(f,p)&&f.refundStatus==='yes'))status='excluded';
+               else if(identity(f,p)&&f.verified===true&&f.refundStatus==='none'&&Array.isArray(f.finishOrder)&&f.finishOrder.length===6&&new Set(f.finishOrder).size===6&&f.finishOrder.every(x=>Number.isInteger(x)&&x>=1&&x<=6)){
+                status='settled';actual=f.finishOrder.slice(0,3).join('-');rank=a.findIndex(t=>t.join('-')===actual)+1;
+                const q=f.payouts?.length===1?f.payouts[0]:null;if(q?.combination===actual&&Number.isSafeInteger(q.yen)&&q.yen>0)payout=q.yen;
+               }
+              }
+              for(const t of [report.groups[k][arm],report.total[arm]]){t.selected++;t[status]++;if(status==='settled'){if(rank){t.hits++;t.hitRanks[rank-1]++;}if(payout!==null){t.payoutKnown++;t.stakeYen+=1000;if(rank)t.payoutYen+=payout;}}}
+              report.rows.push({category:k,arm,venue:p.venue,race:p.race,status,actual,payout,rank,orders:a});
+             }
+            }
+                      // Same frozen race sets, compare only cases where both ten-order forecasts are valid.
+                      const rawIndex=new Map(),counts=new Map();
+                      for(const p of morning.records){const key=p.venue+':'+p.race;counts.set(key,(counts.get(key)||0)+1);rawIndex.set(key,p);}
+                      const tally=()=>({selected:0,matched:0,excluded:0,pending:0,missing:0,oldHit:0,unifiedHit:0,roleHit:0,roleGain:0,roleLoss:0,byVenue:{}});
+                      const bump=(t,o,n,u)=>{t.matched++;t.oldHit+=+o;t.unifiedHit+=+u;t.roleHit+=+n;t.roleGain+=+(n&&!o);t.roleLoss+=+(o&&!n);};
+                      report.roleReplay={description:'Retrospective morning-only replay of Dec15 evening role hypothesis on the original frozen cohorts. No outcome used in prediction. Not a forecast made on Dec15 morning.',groups:{},totals:{}};
+                      for(const arm of ['baseline','unified']){
+                       const groups=Object.fromEntries(keys.map(k=>[k,tally()])),total=tally();
+                       report.roleReplay.groups[arm]=groups;report.roleReplay.totals[arm]=total;
+                       for(const k of keys)for(const p of s[arm][k]){
+                        const id=p.venue+':'+p.race,r=rawIndex.get(id),f=archive?.date===date?archive.records?.[id]:null,ex=archive?.date===date?archive.exclusions?.[id]:null,ts=[groups[k],total];ts.forEach(t=>t.selected++);
+                        const ok=counts.get(id)===1&&r?.capturedAt===p.capturedAt&&r.deadlineAt===p.deadlineAt&&validSavedMorningRecord(r,date)&&Date.parse(r.capturedAt)<=Date.parse(s.savedAt)&&Date.parse(s.savedAt)<Date.parse(r.deadlineAt);
+                        const pred=ok?axisNewResearchForecast(r,date):null,old=p[{main:'oldMain',upset:'oldUpset',chaos:'oldChaos'}[k]],unified=p.unifiedOrders[k],role=k==='main'?pred?.favorite?.orders:pred?.orders;
+                        const excluded=identity(ex,p)||(identity(f,p)&&f.refundStatus==='yes');
+                        if(excluded){ts.forEach(t=>t.excluded++);const q=identity(ex,p)?ex:f,actual=excludedDisplayOrder(q,date,p.venue,p.race),pay=q?.payouts?.length===1?q.payouts[0]:null;report.rows.push({category:k,arm:'roleReplay_'+arm,venue:p.venue,race:p.race,status:'excluded',actual,payout:actual&&pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0?pay.yen:null,rank:actual&&valid(role)?role.findIndex(x=>x.join('-')===actual)+1:null,orders:role??null});continue;}
+                        if(!identity(f,p)||f.verified!==true||f.refundStatus!=='none'||!Array.isArray(f.finishOrder)||f.finishOrder.length!==6||new Set(f.finishOrder).size!==6||!f.finishOrder.every(x=>Number.isInteger(x)&&x>=1&&x<=6)||Date.parse(p.deadlineAt)>now){ts.forEach(t=>t.pending++);continue;}
+                        if(!valid(old)||!valid(unified)||!valid(role)){ts.forEach(t=>t.missing++);continue;}
+                        const actual=f.finishOrder.slice(0,3).join('-'),match=a=>a.some(x=>x.join('-')===actual),o=match(old),u=match(unified),n=match(role);
+                        for(const t of ts){bump(t,o,n,u);bump(t.byVenue[p.venue]??=tally(),o,n,u);}
+                        const pay=f.payouts?.length===1?f.payouts[0]:null;report.rows.push({category:k,arm:'roleReplay_'+arm,venue:p.venue,race:p.race,status:'settled',actual,payout:pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0?pay.yen:null,rank:role.findIndex(x=>x.join('-')===actual)+1,orders:role});
+                       }
+                       for(const t of [total,...Object.values(groups)]){assert.equal(t.selected,t.matched+t.excluded+t.pending+t.missing);assert.equal(t.roleHit-t.oldHit,t.roleGain-t.roleLoss);}
+                      }
+            for(const t of [...Object.values(report.total),...Object.values(report.groups).flatMap(Object.values)]){assert.equal(t.selected,t.settled+t.pending+t.excluded+t.invalid);t.hitRate=t.settled?100*t.hits/t.settled:null;t.returnRate=t.stakeYen?100*t.payoutYen/t.stakeYen:null;}
+           }
+          }
+          fs.writeFileSync('dec15-unified-settlement.json',JSON.stringify(report,null,2));
+          const {rows,...summary}=report;console.log('AXIS_DEC15_UNIFIED_SETTLEMENT '+JSON.stringify(summary));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dec15-unified-settlement
+          path: dec15-unified-settlement.json
+          retention-days: 90
+          if-no-files-found: error
