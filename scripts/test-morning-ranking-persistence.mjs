@@ -777,7 +777,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 
  // Shared page integration: actual HTML for both roles and client compilation.
 {
- const begin=src.indexOf('function axisSharedMorningRaceButton('),end=src.indexOf('// Read-only official-source fallback;',begin);
+ const begin=src.indexOf('function axisCopyOrderText('),end=src.indexOf('// Read-only official-source fallback;',begin);
  assert.ok(begin>=0&&end>begin);
  const page=vm.runInNewContext(src.slice(begin,end)+'\naxisMemberPage;',{Response,axisLegacyRaceSelect:()=>'<select></select>',axisSharedRacerCell:()=>{}});
  for(const admin of [false,true]){
