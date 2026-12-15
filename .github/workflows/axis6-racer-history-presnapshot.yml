@@ -1,0 +1,87 @@
+name: AXIS racer history presnapshot
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-racer-history-presnapshot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const startedAt=new Date().toISOString(),cutoff=Date.parse('2026-12-16T08:00:00+09:00');
+          const days=[],profiles={strictMorning:{},legacyMorning:{}},seen=new Set();
+          const validIds=arr=>Array.isArray(arr)&&perm(arr.map(x=>x?.boat))&&new Set(arr.map(x=>String(x.racerId))).size===6&&arr.every(x=>/^\d{4}$/.test(String(x.racerId)));
+          const id=r=>r?.venue+':'+r?.race;
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const empty=()=>({n:0,inward:0,outward:0,unchanged:0,stN:0,stSum:0,finishes:{},courses:{},winMethods:{}});
+          function add(g,z,actual,f){
+           g.n++;g[actual.course<z.boat?'inward':actual.course>z.boat?'outward':'unchanged']++;
+           inc(g.finishes,String(z.finish));inc(g.courses,String(actual.course));
+           const st=num(actual.st,0,.5);if(st!==null){g.stN++;g.stSum+=st;}
+           if(z.finish===1&&['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(f.raceTraits.kimarite))inc(g.winMethods,f.raceTraits.kimarite);
+          }
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a,h]=await Promise.all(['morning:','result-archive:v1:','rank-audit:v1:'].map(k=>read(k+date)));
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],prior=h?.racerHistory?.date===date&&Array.isArray(h.racerHistory.records)?h.racerHistory.records:[];
+           const groups=new Map();for(const r of rows){const k=id(r),v=groups.get(k)||[];v.push(r);groups.set(k,v);}
+           const day={date,source:prior.length,strictMorning:0,legacyMorning:0,rejected:0};
+           for(const z of prior){
+            const f=a?.date===date?a.records?.[id(z)]:null,cap=Date.parse(f?.capturedAt||''),deadline=Date.parse(z?.deadlineAt||''),capture=Date.parse(z?.capturedAt||'');
+            const candidates=groups.get(id(z))||[],r=candidates[0],saved=r?.raceCard?.racers,official=f?.racerIdentities,tr=f?.raceTraits?.rows;
+            const key=date+':'+id(z)+':'+String(z.racerId),actual=Array.isArray(tr)?tr.find(x=>x.boat===z.boat):null;
+            const cohort=r?.collectionPhase==='morning_08'?'strictMorning':r?.collectionPhase==null?'legacyMorning':null;
+            if(!cohort||z.date!==date||z.key!==key||seen.has(key)||!Number.isFinite(cap)||!Number.isFinite(deadline)||!Number.isFinite(capture)||capture>=deadline||cap<deadline||cap>=cutoff||cap>Date.parse(startedAt)||new Date(capture+32400000).getUTCHours()!==8||a?.exclusions?.[id(z)]||f?.date!==date||f.venue!==z.venue||f.race!==z.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)||candidates.length!==1||!validSavedMorningRecord(r,date)||!validIds(saved)||!validIds(official)||!saved.every(x=>official.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)))||!saved.some(x=>x.boat===z.boat&&String(x.racerId)===String(z.racerId))||r.capturedAt!==z.capturedAt||r.deadlineAt!==z.deadlineAt||f.finishOrder.indexOf(z.boat)+1!==z.finish||f.raceTraits?.verified!==true||!Array.isArray(tr)||!perm(tr.map(x=>x.boat))||!perm(tr.map(x=>x.course))||actual?.course!==z.actualCourse||actual?.st!==z.actualST){day.rejected++;continue;}
+            seen.add(key);day[cohort]++;
+            const p=profiles[cohort][String(z.racerId)]??={all:empty(),outer:empty(),byBoat:{}};
+            add(p.all,z,actual,f);if(z.boat>=4)add(p.outer,z,actual,f);add(p.byBoat[z.boat]??=empty(),z,actual,f);
+           }
+           assert.equal(day.source,day.strictMorning+day.legacyMorning+day.rejected);days.push(day);
+          }
+          const finishedAt=new Date().toISOString(),beforeCutoff=Date.parse(finishedAt)<cutoff;
+          const summary={};
+          for(const [k,v] of Object.entries(profiles)){
+           const p=Object.values(v),entries=p.reduce((a,x)=>a+x.all.n,0);
+           assert.equal(entries,days.reduce((a,x)=>a+x[k],0));
+           summary[k]={racers:p.length,entries,atLeast5:p.filter(x=>x.all.n>=5).length,atLeast10:p.filter(x=>x.all.n>=10).length,outerAtLeast5:p.filter(x=>x.outer.n>=5).length};
+          }
+          const limits='Research snapshot only, not prediction or application change. Strict and legacy cohorts separate. The snapshot is prospective for Dec 16 morning ONLY if finishedAt precedes 08:00 JST. Otherwise diagnostic only; no backdating. All source dates through Dec 15, verified registration identity and final result. Artifact retention 90 days; not permanent backup. Frozen forward candidates unchanged; no KV writes.';
+          const report={startedAt,finishedAt,targetDate:'20261216',beforeCutoff,summary,days,profiles,limits};
+          const json=JSON.stringify(report,null,2);fs.writeFileSync('racer-history-presnapshot.json',json);
+          const {createHash}=await import('node:crypto');const sha256=createHash('sha256').update(json).digest('hex');fs.writeFileSync('racer-history-presnapshot.sha256',sha256+'  racer-history-presnapshot.json\n');
+          console.log('AXIS_RACER_HISTORY_PRESNAPSHOT '+JSON.stringify({startedAt,finishedAt,beforeCutoff,summary,sha256,limits}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-history-presnapshot
+          path: |
+            racer-history-presnapshot.json
+            racer-history-presnapshot.sha256
+          retention-days: 90
+          if-no-files-found: error
