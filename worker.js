@@ -655,7 +655,7 @@ async function saveAxisG2BeforeSnapshot(kv,date,row,before,now=()=>Date.now()){
  const combined= date>='20261215'&&integrated&&tracePrediction?axisG2Projection(row,date,before,null,false,false,true,false,true):null;
  const {referenceRecalculation,...frozen}=prediction;
  const tenTrial=typeof axisG2TenTrial==='function'?axisG2TenTrial(row,date,before,prediction):null;if(tenTrial)frozen.tenTrial=tenTrial;
- const newResearchPrediction=axisNewResearchForecast(row,date,before);
+ const newResearchPrediction=date>='20261216'?axisNewResearchForecast(row,date,before):null;
  const saved=now();
  if(saved<captured||saved>=cutoff)return 'ineligible';
  const timedClass=date>='20261212'?axisG2TimedClassTrial(morning,prediction):null;
