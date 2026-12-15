@@ -756,7 +756,8 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(a>=0&&b>a);
  const node=()=>({children:[],style:{},dataset:{},textContent:'',append(...items){this.children.push(...items)},replaceChildren(){this.children=[]}});
  const host=node(),researchHost=node(),document={getElementById(id){return id==='memberMethods'?host:id==='memberG2Methods'?researchHost:null},createElement(){return node()}};
- const render=vm.runInNewContext(src.slice(a,b)+'\nrenderMemberMethods;',{document,axisSharedG2Cards(target){assert.equal(target,researchHost);target.append('G2 fixture')}});
+ const copy=src.slice(src.indexOf('function axisCopyOrderText('),src.indexOf('function axisSharedMorningRaceButton('));
+ const render=vm.runInNewContext(copy+'\n'+src.slice(a,b)+'\nrenderMemberMethods;',{document,axisSharedG2Cards(target){assert.equal(target,researchHost);target.append('G2 fixture')}});
  const method={main:[[1,2,3]],upset:[[2,1,3]],...details(input)};
  const flatten=n=>typeof n==='string'?n:[n.textContent,...n.children.map(flatten)].join('\n');
  render({plus:method});let output=flatten(host);
@@ -1290,7 +1291,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const document={createElement:node},timers=[];
   const read=n=>[n.textContent,...n.children.flatMap(x=>[read(x)])].join(' ');
   const extract=name=>{const start=src.indexOf('function '+name+'('),end=src.indexOf('\n}',start)+2;assert.ok(start>=0&&end>start,name);return src.slice(start,end);};
-  const helpers=['axisSharedG2VenueReference','axisIndividualFitFrame','axisIndividualG2Reference','axisG2VenueCompare','axisApplyG2VenueComparison'].map(extract).join('\n')+'\n'+src.split('\n').find(l=>l.startsWith('function axisSharedMorningPayout('));
+  const helpers=['axisCopyOrderText','axisCopyControls','axisSharedG2VenueReference','axisIndividualFitFrame','axisIndividualG2Reference','axisG2VenueCompare','axisApplyG2VenueComparison'].map(extract).join('\n')+'\n'+src.split('\n').find(l=>l.startsWith('function axisSharedMorningPayout('));
   const {rates,cards,fit,frame}=vm.runInNewContext(src.slice(a,b)+'\n'+helpers+'\n'+src.slice(c,d)+'\n({rates:axisRenderSharedVenueRates,cards:axisSharedG2Cards,fit:axisIndividualG2Reference,frame:axisIndividualFitFrame})',{document,setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;}});
   const row={matched:10,morningEitherHits:6,eitherHits:7},nation={matched:20,morningEitherHits:11,eitherHits:12};
   const box=node();rates(box,{g2Frozen:{selectedDay:{venues:{7:row},nation}}},'7');
@@ -1753,4 +1754,25 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(src.includes('aria-label="G2系着順予想横スクロール比較"'));
  assert.ok(src.includes('aria-label="G2系着順予想の横スクロール比較"'));
  console.log('Obsolete blank panel and orphan tab removed; active comparison and history controls retained.');
+}
+
+ // Copy only the validated, separate lists. No combined or result-only substitutions.
+{
+ const a=src.indexOf('function axisCopyOrderText('),b=src.indexOf('function axisSharedMorningRaceButton(',a);
+ const node=()=>({children:[],style:{},textContent:'',append(...xs){this.children.push(...xs);}});
+ const copied=[],ctx={document:{createElement:node},navigator:{clipboard:{writeText:async x=>copied.push(x)}}};
+ const {order,controls,bulk,parse}=vm.runInNewContext(src.slice(a,b)+'\n({order:axisCopyOrderText,controls:axisCopyControls,bulk:axisCopyMorningGroups,parse:axisCopyTextLists});',ctx);
+ assert.equal(order([[1,2,3],[2,4,5]]),'1-2-3\n2-4-5');
+ assert.equal(order([[1,1,2]]),'');assert.equal(order([]),'');
+ const host=node();controls(host,[['本命',[[1,2,3]]],['穴',[[4,5,6]]],['未保存',null]]);
+ assert.equal(host.children[0].children.length,2);
+ await host.children[0].children[0].onclick();await host.children[0].children[1].onclick();
+ assert.deepEqual(copied,['1-2-3','4-5-6']);
+ const section=node();bulk(section,[{venue:1,race:2,main:[[1,2,3]],upset:[[4,5,6]]},{venue:2,race:3,main:[[2,1,3]]}],['桐生','戸田'],[['本命',p=>p.main],['穴',p=>p.upset]]);
+ await section.children[0].children[0].onclick();await section.children[0].children[1].onclick();
+ assert.equal(copied[2],'桐生 2R\n1-2-3\n\n戸田 3R\n2-1-3');assert.equal(copied[3],'桐生 2R\n4-5-6');
+ const groups=parse('【本命2点】\n1-2-3\n2-1-3\n【穴1点】\n4-5-6\n公式着順：1-2-3');
+ assert.equal(groups.length,2);assert.equal(order(groups[0][1]),'1-2-3\n2-1-3');assert.equal(order(groups[1][1]),'4-5-6');
+ assert.equal(parse('【本命2点】\n1-2-3\n公式着順：1-2-3').length,0);
+ console.log('Prediction copy: separate validated lists, batch race labels, missing data, legacy text parsing passed.');
 }
