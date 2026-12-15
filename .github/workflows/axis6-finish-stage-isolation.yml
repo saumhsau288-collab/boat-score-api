@@ -1,0 +1,166 @@
+name: AXIS finish stage isolation research
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-finish-stage-isolation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const data=[],coverage=[],metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a]=await Promise.all(['morning:','result-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,morningAvailable:!!m,resultAvailable:!!a,source:records.length,invalid:0,excluded:0,resultMissing:0,nationalMissing:0,localMissing:0,complete:0};coverage.push(c);
+           for(const p of records){
+            const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
+            if(counts.get(id)!==1||!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[id]:null;
+            if(a?.date===date&&(a.exclusions?.[id]||f?.refundStatus==='yes')){c.excluded++;continue;}
+            if(f?.date!==date||f.venue!==p.venue||f.race!==p.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.resultMissing++;continue;}
+            const stats=p.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.nationalMissing++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,v:[num(x.nationwide?.winRate,.01,10),num(x.nationwide?.secondPlaceRate,0,100),num(x.nationwide?.thirdPlaceRate,0,100),num(x.local?.winRate,.01,10)]}));
+            if(rows.some(x=>x.v.slice(0,3).some(v=>v===null)||x.v[1]>x.v[2])){c.nationalMissing++;continue;}
+            const complete=rows.every(x=>x.v[3]!==null);c[complete?'complete':'localMissing']++;
+            const q=f.payouts?.length===1?f.payouts[0]:null,actual=f.finishOrder.slice(0,3),payout=q?.combination===actual.join('-')&&Number.isSafeInteger(q.yen)&&q.yen>0?q.yen:null;
+            for(const x of rows){x.raw=x.v.map((v,i)=>v===null?null:v/(i===0||i===3?10:100));x.pct=x.v.map((v,i)=>v===null||rows.some(y=>y.v[i]===null)?null:(rows.filter(y=>y.v[i]<v).length+(rows.filter(y=>y.v[i]===v).length-1)/2)/5);}
+            for(const x of rows){const raw=stats.find(y=>y.boat===x.boat);x.st=num(raw.averageST,.01,.5);x.motor=num(raw.motor?.secondPlaceRate,.01,100);}
+            data.push({date,venue:p.venue,race:p.race,complete,rows,actual,finish:f.finishOrder,payout});
+           }
+           assert.equal(c.source,c.invalid+c.excluded+c.resultMissing+c.nationalMissing+c.localMissing+c.complete);
+          }
+          const B=[1,2,3,4,5,6], P=B.flatMap(a=>B.filter(b=>b!==a).flatMap(b=>B.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+          const key=a=>a.slice().sort((a,b)=>a-b).join(''), pairkey=p=>p[0]+':'+p.slice(1).sort((a,b)=>a-b).join(''), pk=[...new Set(P.map(pairkey))], groups=pk.map(k=>P.map((p,i)=>pairkey(p)===k?i:-1).filter(i=>i>=0));assert.equal(groups.length,60);assert.ok(groups.every(g=>g.length===2));
+          const firstKey=p=>p[2]+':'+p.slice(0,2).sort((a,b)=>a-b).join(''), fk=[...new Set(P.map(firstKey))], firstGroups=fk.map(k=>P.map((p,i)=>firstKey(p)===k?i:-1).filter(i=>i>=0));assert.equal(firstGroups.length,60);assert.ok(firstGroups.every(g=>g.length===2));
+          const base=[0,1,2,3,4,5], high=[...base,10,11], adj=[...base,12,13,14,15,16],pos=[...adj,17,18,19,20,21,22],spec=[high,pos,[...adj,9]];
+          const z=a=>{let m=a.reduce((s,v)=>s+v,0)/6,sd=Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/6)||1;return a.map(v=>Math.max(-3,Math.min(3,(v-m)/sd)));};
+          function prepare(r){
+           const a=B.map(b=>r.rows.find(x=>x.boat===b)),v=a.map(x=>x.v[0]),high=v.reduce((s,x)=>s+x,0)/6>=6.5;
+           const [n,two,three,l,third]=[0,1,2,3,4].map(i=>z(a.map(x=>i===4?x.v[2]-x.v[1]:i===3?(x.v[3]??0):x.v[i])));
+           const X=B.map((b,i)=>[...B.slice(0,5).map(q=>+(q===b)),n[i],two[i],three[i],l[i],third[i],+(b===1&&high),+(b===1&&v[0]>=5)]);
+           const f=(b,prev)=>{let i=b-1,h=prev[0],last=prev.at(-1),d=prev.length?v[i]-v[h-1]:0;return [...X[i],+(b===last+1),+(b===last-1),+(h===1&&b>=4),+(h>=4&&b===1),+(h>=4&&b===h+1),prev.length?+(b>last):0,prev.length?Math.abs(b-last):0,+(h===1)*n[i],+(h>=4)*n[i],+(h>=4&&b<=3)*d,+(h<=3&&b>=4)*d];};
+           r.paths=P.map(p=>p.map((b,j)=>spec[j].map(k=>f(b,p.slice(0,j))[k])));
+           const motor=z(a.map(x=>x.motor??0)),st=z(a.map(x=>-(x.st??0)));
+           r.ord=P.map(([h,b,c])=>{
+            let i=b-1,j=c-1,D=q=>q[i]-q[j],near=x=>+(Math.abs(x-h)===1),g=x=>+(x>=4),f=x=>+(x===1);
+            return [...B.slice(0,5).map(q=>+(b===q)-(c===q)),D(n),D(two),D(third),near(b)-near(c),+(b===h+1)-+(c===h+1),Math.abs(b-h)-Math.abs(c-h),+(h===1)*(g(b)-g(c)),+(h>=4)*(f(b)-f(c)),+(h>=4)*D(n),D(motor),D(st),D(motor)*+(h>=4),D(third)*+(h===1)];
+           });
+           const rank=v.map(x=>1+v.filter(y=>y>x).length),band=x=>x>=7?2:x>=5?1:0;
+           r.firstOrd=P.map(([b,c,h])=>{
+            const i=b-1,j=c-1,D=q=>q[i]-q[j],one=x=>+(x===1),outer=x=>+(x>=4),near=x=>+(Math.abs(x-h)===1),gap=v[i]-v[j];
+            return [...B.slice(0,5).map(q=>+(b===q)-(c===q)),D(n),D(two),gap,D(rank),outer(b)-outer(c),near(b)-near(c),gap*(outer(b)+outer(c)),gap*(one(b)+one(c)),(one(b)-one(c))*+(v[0]>=5),band(v[i])-band(v[j]),(one(b)-one(c))*+high,(one(b)-one(c))*v.filter(x=>x>=7).length,(outer(b)-outer(c))*v.filter(x=>x<5).length,D(st),D(st)*(one(b)+one(c)),D(st)*(outer(b)+outer(c)),D(motor)];
+           });
+           r.firstGroup=fk.indexOf(firstKey(r.actual));
+           r.bandLabel='A'+v.filter(x=>x>=7).length+'B'+v.filter(x=>x>=5&&x<7).length;
+           r.actualIndex=P.findIndex(p=>p.join('')===r.actual.join(''));r.group=pk.indexOf(pairkey(r.actual));assert.ok(r.actualIndex>=0);
+           r.steps=[0,1,2].map(j=>{let prev=r.actual.slice(0,j),rem=B.filter(b=>!prev.includes(b));return {x:rem.map(b=>spec[j].map(k=>f(b,prev)[k])),y:rem.indexOf(r.actual[j])};});
+           r.prefix=[0,1,2].map(j=>{let m=new Map();P.forEach((p,i)=>{let k=p.slice(0,j).join(''),a=m.get(k)??new Map();a.set(p[j],r.paths[i][j]);m.set(k,a);});return m;});
+          }
+          const dot=(x,w)=>x.reduce((s,v,i)=>s+v*w[i],0);
+          function soft(a){let m=Math.max(...a),b=a.map(v=>Math.exp(v-m)),s=b.reduce((s,x)=>s+x,0);return b.map(x=>x/s);}
+          function fit(rs,example,n){let w=Array(n).fill(0);for(let t=0;t<160;t++){let g=Array(n).fill(0);for(let r of rs){let {x,y}=example(r),p=soft(x.map(v=>dot(v,w)));x.forEach((v,i)=>{let d=+(i===y)-p[i];for(let k=0;k<n;k++)g[k]+=d*v[k];});}w=w.map((v,k)=>v+.35*(g[k]/rs.length-.12*v));}return w;}
+          
+          function context(r){
+           const a=B.map(b=>r.rows.find(x=>x.boat===b)),v=a.map(x=>x.v[0]),n=z(v),t=z(a.map(x=>x.v[1])),third=z(a.map(x=>x.v[2]-x.v[1])),st=z(a.map(x=>-(x.st??0))),motor=z(a.map(x=>x.motor??0));
+           const ranks=B.slice().sort((i,j)=>v[j-1]-v[i-1]||i-j),gap=v[ranks[0]-1]-v[ranks[1]-1],gap23=v[ranks[1]-1]-v[ranks[2]-1],sep=(ranks[0]<=3)!==(ranks[1]<=3),near=Math.abs(ranks[0]-ranks[1])===1,A=v.filter(x=>x>=7).length,C=v.filter(x=>x<5).length;
+           r.layout=(sep?'split':near?'adjacent':'sameSide')+':'+(gap23>=.5?'gap':'close');
+           r.context={a,v,n,t,third,st,motor,ranks,gap,gap23,sep,near,A,C};
+          }
+          const defs={base:[],bandVenue:['band','venue'],all:['band','layout','venue'],outer2:['band','venue','outer2'],outer3:['band','venue','outer3'],outer23:['band','venue','outer2','outer3'],outerAll:['band','layout','venue','outer2','outer3'],outerST:['band','venue','outer2','outer3','outerST']};
+          function extra(r,b,prev,terms,j){
+           const {v,n,t,third,st,motor,ranks,gap,gap23,sep,near,A,C}=r.context,i=b-1,h=prev[0],out=+(b>=4),one=+(b===1),d=[];
+           for(let term of terms){
+           if(term==='band')d.push(+(v[i]>=7),+(v[i]<5),one*A/6,one*C/6,out*C/6,n[i]*A/6,third[i]*C/6,t[i]*C/6,+(h===1)*out*C/6);
+           if(term==='layout')d.push(+(b===ranks[0]),+(b===ranks[1]),+(b===ranks[2]),+(b===ranks[0])*Math.min(2,gap),+(ranks.slice(0,2).includes(b))*Math.min(2,gap23),out*+sep,one*+sep,n[i]*+sep,+(Math.abs(b-ranks[0])===1)*+near,+(h===ranks[0]&&Math.abs(b-h)===1),+(h>=4&&b===1)*+sep);
+           if(term==='venue')for(let venue=1;venue<=24;venue++){let m=+(Number(r.venue)===venue);d.push(m*one,m*out,m*n[i],m*+(h===1)*out);}
+           if(term==='st')d.push(st[i],motor[i],st[i]*one,st[i]*out,motor[i]*out,motor[i]*Math.max(0,-n[i]),st[i]*Math.max(0,-n[i]),+(h===1)*motor[i],+(h>=4)*st[i],st[i]*(b>1?st[i-1]:0));
+           if(term==='outer2'||term==='outer3'){
+            let on=+(j===(term==='outer2'?1:2))*out,rr=ranks.indexOf(b)+1,inner=b>1?v[i-1]:v[i],outer=b<6?v[i+1]:v[i],prevRank=h?ranks.indexOf(h)+1:7;
+            d.push(on*+(b===4),on*+(b===5),on*+(b===6),on*+(rr<=2),on*+(rr>=5),on*+(v[i]>=5),on*Math.max(-2,Math.min(2,v[i]-inner)),on*Math.max(-2,Math.min(2,v[i]-outer)),on*+(b>1&&ranks.slice(0,2).includes(b-1)),on*+(b<6&&ranks.slice(0,2).includes(b+1)),on*+(h===1)*third[i],on*+(h>=4)*third[i],on*+(prevRank<=2&&Math.abs(b-h)===1),on*+sep*Math.min(2,gap23),on*+(h===1)*+(rr>=5),on*+(b===6)*third[i]);
+           }
+           if(term==='outerST'){
+            let on=+(j>0)*out;
+            d.push(on*st[i],on*motor[i],on*st[i]*+(b>1),on*(b>1?st[i]-st[i-1]:0),on*motor[i]*Math.max(0,-n[i]),on*motor[i]*+sep,on*st[i]*+(h===1),on*motor[i]*+(h>=4));
+           }
+           }return d;
+          }
+          function features(r,j,prev,terms){let raw=r.prefix[j].get(prev.join(''));return [...raw].map(([b,x])=>({b,x:[...x,...extra(r,b,prev,terms,j)]}));}
+          function trainModel(rs,terms){
+           return [0,1,2].map(j=>{let ex=rs.map(r=>{let q=features(r,j,r.actual.slice(0,j),terms);return {x:q.map(v=>v.x),y:q.findIndex(v=>v.b===r.actual[j])};});
+           let n=ex[0].x[0].length,w=Array(n).fill(0);
+           for(let t=0;t<160;t++){let g=Array(n).fill(0);for(let {x,y} of ex){let p=soft(x.map(v=>dot(v,w)));x.forEach((v,i)=>{let d=+(i===y)-p[i];for(let k=0;k<n;k++)g[k]+=d*v[k];});}w=w.map((v,k)=>v+.35*(g[k]/rs.length-(k<spec[j].length?.12:.22)*v));}return w;});
+          }
+          function probabilities(r,terms,w){
+           const q=r.prefix.map((map,j)=>new Map([...map.keys()].map(k=>{let prev=k.split('').map(Number),a=features(r,j,prev,terms),p=soft(a.map(v=>dot(v.x,w[j])));return [k,new Map(a.map((v,i)=>[v.b,p[i]]))];})));
+           return P.map(p=>p.reduce((s,b,j)=>s*q[j].get(p.slice(0,j).join('')).get(b),1));
+          }
+          const good=data.filter(r=>r.payout!==null);good.forEach(r=>{prepare(r);context(r);});
+          const variants={base:defs.base,bandVenue:defs.bandVenue,layout:defs.all,outer3:defs.outer3,outer23:defs.outer23};
+          const combos={base:['base','base','base'],bandVenue:['bandVenue','bandVenue','bandVenue'],layout:['layout','layout','layout'],outer3:['outer3','outer3','outer3'],outer23:['outer23','outer23','outer23'],baseThird:['base','base','outer3'],bandThird:['bandVenue','bandVenue','outer3'],baseSecondThird:['base','outer23','outer23'],layoutFirst:['layout','base','base'],layoutFirstOuterThird:['layout','base','outer3'],layoutFirstOuter23:['layout','outer23','outer23']};
+          function fitAll(rs){assert.ok(rs.length>=20);return Object.fromEntries(Object.entries(variants).map(([k,t])=>[k,trainModel(rs,t)]));}
+          function predictMixed(r,combo,models){
+           const q=r.prefix.map((map,j)=>new Map([...map.keys()].map(k=>{let prev=k.split('').map(Number),a=features(r,j,prev,variants[combo[j]]),p=soft(a.map(v=>dot(v.x,models[combo[j]][j])));return [k,new Map(a.map((v,i)=>[v.b,p[i]]))];})));
+           const probs=P.map(p=>p.reduce((s,b,j)=>s*q[j].get(p.slice(0,j).join('')).get(b),1));
+           assert.ok(Math.abs(probs.reduce((a,b)=>a+b,0)-1)<1e-8);
+           return probs;
+          }
+          function assessMixed(rs,models){
+           const out=Object.keys(combos).map(name=>({name,n:rs.length,hit:0,wrongOrder:0,missingSet:0,firstMissing:0,secondMissing:0,thirdMissing:0,logloss:0,gain:0,loss:0,firstMaxDelta:0,firstMarginalNLL:0,days:{}}));
+           for(let r of rs){
+            let ref=null,baseHit=false;
+            for(let o of out){
+             let p=predictMixed(r,combos[o.name],models),m=B.map(b=>P.reduce((s,q,i)=>s+(q[0]===b?p[i]:0),0));
+             let order=p.map((_,i)=>i).sort((a,b)=>p[b]-p[a]||a-b),top=order.slice(0,10),hit=top.includes(r.actualIndex),same=top.some(i=>key(P[i])===key(r.actual));
+             if(o.name==='base'){ref=m;baseHit=hit;}
+             let delta=Math.max(...m.map((v,i)=>Math.abs(v-ref[i])));o.firstMaxDelta=Math.max(o.firstMaxDelta,delta);
+             if(combos[o.name][0]==='base')assert.ok(delta<1e-10,'base first marginal changed');
+             o.hit+=+hit;o.wrongOrder+=+(!hit&&same);o.missingSet+=+(!same);o.gain+=+(!baseHit&&hit);o.loss+=+(baseHit&&!hit);
+             for(let j=0;j<3;j++)o[['firstMissing','secondMissing','thirdMissing'][j]]+=+(!top.some(i=>P[i][j]===r.actual[j]));
+             o.logloss-=Math.log(p[r.actualIndex]);o.firstMarginalNLL-=Math.log(m[r.actual[0]-1]);
+             const d=o.days[r.date]??={n:0,hit:0};d.n++;d.hit+=+hit;
+            }
+           }
+           for(let o of out){assert.equal(o.hit+o.wrongOrder+o.missingSet,o.n);o.logloss=rs.length?o.logloss/rs.length:null;o.firstMarginalNLL=rs.length?o.firstMarginalNLL/rs.length:null;}
+           return out;
+          }
+          const early=good.filter(r=>r.date<='20261207'),val=good.filter(r=>r.date>='20261208'&&r.date<='20261210'),train=good.filter(r=>r.date<='20261210');
+          const validation=assessMixed(val,fitAll(early)),chosen=validation.slice().sort((a,b)=>b.hit-a.hit||a.logloss-b.logloss||a.name.localeCompare(b.name))[0].name,models=fitAll(train);
+          const report={coverage,combos,train:train.length,early:early.length,chosen,validation,periods:{dec11to14:assessMixed(good.filter(r=>r.date>='20261211'&&r.date<='20261214'),models),dec15:assessMixed(good.filter(r=>r.date==='20261215'),models)},limits:'Stage-specific mixing with normalized 120-order distribution; same ten order outputs. Exact base first marginal invariance asserted where applicable. Historical validation and replay periods previously inspected; exploratory only. Actual course unavailable. No app or KV writes. No deployment decision.'};
+          fs.writeFileSync('finish-stage-isolation.json',JSON.stringify(report,null,2));console.log('AXIS_FINISH_STAGE_ISOLATION '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finish-stage-isolation
+          path: finish-stage-isolation.json
+          retention-days: 90
+          if-no-files-found: error
