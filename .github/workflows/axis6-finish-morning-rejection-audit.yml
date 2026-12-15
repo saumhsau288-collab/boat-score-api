@@ -1,0 +1,81 @@
+name: AXIS finish morning rejection audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-finish-morning-rejection-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const days=[];
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const jstDay=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):null;
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const m=await read('morning:'+date),rows=m?.date===date&&Array.isArray(m.records)?m.records:[];
+           const day={date,source:rows.length,accepted:0,rejected:0,reasonCounts:{},primaryReason:{},captureHour:{},phase:{},rejectedByVenue:{},gradeFieldKeys:{}};
+           const counts=new Map();for(const r of rows){const k=r?.venue+':'+r?.race;counts.set(k,(counts.get(k)||0)+1);}
+           for(const r of rows){
+            const id=r?.venue+':'+r?.race,c=Date.parse(r?.capturedAt||''),t=Date.parse(r?.deadlineAt||''),scores=r?.rankedScores;
+            const hour=Number.isFinite(c)?new Date(c+32400000).getUTCHours():null;
+            const reason=[];
+            if(counts.get(id)!==1)reason.push('duplicate');
+            if(r?.date!==date)reason.push('dateMismatch');
+            if(r?.ready!==true)reason.push('notReady');
+            if(r?.officialVerified!==true)reason.push('officialUnverified');
+            if(r?.statsVerified!==true)reason.push('statsUnverified');
+            if(!Number.isInteger(r?.venue)||r.venue<1||r.venue>24||!Number.isInteger(r?.race)||r.race<1||r.race>12)reason.push('identityInvalid');
+            if(!Number.isFinite(c)||!Number.isFinite(t))reason.push('timestampInvalid');
+            else {
+             if(c>=t)reason.push('captureNotBeforeDeadline');
+             if(jstDay(c)!==date||jstDay(t)!==date)reason.push('timestampDayMismatch');
+            }
+            const validScores=Array.isArray(scores)&&scores.length===6&&perm(scores.map(x=>x?.boat))&&scores.every(x=>Number.isFinite(x?.score));
+            if(!validScores)reason.push('scoresInvalid');
+            else if(JSON.stringify(r.predictedOrder)!==JSON.stringify(scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat)))reason.push('orderMismatch');
+            if(r?.collectionPhase!=='morning_08')reason.push('phaseNotMorning08');
+            if(hour!==8)reason.push('captureHourNot08');
+            const accepted=counts.get(id)===1&&validSavedMorningRecord(r,date)&&r.collectionPhase==='morning_08'&&hour===8;
+            assert.equal(accepted,reason.length===0,'diagnostic predicate drift');
+            inc(day.captureHour,String(hour??'invalid'));inc(day.phase,String(r?.collectionPhase??'missing').slice(0,64));
+            for(const k of Object.keys(r?.raceCard??{}).filter(k=>/grade|class|title|event/i.test(k)))inc(day.gradeFieldKeys,k);
+            if(accepted)day.accepted++;else{day.rejected++;inc(day.primaryReason,reason[0]);inc(day.rejectedByVenue,String(r?.venue??'missing'));for(const x of reason)inc(day.reasonCounts,x);}
+           }
+           assert.equal(day.accepted+day.rejected,day.source);days.push(day);
+          }
+          const report={days,limits:'Read-only audit, overlapping reasons may exceed rejected count. Identical frozen eligibility predicate, no relaxation, no app or KV writes. Grade keys are schema hints only.'};
+          fs.writeFileSync('finish-morning-rejection-audit.json',JSON.stringify(report,null,2));console.log('AXIS_FINISH_MORNING_REJECTION_AUDIT '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finish-morning-rejection-audit
+          path: finish-morning-rejection-audit.json
+          retention-days: 90
+          if-no-files-found: error
