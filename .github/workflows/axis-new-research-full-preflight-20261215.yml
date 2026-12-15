@@ -1,0 +1,35 @@
+name: AXIS full preview regression without deployment
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis-new-research-full-preflight-20261215.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '4ebfad0b19ed67c790cc87f9f6708a79b0dd2a9f'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Existing deployment source gate
+        run: |
+          set -euo pipefail
+          node --check worker.js
+          node --check axis6-public.js
+          (
+            trap 'rm -f .axis-ui-bundle-entry.js "$RUNNER_TEMP/axis-ui-bundle.mjs"' EXIT
+            cp worker.js .axis-ui-bundle-entry.js
+            printf '\nexport {axisMemberPage};\n' >> .axis-ui-bundle-entry.js
+            npx --yes esbuild@0.25.12 .axis-ui-bundle-entry.js --bundle --format=esm --platform=browser --target=es2022 --keep-names --outfile="$RUNNER_TEMP/axis-ui-bundle.mjs"
+            AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
+          )
+          node scripts/test-g2-inverse-integration.mjs
+      - name: Existing beforeinfo lifecycle
+        run: node scripts/test-partial-beforeinfo-chain.mjs
