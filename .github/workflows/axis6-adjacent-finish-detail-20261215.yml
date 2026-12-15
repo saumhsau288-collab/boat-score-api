@@ -1,0 +1,211 @@
+name: AXIS read-only adjacent finish detail
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis6-adjacent-finish-detail-20261215.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1'
+          persist-credentials: false
+      - name: Read-only joint descriptive audit
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const days=[],patterns={};
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const hour=r=>{const t=Date.parse(r?.capturedAt||'');return Number.isFinite(t)?new Date(t+32400000).getUTCHours():null;};
+          const id=r=>r?.venue+':'+r?.race;
+          const groups=rows=>{const m=new Map();for(const r of rows){const k=id(r),v=m.get(k)||[];v.push(r);m.set(k,v);}return m;};
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,q,a]=await Promise.all(['morning:','morning-recovery:v1:','result-archive:v1:'].map(k=>read(k+date)));
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],recovery=q?.date===date&&q.version===1&&Array.isArray(q.records)?q.records:[];
+           const original=groups(rows),later=groups(recovery),day={date,cohorts:{},unrecoveredInvalid:0};
+           const validOriginal=r=>original.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&hour(r)===8;
+           const validRecovery=r=>later.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&r.collectionPhase==='outside_morning_window'&&hour(r)!==null&&hour(r)>=9;
+           const identity=(f,r)=>f?.date===date&&f.venue===r.venue&&f.race===r.race;
+           function audit(r,cohort){
+            const g=day.cohorts[cohort]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};g.source++;
+            const f=a?.date===date?a.records?.[id(r)]:null,e=a?.date===date?a.exclusions?.[id(r)]:null;
+            let state;
+            if(Date.parse(r.deadlineAt)>Date.now())state='notClosed';
+            else if(e&&!identity(e,r)||f&&!identity(f,r))state='identityMismatch';
+            else if(e&&f)state='archiveOverlap';
+            else if(e||f?.refundStatus==='yes')state='excluded';
+            else if(!f)state='resultMissing';
+            else if(f.verified!==true||!perm(f.finishOrder))state='unverified';
+            else if(f.refundStatus!=='none')state='refundUnknown';
+            else {
+             const stats=r.raceCard?.statsByBoat, pay=f.payouts?.length===1?f.payouts[0]:null;
+             if(!Array.isArray(stats)||!perm(stats.map(x=>x?.boat))||stats.some(x=>{const w=num(x.nationwide?.winRate,.01,10),t=num(x.nationwide?.secondPlaceRate,0,100),z=num(x.nationwide?.thirdPlaceRate,0,100);return w===null||t===null||z===null||t>z;}))state='nationalMissing';
+             else if(pay?.combination!==f.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(pay.yen)||pay.yen<=0)state='payoutMissingOrMismatch';
+             else {state='eligible';g.motorSTComplete+=+stats.every(x=>num(x.averageST,.01,.5)!==null&&num(x.motor?.secondPlaceRate,.01,100)!==null);g.localComplete+=+stats.every(x=>num(x.local?.winRate,.01,10)!==null);const tr=f.raceTraits?.rows;g.actualCourseComplete+=+(f.raceTraits?.verified===true&&Array.isArray(tr)&&perm(tr.map(x=>x.boat))&&perm(tr.map(x=>x.course)));}
+            }
+            inc(g.disposition,state);
+            if(state!=='eligible')return;
+            const stats=r.raceCard.statsByBoat.slice().sort((a,b)=>a.boat-b.boat);
+            const w=stats.map(x=>Number(x.nationwide.winRate));
+            const bands=w.map(v=>v>=7?'A':v>=5?'B':'C');
+            const [v1]=w,I=Math.max(w[1],w[2]),O=Math.max(...w.slice(3)),mean=w.reduce((a,b)=>a+b,0)/6;
+            const kind=b=>b===1?'1':b<=3?'I':'O';
+            const finish=f.finishOrder.slice(0,3),structure=finish.map(kind).join('-');
+            const c=patterns[cohort]??={races:0,exact:{},exclusive:{},strength:{},adjacency:{},adjacencyByOuter:{},adjacencyGap:{},venueClass:{},gradeFields:{},gradeLabels:{},pairOrder:{},pairByBoat:{},pairSignals:{},signalStrata:{},pairCourse:{}};
+            c.races++;
+            const keys=['grade','raceGrade','meetingGrade','eventGrade','raceGradeName'];
+            for(const [scope,obj] of [['record',r],['card',r.raceCard],['result',f]])for(const k of keys)if(obj?.[k]!=null){
+              const raw=String(obj[k]).trim().toUpperCase();
+              inc(c.gradeFields,scope+'.'+k);
+              if(['SG','G1','G2','G3','GENERAL','一般'].includes(raw))inc(c.gradeLabels,scope+'.'+k+':'+raw);
+            }
+            let group;
+            if(v1>=7&&O>=5&&O>I)group='13';
+            else if(v1>=5&&I<5&&O>=5)group='14';
+            else if(v1<5&&I>=5&&I>=O)group='15';
+            else if(v1<5&&O>=5&&O>I)group='16';
+            else if(O<5)group='17';
+            else if(v1>=5&&v1<7&&v1>=Math.max(I,O))group='18';
+            else if(v1>=5&&v1<7&&I>=O)group='21';
+            else if(v1>=5&&v1<7&&O>I)group='22';
+            else if(v1>=7)group='23';
+            else group='fallback';
+            function add(map,key,outer=null,neighbor=null){
+              const z=map[key]??={n:0,head1:0,headInner:0,headOuter:0,oneTop3:0,outerTop3:0,outerSecond:0,outerThird:0,outerPair:0,neighborTop3:0,structure:{}};
+              z.n++;z.head1+=+(finish[0]===1);z.headInner+=+(kind(finish[0])==='I');z.headOuter+=+(kind(finish[0])==='O');z.oneTop3+=+finish.includes(1);
+              if(outer!==null){z.outerTop3+=+finish.includes(outer);z.outerSecond+=+(finish[1]===outer);z.outerThird+=+(finish[2]===outer);}
+              if(neighbor!==null){z.neighborTop3+=+finish.includes(neighbor);z.outerPair+=+(finish.includes(outer)&&finish.includes(neighbor));}
+              inc(z.structure,structure);
+            }
+            add(c.exact,bands.join(''));add(c.exclusive,group);add(c.venueClass,r.venue+':'+group);
+            add(c.strength,mean>=6.5?'meanHigh':'meanOther');
+            add(c.strength,bands.filter(v=>v==='A').length>=3?'A3plus':'Aunder3');
+            // Highest outer win rate must be unique; both comparisons use only
+            // boats with a real neighboring boat in the indicated direction.
+            const outs=[4,5,6].filter(b=>w[b-1]===O);
+            if(v1>=5&&O>=5&&outs.length===1){
+              const b=outs[0];
+              for(const [side,nb] of [['inner',b-1],['outer',b+1]]){
+                if(nb<4||nb>6)continue;
+                const other=w[nb-1],band=other>=5?'5plus':'under5';
+                add(c.adjacency,side+':'+band,b,nb);
+                add(c.adjacencyByOuter,b+':'+side+':'+band,b,nb);
+                const gap=O-other;
+                const a=stats[b-1],n=stats[nb-1];
+                const p1=f.finishOrder.indexOf(b)+1,p2=f.finishOrder.indexOf(nb)+1;
+                const pair=p1<=3&&p2<=3;
+                const signal=(x,z,lo,hi,lower=false)=>{
+                  const u=num(x,lo,hi),v=num(z,lo,hi);
+                  return u===null||v===null?'missing':u===v?'tie':(lower?v<u:v>u)?'neighborBetter':'neighborWorse';
+                };
+                const signals={ST:signal(a.averageST,n.averageST,.01,.5,true),motor:signal(a.motor?.secondPlaceRate,n.motor?.secondPlaceRate,.01,100),racer3:signal(a.nationwide.thirdPlaceRate,n.nationwide.thirdPlaceRate,0,100)};
+                function addPair(map,key){
+                  const v=map[key]??={n:0,both:0,anchorTop3:0,neighborTop3:0,anchorFirst:0,neighborFirst:0,oneFirstBoth:0,order:{},thirdBoat:{}};
+                  v.n++;v.both+=+pair;v.anchorTop3+=+(p1<=3);v.neighborTop3+=+(p2<=3);v.anchorFirst+=+(p1===1);v.neighborFirst+=+(p2===1);
+                  if(pair){inc(v.order,p1+':'+p2);v.oneFirstBoth+=+(finish[0]===1);const third=finish.find(x=>x!==b&&x!==nb);inc(v.thirdBoat,String(third));}
+                }
+                addPair(c.pairOrder,side);addPair(c.pairByBoat,b+':'+side);
+                const gapBand=gap<=.5?'0to0.5':gap<=1?'0.5to1':'1plus';
+                for(const [metric,value] of Object.entries(signals)){
+                  addPair(c.pairSignals,metric+':'+side+':'+value);
+                  addPair(c.signalStrata,metric+':'+b+':'+side+':'+band+':'+gapBand+':'+value);
+                }
+                const tr=f.raceTraits?.rows;
+                if(f.raceTraits?.verified===true&&Array.isArray(tr)&&perm(tr.map(x=>x.boat))&&perm(tr.map(x=>x.course))){
+                  const ca=tr.find(x=>x.boat===b).course,cn=tr.find(x=>x.boat===nb).course;
+                  addPair(c.pairCourse,side+':'+(Math.abs(ca-cn)===1?'adjacent':'separated'));
+                }
+                add(c.adjacencyGap,side+':'+(gap<=.5?'gap0to0.5':gap<=1?'gap0.5to1':'gap1plus'),b,nb);
+              }
+            }
+           }
+           for(const r of rows){
+            if(validOriginal(r)&&r.collectionPhase==='morning_08')audit(r,'strictMorning');
+            else if(validOriginal(r)&&r.collectionPhase==null)audit(r,'legacyMorning');
+            else if(!(later.get(id(r))||[]).some(validRecovery))day.unrecoveredInvalid++;
+           }
+           for(const r of recovery){
+            if(!validRecovery(r))continue;
+            const old=original.get(id(r))||[];
+            if(!old.length)audit(r,'recoveryOnly');
+            else if(!old.some(x=>validOriginal(x)&&(x.collectionPhase==='morning_08'||x.collectionPhase==null)))audit(r,'recoveryOfInvalid');
+           }
+           for(const g of Object.values(day.cohorts))assert.equal(Object.values(g.disposition).reduce((x,y)=>x+y,0),g.source);
+           days.push(day);
+          }
+          const totals={};
+          for(const day of days)for(const [k,v] of Object.entries(day.cohorts)){
+           const g=totals[k]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};
+           for(const x of ['source','motorSTComplete','localComplete','actualCourseComplete'])g[x]+=v[x];
+           for(const [x,n] of Object.entries(v.disposition))g.disposition[x]=(g.disposition[x]??0)+n;
+          }
+          for(const [cohort,c] of Object.entries(patterns)){
+            assert.equal(c.races,totals[cohort].disposition.eligible);
+            for(const map of [c.exact,c.exclusive,c.venueClass]){
+              assert.equal(Object.values(map).reduce((s,v)=>s+v.n,0),c.races);
+              for(const v of Object.values(map)){assert.equal(v.head1+v.headInner+v.headOuter,v.n);assert.equal(Object.values(v.structure).reduce((s,n)=>s+n,0),v.n);}
+            }
+          }
+          const summary={};
+          for(const [cohort,c] of Object.entries(patterns)){
+            for(const map of [c.pairOrder,c.pairByBoat,c.pairSignals,c.signalStrata,c.pairCourse])for(const v of Object.values(map)){
+              assert.equal(Object.values(v.order).reduce((s,n)=>s+n,0),v.both);
+              assert.equal(Object.values(v.thirdBoat).reduce((s,n)=>s+n,0),v.both);
+              assert.ok(v.both<=v.anchorTop3&&v.both<=v.neighborTop3);
+            }
+            for(const [k,v] of Object.entries(c.pairOrder)){
+              assert.equal(v.n,Object.entries(c.adjacency).filter(([s])=>s.startsWith(k+':')).reduce((s,[,v])=>s+v.n,0));
+            }
+            const contrasts={};
+            for(const metric of ['ST','motor','racer3'])for(const min of [5,10,20]){
+              const pairs={};
+              for(const [k,v] of Object.entries(c.signalStrata)){
+                const parts=k.split(':'),side=parts[2],flag=parts.pop();
+                if(parts[0]!==metric||!['neighborBetter','neighborWorse'].includes(flag))continue;
+                const p=pairs[parts.join(':')]??={};p[flag]=v;
+              }
+              for(const side of ['all','inner','outer']){
+                let count=0,weight=0,np=0,nm=0;const rates={both:0,neighborTop3:0,anchorTop3:0};
+                for(const [k,p] of Object.entries(pairs)){
+                  if(side!=='all'&&k.split(':')[2]!==side)continue;
+                  const a=p.neighborBetter,b=p.neighborWorse;
+                  if(!a||!b||a.n<min||b.n<min)continue;
+                  const w=Math.min(a.n,b.n);count++;weight+=w;np+=a.n;nm+=b.n;
+                  for(const metric of Object.keys(rates))rates[metric]+=w*(a[metric]/a.n-b[metric]/b.n);
+                }
+                contrasts[metric+':'+min+':'+side]={count,weight,np,nm,delta:Object.fromEntries(Object.entries(rates).map(([k,v])=>[k,weight?100*v/weight:null]))};
+              }
+            }
+            summary[cohort]={races:c.races,pairOrder:c.pairOrder,pairByBoat:c.pairByBoat,pairSignals:c.pairSignals,pairCourse:c.pairCourse,contrasts};
+          }
+          const report={days,totals,patterns,summary,limits:'Historical descriptive associations; pair opportunities overlap within races, not independent observations. Restrict unique highest outer win rate and both anchor and boat 1 win rates >=5. Neighbor only boats 4-6. Signal contrasts stratify anchor boat, side, neighbor win-rate band and gap; equal/missing signals excluded only from contrasts. Actual course is post-race only. No causal inference, no prediction model change, no official re-fetch or app/KV writes.'};
+          fs.writeFileSync('finish-adjacent-detail.json',JSON.stringify(report,null,2));
+          console.log('AXIS_ADJ_DETAIL '+JSON.stringify(Object.fromEntries(Object.entries(summary).map(([k,s])=>[k,k==='strictMorning'?s:{races:s.races,pairOrder:s.pairOrder,contrasts:Object.fromEntries(Object.entries(s.contrasts).filter(([n])=>n.includes(':10:all')))}]))));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finish-adjacent-detail
+          path: finish-adjacent-detail.json
+          if-no-files-found: error
+          retention-days: 90
