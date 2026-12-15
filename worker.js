@@ -775,6 +775,9 @@ function axisPositionSwapResearch(row,date,before,morning,savedBefore,savedWeath
 // no payout or result inputs, no modification to existing G/G2 or selection.
 const AXIS_NEW_RESEARCH_VERSION='axis_role_rank_hypothesis_v1';
 function axisNewResearchForecast(row,date,before=null,manual=null){
+ try{return axisNewResearchForecastCore(row,date,before,manual);}catch(e){console.warn('new_research_forecast_unavailable',String(e?.name||'Error'));return null;}
+}
+function axisNewResearchForecastCore(row,date,before=null,manual=null){
  if(date<'20261216'||!validSavedMorningRecord(row,date)||row.collectionPhase!=='morning_08'||new Date(Date.parse(row.capturedAt)+32400000).getUTCHours()!==8)return null;
  const stats=row.raceCard?.statsByBoat;
  if(!Array.isArray(stats)||stats.length!==6||new Set(stats.map(x=>x.boat)).size!==6||!stats.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6))return null;
@@ -3598,7 +3601,7 @@ async function axisMemberSaved(request,env){
   const [reviewResult,g2Result]=await Promise.allSettled([axisOfficialReview(date,venue,race,manual,env),g2Pending]);
   const review=reviewResult.status==='fulfilled'?reviewResult.value:null,g2Data=g2Result.status==='fulfilled'?g2Result.value:null;
   const result=review||{ready:false,reason:'official_inputs_unavailable'};
-  if(manual&&(!result.ready||result.closed||!Number.isFinite(Date.parse(result.deadlineAt))||Date.now()>=Date.parse(result.deadlineAt)||result.manualApplied!==true)&&g2Data)g2Data.g2BeforeReference=null;
+  if(manual&&(!result.ready||result.closed||!Number.isFinite(Date.parse(result.deadlineAt))||Date.now()>=Date.parse(result.deadlineAt)||result.manualApplied!==true)&&g2Data){g2Data.g2BeforeReference=null;if(g2Data.newResearch)g2Data.newResearch.manual=null;}
   const card=!result.ready&&!manual?await axisMemberApprovedCard(env,date,venue,race):null;
   return reply(request,card||g2Data?.g2Comparison?{...result,date,venue,race,...(card||{}),...(g2Data?.g2Comparison?g2Data:{})}:result);
  }catch(error){console.warn('member_official_review_failed',date,venue,race,String(error?.name||'Error'));return reply(request,{ready:false,reason:'official_inputs_unavailable'},503);}};
