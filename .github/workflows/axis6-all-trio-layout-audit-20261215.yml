@@ -1,0 +1,131 @@
+name: AXIS read-only all trio layout audit
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis6-all-trio-layout-audit-20261215.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1'
+          persist-credentials: false
+      - name: Read-only joint descriptive audit
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const days=[],patterns={};
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const hour=r=>{const t=Date.parse(r?.capturedAt||'');return Number.isFinite(t)?new Date(t+32400000).getUTCHours():null;};
+          const id=r=>r?.venue+':'+r?.race;
+          const groups=rows=>{const m=new Map();for(const r of rows){const k=id(r),v=m.get(k)||[];v.push(r);m.set(k,v);}return m;};
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,q,a]=await Promise.all(['morning:','morning-recovery:v1:','result-archive:v1:'].map(k=>read(k+date)));
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],recovery=q?.date===date&&q.version===1&&Array.isArray(q.records)?q.records:[];
+           const original=groups(rows),later=groups(recovery),day={date,cohorts:{},unrecoveredInvalid:0};
+           const validOriginal=r=>original.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&hour(r)===8;
+           const validRecovery=r=>later.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&r.collectionPhase==='outside_morning_window'&&hour(r)!==null&&hour(r)>=9;
+           const identity=(f,r)=>f?.date===date&&f.venue===r.venue&&f.race===r.race;
+           function audit(r,cohort){
+            const g=day.cohorts[cohort]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};g.source++;
+            const f=a?.date===date?a.records?.[id(r)]:null,e=a?.date===date?a.exclusions?.[id(r)]:null;
+            let state;
+            if(Date.parse(r.deadlineAt)>Date.now())state='notClosed';
+            else if(e&&!identity(e,r)||f&&!identity(f,r))state='identityMismatch';
+            else if(e&&f)state='archiveOverlap';
+            else if(e||f?.refundStatus==='yes')state='excluded';
+            else if(!f)state='resultMissing';
+            else if(f.verified!==true||!perm(f.finishOrder))state='unverified';
+            else if(f.refundStatus!=='none')state='refundUnknown';
+            else {
+             const stats=r.raceCard?.statsByBoat, pay=f.payouts?.length===1?f.payouts[0]:null;
+             if(!Array.isArray(stats)||!perm(stats.map(x=>x?.boat))||stats.some(x=>{const w=num(x.nationwide?.winRate,.01,10),t=num(x.nationwide?.secondPlaceRate,0,100),z=num(x.nationwide?.thirdPlaceRate,0,100);return w===null||t===null||z===null||t>z;}))state='nationalMissing';
+             else if(pay?.combination!==f.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(pay.yen)||pay.yen<=0)state='payoutMissingOrMismatch';
+             else {state='eligible';g.motorSTComplete+=+stats.every(x=>num(x.averageST,.01,.5)!==null&&num(x.motor?.secondPlaceRate,.01,100)!==null);g.localComplete+=+stats.every(x=>num(x.local?.winRate,.01,10)!==null);const tr=f.raceTraits?.rows;g.actualCourseComplete+=+(f.raceTraits?.verified===true&&Array.isArray(tr)&&perm(tr.map(x=>x.boat))&&perm(tr.map(x=>x.course)));}
+            }
+            inc(g.disposition,state);
+            if(state!=='eligible')return;
+            const stats=r.raceCard.statsByBoat.slice().sort((a,b)=>a.boat-b.boat);
+            const w=stats.map(x=>Number(x.nationwide.winRate)),bands=w.map(v=>v>=7?'A':v>=5?'B':'C');
+            const finish=f.finishOrder.slice(0,3),set=finish.slice().sort((a,b)=>a-b).join('-'),order=finish.join('-');
+            const c=patterns[cohort]??={races:0,layout:{},bands:{},period:{},rankLayout:{},venue:{}};
+            c.races++;
+            function add(map,key,success){
+              const z=map[key]??={n:0,all:0,order:{}};z.n++;
+              if(success){z.all++;inc(z.order,order);}
+            }
+            for(let a=1;a<=4;a++)for(let b=a+1;b<=5;b++)for(let k=b+1;k<=6;k++){
+              const ids=[a,b,k],key=ids.join('-'),success=key===set;
+              const rankBands=ids.map(x=>1+w.filter(v=>v>w[x-1]).length<=3?'T':'B').join('');
+              add(c.layout,key,success);
+              add(c.bands,key+':'+ids.map(x=>bands[x-1]).join(''),success);
+              add(c.rankLayout,key+':'+rankBands,success);
+              add(c.period,key+':'+(date<='20261207'?'early':'late'),success);
+              add(c.venue,key+':'+r.venue,success);
+            }
+           }
+           for(const r of rows){
+            if(validOriginal(r)&&r.collectionPhase==='morning_08')audit(r,'strictMorning');
+            else if(validOriginal(r)&&r.collectionPhase==null)audit(r,'legacyMorning');
+            else if(!(later.get(id(r))||[]).some(validRecovery))day.unrecoveredInvalid++;
+           }
+           for(const r of recovery){
+            if(!validRecovery(r))continue;
+            const old=original.get(id(r))||[];
+            if(!old.length)audit(r,'recoveryOnly');
+            else if(!old.some(x=>validOriginal(x)&&(x.collectionPhase==='morning_08'||x.collectionPhase==null)))audit(r,'recoveryOfInvalid');
+           }
+           for(const g of Object.values(day.cohorts))assert.equal(Object.values(g.disposition).reduce((x,y)=>x+y,0),g.source);
+           days.push(day);
+          }
+          const totals={};
+          for(const day of days)for(const [k,v] of Object.entries(day.cohorts)){
+           const g=totals[k]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};
+           for(const x of ['source','motorSTComplete','localComplete','actualCourseComplete'])g[x]+=v[x];
+           for(const [x,n] of Object.entries(v.disposition))g.disposition[x]=(g.disposition[x]??0)+n;
+          }
+          const summary={};
+          for(const [cohort,c] of Object.entries(patterns)){
+            assert.equal(c.races,totals[cohort].disposition.eligible);
+            assert.equal(Object.keys(c.layout).length,20);
+            for(const map of [c.layout,c.bands,c.rankLayout,c.period,c.venue]){
+              const vals=Object.values(map);
+              assert.equal(vals.reduce((s,v)=>s+v.n,0),20*c.races);
+              assert.equal(vals.reduce((s,v)=>s+v.all,0),c.races);
+              for(const v of vals){assert.equal(Object.values(v.order).reduce((s,n)=>s+n,0),v.all);assert.ok(v.all<=v.n);}
+            }
+            const exactOrders=Object.assign({},...Object.values(c.layout).map(v=>v.order));
+            assert.equal(Object.values(exactOrders).reduce((s,n)=>s+n,0),c.races);
+            summary[cohort]={races:c.races,layout:c.layout,observedOrders:Object.keys(exactOrders).length,bandCellCount:Object.keys(c.bands).length,bandN30:Object.values(c.bands).filter(v=>v.n>=30).length,rankCellCount:Object.keys(c.rankLayout).length,period:c.period,venueCellCount:Object.keys(c.venue).length};
+          }
+          const report={days,totals,patterns,summary,limits:'Historical descriptive audit; each eligible race contributes 20 unordered possibilities and exactly one observed set and order. Band and rank configurations are descriptive, not recommendations or validated forecasts. Period split is not independent. No app/KV writes or official re-fetch.'};
+          fs.writeFileSync('finish-all-trio-layout.json',JSON.stringify(report,null,2));
+          console.log('AXIS_ALL_TRIO_SUMMARY '+JSON.stringify(summary));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finish-all-trio-layout
+          path: finish-all-trio-layout.json
+          if-no-files-found: error
+          retention-days: 90
