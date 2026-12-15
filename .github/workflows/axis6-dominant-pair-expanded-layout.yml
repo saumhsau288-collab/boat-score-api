@@ -96,4 +96,28 @@ jobs:
           }
           assert.equal(audit.modes.old.results.gap10.n,70);assert.equal(audit.modes.old.results.gap10.base,37);assert.equal(audit.modes.old.results.gap10.hit,39);
           console.log('AXIS_EXPANDED_LAYOUT '+JSON.stringify(audit));
+          const date='20261215';
+          const [m,b]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date)]);
+          const now=Date.now(),capturedAt=new Date(now).toISOString();
+          assert.equal(new Date(now+32400000).toISOString().slice(0,10).replaceAll('-',''),date,'trial date mismatch');
+          const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+          for(const row of records){const k=row?.venue+':'+row?.race;counts.set(k,(counts.get(k)||0)+1);}
+          const candidates=[],summary={source:records.length,invalid:0,closedOrClose:0,ability:0,usable:0};
+          for(const row of records){
+           const k=row.venue+':'+row.race,mt=Date.parse(row.capturedAt),dt=Date.parse(row.deadlineAt);
+           if(counts.get(k)!==1||!validSavedMorningRecord(row,date)||new Date(mt+32400000).getUTCHours()!==8||(row.collectionPhase&&row.collectionPhase!=='morning_08')||mt>now){summary.invalid++;continue;}
+           if(dt-now<120000){summary.closedOrClose++;continue;}
+           const stats=row.raceCard?.statsByBoat;
+           if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){summary.ability++;continue;}
+           const rows=stats.map(x=>({boat:x.boat,win:metric(x.nationwide?.winRate,.01,10),two:metric(x.nationwide?.secondPlaceRate,0,100),three:metric(x.nationwide?.thirdPlaceRate,0,100),avg:metric(x.averageST,.001,.5)}));
+           if(rows.some(x=>['win','two','three','avg'].some(k=>x[k]===null)||x.two>x.three)){summary.ability++;continue;}
+           const before=b?.date===date?b.records?.[k]:null,bt=Date.parse(before?.capturedAt),sr=before?.start?.rows;
+           const verified=before?.date===date&&before.venue===row.venue&&before.race===row.race&&Date.parse(before.deadlineAt)===dt&&mt<=bt&&bt<=now&&bt<dt&&dt-bt<=900000&&before.start?.verified===true&&Array.isArray(sr)&&perm(sr.map(x=>x.boat))&&perm(sr.map(x=>x.course));
+           for(const x of rows){x.course=verified?sr.find(y=>y.boat===x.boat).course:x.boat;x.score=100*(.4*pct(rows,x,'win')+.2*pct(rows,x,'two')+.2*pct(rows,x,'three')+.2*pct(rows,x,'avg',true));}
+           rows.sort((a,b)=>b.score-a.score||a.boat-b.boat);rows.forEach((x,i)=>x.rank=i+1);
+           summary.usable++;const result={verified,gap:rows[1].score-rows[2].score,old:!!shapeMode({rows},'old'),expanded:!!shapeMode({rows},'expanded'),course:verified&&!!shapeMode({rows},'course')};candidates.push(result);
+          }
+          assert.equal(summary.source,summary.invalid+summary.closedOrClose+summary.ability+summary.usable);
+          const countsLive={};for(const cut of [10,15,20])for(const mode of ['old','expanded','course']){const a=candidates.filter(x=>x.gap>=cut&&x[mode]);countsLive[mode+':'+cut]={n:a.length,verified:a.filter(x=>x.verified).length,provisional:a.filter(x=>!x.verified).length};}
+          console.log('AXIS_EXPANDED_LIVE_COUNTS '+JSON.stringify({date,capturedAt,summary,counts:countsLive,limits:'Counts only; separate same-time comparison. No changes to frozen live20.'}));
           NODE
