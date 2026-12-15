@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'replay = Dec 11–14 reproduction; independent = Dec 16–22 only'
+        description: 'replay = Dec 11–12 fit / Dec 13–14 audit; independent = Dec 11–14 fit / Dec 16–22 audit'
         type: choice
         options: [replay, independent]
         default: replay
@@ -56,7 +56,7 @@ jobs:
           const data=[],coverage=[],savedMain={},weatherKeys={},metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
           for(let d=Date.UTC(2026,10,30);d<=endUtc;d+=86400000){
            const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
-           if(date>'20261210'&&date<startDate)continue;
+           if(date>'20261214'&&date<startDate)continue;
            const [m,a,snapshot,b]=await Promise.all(['morning:','result-archive:v1:','g2-morning-selection:v1:','before-archive:v1:'].map(k=>read(k+date)));
            const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
            for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
@@ -109,8 +109,11 @@ jobs:
           }
           const make=()=>({n:0,low:0,hole:0,rough:0,ge3000:0,methodKnown:0,methods:{},winnerCourses:{},motorKnown:0,exhibitionCourseKnown:0});
           function add(t,r){t.n++;t[band(r)]++;t.ge3000+=+(r.payout>=3000);if(r.method){t.methodKnown++;inc(t.methods,r.method);inc(t.winnerCourses,String(r.actualCourses[r.actual[0]]));}t.motorKnown+=+(!!r.motor);t.exhibitionCourseKnown+=+(!!r.courses);}
-          const train=data.filter(r=>r.date<='20261210'&&eligible(r)&&valid(r));
-          const test=data.filter(r=>r.date>=startDate&&r.date<=endDate&&eligible(r)&&valid(r));
+          const fitStart='20261211',fitEnd=independent?'20261214':'20261212',auditStart=independent?'20261216':'20261213';
+          const train=data.filter(r=>r.date>=fitStart&&r.date<=fitEnd&&eligible(r)&&valid(r));
+          const test=data.filter(r=>r.date>=auditStart&&r.date<=endDate&&eligible(r)&&valid(r));
+          const historical=data.filter(r=>r.date<fitStart&&valid(r));
+          const replayAll=data.filter(r=>r.date>=fitStart&&r.date<='20261214'&&eligible(r)&&valid(r));
           function cohort(rs){
            const o={total:make(),venues:{},layouts:{},venueLayouts:{},exhibitionLayouts:{},motor:{},motorStrata:{},motorByVenue:{},motorPayoutBands:{},methodLayouts:{}};
            function mAdd(t,r,b,ar,mr){t.n++;const finish=r.actual.indexOf(b)+1;if(finish===1)t.first++;if(finish===2)t.second++;if(finish===3)t.third++;if(finish!==1)t.nonWinner++;t.rankSum+=mr;t.abilityRankSum+=ar;}
@@ -131,7 +134,8 @@ jobs:
            assert.equal(Object.values(o.motor).reduce((n,t)=>n+t.second+t.third,0),2*o.total.motorKnown);
            return o;
           }
-          const tr=cohort(train),te=cohort(test);
+          const tr=cohort(train),te=cohort(test),history=cohort(historical),replayDescription=cohort(replayAll);
+          assert.ok(train.every(r=>r.date<auditStart));
           const prior=Object.fromEntries(bands.map(c=>[c,tr.total.n?tr.total[c]/tr.total.n:0]));
           const prob=(t,c,p)=>((t?.[c]??0)+30*p)/((t?.n??0)+30);
           const evaluation={n:0,baseline:0,layout:0,venue:0,joint:0,confusion:{},days:{}};
@@ -143,9 +147,9 @@ jobs:
            inc(evaluation.confusion,[...bands].sort((a,b)=>p.joint[b]-p.joint[a])[0]+'|'+y);
           }
           for(const t of [evaluation,...Object.values(evaluation.days)])for(const k of ['baseline','layout','venue','joint'])t[k]=t.n?t[k]/t.n:null;
-          const report={mode:MODE,startDate,endDate,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,limits:'Historical description only. Both periods exclude saved main selection; days without saved selection excluded. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
+          const report={mode:MODE,startDate,endDate,fitStart,fitEnd,auditStart,historyAllMainIncluded:history,replayDescription,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,limits:'Historical description only. Both scored periods exclude saved main selection; days without saved selection excluded. Dec 11–12 fit and Dec 13–14 audit are exploratory; independent fit Dec 11–14. Earlier records without main snapshots are descriptive only and not pooled with matched non-main fit. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
           fs.writeFileSync('venue-technique-motor.json',JSON.stringify(report,null,2));
-          console.log('AXIS_VENUE_TECHNIQUE_MOTOR '+JSON.stringify({mode:MODE,mainSnapshotDays:report.mainSnapshotDays,train:{total:tr.total,venues:tr.venues,motor:tr.motor,motorStrata:tr.motorStrata},test:{total:te.total,venues:te.venues,motor:te.motor,motorStrata:te.motorStrata},evaluation}));
+          console.log('AXIS_VENUE_TECHNIQUE_MOTOR '+JSON.stringify({mode:MODE,fitStart,fitEnd,auditStart,historyAllMainIncluded:history.total,replayDescription:replayDescription.total,mainSnapshotDays:report.mainSnapshotDays,train:{total:tr.total,venues:tr.venues,motor:tr.motor,motorStrata:tr.motorStrata},test:{total:te.total,venues:te.venues,motor:te.motor,motorStrata:te.motorStrata},evaluation}));
           NODE
       - uses: actions/upload-artifact@v4
         with:
