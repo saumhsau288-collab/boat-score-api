@@ -1,0 +1,49 @@
+name: AXIS independent morning quality preview regression
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis-independent-morning-quality-preview-test-20261215.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'c36a15efbf8a28eeead047f69a79f3d38ed89f8e'
+          persist-credentials: false
+      - name: Verify worker syntax and independent audit fixtures without KV
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const src=fs.readFileSync('worker.js','utf8');
+          fs.writeFileSync('.independent-check.mjs',src+'\nexport {axisIndependentMorningAudit as independentAuditFixture,axisSharedG2PayoutTrialSection as independentPanelFixture};\n');
+          const {independentAuditFixture:audit,independentPanelFixture:panel}=await import('./.independent-check.mjs');
+          const date='20261216',now=Date.parse('2026-12-16T12:00:00+09:00'),savedAt='2026-12-16T09:05:00+09:00';
+          const mk=(race,extra={})=>({date,venue:1,race,ready:true,officialVerified:true,statsVerified:true,collectionPhase:'morning_08',capturedAt:'2026-12-16T08:15:00+09:00',deadlineAt:'2026-12-16T10:00:00+09:00',rankedScores:[1,2,3,4,5,6].map(boat=>({boat,score:7-boat})),predictedOrder:[1,2,3,4,5,6],raceCard:{statsByBoat:[1,2,3,4,5,6].map(boat=>({boat,averageST:.15,motor:{secondPlaceRate:35},local:{winRate:5},nationwide:{winRate:5,secondPlaceRate:30,thirdPlaceRate:50}}))},...extra});
+          const rows=[mk(1),mk(2),mk(3),mk(4,{deadlineAt:'2026-12-16T13:00:00+09:00'}),mk(5,{collectionPhase:'outside_morning_window'}),mk(6),mk(6),mk(7)];
+          rows[1].raceCard.statsByBoat[5].averageST=null;rows[1].raceCard.statsByBoat[4].motor.secondPlaceRate=0;
+          const f=race=>({date,venue:1,race,verified:true,refundStatus:'none',finishOrder:[1,2,3,4,5,6],payouts:[{combination:'1-2-3',yen:500}],raceTraits:{verified:true,rows:[1,2,3,4,5,6].map(boat=>({boat,course:boat}))}});
+          const archive={date,records:{'1:1':f(1),'1:2':{...f(2),refundStatus:'unknown'},'1:7':f(7)},exclusions:{'1:3':{date,venue:1,race:3,refundStatus:'yes'},'1:7':{date,venue:1,race:7}}};
+          const view={g2SelectionSavedAt:savedAt,g2Categories:{main:[rows[0],rows[1],rows[4]]},g2PayoutTrialStatus:'verified',g2PayoutTrial:{savedAt,groups:{single:[rows[2]],combined:[rows[3]]}}};
+          const before=JSON.stringify({rows,archive,view}),q=audit(date,rows,archive,view,now);
+          assert.equal(q.all.n,5);assert.equal(q.all.stComplete,4);assert.equal(q.all.motorComplete,4);assert.equal(q.all.stMotorComplete,4);assert.equal(q.all.allComplete,4);assert.equal(q.all.settled,1);assert.equal(q.all.pending,2);assert.equal(q.all.excluded,1);assert.equal(q.all.upcoming,1);assert.equal(q.all.actualCourseVerified,1);assert.equal(q.unverifiedRecords,3);
+          assert.equal(q.groups.main.selected,3);assert.equal(q.groups.main.n,2);assert.equal(q.groups.main.invalid,1);assert.equal(q.groups.single.excluded,1);assert.equal(q.groups.combined.upcoming,1);
+          assert.equal(audit('20261215',rows,archive,view,now),null);assert.equal(audit('20261223',rows,archive,view,now),null);
+          assert.equal(audit(date,rows,archive,{...view,g2SelectionSavedAt:'2026-12-16T11:00:00+09:00'},now).groups.main.status,'not_verified');
+          assert.equal(audit(date,rows,archive,{...view,g2PayoutTrialStatus:'invalid'},now).groups.single.status,'not_verified');
+          assert.equal(JSON.stringify({rows,archive,view}),before);
+          globalThis.document={createElement(tag){return {tag,children:[],style:{},textContent:'',append(...a){this.children.push(...a)}}}};
+          const root=panel({g2PayoutTrialStatus:'not_saved',g2ResearchAudit:audit(date,[],null,{},now)},[],()=>{});
+          const flatten=n=>[n.textContent,...n.children.flatMap(flatten)];
+          assert.ok(flatten(root).some(x=>x.includes('独立検証 12/16〜22')));
+          assert.ok(flatten(root).some(x=>x.includes('朝固定未確認（後付けなし）')));
+          assert.equal(src.split('g2MorningView.g2ResearchAudit=audit').length,2);
+          assert.equal(src.split('axisSharedG2PayoutTrialSection.toString()').length,3);
+          console.log('AXIS_INDEPENDENT_QUALITY_FIXTURES_OK');
+          NODE
