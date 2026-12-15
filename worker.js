@@ -773,7 +773,7 @@ function axisPositionSwapResearch(row,date,before,morning,savedBefore,savedWeath
 // Shared read-only G2 response: does not expose raw inputs or alter archived predictions.
 // New role-specific forecast, frozen hypothesis from 2026-12-16. No fitted coefficients,
 // no payout or result inputs, no modification to existing G/G2 or selection.
-const AXIS_NEW_RESEARCH_VERSION='axis_role_rank_hypothesis_v1';
+const AXIS_NEW_RESEARCH_VERSION='axis_role_rank_hypothesis_v2';
 function axisNewResearchForecast(row,date,before=null,manual=null){
  try{return axisNewResearchForecastCore(row,date,before,manual);}catch(e){console.warn('new_research_forecast_unavailable',String(e?.name||'Error'));return null;}
 }
@@ -812,14 +812,30 @@ function axisNewResearchForecastCore(row,date,before=null,manual=null){
   const ordered=input.start.rows.slice().sort((a,b)=>a.course-b.course),k=ordered.findIndex((x,i)=>i>0&&x.startStyle==='D'&&ordered[i-1].startStyle==='S');
   if(k>=0){const a=values.find(x=>x.boat===ordered[k].boat);a.z[0]+=.05;if(k+1<6){const b=values.find(x=>x.boat===ordered[k+1].boat);b.z[1]+=.05;b.z[2]+=.05;}}
  }
- let best=null;
- for(const a of values)for(const b of values)for(const c of values){if(new Set([a.boat,b.boat,c.boat]).size!==3)continue;const order=[a.boat,b.boat,c.boat],score=a.z[0]+b.z[1]+c.z[2];if(!best||score>best.score||score===best.score&&order.join('')<best.order.join(''))best={order,score};}
- if(!best)return null;
- return {version:AXIS_NEW_RESEARCH_VERSION,date,venue:row.venue,race:row.race,capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,phase:input?'before':'morning',beforeCapturedAt:input?.capturedAt??null,order:best.order,manual:!!manual,coverage:{averageST:fields.ST.every(x=>x!==null),motor:!base.motorPolicy,local:!base.localFallbackBoats?.length,trace:base.traceTrial===true,exhibition:!!input,course:!!input,styles:styleOK,weather:base.integratedTrial===true,exhibitionST:base.integratedTrial===true?base.trialCoverage?.numericST??0:0,tilt:base.integratedTrial===true?base.trialCoverage?.tilt??0:0,venue:base.integratedTrial===true&&base.trialCoverage?.venueApplied===true,grade:false}};
+ const candidates=[];
+ for(const a of values)for(const b of values)for(const c of values){if(new Set([a.boat,b.boat,c.boat]).size!==3)continue;const order=[a.boat,b.boat,c.boat],score=a.z[0]+b.z[1]+c.z[2];candidates.push({order,score});}
+ candidates.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join('')));
+ const best=candidates[0];if(candidates.length!==120||!best||!candidates.every(x=>Number.isFinite(x.score)))return null;
+ // Favorite-specific provisional comparison: choose one first-place anchor from
+ // ability and start ranks; retain the separate positional second/third scores.
+ // This is a new fixed hypothesis, not a historically validated coefficient set.
+ const favoriteHead=values.slice().sort((a,b)=>{
+  const strength=x=>{const i=stats.findIndex(t=>t.boat===x.boat),q=['win','ST','racer2'].map(k=>rank(k,i)).filter(v=>v!==null);return x.z[0]+.20*q.reduce((u,v)=>u+v,0)/q.length;};
+  return strength(b)-strength(a)||a.boat-b.boat;
+ })[0].boat;
+ const orders=candidates.slice(0,10).map(x=>x.order),favoriteOrders=candidates.filter(x=>x.order[0]===favoriteHead).slice(0,10).map(x=>x.order);
+ if(orders.length!==10||favoriteOrders.length!==10)return null;
+ return {version:AXIS_NEW_RESEARCH_VERSION,date,venue:row.venue,race:row.race,capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,phase:input?'before':'morning',beforeCapturedAt:input?.capturedAt??null,order:best.order,orders,favorite:{version:'axis_favorite_head_hypothesis_v1',order:favoriteOrders[0],orders:favoriteOrders},manual:!!manual,coverage:{averageST:fields.ST.every(x=>x!==null),motor:!base.motorPolicy,local:!base.localFallbackBoats?.length,trace:base.traceTrial===true,exhibition:!!input,course:!!input,styles:styleOK,weather:base.integratedTrial===true,exhibitionST:base.integratedTrial===true?base.trialCoverage?.numericST??0:0,tilt:base.integratedTrial===true?base.trialCoverage?.tilt??0:0,venue:base.integratedTrial===true&&base.trialCoverage?.venueApplied===true,grade:false}};
+}
+function axisNewResearchOrdersValid(p){
+ const triple=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+ const ten=x=>Array.isArray(x)&&x.length===10&&x.every(triple)&&new Set(x.map(t=>t.join('-'))).size===10;
+ return !!p&&ten(p.orders)&&triple(p.order)&&p.order.join('-')===p.orders[0].join('-')&&p.favorite?.version==='axis_favorite_head_hypothesis_v1'&&ten(p.favorite.orders)&&triple(p.favorite.order)&&p.favorite.order.join('-')===p.favorite.orders[0].join('-')&&p.favorite.orders.every(x=>x[0]===p.favorite.order[0]);
 }
 function axisNewResearchSaved(p,row,date,phase,beforeAt=null,savedAt=null,now=Date.now()){
  const t=Date.parse(row?.capturedAt),d=Date.parse(row?.deadlineAt);
  if(!p||p.version!==AXIS_NEW_RESEARCH_VERSION||p.date!==date||p.venue!==row?.venue||p.race!==row?.race||p.capturedAt!==row?.capturedAt||p.deadlineAt!==row?.deadlineAt||p.phase!==phase||p.manual!==false||!validSavedMorningRecord(row,date)||row.collectionPhase!=='morning_08'||new Date(t+32400000).getUTCHours()!==8||t>now||!Array.isArray(p.order)||p.order.length!==3||new Set(p.order).size!==3||!p.order.every(x=>Number.isInteger(x)&&x>=1&&x<=6)||!p.coverage)return null;
+ if(!axisNewResearchOrdersValid(p))return null;
  if(phase==='morning'){if(p.beforeCapturedAt!==null)return null;}
  else {const b=Date.parse(beforeAt),s=Date.parse(savedAt);if(p.beforeCapturedAt!==beforeAt||![b,s,d].every(Number.isFinite)||!(t<=b&&b<=s&&s<d&&s<=now&&d-b<=900000))return null;}
  return {...p,saved:true,...(phase==='before'?{savedAt}:{})};
@@ -833,7 +849,7 @@ function axisNewResearchSettlement(p,row,archive,date,now=Date.now()){
  else if(e&&f||e&&!same(e)||f&&!same(f))status='pending';
  else if(e||f?.refundStatus==='yes')status='excluded';
  else if(f?.verified===true&&f.refundStatus==='none'&&validOrder(f.finishOrder)){const pay=f.payouts?.length===1?f.payouts[0]:null;if(pay?.combination===f.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(pay.yen)&&pay.yen>0){status='settled';actual=f.finishOrder.slice(0,3);}}
- return {...p,status,actual,positionMatches:actual?p.order.map((v,i)=>v===actual[i]):null,exact:actual?p.order.every((v,i)=>v===actual[i]):null};
+ return {...p,status,actual,payout:actual?f.payouts[0].yen:null,positionMatches:actual?p.order.map((v,i)=>v===actual[i]):null,exact:actual?p.order.every((v,i)=>v===actual[i]):null};
 }
 function axisNewResearchIndividual(row,date,archive,before,manual,frozen){
  const morning=axisNewResearchSettlement(axisNewResearchSaved(row.morningNewResearch,row,date,'morning'),row,archive,date);
@@ -2341,7 +2357,7 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
  if(!view?.g2PayoutTrialStatus)return null;
  const root=document.createElement('section'),head=document.createElement('h3'),note=document.createElement('p'),s=view.g2PayoutTrial;
  head.textContent='朝イチ一斉予想（3種類・選定比較試験）';root.append(head,note);
- note.textContent=s?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 選定対象 '+s.eligible+'R ／ 学習 '+s.trainingN+'R。単独・総合は条件適合のみ最大30R、重複は比較用に保持。着順は既存G2の参考予想。':'単独・総合：'+({not_saved:'朝固定保存未確認',invalid:'保存検証不一致',unavailable:'取得不可'}[view.g2PayoutTrialStatus]||'未確認')+'。未保存分を後から選定しません。';
+ note.textContent=s?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 選定対象 '+s.eligible+'R ／ 学習 '+s.trainingN+'R。単独・総合は条件適合のみ最大30R、重複は比較用に保持。本命専用・新規研究方式は暫定の独立検証。':'単独・総合：'+({not_saved:'朝固定保存未確認',invalid:'保存検証不一致',unavailable:'取得不可'}[view.g2PayoutTrialStatus]||'未確認')+'。未保存分を後から選定しません。';
  const audit=view.g2ResearchAudit;
  if(audit?.version==='axis_independent_quality_v1'){
   const panel=document.createElement('details'),title=document.createElement('summary'),desc=document.createElement('p');
@@ -2358,15 +2374,19 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
  const groups=[['main','本命予想',20,view.g2SelectionSavedAt?(view.g2Categories?.main||[]):[]],['single','単独方式',30,s?.groups?.single||[]],['combined','総合方式',30,s?.groups?.combined||[]]];
  for(const [k,label,max,rows] of groups){
   const g=document.createElement('details'),h=document.createElement('summary'),sub=document.createElement('p');h.textContent=label+' '+rows.length+'/'+max+'R';g.append(h,sub);g.open=k==='main';
+  const assigned=view.g2ResearchAssignments?.version==='axis_batch_assignment_v1',list=assigned?view.g2ResearchAssignments[k]:null,index=new Map((list||[]).map(x=>[x.venue+':'+x.race,x]));
+  const lookup=p=>index.get(p.venue+':'+p.race);
   const settled=rows.filter(p=>p.status!=='excluded'&&['hit','miss'].includes(p.status)&&Number.isSafeInteger(p.payout)&&p.payout>0);
-  const reference=p=>k==='main'?p.main:p.referenceTickets;
+  const reference=p=>assigned?lookup(p)?.morning?.orders:(k==='main'?p.main:p.referenceTickets);
   const hits=settled.filter(p=>reference(p)?.some(x=>x.join('-')===p.actual)).length;
   sub.textContent='照合 '+settled.length+'R ／ '+(k==='main'?'本命10点':'参考G2穴10点')+' 的中 '+hits+'R'+(settled.length?' '+(100*hits/settled.length).toFixed(1)+'%':'')+(k==='main'?'':' ／ 分類一致 '+settled.filter(p=>p.payout>=p.threshold).length+'R ／ 3,000円以上 '+settled.filter(p=>p.payout>=3000).length+'R ／ 5,000円以上 '+settled.filter(p=>p.payout>=5000).length+'R');
+  if(assigned){const m=(list||[]).map(x=>x.morning).filter(Boolean),b=(list||[]).map(x=>x.before).filter(Boolean),fmt=(a)=>{const n=a.filter(x=>x.status==='settled');return '保存 '+a.length+'R／照合 '+n.length+'R／10通り一致 '+n.filter(x=>x.matched).length+'R／除外 '+a.filter(x=>x.status==='excluded').length+'R';};sub.textContent=(k==='main'?'本命専用（暫定）':'新規研究方式')+'：朝 '+fmt(m)+' ／ 直前 '+fmt(b)+' ／ 朝未保存 '+(rows.length-m.length)+'R。既存G2は別比較。';}
   if(!rows.length){const t=document.createElement('p');t.textContent=k==='main'?'保存済み本命なし':s?'条件適合レースなし':'朝固定未確認';g.append(t);}
   for(const [i,p] of rows.entries()){
-   const tickets=reference(p)||[],status=p.status==='excluded'?'excluded':p.status==='upcoming'?'upcoming':['hit','miss'].includes(p.status)?tickets.some(x=>x.join('-')===p.actual)?'hit':'miss':'pending',frame=axisSharedMorningRaceFrame(status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p'),nl=String.fromCharCode(10);
+   const tickets=reference(p)||[],a=lookup(p),status=assigned?(a?.morning?.status==='settled'?(a.morning.matched?'hit':'miss'):a?.morning?.status||'pending'):p.status==='excluded'?'excluded':p.status==='upcoming'?'upcoming':['hit','miss'].includes(p.status)?tickets.some(x=>x.join('-')===p.actual)?'hit':'miss':'pending',frame=axisSharedMorningRaceFrame(status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p'),nl=String.fromCharCode(10);
    button.onclick=()=>onSelect(p,button);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
    d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+(k==='main'?'本命10点':(p.category==='upset'?'穴':'荒れ')+'・'+p.threshold+'円以上の選定条件／参考G2穴10点')+'：'+tickets.map(x=>x.join('-')).join('、')+nl+'実着順 '+axisSharedMorningActual(p)+' ／ 払戻 '+axisSharedMorningPayout(p.payout)+(k==='main'?'':nl+'分類：'+(p.status==='excluded'?'対象外':Number.isSafeInteger(p.payout)&&p.payout>0?p.payout>=p.threshold?'一致':'不一致':'照合前'));
+   if(assigned){const fmt=(x)=>x?x.order.join(' → ')+' ／ '+x.orders.map(t=>t.join('-')).join('、')+(x.status==='settled'?' ／ '+(x.matched?'一致':'不一致'):''):'未保存';d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+(k==='main'?'本命専用（暫定）':'新規研究方式')+nl+'朝10通り：'+fmt(a?.morning)+nl+'直前10通り：'+fmt(a?.before)+nl+'公式着順 '+axisSharedMorningActual(p)+' ／ 払戻 '+axisSharedMorningPayout(p.payout)+nl+'既存G2比較：'+(k==='main'?p.main:p.referenceTickets)?.map(t=>t.join('-')).join('、');}
    frame.append(button,d);g.append(frame);
   }
   root.append(g);
@@ -2513,6 +2533,7 @@ function axisSharedG2Cards(host,data){
   newLine(label+'：'+p.order.join(' → ')+'（'+(p.saved?'締切前保存':'参考・未保存')+'）');
   const c=p.coverage||{},names={averageST:'平均ST',motor:'モーター',local:'当地',trace:'TRACE',exhibition:'展示',course:'進入',styles:'S/D',weather:'風波',venue:'場別'};
   newLine('反映：'+Object.keys(names).filter(x=>c[x]).map(x=>names[x]).join('・')+' ／ 展示ST '+(c.exhibitionST||0)+'/6・チルト '+(c.tilt||0)+'/6');
+  if(p.orders?.length===10)newLine('新規研究10通り：'+p.orders.map(t=>t.join('-')).join('、'));if(p.favorite?.orders?.length===10)newLine('本命専用（暫定）10通り：'+p.favorite.orders.map(t=>t.join('-')).join('、'));
   if(p.actual)newLine('公式 '+p.actual.join(' → ')+' ／ '+(p.exact?'3着順一致':'3着順不一致'));else if(p.status==='excluded')newLine('集計対象外');
  }
  newLine('グレード補正未実装。予想の精度向上は未確認。');host.append(newCard);
@@ -2991,7 +3012,7 @@ async function axisMemberRecoveryRead(date,env){
 // Read only. Never create or recompute a missing before-deadline snapshot.
 async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now()){
  const view={g2BeforeTenRows:[],g2BeforeTenTraceRows:[],g2BeforeTenCoverage:{status:'ok',eligible:0,missing:0,invalid:0,saved:0,traceSaved:0}};
- const c=view.g2BeforeTenCoverage;if(date>='20261214')c.unifiedSaved=0;
+ const c=view.g2BeforeTenCoverage;if(date>='20261214')c.unifiedSaved=0;if(date>='20261216')view.g2NewResearchBeforeRows=[];
  if(date<'20261212'){c.status='not_applicable';return view;}
  const rows=new Map(records.map(r=>[r.venue+':'+r.race,r]));
  const candidates=morningG2.filter(p=>p.extensionVersion==='g2_order_20_v1'&&p.status!=='excluded'&&rows.has(p.venue+':'+p.race));
@@ -3005,6 +3026,7 @@ async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now()){
     const row=rows.get(p.venue+':'+p.race);
     try{
      const snapshot=JSON.parse(raw),b=axisG2FrozenBefore(snapshot,row,date,p,now);
+     if(date>='20261216'&&snapshot.version===1&&snapshot.date===date&&snapshot.venue===row.venue&&snapshot.race===row.race&&snapshot.morningCapturedAt===row.capturedAt&&snapshot.deadlineAt===row.deadlineAt){const n=axisNewResearchSaved(snapshot.newResearchPrediction,row,date,'before',snapshot.beforeCapturedAt,snapshot.savedAt,now);if(n)view.g2NewResearchBeforeRows.push(n);}
      // A rejected baseline does not invalidate independently verified TRACE evidence.
      if(!b)c.invalid++;
      if(b?.tenTrial){c.saved++;if(date>='20261214'&&axisG2UnifiedOrdersValid(b.tenTrial,b))c.unifiedSaved++;view.g2BeforeTenRows.push({...b,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt,morningCategory:p.tenTrial?.category||null});}
@@ -3016,9 +3038,31 @@ async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now()){
     }catch{c.invalid++;}
    }
   }
- }catch{c.status='unavailable';view.g2BeforeTenRows=[];view.g2BeforeTenTraceRows=[];c.saved=0;c.traceSaved=0;if(date>='20261214')c.unifiedSaved=0;}
+ }catch{c.status='unavailable';view.g2BeforeTenRows=[];view.g2BeforeTenTraceRows=[];c.saved=0;c.traceSaved=0;if(date>='20261214')c.unifiedSaved=0;if(date>='20261216')view.g2NewResearchBeforeRows=[];}
  return view;
 }
+// Read-only assignment from existing immutable morning selection and prediction
+// records. The same date/race may occur in single and combined, not in main.
+function axisNewResearchAssignments(date,records,archive,view,now=Date.now()){
+ if(date<'20261216')return null;
+ const id=r=>r.venue+':'+r.race,counts=new Map(),index=new Map();
+ for(const r of records||[]){if(!r)continue;const k=id(r);counts.set(k,(counts.get(k)||0)+1);index.set(k,r);}
+ const before=new Map((view.g2NewResearchBeforeRows||[]).map(p=>[id(p),p]));
+ const group=(key,rows,at,max)=>{
+  const t=Date.parse(at||''),valid=Number.isFinite(t)&&t<=now&&axisG2MorningFreezeWindow(date,t)&&Array.isArray(rows)&&rows.length<=max&&new Set(rows.map(id)).size===rows.length;
+  if(!valid)return null;
+  return rows.map(p=>{
+   const k=id(p),r=index.get(k),identity=counts.get(k)===1&&r?.capturedAt===p.capturedAt&&r?.deadlineAt===p.deadlineAt&&Date.parse(r.capturedAt)<=t&&t<Date.parse(r.deadlineAt);
+   const morning=identity?axisNewResearchSettlement(axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,now),r,archive,date,now):null;
+   const b=identity?before.get(k):null,revised=b&&b.capturedAt===r.capturedAt&&b.deadlineAt===r.deadlineAt?axisNewResearchSettlement(b,r,archive,date,now):null;
+   const pack=q=>{if(!q)return null;const a=key==='main'?q.favorite:q;return {order:a.order,orders:a.orders,status:q.status,actual:q.actual,payout:q.payout,matched:q.actual?a.orders.some(o=>o.join('-')===q.actual.join('-')):null,coverage:q.coverage};};
+   return {venue:p.venue,race:p.race,morning:pack(morning),before:pack(revised)};
+  });
+ };
+ const trial=view.g2PayoutTrial;
+ return {version:'axis_batch_assignment_v1',main:group('main',view.g2Categories?.main,view.g2SelectionSavedAt,20),single:view.g2PayoutTrialStatus==='verified'?group('single',trial?.groups?.single,trial?.savedAt,30):null,combined:view.g2PayoutTrialStatus==='verified'?group('combined',trial?.groups?.combined,trial?.savedAt,30):null};
+}
+
 // Independent-period audit: report quality and settlement of already frozen records only.
 function axisIndependentMorningAudit(date,records,archive,view,now=Date.now()){
  if(!/^202612(?:1[6-9]|2[0-2])$/.test(date))return null;
@@ -4989,7 +5033,7 @@ if (u.pathname === '/api/morning/snapshot') {
   const boatOneDisplay=refreshRequested?[]:await boatOneSavedDisplay(date,boatOneAudit,resultArchive,env.MORNING_KV);
   const g2MorningView=refreshRequested?null:await axisG2MorningDisplaySelection(env.MORNING_KV,date,morningG2,{...verifiedCategories,...(researchSelection?{chaos:researchSelection.rows}: {})},boatOneDisplay);
   if(g2MorningView){const audit=axisIndependentMorningAudit(date,records,resultArchive,g2MorningView);if(audit)g2MorningView.g2ResearchAudit=audit;}
-  if(g2MorningView){const memberCompact=context===axisAccessInternal&&u.searchParams.get('memberCompact')==='1';const approved=!memberCompact||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1');Object.assign(g2MorningView,approved?await axisG2BeforeTenDisplay(env.MORNING_KV,date,verifiedSourceRecords,morningG2):{g2BeforeTenCoverage:{status:'approval_pending'}});if(approved)g2MorningView.g2Supplement=await axisG2SupplementView(env.MORNING_KV,date,g2MorningView);}
+  if(g2MorningView){const memberCompact=context===axisAccessInternal&&u.searchParams.get('memberCompact')==='1';const approved=!memberCompact||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1');Object.assign(g2MorningView,approved?await axisG2BeforeTenDisplay(env.MORNING_KV,date,verifiedSourceRecords,morningG2):{g2BeforeTenCoverage:{status:'approval_pending'}});if(approved)g2MorningView.g2Supplement=await axisG2SupplementView(env.MORNING_KV,date,g2MorningView);if(date>='20261216'){g2MorningView.g2ResearchAssignments=axisNewResearchAssignments(date,records,resultArchive,g2MorningView);delete g2MorningView.g2NewResearchBeforeRows;}}
   return reply(request,{date,status:completion.status,completionAudit:completion,unifiedCoverage,collectionGaps:summarizeMorningCollectionGaps(state,date),evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null,categoryViewSource:legacyNeedsVerification?'read_only_verified_archived_records':'saved_categories',legacyCandidateCount:legacyCandidates.length,categoryCandidateCounts:classifyDailyRaceCandidates(morningRankingRows(verifiedSourceRecords)).categoryCandidateCounts},updatedAt:state.updatedAt||null,venues:state.venues||[],
     completedVenues:completion.completedVenues,failedVenues:state.failedVenues||[],exhaustedVenues:state.exhaustedVenues||[],
     scheduleLastCheck:state.scheduleLastCheck||'unknown',
