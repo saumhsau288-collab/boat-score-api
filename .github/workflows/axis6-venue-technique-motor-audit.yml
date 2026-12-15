@@ -330,10 +330,42 @@ jobs:
           }
           const selectionEvidence={morning:selectionAudit(train,test,false),predeadline:selectionAudit(train,test,true)};
           const selectionSummary=Object.fromEntries(Object.entries(selectionEvidence).map(([k,v])=>[k,{trainRaces:v.trainRaces,testRaces:v.testRaces,results:Object.fromEntries(Object.entries(v.results).map(([t,x])=>[t,{trainRate:x.trainRate,testRate:x.testRate,scores:x.scores,coverage:x.coverage,summary:x.summary}]))}]));
-          const report={mode:MODE,startDate,endDate,fitStart,fitEnd,auditStart,historyAllMainIncluded:history,replayDescription,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,positionEvidence,techniqueByLayout,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence,selectionEvidence,limits:'Historical description only. Both scored periods exclude saved main selection; days without saved selection excluded. Dec 11–12 fit and Dec 13–14 audit are exploratory; independent fit Dec 11–14. Earlier records without main snapshots are descriptive only and not pooled with matched non-main fit. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
+          // Reduce sparse exact layouts to interpretable, predeclared position patterns.
+          function compactSelectionAudit(trs,tes,pre){
+           const tr=trs.filter(r=>!pre||r.courses),te=tes.filter(r=>!pre||r.courses),models=['prior','venue','zone','leader','separation','pattern','venuePattern','techniquePrior'];
+           function keys(r){
+            const a=abilityMap(r,[0]),order=Object.keys(a).map(Number).sort((b,c)=>a[c]-a[b]||b-c),pos=b=>pre?r.courses[b]:b,s=order.map(b=>a[b]*100),p=order.map(pos);
+            const ambiguous=Math.abs(s[0]-s[1])<1e-8||Math.abs(s[1]-s[2])<1e-8;
+            const zone=ambiguous?'ambiguous':p.slice(0,2).map(c=>c<=3?'I':'O').join('');
+            const leader=ambiguous?'ambiguous':(p[0]===1?'one':p[0]<=3?'inner':'outer')+'|'+(p[1]===1?'one':p[1]<=3?'inner':'outer');
+            const separation=ambiguous?'ambiguous':Math.abs(p[0]-p[1])<=1?'adjacent':'separated';
+            const gap=s[1]-s[2]>=5?'gap5':'close',pattern=leader+'|'+separation+'|'+gap;
+            return {venue:r.venue,zone,leader,separation,pattern,venuePattern:r.venue+'|'+pattern};
+           }
+           const traits={};
+           for(const r of tr){const k=keys(r).venue,t=traits[k]??={n:0,attack:0};if(r.method){t.n++;t.attack+=+(['まくり','まくり差し'].includes(r.method));}}
+           const total=Object.values(traits).reduce((a,t)=>({n:a.n+t.n,attack:a.attack+t.attack}),{n:0,attack:0}),global=total.n?total.attack/total.n:0.5;
+           function group(r){const t=traits[r.venue];if(!t||t.n<5)return 'unknown';const x=prob(t,'attack',global);return x>=global?'attackHigh':'attackLow';}
+           const results={};
+           for(const threshold of [2000,3000,5000]){
+            const prior=tr.length?tr.filter(r=>r.payout>=threshold).length/tr.length:0.5,tables=Object.fromEntries(models.slice(1).map(k=>[k,{}]));
+            for(const r of tr){const k={...keys(r),techniquePrior:group(r)+'|'+keys(r).zone};for(const m of models.slice(1)){const t=tables[m][k[m]]??={n:0,yes:0};t.n++;t.yes+=+(r.payout>=threshold);}}
+            const rows=te.map(r=>{const k={...keys(r),techniquePrior:group(r)+'|'+keys(r).zone},p={prior};for(const m of ['venue','zone','leader','separation'])p[m]=prob(tables[m][k[m]],'yes',prior);p.pattern=prob(tables.pattern[k.pattern],'yes',(p.leader+p.separation)/2);p.venuePattern=prob(tables.venuePattern[k.venuePattern],'yes',(p.venue+p.pattern)/2);p.techniquePrior=prob(tables.techniquePrior[k.techniquePrior],'yes',p.zone);return {date:r.date,y:+(r.payout>=threshold),p,k};});
+            const scores={},support={},daily={};
+            for(const m of models){scores[m]=tr.length&&te.length?rows.reduce((s,r)=>s+(r.p[m]-r.y)**2,0)/te.length:null;support[m]=m==='prior'?null:rows.filter(r=>(tables[m][r.k[m]]?.n??0)>=5).length;daily[m]={};
+             for(const date of [...new Set(rows.map(r=>r.date))]){const a=rows.filter(r=>r.date===date).sort((b,c)=>c.p[m]-b.p[m]);const d={n:a.length,base:a.reduce((s,r)=>s+r.y,0)/a.length,cuts:{}};for(const n of [20,30]){const count=Math.min(n,a.length);if(!count)continue;const cut=a[count-1].p[m],above=a.filter(r=>r.p[m]>cut+1e-12),tied=a.filter(r=>Math.abs(r.p[m]-cut)<=1e-12),expected=above.reduce((s,r)=>s+r.y,0)+(count-above.length)/tied.length*tied.reduce((s,r)=>s+r.y,0);d.cuts[n]={count,rate:expected/count,tied:tied.length};}daily[m][date]=d;}
+            }
+            results[threshold]={scores,support,daily,trainingGroups:tables};
+           }
+           return {trainRaces:tr.length,testRaces:te.length,venueTechniqueTraining:traits,results,limits:'Venue technique rates derived exclusively from earlier fit races; sparse venue groups marked unknown. Fixed patterns; same replay not independent.'};
+          }
+          const compactSelectionEvidence={morning:compactSelectionAudit(train,test,false),predeadline:compactSelectionAudit(train,test,true)};
+          const compactSummary=Object.fromEntries(Object.entries(compactSelectionEvidence).map(([p,v])=>[p,{trainRaces:v.trainRaces,testRaces:v.testRaces,results:Object.fromEntries(Object.entries(v.results).map(([t,x])=>[t,{scores:x.scores,support:x.support,daily:x.daily}]))}]));
+          const report={mode:MODE,startDate,endDate,fitStart,fitEnd,auditStart,historyAllMainIncluded:history,replayDescription,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,positionEvidence,techniqueByLayout,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence,selectionEvidence,compactSelectionEvidence,limits:'Historical description only. Both scored periods exclude saved main selection; days without saved selection excluded. Dec 11–12 fit and Dec 13–14 audit are exploratory; independent fit Dec 11–14. Earlier records without main snapshots are descriptive only and not pooled with matched non-main fit. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
           fs.writeFileSync('venue-technique-motor.json',JSON.stringify(report,null,2));
           console.log('AXIS_VENUE_TECHNIQUE_MOTOR '+JSON.stringify({mode:MODE,fitStart,fitEnd,auditStart,historyAllMainIncluded:history.total,replayDescription:replayDescription.total,mainSnapshotDays:report.mainSnapshotDays,train:{total:tr.total,venues:tr.venues,motor:tr.motor,motorStrata:tr.motorStrata},test:{total:te.total,venues:te.venues,motor:te.motor,motorStrata:te.motorStrata},evaluation,positionEvidence,compositeEvidence,jointPositionEvidence,conditionalEvidence,thresholdEvidence}));
           console.log('AXIS_SELECTION_LAYOUT '+JSON.stringify(selectionSummary));
+          console.log('AXIS_SELECTION_COMPACT '+JSON.stringify(compactSummary));
           NODE
       - uses: actions/upload-artifact@v4
         with:
