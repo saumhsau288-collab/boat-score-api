@@ -187,9 +187,65 @@ jobs:
            return o;
           }
           const techniqueByLayout={historical:methodSummary(historical),train:methodSummary(train),test:methodSummary(test)};
-          const report={mode:MODE,startDate,endDate,fitStart,fitEnd,auditStart,historyAllMainIncluded:history,replayDescription,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,positionEvidence,techniqueByLayout,limits:'Historical description only. Both scored periods exclude saved main selection; days without saved selection excluded. Dec 11–12 fit and Dec 13–14 audit are exploratory; independent fit Dec 11–14. Earlier records without main snapshots are descriptive only and not pooled with matched non-main fit. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
+          // Same complete-data cohorts for all fixed ability variants; no tuning on audit days.
+          const variants={win:[0],national:[0,1,2],winLocal:[0,3],all:[0,1,2,3]};
+          const abilityMap=(r,indices)=>Object.fromEntries(r.rows.map(x=>[x.boat,indices.reduce((s,i)=>s+x.raw[i],0)/indices.length]));
+          function shape(r,a,courses){
+           const order=Object.keys(a).map(Number).sort((b,c)=>a[c]-a[b]||b-c);
+           const course=b=>courses?courses[b]:b;
+           const one=order.find(b=>course(b)===1);
+           const low=rank(a,one),high=Object.values(a).filter(v=>v>=a[one]-1e-9).length;
+           if(rankBand(low)!==rankBand(high)||Math.abs(a[order[2]]-a[order[3]])<1e-9)return 'ambiguous';
+           return rankBand(low)+'|outer'+order.slice(0,3).filter(b=>course(b)>=4).length;
+          }
+          function compositeAudit(trs,tes,pre){
+           const has=r=>r.complete&&(!pre||r.courses);
+           const tr=trs.filter(has),te=tes.filter(has),out={trainRaces:tr.length,testRaces:te.length,variants:{}};
+           const prior=Object.fromEntries(bands.map(b=>[b,tr.length?tr.filter(r=>band(r)===b).length/tr.length:1/3]));
+           for(const [name,indices] of Object.entries(variants)){
+            const tables={layout:{},venue:{},joint:{},position:{}};
+            const keys=r=>{const a=abilityMap(r,indices),l=shape(r,a,pre?r.courses:null);return {a,layout:l,venue:r.venue,joint:r.venue+'|'+l};};
+            for(const r of tr){
+             const k=keys(r);for(const x of ['layout','venue','joint']){const t=tables[x][k[x]]??={n:0};t.n++;inc(t,band(r));}
+             for(const b of [1,2,3,4,5,6]){const c=pre?r.courses[b]:b,key=c+'|'+rankBand(rank(k.a,b)),t=tables.position[key]??={n:0};t.n++;const y=r.actual.indexOf(b);if(y>=0)inc(t,targets[y]);}
+            }
+            const payoutScores={baseline:0,layout:0,venue:0,joint:0},positionScores={first:0,second:0,third:0},daily={};
+            for(const r of te){
+             const k=keys(r),d=daily[r.date]??={n:0,baseline:0,layout:0,venue:0,joint:0};d.n++;
+             for(const b of bands){const p={baseline:prior[b],layout:prob(tables.layout[k.layout],b,prior[b]),venue:prob(tables.venue[k.venue],b,prior[b])};p.joint=prob(tables.joint[k.joint],b,(p.layout+p.venue)/2);for(const x of Object.keys(p)){const e=(p[x]-+(band(r)===b))**2;payoutScores[x]+=e;d[x]+=e;}}
+             for(const b of [1,2,3,4,5,6]){const c=pre?r.courses[b]:b,key=c+'|'+rankBand(rank(k.a,b));for(const [i,t] of targets.entries())positionScores[t]+=(prob(tables.position[key],t,1/6)-+(r.actual[i]===b))**2;}
+            }
+            for(const x of Object.keys(payoutScores)){payoutScores[x]=tr.length&&te.length?payoutScores[x]/te.length:null;for(const d of Object.values(daily))d[x]=tr.length?d[x]/d.n:null;}
+            for(const t of targets)positionScores[t]=tr.length&&te.length?positionScores[t]/(6*te.length):null;
+            out.variants[name]={payoutScores,positionScores,daily};
+           }
+           return out;
+          }
+          const compositeEvidence={morning:compositeAudit(train,test,false),predeadline:compositeAudit(train,test,true)};
+          // Compare additional features on identical motor+exhibition cohorts, conditional on course and ability.
+          function jointPositionAudit(trs,tes){
+           const has=r=>r.courses&&r.motor&&r.exTime;
+           const tr=trs.filter(has),te=tes.filter(has);
+           const keys=['base','motor','exTime','joint','adjacentGap','venueJoint'];
+           function records(r){
+            const a=abilityMap(r,[0]),time=Object.fromEntries(Object.entries(r.exTime).map(([b,v])=>[b,-v]));
+            const gaps=(b,c)=>{if(c==null)return 'edge';const d=(a[b]-a[c])*100;return d>=10?'ge10':d>=5?'5to10':d>0?'0to5':d===0?'tie':d<=-10?'le-10':d<=-5?'-10to-5':'-5to0';};
+            return [1,2,3,4,5,6].map(b=>{const c=r.courses[b],base=c+'|'+rankBand(rank(a,b)),m=rankBand(rank(r.motor,b)),e=rankBand(rank(time,b)),adj=Object.keys(r.courses).map(Number),inner=adj.find(j=>r.courses[j]===c-1),outer=adj.find(j=>r.courses[j]===c+1),joint=base+'|'+m+'|'+e;return {k:{base,motor:base+'|'+m,exTime:base+'|'+e,joint,adjacentGap:base+'|'+gaps(b,inner)+'|'+gaps(b,outer),venueJoint:r.venue+'|'+joint},y:r.actual.indexOf(b)};});
+           }
+           const tables=Object.fromEntries(keys.map(k=>[k,{}])),scores=Object.fromEntries(keys.map(k=>[k,{first:0,second:0,third:0}]));
+           for(const r of tr)for(const row of records(r))for(const k of keys){const t=tables[k][row.k[k]]??={n:0};t.n++;if(row.y>=0)inc(t,targets[row.y]);}
+           for(const r of te)for(const row of records(r))for(const [i,t] of targets.entries()){
+            const base=prob(tables.base[row.k.base],t,1/6),motor=prob(tables.motor[row.k.motor],t,base),ex=prob(tables.exTime[row.k.exTime],t,base),joint=prob(tables.joint[row.k.joint],t,(motor+ex)/2);
+            const ps={base,motor,exTime:ex,joint,adjacentGap:prob(tables.adjacentGap[row.k.adjacentGap],t,base),venueJoint:prob(tables.venueJoint[row.k.venueJoint],t,joint)};
+            for(const k of keys)scores[k][t]+=(ps[k]-+(row.y===i))**2;
+           }
+           for(const k of keys)for(const t of targets)scores[k][t]=tr.length&&te.length?scores[k][t]/(6*te.length):null;
+           return {trainRaces:tr.length,testRaces:te.length,scores};
+          }
+          const jointPositionEvidence=jointPositionAudit(train,test);
+          const report={mode:MODE,startDate,endDate,fitStart,fitEnd,auditStart,historyAllMainIncluded:history,replayDescription,coverage,mainSnapshotDays:Object.fromEntries(Object.entries(savedMain).map(([d,v])=>[d,Array.isArray(v)?v.length:null])),train:tr,test:te,evaluation,positionEvidence,techniqueByLayout,compositeEvidence,jointPositionEvidence,limits:'Historical description only. Both scored periods exclude saved main selection; days without saved selection excluded. Dec 11–12 fit and Dec 13–14 audit are exploratory; independent fit Dec 11–14. Earlier records without main snapshots are descriptive only and not pooled with matched non-main fit. Official actual course and technique are outcome-only, never model inputs. Motor second-place rate strata use pre-race morning data, ties share ranks. Conditional associations are not causal. Reused replay is not independent. No worker, app or KV writes.'};
           fs.writeFileSync('venue-technique-motor.json',JSON.stringify(report,null,2));
-          console.log('AXIS_VENUE_TECHNIQUE_MOTOR '+JSON.stringify({mode:MODE,fitStart,fitEnd,auditStart,historyAllMainIncluded:history.total,replayDescription:replayDescription.total,mainSnapshotDays:report.mainSnapshotDays,train:{total:tr.total,venues:tr.venues,motor:tr.motor,motorStrata:tr.motorStrata},test:{total:te.total,venues:te.venues,motor:te.motor,motorStrata:te.motorStrata},evaluation,positionEvidence}));
+          console.log('AXIS_VENUE_TECHNIQUE_MOTOR '+JSON.stringify({mode:MODE,fitStart,fitEnd,auditStart,historyAllMainIncluded:history.total,replayDescription:replayDescription.total,mainSnapshotDays:report.mainSnapshotDays,train:{total:tr.total,venues:tr.venues,motor:tr.motor,motorStrata:tr.motorStrata},test:{total:te.total,venues:te.venues,motor:te.motor,motorStrata:te.motorStrata},evaluation,positionEvidence,compositeEvidence,jointPositionEvidence}));
           NODE
       - uses: actions/upload-artifact@v4
         with:
