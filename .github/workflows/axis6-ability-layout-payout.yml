@@ -1,0 +1,94 @@
+name: AXIS fresh ability layout and historical payout audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-ability-layout-payout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const data=[],coverage=[],metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,14);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a]=await Promise.all(['morning:','result-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,morningAvailable:!!m,resultAvailable:!!a,source:records.length,invalid:0,excluded:0,resultMissing:0,nationalMissing:0,localMissing:0,complete:0};coverage.push(c);
+           for(const p of records){
+            const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
+            if(counts.get(id)!==1||!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[id]:null;
+            if(a?.date===date&&(a.exclusions?.[id]||f?.refundStatus==='yes')){c.excluded++;continue;}
+            if(f?.date!==date||f.venue!==p.venue||f.race!==p.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.resultMissing++;continue;}
+            const stats=p.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.nationalMissing++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,v:[num(x.nationwide?.winRate,.01,10),num(x.nationwide?.secondPlaceRate,0,100),num(x.nationwide?.thirdPlaceRate,0,100),num(x.local?.winRate,.01,10)]}));
+            if(rows.some(x=>x.v.slice(0,3).some(v=>v===null)||x.v[1]>x.v[2])){c.nationalMissing++;continue;}
+            const complete=rows.every(x=>x.v[3]!==null);c[complete?'complete':'localMissing']++;
+            const q=f.payouts?.length===1?f.payouts[0]:null,actual=f.finishOrder.slice(0,3),payout=q?.combination===actual.join('-')&&Number.isSafeInteger(q.yen)&&q.yen>0?q.yen:null;
+            for(const x of rows){x.raw=x.v.map((v,i)=>v===null?null:v/(i===0||i===3?10:100));x.pct=x.v.map((v,i)=>v===null||rows.some(y=>y.v[i]===null)?null:(rows.filter(y=>y.v[i]<v).length+(rows.filter(y=>y.v[i]===v).length-1)/2)/5);}
+            data.push({date,venue:p.venue,race:p.race,complete,rows,actual,payout});
+           }
+           assert.equal(c.source,c.invalid+c.excluded+c.resultMissing+c.nationalMissing+c.localMissing+c.complete);
+          }
+          const make=()=>({n:0,under2000:0,from2000to2999:0,from3000to4999:0,from5000to9999:0,from10000:0,ge2000:0,ge3000:0,ge5000:0,ge10000:0,oneWins:0});
+          function add(t,r){t.n++;const p=r.payout;t[p<2000?'under2000':p<3000?'from2000to2999':p<5000?'from3000to4999':p<10000?'from5000to9999':'from10000']++;for(const k of [2000,3000,5000,10000])t['ge'+k]+=+(p>=k);t.oneWins+=+(r.actual[0]===1);}
+          const modes=[{id:'national_only',w:[100,0,0,0],mode:'raw',complete:false},{id:'national_75_top3_25',w:[75,0,25,0],mode:'raw',complete:false},{id:'national_25_top3_50_local_25',w:[25,0,50,25],mode:'pct',complete:true}];
+          const result={coverage,models:{},limits:'Exploratory payout association only. No prediction generation or prospective race selection. No prior score, motor, start, or venue adjustment. Boat position used only for describing layouts. Dates Dec3-10 and Dec11-14 (earlier invalid excluded). Reused validation dates, not independent confirmation. Local complete and nationwide cohorts differ. Payout thresholds not betting hit rates.'};
+          for(const m of modes){
+           const parts={train:{base:make(),groups:{},ambiguous:0},test:{base:make(),groups:{},ambiguous:0}};
+           for(const r of data){
+            if((m.complete&&!r.complete)||r.payout===null)continue;
+            const part=parts[r.date<='20261210'?'train':'test'];add(part.base,r);
+            const a=r.rows.map(x=>({boat:x.boat,score:m.w.reduce((v,w,i)=>v+(w===0?0:w*x[m.mode][i]),0)})).sort((x,y)=>y.score-x.score||x.boat-y.boat);
+            const one=a.find(x=>x.boat===1),lo=a.filter(x=>x.score>one.score+1e-9).length+1,hi=a.filter(x=>x.score>=one.score-1e-9).length;
+            const bin=k=>k===1?'1':k<=3?'2-3':'4-6',rank=bin(lo)===bin(hi)?bin(lo):null;
+            const d12=a[0].score-a[1].score,d34=a[2].score-a[3].score,outer=d34>1e-9?a.slice(0,3).filter(x=>x.boat>=4).length:null;
+            const labels=['gap12:'+ (d12>=10-1e-9?'10+':d12>=5-1e-9?'5-10':'under5'),'gap34:'+(d34>=5-1e-9?'5+':'under5')];
+            if(rank)labels.push('oneRank:'+rank);
+            if(outer!==null)labels.push('outer:'+outer);
+            if(rank===null||outer===null)part.ambiguous++;
+            if(rank!==null&&outer!==null){const key='layout:'+rank+'|'+outer;labels.push(key);if(d12>=10-1e-9)labels.push(key+'|gap12:10+');if(d34<5-1e-9)labels.push(key+'|gap34:under5');}
+            for(const label of labels)add(part.groups[label]??=make(),r);
+           }
+           const candidates=Object.keys(parts.train.groups).filter(k=>parts.train.groups[k].n>=20&&parts.test.groups[k]?.n>=10);
+           const compact=k=>({key:k,train:parts.train.groups[k],test:parts.test.groups[k]});
+           const tops=Object.fromEntries([2000,3000,5000,10000].map(p=>[p,candidates.slice().sort((a,b)=>parts.train.groups[b]['ge'+p]/parts.train.groups[b].n-parts.train.groups[a]['ge'+p]/parts.train.groups[a].n||a.localeCompare(b)).slice(0,5).map(compact)]));
+           result.models[m.id]={...parts,tops};
+          }
+          fs.writeFileSync('ability-layout-payout.json',JSON.stringify(result,null,2));
+          console.log('AXIS_ABILITY_LAYOUT_PAYOUT '+JSON.stringify(result));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ability-layout-payout
+          path: ability-layout-payout.json
+          retention-days: 90
+          if-no-files-found: error
