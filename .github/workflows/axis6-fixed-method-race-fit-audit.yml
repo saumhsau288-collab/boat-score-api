@@ -692,6 +692,46 @@ jobs:
            for(const scope of Object.values(flowAudit.test))for(const t of Object.values(scope))assert.equal(t.hit-scope.G.hit,t.gain-t.loss);
            coverage.positionFlowAudit=flowAudit;
 
+           // Preserve first-candidate counts from the exact previous rank-course control.
+           // Learn second/third conditional neighbor residuals only on earlier outcomes.
+           const nrFresh=()=>({n:0,h:0,expected:0});
+           const nrRank=Array.from({length:7},()=>[nrFresh(),nrFresh(),nrFresh()]);
+           const nrCourse=Array.from({length:7},()=>[nrFresh(),nrFresh(),nrFresh()]);
+           for(const r of abTrain){const ranks=rcRank(r,'ability');for(const x of r.rows)for(let j=0;j<3;j++)for(const t of [nrRank[ranks.get(x.boat)][j],nrCourse[x.course][j]]){t.n++;t.h+=+(r.actual[j]===x.boat);}}
+           const nrZ=(r,x,j,ranks)=>Math.log((nrRank[ranks.get(x.boat)][j].h+1)/(nrRank[ranks.get(x.boat)][j].n+6))+Math.log((nrCourse[x.course][j].h+1)/(nrCourse[x.course][j].n+6));
+           const nrKey=(r,w,x)=>{const gate=innerGate(r,x);return [x.course===w.course-1?'inner':x.course===w.course+1?'outer':'other',gate.ability&&gate.start?'qualified':'other'].join(':');};
+           const nrTables={second:{},third:{}};
+           const nrProb=(r,remaining,j,ranks)=>{const a=remaining.map(x=>Math.exp(nrZ(r,x,j,ranks))),sum=a.reduce((u,v)=>u+v,0);return a.map(x=>x/sum);};
+           for(const r of abTrain){const w=r.rows.find(x=>x.boat===r.actual[0]);if(w.course<4)continue;const ranks=rcRank(r,'ability');
+            for(const j of [1,2]){const remaining=r.rows.filter(x=>!r.actual.slice(0,j).includes(x.boat)),probs=nrProb(r,remaining,j,ranks);
+             remaining.forEach((x,i)=>{const table=nrTables[j===1?'second':'third'],t=table[nrKey(r,w,x)]??=nrFresh();t.n++;t.h+=+(r.actual[j]===x.boat);t.expected+=probs[i];});
+            }
+           }
+           const nrAudit={trainN:abTrain.length,testN:abTest.length,trainingCells:nrTables,test:{},limits:'Retrospective fixed first-candidate quotas, exact ability rank-course baseline, earlier-only smoothed conditional residuals; no deployment or new holdout claim.'};
+           const nrDelta=(r,w,x,j)=>{if(w.course<4)return 0;const t=nrTables[j===1?'second':'third'][nrKey(r,w,x)];return t?Math.log((t.h+8)/(t.expected+8)):0;};
+           for(const r of abTest){
+            const ranks=rcRank(r,'ability'),rows=new Map(r.rows.map(x=>[x.boat,x])),actual=r.actual.slice(0,3).join('-');
+            const pool=invOrders.map(o=>({o,k:o.join('-'),s:o.reduce((v,b,j)=>v+nrZ(r,rows.get(b),j,ranks),0)})).sort((a,b)=>b.s-a.s||a.k.localeCompare(b.k));
+            const base=pool.slice(0,10),quota={};for(const p of base)quota[p.o[0]]=(quota[p.o[0]]??0)+1;
+            const make=(mode)=>{
+             if(mode==='baseline')return base.map(x=>x.k);
+             const rank=pool.map(p=>{const [w,b,c]=p.o.map(x=>rows.get(x));return {...p,z:p.s+(mode==='third_only'?0:nrDelta(r,w,b,1))+(mode==='second_only'?0:nrDelta(r,w,c,2))};}).sort((a,b)=>b.z-a.z||a.k.localeCompare(b.k));
+             const q={...quota},out=[];for(const p of rank)if(q[p.o[0]]>0){q[p.o[0]]--;out.push(p.k);}
+             assert.equal(out.length,10);assert.ok(Object.values(q).every(x=>x===0));return out;
+            };
+            const bh=base.some(x=>x.k===actual),hasOuter=base.some(x=>rows.get(x.o[0]).course>=4);
+            for(const mode of ['baseline','second_only','third_only','both']){
+             const orders=make(mode),hit=orders.includes(actual);assert.equal(new Set(orders).size,10);
+             for(const scope of ['all','date:'+r.date,...(hasOuter?['outer_in_base10']:[])]){
+              const t=(nrAudit.test[scope]??={})[mode]??={n:0,hit:0,gain:0,loss:0,high3:0,hit3:0,changed:0};
+              t.n++;t.hit+=+hit;t.gain+=+(hit&&!bh);t.loss+=+(!hit&&bh);t.high3+=+(r.pay!==null&&r.pay>=3000);t.hit3+=+(hit&&r.pay!==null&&r.pay>=3000);t.changed+=+orders.some(k=>!base.some(x=>x.k===k));
+             }
+            }
+           }
+           assert.equal(nrAudit.test.all?.baseline?.hit??0,rcAudit.models.ability?.total.rank_course_independent?.hit??0);
+           coverage.neighborResidualAudit=nrAudit;
+
+
 
 
 
@@ -766,6 +806,7 @@ jobs:
             assert.ok(coverageCheck.testN>0,'no forward evidence');
            }
 
+           console.log('AXIS_NEIGHBOR_RESIDUAL_AUDIT '+JSON.stringify(result.coverage.neighborResidualAudit));
            console.log('AXIS_POSITION_FLOW_AUDIT '+JSON.stringify(result.coverage.positionFlowAudit));
            console.log('AXIS_RANK_COURSE_AUDIT '+JSON.stringify(result.coverage.rankCourseAudit));
            console.log('AXIS_ABILITY_STAGE_AUDIT '+JSON.stringify(result.coverage.abilityStageAudit));
