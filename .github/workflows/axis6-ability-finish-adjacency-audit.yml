@@ -1,0 +1,91 @@
+name: AXIS ability finish and adjacency research
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-ability-finish-adjacency-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const data=[],coverage=[],metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,14);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a]=await Promise.all(['morning:','result-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,morningAvailable:!!m,resultAvailable:!!a,source:records.length,invalid:0,excluded:0,resultMissing:0,nationalMissing:0,localMissing:0,complete:0};coverage.push(c);
+           for(const p of records){
+            const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
+            if(counts.get(id)!==1||!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[id]:null;
+            if(a?.date===date&&(a.exclusions?.[id]||f?.refundStatus==='yes')){c.excluded++;continue;}
+            if(f?.date!==date||f.venue!==p.venue||f.race!==p.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.resultMissing++;continue;}
+            const stats=p.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.nationalMissing++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,v:[num(x.nationwide?.winRate,.01,10),num(x.nationwide?.secondPlaceRate,0,100),num(x.nationwide?.thirdPlaceRate,0,100),num(x.local?.winRate,.01,10)]}));
+            if(rows.some(x=>x.v.slice(0,3).some(v=>v===null)||x.v[1]>x.v[2])){c.nationalMissing++;continue;}
+            const complete=rows.every(x=>x.v[3]!==null);c[complete?'complete':'localMissing']++;
+            const q=f.payouts?.length===1?f.payouts[0]:null,actual=f.finishOrder.slice(0,3),payout=q?.combination===actual.join('-')&&Number.isSafeInteger(q.yen)&&q.yen>0?q.yen:null;
+            for(const x of rows){x.raw=x.v.map((v,i)=>v===null?null:v/(i===0||i===3?10:100));x.pct=x.v.map((v,i)=>v===null||rows.some(y=>y.v[i]===null)?null:(rows.filter(y=>y.v[i]<v).length+(rows.filter(y=>y.v[i]===v).length-1)/2)/5);}
+            for(const x of rows){const raw=stats.find(y=>y.boat===x.boat);x.st=num(raw.averageST,.01,.5);x.motor=num(raw.motor?.secondPlaceRate,.01,100);}
+            data.push({date,venue:p.venue,race:p.race,complete,rows,actual,finish:f.finishOrder,payout});
+           }
+           assert.equal(c.source,c.invalid+c.excluded+c.resultMissing+c.nationalMissing+c.localMissing+c.complete);
+          }
+          const B=[1,2,3,4,5,6];
+          const good=data.filter(r=>r.complete&&r.payout!==null&&r.rows.every(x=>x.motor!==null&&x.st!==null));
+          const train=good.filter(r=>r.date<='20261210'),test=good.filter(r=>r.date>='20261211');
+          assert.ok(train.length>=30&&test.length>=10,'Insufficient common complete cohort');
+          const z=a=>{const m=a.reduce((s,x)=>s+x,0)/6,sd=Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/6)||1;return a.map(x=>Math.max(-3,Math.min(3,(x-m)/sd)));};
+          for(const r of good){
+           const a=B.map(b=>r.rows.find(x=>x.boat===b));
+           const [n,two,three,l,st,motor]=[0,1,2,3,4,5].map(i=>z(a.map(x=>i<4?x.v[i]:i===4?-x.st:x.motor)));
+           r.X=B.map((b,i)=>[...B.slice(0,5).map(q=>+(q===b)),n[i],two[i],three[i],l[i],st[i],motor[i],i>0?n[i-1]:0,i<5?n[i+1]:0,i>0?three[i-1]:0,i<5?three[i+1]:0,motor[i]*Math.max(0,-n[i]),three[i]*Math.max(0,-n[i])]);
+          }
+          const specs={base:[0,1,2,3,4,5],top2:[0,1,2,3,4,5,6],top3:[0,1,2,3,4,5,7],ability:[0,1,2,3,4,5,6,7,8],abilityST:[0,1,2,3,4,5,6,7,8,9],abilityMotor:[0,1,2,3,4,5,6,7,8,10],all:[0,1,2,3,4,5,6,7,8,9,10],adjacency:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14],interaction:Array.from({length:17},(_,i)=>i)};
+          const names=Object.keys(specs);
+          function prob(r,w,ix,rem){let a=rem.map(b=>ix.reduce((s,k,i)=>s+w[i]*r.X[b-1][k],0)),mx=Math.max(...a);a=a.map(x=>Math.exp(x-mx));let s=a.reduce((s,x)=>s+x,0);return a.map(x=>x/s);}
+          function fit(rs,j,ix){let w=ix.map(()=>0);for(let it=0;it<160;it++){let g=ix.map(()=>0);for(let r of rs){let rem=B.filter(b=>!r.finish.slice(0,j).includes(b)),p=prob(r,w,ix,rem);rem.forEach((b,k)=>ix.forEach((f,i)=>g[i]+=(+(b===r.finish[j])-p[k])*r.X[b-1][f]));}w=w.map((x,i)=>x+.35*(g[i]/rs.length-.12*x));}return w;}
+          function conditional(rs,j,ix,w){let loss=0,hit=0;for(let r of rs){let rem=B.filter(b=>!r.finish.slice(0,j).includes(b)),p=prob(r,w,ix,rem),k=rem.indexOf(r.finish[j]);loss-=Math.log(p[k]);let best=Math.max(...p);hit+=p[k]===best?1/p.filter(x=>x===best).length:0;}return {n:rs.length,hit,logloss:loss/rs.length};}
+          const early=train.filter(r=>r.date<='20261207'),validation=train.filter(r=>r.date>='20261208');
+          assert.ok(early.length>=20&&validation.length>=10,'Missing inner chronological cohort');
+          const selected=[0,1,2,3].map(j=>names.map(name=>({name,...conditional(validation,j,specs[name],fit(early,j,specs[name]))})).sort((a,b)=>a.logloss-b.logloss||a.name.localeCompare(b.name))[0]);
+          const models=Object.fromEntries(names.map(name=>[name,[0,1,2,3].map(j=>fit(train,j,specs[name]))]));
+          function compare(label,selection){const out={n:test.length,hit:0,bands:{},conditional:[]};for(let j=0;j<4;j++){let name=selection[j];out.conditional.push(conditional(test,j,specs[name],models[name][j]));}for(let r of test){let c=[{a:[],p:1}];for(let j=0;j<3;j++){const name=selection[j];c=c.flatMap(x=>{let rem=B.filter(b=>!x.a.includes(b)),p=prob(r,models[name][j],specs[name],rem);return rem.map((b,i)=>({a:[...x.a,b],p:x.p*p[i]}));});}let hit=c.sort((a,b)=>b.p-a.p||a.a.join('').localeCompare(b.a.join(''))).slice(0,10).some(x=>x.a.join('')===r.actual.join(''));out.hit+=+hit;for(let t of [2000,3000,5000])if(r.payout>=t){const q=out.bands[t]??={n:0,hit:0};q.n++;q.hit+=+hit;}}return {label,selection,...out};}
+          const report={coverage,completeAbility:data.filter(r=>r.complete).length,common:good.length,train:train.length,test:test.length,early:early.length,validation:validation.length,selected,results:[...names.map(name=>compare(name,[name,name,name,name])),compare('chronologicalSelected',selected.map(x=>x.name))],limits:'Morning only, no exhibition or real ST/course. Fixed common cohort all six with national/local, average ST, motor2 and verified six finishes and matching payout. Past periods previously explored. Conditional 2nd–4th use actual prior finish for diagnosis only; top ten evaluation enumerates predicted paths. No KV writes or deployment.'};
+          fs.writeFileSync('ability-finish-adjacency.json',JSON.stringify(report,null,2));
+          console.log('AXIS_ABILITY_FINISH_ADJ '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ability-finish-adjacency
+          path: ability-finish-adjacency.json
+          retention-days: 90
+          if-no-files-found: error
