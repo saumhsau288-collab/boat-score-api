@@ -1,0 +1,79 @@
+name: AXIS prospective frozen old new selection comparison
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'JST date YYYYMMDD (20261216 or later; after races finish)'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d6831f5af15f9ab30da33f2fa9e5860c75eb5dd2
+          persist-credentials: false
+      - name: Compare only original frozen selections (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          DATE: ${{ inputs.date }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV,DATE:date}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          assert.match(date||'',/^202[6-9][01][0-9][0-3][0-9]$/);
+          const iso=date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8);
+          assert.equal(new Date(iso+'T00:00:00Z').toISOString().slice(0,10),iso);
+          assert.ok(date>='20261216');
+          const today=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-','');
+          assert.ok(date<=today,'date not yet reached');
+          fs.writeFileSync('.frozen-compare.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {axisG2MorningRows,axisG2ReadMorningSelection,axisG2PayoutTrialRead};\n');
+          const {axisG2MorningRows,axisG2ReadMorningSelection,axisG2PayoutTrialRead}=await import('./.frozen-compare.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const [m,a,s,t]=await Promise.all(['morning:','result-archive:v1:','g2-morning-selection:v1:','g2-payout-trial:v1:'].map(k=>read(k+date)));
+          const report={date,source:'original frozen snapshots only',status:'unavailable',limits:'No reconstruction or post-result selection. No model tuning or live changes. Missing and excluded counted separately.'};
+          const save=()=>{console.log('AXIS_FROZEN_COMPARISON '+JSON.stringify(report));fs.writeFileSync('frozen-comparison.json',JSON.stringify(report,null,2));};
+          if(m?.date!==date||!Array.isArray(m.records)||!s||!t){report.reason='missing original archive or selection';save();process.exit(0);}
+          const rows=axisG2MorningRows(m.records,date,a).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'})),fixed=axisG2ReadMorningSelection(s,date,rows),trial=axisG2PayoutTrialRead(t,date,rows,fixed);
+          if(!fixed||!trial){report.reason='original snapshot failed validation';save();process.exit(0);}
+          const id=p=>p.venue+':'+p.race,idx=new Map(rows.map(p=>[id(p),p]));
+          const bands=['under2000','2000_2999','3000_4999','5000plus'];
+          const summarize=list=>{
+            const o={selected:list.length,settled:0,excluded:0,pending:0,missingPayout:0,bands:Object.fromEntries(bands.map(k=>[k,{n:0,mainHit:0,holeHit:0}]))};
+            assert.equal(new Set(list.map(id)).size,list.length);
+            for(const p of list){const r=idx.get(id(p));assert.ok(r?.g2Saved);
+              if(r.status==='excluded'){o.excluded++;continue;}
+              if(!r.actual||!['match','different'].includes(r.status)){o.pending++;continue;}
+              if(!Number.isSafeInteger(r.payout)||r.payout<=0){o.missingPayout++;continue;}
+              const b=o.bands[bands[r.payout<2000?0:r.payout<3000?1:r.payout<5000?2:3]];
+              o.settled++;b.n++;b.mainHit+=+r.main.some(x=>x.join('-')===r.actual);b.holeHit+=+r.upset.some(x=>x.join('-')===r.actual);
+            }
+            assert.equal(o.selected,o.settled+o.excluded+o.pending+o.missingPayout);return o;
+          };
+          const {main,upset,chaos}=fixed.categories,old=[];
+          for(let i=0;i<Math.max(upset.length,chaos.length);i++){if(upset[i])old.push(upset[i]);if(chaos[i])old.push(chaos[i]);}
+          report.status='snapshot_verified';report.savedAt=trial.savedAt;report.trainingN=trial.trainingN;
+          report.groups={fixedMain:summarize(main),oldUpset:summarize(upset),oldChaos:summarize(chaos),single:summarize(trial.groups.single),combined:summarize(trial.groups.combined)};
+          report.matched={};
+          for(const k of ['single','combined']){
+            const n=Math.min(old.length,trial.groups[k].length),before=old.slice(0,n),after=trial.groups[k].slice(0,n);
+            report.matched[k]={old:summarize(before),new:summarize(after),overlap:after.filter(p=>before.some(q=>id(q)===id(p))).length};
+          }
+          report.complete=Object.values(report.groups).every(x=>x.pending===0&&x.missingPayout===0);
+          save();
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frozen-comparison-${{ inputs.date }}
+          path: frozen-comparison.json
