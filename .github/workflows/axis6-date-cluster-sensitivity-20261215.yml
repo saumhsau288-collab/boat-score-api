@@ -1,0 +1,206 @@
+name: AXIS read-only date cluster sensitivity
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis6-date-cluster-sensitivity-20261215.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1'
+          persist-credentials: false
+      - name: Read-only joint descriptive audit
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const days=[],patterns={};
+          const inc=(o,k)=>o[k]=(o[k]??0)+1;
+          const hour=r=>{const t=Date.parse(r?.capturedAt||'');return Number.isFinite(t)?new Date(t+32400000).getUTCHours():null;};
+          const id=r=>r?.venue+':'+r?.race;
+          const groups=rows=>{const m=new Map();for(const r of rows){const k=id(r),v=m.get(k)||[];v.push(r);m.set(k,v);}return m;};
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,q,a]=await Promise.all(['morning:','morning-recovery:v1:','result-archive:v1:'].map(k=>read(k+date)));
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],recovery=q?.date===date&&q.version===1&&Array.isArray(q.records)?q.records:[];
+           const original=groups(rows),later=groups(recovery),day={date,cohorts:{},unrecoveredInvalid:0};
+           const validOriginal=r=>original.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&hour(r)===8;
+           const validRecovery=r=>later.get(id(r))?.length===1&&validSavedMorningRecord(r,date)&&r.collectionPhase==='outside_morning_window'&&hour(r)!==null&&hour(r)>=9;
+           const identity=(f,r)=>f?.date===date&&f.venue===r.venue&&f.race===r.race;
+           function audit(r,cohort){
+            const g=day.cohorts[cohort]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};g.source++;
+            const f=a?.date===date?a.records?.[id(r)]:null,e=a?.date===date?a.exclusions?.[id(r)]:null;
+            let state;
+            if(Date.parse(r.deadlineAt)>Date.now())state='notClosed';
+            else if(e&&!identity(e,r)||f&&!identity(f,r))state='identityMismatch';
+            else if(e&&f)state='archiveOverlap';
+            else if(e||f?.refundStatus==='yes')state='excluded';
+            else if(!f)state='resultMissing';
+            else if(f.verified!==true||!perm(f.finishOrder))state='unverified';
+            else if(f.refundStatus!=='none')state='refundUnknown';
+            else {
+             const stats=r.raceCard?.statsByBoat, pay=f.payouts?.length===1?f.payouts[0]:null;
+             if(!Array.isArray(stats)||!perm(stats.map(x=>x?.boat))||stats.some(x=>{const w=num(x.nationwide?.winRate,.01,10),t=num(x.nationwide?.secondPlaceRate,0,100),z=num(x.nationwide?.thirdPlaceRate,0,100);return w===null||t===null||z===null||t>z;}))state='nationalMissing';
+             else if(pay?.combination!==f.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(pay.yen)||pay.yen<=0)state='payoutMissingOrMismatch';
+             else {state='eligible';g.motorSTComplete+=+stats.every(x=>num(x.averageST,.01,.5)!==null&&num(x.motor?.secondPlaceRate,.01,100)!==null);g.localComplete+=+stats.every(x=>num(x.local?.winRate,.01,10)!==null);const tr=f.raceTraits?.rows;g.actualCourseComplete+=+(f.raceTraits?.verified===true&&Array.isArray(tr)&&perm(tr.map(x=>x.boat))&&perm(tr.map(x=>x.course)));}
+            }
+            inc(g.disposition,state);
+            if(state!=='eligible')return;
+            const stats=r.raceCard.statsByBoat.slice().sort((a,b)=>a.boat-b.boat);
+            const metrics={win:stats.map(x=>num(x.nationwide.winRate,.01,10)),ST:stats.map(x=>num(x.averageST,.01,.5)),motor:stats.map(x=>num(x.motor?.secondPlaceRate,.01,100)),racer2:stats.map(x=>num(x.nationwide.secondPlaceRate,0,100)),racer3:stats.map(x=>num(x.nationwide.thirdPlaceRate,0,100)),local:stats.map(x=>num(x.local?.winRate,.01,10))};
+            const c=patterns[cohort]??={races:0,common:0,localComplete:0,byBoat:{},byVenue:{},byAbility:{},byVenueAbility:{},byPeriod:{},byBand:{},byPeriodAbility:{},byDateAbility:{},byVenueDateAbility:{},dateCounts:{}};
+            c.races++;
+            // All five nationally available metrics on the same race sample.
+            const primary=['win','ST','motor','racer2','racer3'];
+            if(!primary.every(k=>metrics[k].every(x=>x!==null)))return;
+            c.common++;inc(c.dateCounts,date);
+            const hasLocal=metrics.local.every(x=>x!==null);c.localComplete+=+hasLocal;
+            const period=date<='20261207'?'early':'late';
+            const tier=(vs,x,low)=>{const better=vs.filter(v=>low?v<x:v>x).length,equal=vs.filter(v=>v===x).length;return better+equal<=3?'top':better>=3?'bottom':'tie';};
+            const strength=vs=>vs.reduce((s,v)=>s+v,0)/6>=6.5?'high':'other';
+            for(let boat=1;boat<=6;boat++){
+              const i=boat-1,fin=f.finishOrder.indexOf(boat);
+              const rank=1+metrics.win.filter(v=>v>metrics.win[i]).length;
+              const rankBand=rank<=2?'R12':rank<=4?'R34':'R56';
+              const rateBand=metrics.win[i]>=7?'A':metrics.win[i]>=5?'B':'C';
+              const rivalRank=1+metrics.racer3.filter(v=>v>metrics.racer3[i]).length;
+              const rivalBand=rivalRank<=2?'R12':rivalRank<=4?'R34':'R56';
+              function add(map,key){const z=map[key]??={n:0,first:0,second:0,third:0,top3:0};z.n++;z.first+=+(fin===0);z.second+=+(fin===1);z.third+=+(fin===2);z.top3+=+(fin<=2);}
+              for(const name of [...primary,...(hasLocal?['local']:[])]){
+                const t=tier(metrics[name],metrics[name][i],name==='ST');
+                const control=name==='win'?rivalBand:rankBand; // not stratifying by tested rank itself
+                add(c.byBoat,name+':'+boat+':'+t);
+                add(c.byVenue,name+':'+boat+':'+r.venue+':'+t);
+                add(c.byAbility,name+':'+boat+':'+control+':'+t);
+                add(c.byVenueAbility,name+':'+boat+':'+r.venue+':'+control+':'+t);
+                add(c.byPeriod,name+':'+boat+':'+period+':'+t);
+                add(c.byBand,name+':'+boat+':'+(name==='win'?strength(metrics.win):rateBand)+':'+t);
+                add(c.byPeriodAbility,name+':'+boat+':'+period+':'+control+':'+t);
+                add(c.byDateAbility,date+'|'+name+':'+boat+':'+control+':'+t);
+                add(c.byVenueDateAbility,r.venue+'|'+date+'|'+name+':'+boat+':'+control+':'+t);
+              }
+            }
+           }
+           for(const r of rows){
+            if(validOriginal(r)&&r.collectionPhase==='morning_08')audit(r,'strictMorning');
+            else if(validOriginal(r)&&r.collectionPhase==null)audit(r,'legacyMorning');
+            else if(!(later.get(id(r))||[]).some(validRecovery))day.unrecoveredInvalid++;
+           }
+           for(const r of recovery){
+            if(!validRecovery(r))continue;
+            const old=original.get(id(r))||[];
+            if(!old.length)audit(r,'recoveryOnly');
+            else if(!old.some(x=>validOriginal(x)&&(x.collectionPhase==='morning_08'||x.collectionPhase==null)))audit(r,'recoveryOfInvalid');
+           }
+           for(const g of Object.values(day.cohorts))assert.equal(Object.values(g.disposition).reduce((x,y)=>x+y,0),g.source);
+           days.push(day);
+          }
+          const totals={};
+          for(const day of days)for(const [k,v] of Object.entries(day.cohorts)){
+           const g=totals[k]??={source:0,disposition:{},motorSTComplete:0,localComplete:0,actualCourseComplete:0};
+           for(const x of ['source','motorSTComplete','localComplete','actualCourseComplete'])g[x]+=v[x];
+           for(const [x,n] of Object.entries(v.disposition))g.disposition[x]=(g.disposition[x]??0)+n;
+          }
+          const summary={};
+          const outcomes=['first','second','third','top3'];
+          function contrast(map,name,min,boats,period=null){
+            const pairs={};
+            for(const [key,v] of Object.entries(map)){
+              const p=key.split(':'),t=p.pop();
+              if(p[0]!==name||!boats.includes(Number(p[1]))||!['top','bottom'].includes(t)||period&&!p.includes(period))continue;
+              const q=pairs[p.join(':')]??={};q[t]=v;
+            }
+            const result={cells:0,weight:0,nTop:0,nBottom:0,delta:{}};
+            const ds=Object.fromEntries(outcomes.map(k=>[k,0]));
+            for(const p of Object.values(pairs)){
+              const a=p.top,b=p.bottom;if(!a||!b||a.n<min||b.n<min)continue;
+              const w=Math.min(a.n,b.n);result.cells++;result.weight+=w;result.nTop+=a.n;result.nBottom+=b.n;
+              for(const k of outcomes)ds[k]+=w*(a[k]/a.n-b[k]/b.n);
+            }
+            for(const k of outcomes)result.delta[k]=result.weight?100*ds[k]/result.weight:null;
+            return result;
+          }
+          const all=[1,2,3,4,5,6],names=['win','ST','motor','racer2','racer3'];
+          function merge(map,omit=null,weights=null){
+            const out={};
+            for(const [k,v] of Object.entries(map)){
+              const i=k.lastIndexOf('|'),cluster=k.slice(0,i),key=k.slice(i+1);
+              const w=weights?(weights[cluster]||0):cluster===omit?0:1;
+              if(!w)continue;
+              const z=out[key]??={n:0,first:0,second:0,third:0,top3:0};
+              for(const prop of Object.keys(z))z[prop]+=v[prop]*w;
+            }
+            return out;
+          }
+          function rng(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
+          function sensitivity(map,seed){
+            const clusters=[...new Set(Object.keys(map).map(k=>k.slice(0,k.lastIndexOf('|'))))].sort();
+            const base=merge(map),res={clusters:clusters.length,metrics:{}};
+            const point=Object.fromEntries(names.map(n=>[n,contrast(base,n,10,all)]));
+            const draws=Object.fromEntries(names.map(n=>[n,Object.fromEntries(outcomes.map(o=>[o,[]]))]));
+            const loo=Object.fromEntries(names.map(n=>[n,Object.fromEntries(outcomes.map(o=>[o,[]]))]));
+            for(const c of clusters){
+              const m=merge(map,c);
+              for(const n of names){const q=contrast(m,n,10,all);for(const o of outcomes)if(q.delta[o]!==null)loo[n][o].push(q.delta[o]);}
+            }
+            const random=rng(seed),iterations=400;
+            for(let i=0;i<iterations;i++){
+              const weights={};
+              for(let j=0;j<clusters.length;j++)inc(weights,clusters[Math.floor(random()*clusters.length)]);
+              const m=merge(map,null,weights);
+              for(const n of names){const q=contrast(m,n,10,all);for(const o of outcomes)if(q.delta[o]!==null)draws[n][o].push(q.delta[o]);}
+            }
+            const range=v=>v.length?[Math.min(...v),Math.max(...v)]:null;
+            const quant=(v,p)=>v.length?v.slice().sort((a,b)=>a-b)[Math.floor((v.length-1)*p)]:null;
+            for(const n of names){
+              res.metrics[n]={point:point[n],outcomes:{}};
+              for(const o of outcomes){
+                const d=draws[n][o],l=loo[n][o];
+                res.metrics[n].outcomes[o]={leaveOneRange:range(l),leaveOneN:l.length,bootstrapN:d.length,bootstrapRange:[quant(d,.025),quant(d,.975)],positiveFraction:d.length?d.filter(v=>v>0).length/d.length:null};
+              }
+            }
+            return res;
+          }
+          for(const [cohort,c] of Object.entries(patterns)){
+            assert.equal(c.races,totals[cohort].disposition.eligible);
+            assert.equal(Object.values(c.dateCounts).reduce((s,x)=>s+x,0),c.common);
+            for(const map of [c.byDateAbility,c.byVenueDateAbility]){
+              const m=merge(map);
+              assert.deepEqual(Object.fromEntries(Object.entries(m).sort()),Object.fromEntries(Object.entries(c.byAbility).sort()));
+            }
+            summary[cohort]={races:c.races,common:c.common,dateCounts:c.dateCounts};
+            if(cohort==='strictMorning'){
+              summary[cohort].date=sensitivity(c.byDateAbility,61215);
+              summary[cohort].venueDate=sensitivity(c.byVenueDateAbility,61216);
+            }
+          }
+          const report={days,totals,patterns,summary,limits:'Historical sensitivity only. Deterministic 400 cluster resamples by calendar date or venue-date; not independent forecast validation and not formal confidence intervals. Venue-date clusters can share racers and meeting; date clusters can share meetings; repeated data and subgroup selection remain. Recomputed support threshold 10 per arm. No app/KV writes.'};
+          fs.writeFileSync('date-cluster-sensitivity.json',JSON.stringify(report,null,2));
+          console.log('AXIS_CLUSTER_SENSITIVITY '+JSON.stringify(summary));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: date-cluster-sensitivity
+          path: date-cluster-sensitivity.json
+          if-no-files-found: error
+          retention-days: 90
