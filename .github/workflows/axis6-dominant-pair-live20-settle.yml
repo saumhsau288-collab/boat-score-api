@@ -1,0 +1,76 @@
+name: AXIS dominant pair original live20 settlement
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dominant-pair-live20-settle.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dominant-pair-live20-20261215
+          github-token: ${{ github.token }}
+          run-id: '49440749234'
+          path: capture
+      - name: Compare original immutable forecast with verified results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const s=JSON.parse(fs.readFileSync('capture/dominant-pair-live20.json','utf8'));
+          assert.equal(s.date,'20261215');assert.equal(s.selectedN,20);assert.equal(s.selected.length,20);assert.equal(s.trainN,1081);
+          assert.equal(s.capturedAt,'2026-12-15T01:44:01.969Z');assert.equal(s.frozenAt,'2026-12-15T01:44:01.985Z');
+          assert.equal(new Set(s.selected.map(p=>p.venue+':'+p.race)).size,20);
+          const validOrder=x=>typeof x==='string'&&/^[1-6]-[1-6]-[1-6]$/.test(x)&&new Set(x.split('-')).size===3;
+          const now=Date.now();
+          const res=await fetch('https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/'+encodeURIComponent('result-archive:v1:'+s.date),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});
+          assert.ok(res.ok,'archive HTTP '+res.status);const a=await res.json();assert.equal(a.date,s.date);
+          const make=()=>({selected:0,settled:0,pending:0,excluded:0,base:0,corrected:0,gain:0,loss:0,payoutKnown:0,basePayout:0,correctedPayout:0,payoutStakeEquivalent:0});
+          const report={...make(),byVenue:{},byCourseEvidence:{},byPair:{},changed:make(),unchanged:make(),rows:[]};
+          for(const p of s.selected){
+           const key=p.venue+':'+p.race,deadline=Date.parse(p.deadlineAt);
+           assert.ok(Date.parse(s.capturedAt)<=Date.parse(s.frozenAt)&&Date.parse(s.frozenAt)<deadline);
+           assert.ok(Number.isInteger(p.venue)&&p.venue>=1&&p.venue<=24&&Number.isInteger(p.race)&&p.race>=1&&p.race<=12);
+           assert.ok([1,2].includes(p.pair[0])&&[4,5,6].includes(p.pair[1])&&p.gap>=10);
+           assert.ok(['verified_exhibition','provisional_boat_order'].includes(p.courseEvidence));
+           for(const picks of [p.baseline,p.prediction])assert.ok(picks.length===10&&picks.every(validOrder)&&new Set(picks).size===10);
+           const changed=p.prediction.some(x=>!p.baseline.includes(x));
+           const buckets=[report,report.byVenue[p.venue]??=make(),report.byCourseEvidence[p.courseEvidence]??=make(),report.byPair[p.pair.join('-')]??=make(),report[changed?'changed':'unchanged']];
+           const f=a.records?.[key],ex=a.exclusions?.[key];
+           let status='pending',actual=null,base=null,corrected=null,payout=null;
+           if(deadline<=now){
+            if(ex||f?.refundStatus==='yes')status='excluded';
+            else if(f?.date===s.date&&f.venue===p.venue&&f.race===p.race&&f.verified===true&&f.refundStatus==='none'&&Array.isArray(f.finishOrder)&&f.finishOrder.length===6&&new Set(f.finishOrder).size===6&&f.finishOrder.every(x=>Number.isInteger(x)&&x>=1&&x<=6)){
+             status='settled';actual=f.finishOrder.slice(0,3).join('-');base=p.baseline.includes(actual);corrected=p.prediction.includes(actual);
+             const q=f.payouts?.length===1?f.payouts[0]:null;
+             if(q?.combination===actual&&Number.isSafeInteger(q.yen)&&q.yen>0)payout=q.yen;
+            }
+           }
+           for(const t of buckets){t.selected++;t[status]++;if(status==='settled'){t.base+=+base;t.corrected+=+corrected;t.gain+=+(corrected&&!base);t.loss+=+(base&&!corrected);if(payout!==null){t.payoutKnown++;t.payoutStakeEquivalent+=1000;t.basePayout+=base?payout:0;t.correctedPayout+=corrected?payout:0;}}}
+           report.rows.push({venue:p.venue,race:p.race,deadlineAt:p.deadlineAt,pair:p.pair,courseEvidence:p.courseEvidence,changed,status,actual,base,corrected,payout});
+          }
+          for(const t of [report,...Object.values(report.byVenue),...Object.values(report.byCourseEvidence),...Object.values(report.byPair),report.changed,report.unchanged]){assert.equal(t.selected,t.settled+t.pending+t.excluded);assert.equal(t.corrected-t.base,t.gain-t.loss);}
+          const result={date:s.date,sourceRun:49440749234,asOf:new Date(now).toISOString(),...report,limits:'Frozen capture only. Excluded races omitted, pending never counted as misses. Payout totals only on matching verified payout records; hypothetical equal 100 yen per candidate, not actual purchases. Provisional course separately reported.'};
+          fs.writeFileSync('dominant-pair-live20-settlement.json',JSON.stringify(result,null,2));
+          console.log('AXIS_LIVE20_SETTLEMENT '+JSON.stringify(result));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dominant-pair-live20-settlement
+          path: dominant-pair-live20-settlement.json
+          retention-days: 90
+          if-no-files-found: error
