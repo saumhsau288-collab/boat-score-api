@@ -51,7 +51,11 @@ const schedulerSource=src.slice(schedulerStart,schedulerEnd).trim().replace(/,$/
 const calls=[],saved=new Map(),callDetails=[];
 let failMode=null,beforeStatus=null,morningStatus=null;
 const run=mode=>async(...args)=>{calls.push(mode);callDetails.push({mode,today:mode==='result'?args[2]:null,daysAgo:mode==='result'?args[4]:null});if(failMode===mode)throw Error('fixture collection failure');if(mode==='before')return beforeStatus?{status:beforeStatus}:undefined;if(mode==='morning')return morningStatus?{status:morningStatus}:undefined;};
+const payoutTrialStart=src.match(/^const AXIS_PAYOUT_TRIAL_START='(\d{8})';$/m)?.[1];
+assert.ok(payoutTrialStart,'Production payout trial start date must be present');
 const scheduler=vm.runInNewContext('({'+schedulerSource+'}).scheduled',{
+ AXIS_PAYOUT_TRIAL_START:payoutTrialStart,
+ freezeAxisG2PayoutTrial:async()=>{throw Error('unexpected payout trial freeze in historical scheduler fixture');},
  jstDateFromUtc:d=>new Date(d.getTime()+9*3600000).toISOString().slice(0,10).replace(/-/g,''),
  runScheduledMorning:run('morning'),runScheduledBeforeArchive:run('before'),runScheduledResultArchive:run('result'),
  runScheduledMorningRecovery:run('recovery'),
