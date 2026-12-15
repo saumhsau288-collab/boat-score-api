@@ -1,0 +1,55 @@
+name: AXIS read-only official grade source audit
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis6-official-grade-source-audit-20261215.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Inspect official grade markup only
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const dates=['20261130','20261207','20261215'];
+          const results=await Promise.all(dates.map(async date=>{
+            const url='https://www.boatrace.jp/owpc/pc/race/index?hd='+date;
+            const out={date,url,status:'unverified',venues:{}};
+            try{
+              const res=await fetch(url,{headers:{Accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(18000)});
+              if(!res.ok){out.status='http_'+res.status;return out;}
+              const html=await res.text();
+              if(html.length>2000000){out.status='oversize';return out;}
+              out.status='html_received';
+              out.title=(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'').trim().slice(0,100);
+              const clean=s=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim();
+              const blocks=[...html.matchAll(/<tbody\b[^>]*>[\s\S]*?<\/tbody>/gi)].map(m=>m[0]);
+              for(const block of blocks){
+                const codes=[...new Set([...block.matchAll(/(?:[?&]|&amp;)jcd=(\d{1,2})\b/g)].map(m=>m[1].padStart(2,'0')))];
+                if(codes.length!==1)continue;
+                const attrs=[...block.matchAll(/(?:class|alt|title)=["']([^"']{1,180})["']/gi)].map(m=>m[1]);
+                const tokens=[...new Set(attrs.flatMap(x=>x.split(/\s+/)).filter(x=>/grade|^is-(?:sg|g[123]|general|ippan)$|^SG$|^G[123]$|一般/i.test(x)))];
+                const gradeMarkup=[...block.matchAll(/<[^>]+(?:grade|グレード)[^>]*>/gi)].map(m=>m[0].slice(0,220)).slice(0,10);
+                if(tokens.length||gradeMarkup.length)(out.venues[codes[0]]??=[]).push({tokens,gradeMarkup});
+              }
+              out.blockCount=blocks.length;
+              out.globalGradeTokens=[...new Set([...html.matchAll(/(?:class|alt|title)=["']([^"']{1,180})["']/gi)].flatMap(m=>m[1].split(/\s+/)).filter(x=>/grade|^is-(?:sg|g[123]|general|ippan)$|^SG$|^G[123]$/i.test(x)))].slice(0,60);
+              out.heading=clean(html.match(/<h2[^>]*>[\s\S]*?<\/h2>/i)?.[0]||'');
+            }catch(e){out.status=e?.name==='TimeoutError'?'timeout':'fetch_error';}
+            return out;
+          }));
+          const report={results,limits:'Markup discovery only, no grade assignment. Three historical index pages; venue-day may contain mixed grades, and day-index date must be independently checked. No KV or app access.'};
+          fs.writeFileSync('official-grade-source-audit.json',JSON.stringify(report,null,2));
+          console.log('AXIS_GRADE_SOURCE '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: official-grade-source-audit
+          path: official-grade-source-audit.json
+          if-no-files-found: error
+          retention-days: 90
