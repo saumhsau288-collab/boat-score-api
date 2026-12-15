@@ -33,6 +33,19 @@ jobs:
           const missing=structuredClone(row);missing.raceCard.statsByBoat[5].averageST=null;missing.raceCard.statsByBoat[3].motor.secondPlaceRate=0;
           const m=forecast(missing,date);assert.ok(m);assert.equal(m.coverage.averageST,false);assert.equal(m.coverage.motor,false);
           const absent=structuredClone(row);delete absent.raceCard.statsByBoat[0].nationwide.thirdPlaceRate;assert.equal(forecast(absent,date),null);
+          const tr=structuredClone(row);tr.morningRecent={version:1,status:'verified',capturedAt:'2026-12-16T08:10:00+09:00',rows:boats.map(boat=>({boat,name:'選手'+boat,runs:50,counts:[7+boat,8,8,8,8,11-boat]}))};
+          const tm=forecast(tr,date);assert.ok(tm?.coverage.trace);
+          const before={date,venue:1,race:1,capturedAt:bt,deadlineAt:deadline,exhibition:{verified:true,rows:boats.map(boat=>({boat,name:'選手'+boat,exhibitionTime:6.6+boat*.02,tilt:0}))},start:{verified:true,rows:boats.map(boat=>({boat,course:boat,startTiming:.1+boat*.01,startStyle:boat<=3?'S':'D',startStyleVerified:true}))},weather:{verified:true,windSpeed:3,waveHeight:4}};
+          const b=forecast(tr,date,before);assert.ok(b);assert.equal(b.phase,'before');assert.equal(b.coverage.trace,true);assert.equal(b.coverage.styles,true);assert.equal(b.coverage.weather,true);assert.equal(b.coverage.exhibitionST,6);assert.equal(b.coverage.tilt,6);
+          assert.equal(forecast(tr,date,{...before,capturedAt:'2026-12-16T09:40:00+09:00'}),null);
+          const w=forecast(tr,date,{...before,weather:null});assert.ok(w?.coverage.styles);assert.equal(w.coverage.weather,false);
+          const RealDate=Date;globalThis.Date=class extends RealDate{constructor(...args){super(...(args.length?args:[RealDate.now()]));}static now(){return RealDate.now();}};
+          try{
+            const f=manual([1,2,4,3,5,6],['S','S','D','D','D','D']);const x=forecast(tr,date,before,f);assert.ok(x?.manual);assert.ok(x.coverage.styles);assert.ok(x.coverage.trace);
+            assert.equal(saved(x,tr,date,'before',bt,'2026-12-16T09:52:00+09:00'),null);
+            assert.equal(individual(tr,date,null,before,f,null).manual?.saved,false);
+          }finally{globalThis.Date=RealDate;}
+          assert.ok(saved(b,tr,date,'before',bt,'2026-12-16T09:52:00+09:00'));
           const now=Date.parse('2026-12-16T11:00:00+09:00');
           const f={date,venue:1,race:1,verified:true,refundStatus:'none',finishOrder:boats,payouts:[{combination:'1-2-3',yen:500}]};
           const v=saved(p,row,date,'morning',null,null,now);assert.ok(v?.saved);assert.equal(settle(v,row,{date,records:{'1:1':f}},date,now).status,'settled');
