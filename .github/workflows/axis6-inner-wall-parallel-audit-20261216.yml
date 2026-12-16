@@ -1,0 +1,127 @@
+name: AXIS inner wall parallel retrospective audit
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/axis6-inner-wall-parallel-audit-20261216.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Compare inner crowding, outer ability and start timing
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.wall-validate.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.wall-validate.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const spread=a=>Math.max(...a)-Math.min(...a);
+          const pct=(a,x,k,low=false)=>(a.filter(y=>low?y[k]>x[k]:y[k]<x[k]).length+(a.filter(y=>y[k]===x[k]).length-1)/2)/5;
+          const races=[],coverage={};
+          const id=r=>r.venue+':'+r.race;
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,15);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,b,a]=await Promise.all(['morning:','before-archive:v1:','result-archive:v1:'].map(k=>read(k+date)));
+           const rows=m?.date===date&&Array.isArray(m.records)?m.records:[],count=new Map();
+           for(const r of rows)count.set(id(r),(count.get(id(r))||0)+1);
+           const c=coverage[date]={source:rows.length,invalid:0,result:0,metrics:0,eligible:0,before:0,actual:0};
+           for(const r of rows){
+            const key=id(r),ct=Date.parse(r.capturedAt),dt=Date.parse(r.deadlineAt);
+            if(count.get(key)!==1||!validSavedMorningRecord(r,date)||new Date(ct+32400000).getUTCHours()!==8||(r.collectionPhase&&r.collectionPhase!=='morning_08')||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[key]:null,p=f?.payouts?.length===1?f.payouts[0]:null;
+            if(a?.exclusions?.[key]||f?.date!==date||f.venue!==r.venue||f.race!==r.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)||p?.combination!==f.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(p.yen)||p.yen<=0){c.result++;continue;}
+            const stats=r.raceCard?.statsByBoat,sc=r.rankedScores;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))||!Array.isArray(sc)||!perm(sc.map(x=>x.boat))){c.metrics++;continue;}
+            const boats=stats.map(x=>({boat:x.boat,win:num(x.nationwide?.winRate,.01,10),two:num(x.nationwide?.secondPlaceRate,0,100),three:num(x.nationwide?.thirdPlaceRate,0,100),avg:num(x.averageST,.01,.5),motor:num(x.motor?.secondPlaceRate,.01,100),score:num(sc.find(s=>s.boat===x.boat)?.score,-1000,1000)}));
+            if(boats.some(x=>['win','two','three','avg','motor','score'].some(k=>x[k]===null)||x.two>x.three)){c.metrics++;continue;}
+            for(const x of boats)x.ability=100*(.4*pct(boats,x,'win')+.2*pct(boats,x,'two')+.2*pct(boats,x,'three')+.2*pct(boats,x,'avg',true));
+            const q=b?.date===date?b.records?.[key]:null,bt=Date.parse(q?.capturedAt),sr=q?.start?.rows;
+            const pre=q?.date===date&&q.venue===r.venue&&q.race===r.race&&Date.parse(q.deadlineAt)===dt&&ct<=bt&&bt<dt&&dt-bt<=900000&&q.start?.verified===true&&Array.isArray(sr)&&perm(sr.map(x=>x.boat))&&perm(sr.map(x=>x.course))?sr:null;
+            const tr=f.raceTraits?.rows,actual=f.raceTraits?.verified===true&&Array.isArray(tr)&&perm(tr.map(x=>x.boat))&&perm(tr.map(x=>x.course))&&tr.every(x=>num(x.st,0,.5)!==null)?tr:null;
+            c.eligible++;c.before+=+!!pre;c.actual+=+!!actual;
+            races.push({date,venue:r.venue,race:r.race,boats,pre,actual,finish:f.finishOrder.slice(0,3),payout:p.yen,kimarite:f.raceTraits?.kimarite??null});
+           }
+           assert.equal(c.source,c.invalid+c.result+c.metrics+c.eligible);
+          }
+          const stat=()=>({n:0,high3000:0,high5000:0,lowRankTop3:0,lowRank2or3:0,rank6Top3:0,outerTopMiss:0,outerTopNotFirst:0,innerFirst:0,lowRankHigh3000:0,lowRankHigh5000:0,methods:{}});
+          function add(s,r,rank,outer,inner){
+           const f=r.finish,low=f.some(b=>rank.get(b)>=4),miss=outer.some(b=>!f.includes(b));
+           s.n++;s.high3000+=+(r.payout>=3000);s.high5000+=+(r.payout>=5000);s.lowRankTop3+=+low;s.lowRank2or3+=+f.slice(1).some(b=>rank.get(b)>=4);s.rank6Top3+=+f.some(b=>rank.get(b)===6);s.outerTopMiss+=+miss;s.outerTopNotFirst+=+!outer.includes(f[0]);s.innerFirst+=+inner.includes(f[0]);s.lowRankHigh3000+=+(low&&r.payout>=3000);s.lowRankHigh5000+=+(low&&r.payout>=5000);
+           if(r.kimarite)s.methods[r.kimarite]=(s.methods[r.kimarite]||0)+1;
+          }
+          const grid={},examples={},venue={};
+          for(const phase of ['morning','before','actualDiagnostic'])for(const metric of ['score','ability'])for(const r of races){
+           const courseRows=phase==='morning'?null:phase==='before'?r.pre:r.actual;
+           if(phase!=='morning'&&!courseRows)continue;
+           const rows=r.boats.map(x=>({...x,course:courseRows?courseRows.find(y=>y.boat===x.boat).course:x.boat}));
+           const ordered=rows.slice().sort((a,b)=>b[metric]-a[metric]||a.boat-b.boat);
+           if(ordered.some((x,i)=>i>0&&Math.abs(x[metric]-ordered[i-1][metric])<1e-9))continue;
+           const rank=new Map(ordered.map((x,i)=>[x.boat,i+1]));
+           const st=x=>phase==='actualDiagnostic'?num(courseRows.find(y=>y.boat===x.boat).st,0,.5):phase==='before'?num(courseRows.find(y=>y.boat===x.boat).startTiming,0,.5):x.avg;
+           for(const k of [1,2]){
+            const top=ordered.slice(0,2).filter(x=>x.course>=4);
+            if(top.length!==k)continue;
+            for(const n of [2,3]){
+             const inner=rows.filter(x=>x.course<=3).sort((a,b)=>a.course-b.course);
+             const blocks=n===3?[inner]:[inner.slice(0,2),inner.slice(1,3)];
+             for(const scoreGap of [3,5,8])for(const stGap of [.02,.03,.05]){
+              const outerST=top.map(st);
+              if(outerST.some(x=>x===null)||inner.map(st).some(x=>x===null))continue;
+              // A real contiguous inner pair or triple. Require both signals on the same block.
+              const close=blocks.filter(a=>spread(a.map(x=>x[metric]))<=scoreGap+1e-9&&spread(a.map(st))<=stGap+1e-9);
+              const blocked=close.some(a=>Math.min(...outerST)>=Math.min(...a.map(st))-.02-1e-9);
+              const group=blocked?'close_outer_not_early':close.length?'close_outer_early':'not_close';
+              const split=r.date<'20261209'?'explore':'later';
+              const key=[phase,metric,k,n,scoreGap,stGap,split,group].join('|');
+              add(grid[key]??=stat(),r,rank,top.map(x=>x.boat),inner.map(x=>x.boat));
+              if(phase==='morning'&&metric==='score'&&scoreGap===5&&stGap===.03){
+               const vkey=[r.venue,k,n,split,group].join('|');
+               add(venue[vkey]??=stat(),r,rank,top.map(x=>x.boat),inner.map(x=>x.boat));
+               if(blocked&&r.payout>=3000&&r.finish.some(b=>rank.get(b)>=4)){
+                const ek=[k,n,split].join('|'),list=examples[ek]??=[];
+                if(list.length<15)list.push({date:r.date,venue:r.venue,race:r.race,rank:ordered.map(x=>x.boat),inner:inner.map(x=>({boat:x.boat,score:x.score,avg:x.avg})),outer:top.map(x=>({boat:x.boat,score:x.score,avg:x.avg})),finish:r.finish,payout:r.payout,kimarite:r.kimarite});
+               }
+              }
+             }
+            }
+           }
+          }
+          const comparisons=[];
+          for(const [key,v] of Object.entries(grid)){
+           if(!key.endsWith('|close_outer_not_early'))continue;
+           const other=grid[key.replace(/close_outer_not_early$/,'not_close')];
+           if(!other||v.n<10||other.n<10)continue;
+           const delta=k=>v[k]/v.n-other[k]/other.n;
+           comparisons.push({key,n:v.n,control:other.n,high3000Delta:delta('high3000'),high5000Delta:delta('high5000'),lowRankDelta:delta('lowRankTop3'),lowRankHigh3000Delta:delta('lowRankHigh3000'),outerTopMissDelta:delta('outerTopMiss')});
+          }
+          const primary=comparisons.filter(x=>x.key.startsWith('morning|score|')&&x.key.includes('|5|0.03|'));
+          fs.writeFileSync('inner-wall-audit.json',JSON.stringify({coverage,grid,venue,comparisons,examples},null,2));
+          console.log('AXIS_WALL_COVERAGE '+JSON.stringify(coverage));
+          console.log('AXIS_WALL_PRIMARY '+JSON.stringify(primary));
+          console.log('AXIS_WALL_EXAMPLES '+JSON.stringify(examples));
+          console.log('AXIS_WALL_GRID '+Object.keys(grid).length+' cells, '+comparisons.length+' comparisons; actualDiagnostic is retrospective only');
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inner-wall-audit
+          path: inner-wall-audit.json
+          retention-days: 30
