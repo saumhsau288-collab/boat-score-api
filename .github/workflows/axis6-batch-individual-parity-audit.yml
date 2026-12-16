@@ -212,6 +212,12 @@ jobs:
               // Distinct retrospective population. No selection by results and no stored forecast claims.
               const historical={basis:'current_model_on_predeadline_archived_inputs_not_independent_validation',trainingOverlapPossible:true,sourceRows:records.length,verifiedFrozen:view.g2BeforeTenRows?.length??0,eligible:0,replayed:0,duplicate:0,invalidMorning:0,missingMotor:0,missingBefore:0,invalidBefore:0,excluded:0,unsettled:0,calculationUnavailable:0,counts:{}};
               const historyVariants=['MMM','BBB','BMM','MBM','MMB','motor1','motor2','motor3','motor23','motor123'];
+              // Fixed pre-result similarity strata. Morning scores are archived.
+              const similarity={basis:'archived_morning_evaluation_and_verified_exhibition_course',pairedOnly:true,invalidScores:0,invalidCourse:0,cases:[]};
+              const zone=c=>c<=2?'I':c===3?'M':'O';
+              const gapBand=x=>x<5?'lt5':x<10?'5to10':'ge10';
+              const evaluationIndex=new Map(morning.filter(p=>p.extensionVersion==='g2_order_20_v1').map(p=>[p.venue+':'+p.race,p]));
+
               for(const k of historyVariants)historical.counts[k]={...empty(),gain:0,loss:0,rankImproved:0,rankWorsened:0};
               const occurrences=new Map();for(const row of records){const id=row.venue+':'+row.race;occurrences.set(id,(occurrences.get(id)||0)+1);}
               const frozenIndex=new Map((view.g2BeforeTenRows||[]).map(v=>[v.venue+':'+v.race,v]));
@@ -233,6 +239,20 @@ jobs:
                 let m,bv;try{m=calc(null);bv=calc(b);}catch{historical.calculationUnavailable++;continue;}
                 if(!m.p||!bv.p||m.v?.length!==6||bv.v?.length!==6||bv.c.size!==18){historical.calculationUnavailable++;continue;}
                 const maps=[m,bv].map(q=>new Map(q.v.map(v=>[v.boat,v.z]))),actual=settled.actual,actualKey=actual.join('-');let baseline=null;
+                let sim=null;
+                const saved=evaluationIndex.get(id),rs=row.rankedScores,cr=b.start?.rows;
+                const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(v=>Number.isInteger(v)&&v>=1&&v<=6);
+                if(!Array.isArray(rs)||!perm(rs.map(x=>x.boat))||!rs.every(x=>typeof x.score==='number'&&Number.isFinite(x.score))||!perm(saved?.evaluationOrder))similarity.invalidScores++;
+                else if(!Array.isArray(cr)||!perm(cr.map(x=>x.boat))||!perm(cr.map(x=>x.course)))similarity.invalidCourse++;
+                else{
+                  const sorted=rs.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat),ranked=sorted.map(x=>x.boat),course=new Map(cr.map(x=>[x.boat,x.course]));
+                  if(ranked.join('-')!==saved.evaluationOrder.join('-'))similarity.invalidScores++;
+                  else{
+                    const top=ranked.slice(0,3),courses=top.map(x=>course.get(x)),g12=sorted[0].score-sorted[1].score,g23=sorted[1].score-sorted[2].score;
+                    const topology=a=>a.slice(0,2).map(zone).join('')+':'+(Math.abs(a[0]-a[1])===1?'adj':'sep');
+                    sim={id,venue:row.venue,ranked,topCourses:courses,courseChanged:ranked.some(x=>x!==course.get(x)),frameGroup:topology(top),courseGroup:topology(courses),gap12:gapBand(g12),gap23:gapBand(g23),g12,g23,actual,actualRanks:actual.map(x=>ranked.indexOf(x)+1),actualCourses:actual.map(x=>course.get(x)),payout:settled.payout,variantRanks:{}};
+                  }
+                }
                 for(const variant of historyVariants){
                   const z=(boat,j)=>variant.startsWith('motor')?maps[0].get(boat)[j]+(variant.slice(5).includes(String(j+1))?bv.c.get(boat+':'+j).motorInteraction:0):maps[+(variant[j]==='B')].get(boat)[j];
                   const pool=[];
@@ -241,13 +261,18 @@ jobs:
                   if(variant==='MMM')assert.deepEqual(pool.slice(0,10).map(v=>v.order),m.p.orders);
                   if(variant==='BBB')assert.deepEqual(pool.slice(0,10).map(v=>v.order),bv.p.orders);
                   const rank=pool.findIndex(v=>v.order.join('-')===actualKey)+1;assert.ok(rank>=1&&rank<=120);if(variant==='MMM')baseline=rank;
+                  if(sim)sim.variantRanks[variant]=rank;
                   const t=historical.counts[variant];tally(t,{order:pool[0].order,status:'settled',actual,payout:settled.payout,matched:rank<=10});
                   t.gain+=Number(rank<=10&&baseline>10);t.loss+=Number(rank>10&&baseline<=10);t.rankImproved+=Number(rank<baseline);t.rankWorsened+=Number(rank>baseline);
                 }
+                if(sim)similarity.cases.push(sim);
                 historical.replayed++;
               }
               for(const t of Object.values(historical.counts)){assert.equal(t.settled,historical.replayed);assert.equal(t.hit-historical.counts.MMM.hit,t.gain-t.loss);}
               console.log('AXIS_HISTORICAL_COUNTERFACTUAL '+JSON.stringify({date,...historical}));
+              assert.equal(similarity.cases.length+similarity.invalidScores+similarity.invalidCourse,historical.replayed);
+              console.log('AXIS_RACE_SIMILARITY '+JSON.stringify({date,...similarity}));
+
               const mainTest=fresh();
               const mainSig=p=>JSON.stringify([p?.order,p?.orders]);
               for(const a of lists.main){
