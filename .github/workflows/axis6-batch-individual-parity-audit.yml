@@ -34,7 +34,7 @@ jobs:
           const original=await readFile('worker.js','utf8'),anchor=" const candidates=[];\n for(const a of values)for(const b of values)for(const c of values){if(new Set([a.boat,b.boat,c.boat]).size!==3)continue;";
           assert.equal(original.split(anchor).length,2,'role score instrumentation anchor');
           let instrumented=original.replace(anchor,' if(globalThis.__axisAuditRoleSink)globalThis.__axisAuditRoleSink(values.map(x=>({boat:x.boat,z:x.z.slice()})));\n'+anchor);
-          const pairAnchor=' const out=[];for(const p of ranked){if(quota[p.p]>0)';
+          const pairAnchor='const out=[];for(const p of ranked){if(quota[p.p]>0)';
           assert.equal(instrumented.split(pairAnchor).length,2,'main role instrumentation anchor');
           const correctionAnchor='return {...p,score:p.s+d};';
           assert.equal(instrumented.split(correctionAnchor).length,2,'main correction instrumentation anchor');
