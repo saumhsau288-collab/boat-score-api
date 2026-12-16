@@ -325,7 +325,15 @@ jobs:
                 adjacentAbilityFrame:x=>x.ability?.adjacentFrameMask??'unknown',
                 adjacentAbilityCourse:x=>x.ability?.adjacentCourseMask??'unknown',
                 adjacentAbilityChain:x=>x.ability?String(x.ability.adjacentCourseChain):'unknown',
-                adjacentAbilityRank:x=>x.ability?x.courseGroup+':'+x.ability.adjacentCourseMask:'unknown'
+                adjacentAbilityRank:x=>x.ability?x.courseGroup+':'+x.ability.adjacentCourseMask:'unknown',
+                // Joint strata: rank order is directional; adjacency layout is independent of rank.
+                jointRankTop3Exact:x=>x.ability?x.topCourses.join('-')+':'+x.ability.adjacentCourseMask:'unknown',
+                jointRankTop3Zones:x=>x.ability?x.topCourses.map(zone).join('')+':'+x.ability.adjacentCourseMask.replaceAll('S','B'):'unknown',
+                jointRankTop2Shape:x=>x.ability?x.courseGroup+':'+(()=>{const n=x.ability.adjacentCourse.filter(p=>p.level!=='different').length;return n===0?'none':n===1?'single':x.ability.adjacentCourseChain>=3?'chain':'separate';})():'unknown',
+                jointFrameTop3Exact:x=>x.ability?x.ranked.slice(0,3).join('-')+':'+x.ability.adjacentFrameMask:'unknown',
+                jointFullFrameRank:x=>x.ability?x.ranked.join('-')+':'+x.ability.adjacentFrameMask:'unknown',
+                jointFullCourseRank:x=>x.ability?x.ranked.map(b=>x.ability.adjacentCourse.find(p=>p.boats[0]===b)?.edge.split('-')[0]??'6').join('-')+':'+x.ability.adjacentCourseMask:'unknown',
+                jointRankGap:x=>x.ability?x.topCourses.map(zone).join('')+':'+x.ability.adjacentCourseMask.replaceAll('S','B')+':'+x.gap23:'unknown'
               };
               const grouped={};
               for(const [axis,key] of Object.entries(grouping)){
