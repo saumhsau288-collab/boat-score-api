@@ -39,6 +39,9 @@ jobs:
           const correctionAnchor='return {...p,score:p.s+d};';
           assert.equal(instrumented.split(correctionAnchor).length,2,'main correction instrumentation anchor');
           instrumented=instrumented.replace(correctionAnchor,'return {...p,score:p.s+d,auditCorrection:d};').replace(pairAnchor,' if(globalThis.__axisAuditPairSink)globalThis.__axisAuditPairSink({values:rows.map(x=>({boat:x.boat,z:[0,1,2].map(j=>z(x,j))})),ranked:ranked.map(x=>({a:x.a,k:x.k,p:x.p,correction:x.auditCorrection}))});\n'+pairAnchor);
+          const componentAnchor="if(!revised)return base;const top=+exTop.has(q.boat),coef=[[1.385,.922,1.503],[1.264,.935,1.120],[1.000,1.043,.995]][j];return base+";
+          assert.equal(instrumented.split(componentAnchor).length,2,'third component anchor');
+          instrumented=instrumented.replace(componentAnchor,"if(j===2&&globalThis.__axisAuditComponentSink)globalThis.__axisAuditComponentSink(q.boat,{base,exhibition:revised?Math.log(.995)*(exMean-exTimes.get(q.boat))/.1:0,motorInteraction:revised?Math.log(1.043)*(+exTop.has(q.boat))*(motorOmitted?0:+(q.motor>=40)):0,integrated:revised&&integratedTrial?axisG2IntegratedTrialOffset(q,course,j,before,row.venue):0});"+componentAnchor);
           await writeFile(path,instrumented+'\nexport {axisG2MorningRows,axisG2MorningDisplaySelection,axisG2BeforeTenDisplay,axisNewResearchAssignments,axisPairBatchRead,axisPairBatchOverlay,axisIndividualBatchRead,axisNewResearchForecastCore,axisPairBatchForecast};\n');
           try{
             const w=await import(path),date=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-',''),cache=new Map();
@@ -92,6 +95,9 @@ jobs:
               const rowIndex=new Map(records.map(x=>[x.venue+':'+x.race,x]));
               const masks=['MMM','MMB','MBM','MBB','BMM','BMB','BBM','BBB'];
               const test={basis:'exact_replay_only',groups:{},uniqueEligible:0,uniqueReplayed:0,main:'different_model_not_tested'};
+              const components=['courseAdjacent','exhibition','motorInteraction','integrated','residual'],variants=['morning','all',...components.map(k=>'only_'+k),...components.map(k=>'without_'+k)];
+              const componentFresh=()=>Object.fromEntries(variants.map(k=>[k,empty()]));
+              const compTest={basis:'exact_score_decomposition_third_only',unique:componentFresh(),groups:{single:componentFresh(),combined:componentFresh()},maxResidual:0};
               const fresh=()=>({eligible:0,replayed:0,missingEvidence:0,replayMismatch:0,masks:Object.fromEntries(masks.map(k=>[k,empty()]))});
               // The main model is evaluated independently below.
               for(const group of rows.values()){
@@ -99,16 +105,33 @@ jobs:
                 if(!which.length||a.morning?.status!=='settled'||a.before?.status!=='settled'||a.morning.actual?.join('-')!==a.before.actual?.join('-')||a.morning.payout!==a.before.payout)continue;
                 test.uniqueEligible++;
                 const id=a.venue+':'+a.race,row=rowIndex.get(id),b=beforeArchive?.date===date?beforeArchive.records?.[id]:null;
-                let status='missingEvidence',mValues=null,bValues=null;
+                let status='missingEvidence',mValues=null,bValues=null,mComp=null,bComp=null;
                 if(row&&b&&b.capturedAt&&b.deadlineAt===row.deadlineAt){
                   const f=JSON.parse(await read('g2-before-frozen:v1:'+date+':'+id)||'null');
                   if(f?.beforeCapturedAt===b.capturedAt&&f?.newResearchPrediction?.beforeCapturedAt===b.capturedAt){
                     try{
-                      const calc=input=>{let v=null;globalThis.__axisAuditRoleSink=x=>{v=x;};try{return {p:w.axisNewResearchForecastCore(row,date,input),v};}finally{delete globalThis.__axisAuditRoleSink;}};
+                      const calc=input=>{let v=null;const c=new Map();globalThis.__axisAuditRoleSink=x=>{v=x;};globalThis.__axisAuditComponentSink=(boat,t)=>c.set(boat,t);try{return {p:w.axisNewResearchForecastCore(row,date,input),v,c};}finally{delete globalThis.__axisAuditRoleSink;delete globalThis.__axisAuditComponentSink;}};
                       const m=calc(null),n=calc(b),sig=p=>JSON.stringify([p?.order,p?.orders]);
-                      if(m.v&&n.v&&sig(m.p)===sig(a.morning)&&sig(n.p)===sig(a.before)){status='replayed';mValues=m.v;bValues=n.v;test.uniqueReplayed++;}
+                      if(m.v&&n.v&&sig(m.p)===sig(a.morning)&&sig(n.p)===sig(a.before)){status='replayed';mValues=m.v;bValues=n.v;mComp=m.c;bComp=n.c;test.uniqueReplayed++;}
                       else status='replayMismatch';
                     }catch{status='replayMismatch';}
+                  }
+                }
+                if(status==='replayed'){
+                  assert.equal(mComp.size,6);assert.equal(bComp.size,6);
+                  const m=new Map(mValues.map(v=>[v.boat,v.z])),b=new Map(bValues.map(v=>[v.boat,v.z]));
+                  const diff=new Map([...m].map(([boat,v])=>{const x=mComp.get(boat),y=bComp.get(boat),d={courseAdjacent:y.base-x.base,exhibition:y.exhibition-x.exhibition,motorInteraction:y.motorInteraction-x.motorInteraction,integrated:y.integrated-x.integrated};
+                    d.residual=b.get(boat)[2]-v[2]-Object.values(d).reduce((a,b)=>a+b,0);compTest.maxResidual=Math.max(compTest.maxResidual,Math.abs(d.residual));return [boat,d];}));
+                  for(const variant of variants){
+                    const active=variant==='all'?components:variant==='morning'?[]:variant.startsWith('only_')?[variant.slice(5)]:components.filter(k=>k!==variant.slice(8));
+                    const z3=boat=>variant==='all'?b.get(boat)[2]:m.get(boat)[2]+active.reduce((s,k)=>s+diff.get(boat)[k],0),pool=[];
+                    for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let l=1;l<=6;l++)if(new Set([i,j,l]).size===3)pool.push({order:[i,j,l],score:m.get(i)[0]+m.get(j)[1]+z3(l)});
+                    pool.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join('')));
+                    const orders=pool.slice(0,10).map(v=>v.order),actual=a.morning.actual,payout=a.morning.payout;
+                    if(variant==='morning')assert.deepEqual(orders,a.morning.orders);
+                    const result={order:orders[0],status:'settled',actual,payout,matched:orders.some(o=>o.join('-')===actual.join('-'))};
+                    tally(compTest.unique[variant],result);
+                    for(const {k} of which)tally(compTest.groups[k][variant],result);
                   }
                 }
                 for(const {k,a:x} of which){
@@ -155,6 +178,7 @@ jobs:
                 for(const mask of masks){const orders=outputs[mask],actual=a.morning.actual;tally(mainTest.masks[mask],{order:orders[0],status:'settled',actual,payout:a.morning.payout,matched:orders.some(o=>o.join('-')===actual.join('-'))});}
               }
               console.log('AXIS_MAIN_ROLE_HYBRID '+JSON.stringify({date,basis:'exact_replay_original_pair_model',thirdRelationCorrection:'third_position_source',...mainTest}));
+              console.log('AXIS_THIRD_COMPONENTS '+JSON.stringify({date,...compTest}));
               console.log('AXIS_ROLE_HYBRID '+JSON.stringify({date,...test}));
               const mismatches=Object.values(summary).reduce((n,t)=>n+t.mismatch,0);
               console.log('AXIS_BATCH_PARITY '+JSON.stringify({date,status:rows.size?'checked':'no_verified_selection',sourceRecords:records.length,g2Rows:morning.length,pairVerified:!!pair,payoutSelection:view.g2PayoutTrialStatus,unique:rows.size,beforeCoverage:view.g2BeforeTenCoverage,summary,mismatches}));
