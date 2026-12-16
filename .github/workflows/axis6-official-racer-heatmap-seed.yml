@@ -1,0 +1,127 @@
+name: AXIS 6 official racer heatmap initial baseline
+on:
+  push:
+    branches: [research/official-k-archive]
+    paths: ['.github/workflows/axis6-official-racer-heatmap-seed.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: axis6-official-k-preserve
+  cancel-in-progress: false
+jobs:
+  profiles:
+    if: github.ref == 'refs/heads/research/official-k-archive'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/official-k-archive
+      - uses: actions/checkout@v4
+        with:
+          ref: 3ff9f1786c0f4787be60eade2c7a493a92ca7b40
+          path: audit-code
+          persist-credentials: false
+      - name: Build immutable research-only heatmap baseline from existing official archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C, datetime as D, hashlib, importlib.util, json, pathlib as P, math
+          def load(name,file):
+              spec=importlib.util.spec_from_file_location(name,'audit-code/scripts/'+file)
+              m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+          service=load('service','axis6-compare-k-racer-history.py')
+          backup=load('backup','axis6-racer-daily-backup.py')
+          backup.test_rolling_profiles();service.self_test()
+          root=P.Path('research-data/official-k-history/v1')
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          groups={}; dates=set(); provenance=[]
+          for d in sorted((root/'daily').iterdir()):
+              if not d.is_dir():continue
+              day=D.date.fromisoformat(d.name)
+              if not D.date(2026,9,15)<=day<=D.date(2026,11,29):continue
+              compact=day.strftime('%Y%m%d');name='k'+compact[2:]
+              c=(d/'candidate.json').read_bytes();obj=json.loads(c)
+              assert obj['date']==d.name and obj['promotionAllowed'] is False
+              assert sha((d/(name+'.lzh')).read_bytes())==obj['lzhSha256']
+              assert sha((d/(name+'.txt')).read_bytes())==obj['decodedSha256']
+              assert obj['accepted']==len(obj['raceRecords'])
+              dates.add(compact);provenance.append(dict(date=compact,source='official',candidateSha256=sha(c),races=obj['accepted']))
+              for r in obj['raceRecords']:
+                  key=(compact,r['venue'],r['race'])
+                  assert r['date']==compact and key not in groups and type(r['entryFixed']) is bool
+                  metrics={m['boat']:m for m in r['postRaceMetrics']}
+                  assert len(r['rows'])==6 and set(metrics)==set(range(1,7)) and len({x[3] for x in r['rows']})==6
+                  rows=[dict(date=compact,venue=r['venue'],race=r['race'],boat=boat,finish=finish,racerId=rid,actualCourse=course,actualST=metrics[boat]['actualST'],exhibitionTime=metrics[boat]['exhibitionTime'],kimarite=r['method'] if finish==1 else None,entryFixed=r['entryFixed']) for finish,boat,course,rid in r['rows']]
+                  groups[key]=('official',rows)
+          svcroot=P.Path('research-data/racer-history/v1')
+          files=backup.read_tree(svcroot);backup.validate(files,files)
+          idx,conflicts=service.index_service(svcroot/'daily')
+          assert not conflicts and len(idx)==9402
+          sg=C.defaultdict(list)
+          for key,r in idx.items():sg[key[:3]].append(r)
+          assert len(sg)==1567 and not set(sg)&set(groups)
+          for key,rows in sg.items():groups[key]=('service',rows)
+          for day in sorted({k[0] for k in sg}):
+              rows=[r for k,g in sorted(sg.items()) if k[0]==day for r in sorted(g,key=lambda x:x['boat'])]
+              provenance.append(dict(date=day,source='service',normalizedRowsSha256=sha(json.dumps(rows,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()),races=len(rows)//6))
+          dates|={k[0] for k in sg}
+          end=D.date(2026,12,13)
+          expected={(D.date(2026,9,15)+D.timedelta(days=i)).strftime('%Y%m%d') for i in range(90)}
+          assert dates==expected and len(groups)==12257
+          official_count=sum(src=='official' for src,g in groups.values())
+          assert official_count==10690
+          history=C.defaultdict(list); race_finish=C.Counter()
+          for (date,venue,race),(src,g) in sorted(groups.items()):
+              assert len(g)==6 and {r['boat'] for r in g}==set(range(1,7)) and {r['finish'] for r in g}==set(range(1,7))
+              assert {r.get('actualCourse') for r in g}==set(range(1,7))
+              assert len({str(r['racerId']) for r in g})==6
+              for r in g:
+                  rid=str(r['racerId'])
+                  assert len(rid)==4 and rid.isdigit()
+                  history[rid].append(dict(r,source=src))
+                  race_finish[r['finish']]+=1
+          assert len(history)==1622 and sum(map(len,history.values()))==73542
+          assert set(race_finish.values())=={12257}
+          def cell(rows):
+              counts=[sum(r['finish']==i for r in rows) for i in range(1,7)]
+              n=len(rows); assert sum(counts)==n
+              return dict(runs=n,counts=counts,averageFinish=(sum(i*v for i,v in enumerate(counts,1))/n if n else None),firstRate=(counts[0]/n if n else None),secondRate=(counts[1]/n if n else None),thirdRate=(counts[2]/n if n else None),top2Rate=(sum(counts[:2])/n if n else None),top3Rate=(sum(counts[:3])/n if n else None))
+          def buckets(rows,field):
+              return {str(i):cell([r for r in rows if r[field]==i]) for i in range(1,7)}
+          profiles={}; ambiguous=0
+          for rid,rows in sorted(history.items()):
+              dayvenues=C.defaultdict(set)
+              for r in rows:dayvenues[r['date']].add(r['venue'])
+              # Race number orders same-day starts at a venue, not starts at different venues.
+              ordered=all(len(v)==1 for v in dayvenues.values())
+              ambiguous+=not ordered
+              rows.sort(key=lambda r:(r['date'],r['venue'],r['race']))
+              q=dict(all90=cell(rows),byBoat90=buckets(rows,'boat'),byCourse90=buckets(rows,'actualCourse'),recentOverall50=None,recentByBoat50=None,recentByCourse50=None,orderVerified=ordered)
+              if ordered:
+                  q['recentOverall50']=cell(rows[-50:])
+                  q['recentByBoat50']={str(i):cell([r for r in rows if r['boat']==i][-50:]) for i in range(1,7)}
+                  q['recentByCourse50']={str(i):cell([r for r in rows if r['actualCourse']==i][-50:]) for i in range(1,7)}
+              profiles[rid]=q
+          for field in ('byBoat90','byCourse90'):
+              for i in range(1,7):
+                  assert sum(q[field][str(i)]['runs'] for q in profiles.values())==12257
+              assert all(sum(c['runs'] for c in q[field].values())==q['all90']['runs'] for q in profiles.values())
+          summary=dict(races=12257,starts=73542,racers=len(profiles),orderedRacers=len(profiles)-ambiguous,ambiguousRacers=ambiguous,overall50Full=sum(q['recentOverall50'] is not None and q['recentOverall50']['runs']==50 for q in profiles.values()),boat50Full=sum(c['runs']==50 for q in profiles.values() for c in (q['recentByBoat50'] or {}).values()),course50Full=sum(c['runs']==50 for q in profiles.values() for c in (q['recentByCourse50'] or {}).values()))
+          out=dict(schema=1,source='existing official K and verified service research archive',scope='normal-finisher research sample; not a complete career record; 50-start windows limited to available 90 days; not equivalent to any external heatmap',start='20260915',through='20261213',promotionAllowed=False,provenance=provenance,summary=summary,profiles=profiles)
+          p=P.Path('research-data/official-k-history/audits/2026-12-13-racer-heatmap-seed-v1.json')
+          data=json.dumps(out,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()+b'\n'
+          if p.exists():assert p.read_bytes()==data
+          else:p.write_bytes(data)
+          print('AXIS_RACER_HEATMAP_SEED',json.dumps(summary))
+          print('AXIS_RACER_HEATMAP_SHA256',sha(data))
+          PY
+          git add -- research-data/official-k-history/audits/2026-12-13-racer-heatmap-seed-v1.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Preserve official racer heatmap seed through 2026-12-13'
+            git push origin HEAD:refs/heads/research/official-k-archive
+          fi
+          git fetch origin research/official-k-archive
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
