@@ -8,6 +8,11 @@ permissions:
   contents: read
 jobs:
   audit:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        day_offset: [0, 1, 2]
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
     timeout-minutes: 8
@@ -20,6 +25,7 @@ jobs:
           node-version: '22'
       - name: Compare saved batch and individual readback with real archive, no writes
         env:
+          AUDIT_DAY_OFFSET: ${{ matrix.day_offset }}
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
@@ -44,14 +50,15 @@ jobs:
           instrumented=instrumented.replace(componentAnchor,"if(globalThis.__axisAuditAllRoleSink){const c=[[1.385,.922,1.503],[1.264,.935,1.120],[1.000,1.043,.995]][j];globalThis.__axisAuditAllRoleSink(q.boat,j,{base,exhibitionTop:revised?Math.log(c[0])*(+exTop.has(q.boat)):0,exhibitionTime:revised?Math.log(c[2])*(exMean-exTimes.get(q.boat))/.1:0,motorInteraction:revised?Math.log(c[1])*(+exTop.has(q.boat))*(motorOmitted?0:+(q.motor>=40)):0,integrated:revised&&integratedTrial?axisG2IntegratedTrialOffset(q,course,j,before,row.venue):0});}if(j===2&&globalThis.__axisAuditComponentSink)globalThis.__axisAuditComponentSink(q.boat,{base,exhibition:revised?Math.log(.995)*(exMean-exTimes.get(q.boat))/.1:0,motorInteraction:revised?Math.log(1.043)*(+exTop.has(q.boat))*(motorOmitted?0:+(q.motor>=40)):0,integrated:revised&&integratedTrial?axisG2IntegratedTrialOffset(q,course,j,before,row.venue):0});"+componentAnchor);
           await writeFile(path,instrumented+'\nexport {axisG2MorningRows,axisG2MorningDisplaySelection,axisG2BeforeTenDisplay,axisNewResearchAssignments,axisPairBatchRead,axisPairBatchOverlay,axisIndividualBatchRead,axisNewResearchForecastCore,axisPairBatchForecast};\n');
           try{
-            const w=await import(path),date=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-',''),cache=new Map();
+            const offset=Number(process.env.AUDIT_DAY_OFFSET??0);assert.ok(Number.isInteger(offset)&&offset>=0&&offset<=2);
+            const w=await import(path),date=new Date(Date.now()+32400000-offset*86400000).toISOString().slice(0,10).replaceAll('-',''),cache=new Map();
             const base='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
             const read=key=>{assert.match(key,/^(morning:|result-archive:v1:|before-archive:v1:|g2-morning-selection:v1:|g2-payout-trial:v1:|axis-pair-batch:v1:|g2-before-frozen:v1:)/);if(!cache.has(key))cache.set(key,(async()=>{
               for(let i=0;i<3;i++){try{const r=await fetch(base+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return await r.text();}catch(e){if(i===2)throw e;await new Promise(r=>setTimeout(r,500*(i+1)));}}
             })());return cache.get(key);};
             const kv={get:async key=>{if(!Array.isArray(key))return read(key);const out=new Map();for(let i=0;i<key.length;i+=8)await Promise.all(key.slice(i,i+8).map(async k=>out.set(k,await read(k))));return out;}};
             const env={MORNING_KV:kv},[raw,ar]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]),state=JSON.parse(raw||'null'),archive=JSON.parse(ar||'null');
-            if(state?.date!==date||!Array.isArray(state.records)){console.log('AXIS_BATCH_PARITY '+JSON.stringify({date,status:'morning_missing'}));process.exitCode=2;}else{
+            if(state?.date!==date||!Array.isArray(state.records)){console.log('AXIS_BATCH_PARITY '+JSON.stringify({date,status:'morning_missing'}));if(offset===0)process.exitCode=2;}else{
               const records=state.records,now=Date.now(),morning=w.axisG2MorningRows(records,date,archive,now);
               const view=await w.axisG2MorningDisplaySelection(kv,date,morning,{main:[],upset:[],chaos:[]},[]);
               Object.assign(view,await w.axisG2BeforeTenDisplay(kv,date,records,morning,now));
