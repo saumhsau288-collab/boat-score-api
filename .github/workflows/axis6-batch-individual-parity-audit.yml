@@ -30,11 +30,15 @@ jobs:
           const {ACCOUNT,TOKEN,KV}=process.env;
           assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN,'Read token required');
           const path='./.axis-batch-audit-worker.mjs';
-          await writeFile(path,await readFile('worker.js','utf8')+'\nexport {axisG2MorningRows,axisG2MorningDisplaySelection,axisG2BeforeTenDisplay,axisNewResearchAssignments,axisPairBatchRead,axisPairBatchOverlay,axisIndividualBatchRead};\n');
+          // Instrument a temporary module only. No production source or KV writes.
+          const original=await readFile('worker.js','utf8'),anchor=" const candidates=[];\n for(const a of values)for(const b of values)for(const c of values){if(new Set([a.boat,b.boat,c.boat]).size!==3)continue;";
+          assert.equal(original.split(anchor).length,2,'role score instrumentation anchor');
+          const instrumented=original.replace(anchor,' if(globalThis.__axisAuditRoleSink)globalThis.__axisAuditRoleSink(values.map(x=>({boat:x.boat,z:x.z.slice()})));\n'+anchor);
+          await writeFile(path,instrumented+'\nexport {axisG2MorningRows,axisG2MorningDisplaySelection,axisG2BeforeTenDisplay,axisNewResearchAssignments,axisPairBatchRead,axisPairBatchOverlay,axisIndividualBatchRead,axisNewResearchForecastCore};\n');
           try{
             const w=await import(path),date=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-',''),cache=new Map();
             const base='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
-            const read=key=>{assert.match(key,/^(morning:|result-archive:v1:|g2-morning-selection:v1:|g2-payout-trial:v1:|axis-pair-batch:v1:|g2-before-frozen:v1:)/);if(!cache.has(key))cache.set(key,(async()=>{
+            const read=key=>{assert.match(key,/^(morning:|result-archive:v1:|before-archive:v1:|g2-morning-selection:v1:|g2-payout-trial:v1:|axis-pair-batch:v1:|g2-before-frozen:v1:)/);if(!cache.has(key))cache.set(key,(async()=>{
               for(let i=0;i<3;i++){try{const r=await fetch(base+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return await r.text();}catch(e){if(i===2)throw e;await new Promise(r=>setTimeout(r,500*(i+1)));}}
             })());return cache.get(key);};
             const kv={get:async key=>{if(!Array.isArray(key))return read(key);const out=new Map();for(let i=0;i<key.length;i+=8)await Promise.all(key.slice(i,i+8).map(async k=>out.set(k,await read(k))));return out;}};
@@ -77,6 +81,47 @@ jobs:
               for(const group of [...rows.values()]){const {a}=group[0],actual=await w.axisIndividualBatchRead(env,date,a.venue,a.race,state,archive);
                 for(const {k,a} of group){const t=summary[k],g=actual?.groups?.find(g=>g.category===k);t.parityChecked++;if(!g||signature(g.morning)!==signature(a.morning)||signature(g.before)!==signature(a.before))t.mismatch++;}
               }
+              // Eight fixed morning/before role combinations. Main uses a different model,
+              // so exclude it rather than silently substituting the role model.
+              const beforeArchive=JSON.parse(await read('before-archive:v1:'+date)||'null');
+              const rowIndex=new Map(records.map(x=>[x.venue+':'+x.race,x]));
+              const masks=['MMM','MMB','MBM','MBB','BMM','BMB','BBM','BBB'];
+              const test={basis:'exact_replay_only',groups:{},uniqueEligible:0,uniqueReplayed:0,main:'different_model_not_tested'};
+              const fresh=()=>({eligible:0,replayed:0,missingEvidence:0,replayMismatch:0,masks:Object.fromEntries(masks.map(k=>[k,empty()]))});
+              const replayed=new Map();
+              for(const group of rows.values()){
+                const a=group[0].a,which=group.filter(x=>x.k!=='main');
+                if(!which.length||a.morning?.status!=='settled'||a.before?.status!=='settled'||a.morning.actual?.join('-')!==a.before.actual?.join('-')||a.morning.payout!==a.before.payout)continue;
+                test.uniqueEligible++;
+                const id=a.venue+':'+a.race,row=rowIndex.get(id),b=beforeArchive?.date===date?beforeArchive.records?.[id]:null;
+                let status='missingEvidence',mValues=null,bValues=null;
+                if(row&&b&&b.capturedAt&&b.deadlineAt===row.deadlineAt){
+                  const f=JSON.parse(await read('g2-before-frozen:v1:'+date+':'+id)||'null');
+                  if(f?.beforeCapturedAt===b.capturedAt&&f?.newResearchPrediction?.beforeCapturedAt===b.capturedAt){
+                    try{
+                      const calc=input=>{let v=null;globalThis.__axisAuditRoleSink=x=>{v=x;};try{return {p:w.axisNewResearchForecastCore(row,date,input),v};}finally{delete globalThis.__axisAuditRoleSink;}};
+                      const m=calc(null),n=calc(b),sig=p=>JSON.stringify([p?.order,p?.orders]);
+                      if(m.v&&n.v&&sig(m.p)===sig(a.morning)&&sig(n.p)===sig(a.before)){status='replayed';mValues=m.v;bValues=n.v;test.uniqueReplayed++;}
+                      else status='replayMismatch';
+                    }catch{status='replayMismatch';}
+                  }
+                }
+                for(const {k,a:x} of which){
+                  const t=test.groups[k]??=fresh();t.eligible++;t[status]++;
+                  if(status!=='replayed')continue;
+                  const m=new Map(mValues.map(v=>[v.boat,v.z])),b=new Map(bValues.map(v=>[v.boat,v.z])),actual=x.morning.actual,payout=x.morning.payout;
+                  for(const mask of masks){
+                    const z=(boat,j)=>(mask[j]==='M'?m:b).get(boat)[j],pool=[];
+                    for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let l=1;l<=6;l++)if(new Set([i,j,l]).size===3)pool.push({order:[i,j,l],score:z(i,0)+z(j,1)+z(l,2)});
+                    pool.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join('')));
+                    const orders=pool.slice(0,10).map(v=>v.order);
+                    if(mask==='MMM')assert.deepEqual(orders,x.morning.orders);
+                    if(mask==='BBB')assert.deepEqual(orders,x.before.orders);
+                    tally(t.masks[mask],{order:orders[0],status:'settled',actual,payout,matched:orders.some(o=>o.join('-')===actual.join('-'))});
+                  }
+                }
+              }
+              console.log('AXIS_ROLE_HYBRID '+JSON.stringify({date,...test}));
               const mismatches=Object.values(summary).reduce((n,t)=>n+t.mismatch,0);
               console.log('AXIS_BATCH_PARITY '+JSON.stringify({date,status:rows.size?'checked':'no_verified_selection',sourceRecords:records.length,g2Rows:morning.length,pairVerified:!!pair,payoutSelection:view.g2PayoutTrialStatus,unique:rows.size,beforeCoverage:view.g2BeforeTenCoverage,summary,mismatches}));
               assert.equal(mismatches,0,'Batch/individual mismatch');
