@@ -52,6 +52,27 @@ jobs:
               const empty=()=>({saved:0,settled:0,hit:0,excluded:0,pending:0,upcoming:0,first:0,second:0,third:0,payoutSum:0});
               const tally=(t,p)=>{if(!p)return;t.saved++;if(p.status==='excluded'){t.excluded++;return;}if(p.status==='upcoming'){t.upcoming++;return;}if(p.status!=='settled'){t.pending++;return;}t.settled++;t.hit+=Number(p.matched===true);if(p.matched===true)t.payoutSum+=p.payout||0;for(const [i,k] of ['first','second','third'].entries())t[k]+=Number(p.order?.[i]===p.actual?.[i]);};
               for(const [k,ls] of Object.entries(lists)){const t=summary[k]={selected:ls.length,morning:empty(),before:empty(),parityChecked:0,mismatch:0};for(const a of ls){tally(t.morning,a.morning);tally(t.before,a.before);const id=a.venue+':'+a.race;if(!rows.has(id))rows.set(id,[]);rows.get(id).push({k,a});}}
+              // Compare only identical, settled, non-excluded races to remove coverage bias.
+              for(const [k,ls] of Object.entries(lists)){
+                const p=summary[k].paired={n:0,bothHit:0,morningOnly:0,beforeOnly:0,neither:0,ticketsChanged:0,orderChanged:0,morning:empty(),before:empty(),beforeMissing:0,exclusionMismatch:0,actualMismatch:0};
+                for(const a of ls){
+                  const m=a.morning,b=a.before;
+                  if(m&&!b)p.beforeMissing++;
+                  if(!m||!b)continue;
+                  if((m.status==='excluded')!==(b.status==='excluded'))p.exclusionMismatch++;
+                  if(m.status!=='settled'||b.status!=='settled')continue;
+                  if(!Array.isArray(m.actual)||!Array.isArray(b.actual)||m.actual.join('-')!==b.actual.join('-')||m.payout!==b.payout){p.actualMismatch++;continue;}
+                  p.n++;tally(p.morning,m);tally(p.before,b);
+                  if(m.matched===true&&b.matched===true)p.bothHit++;
+                  else if(m.matched===true)p.morningOnly++;
+                  else if(b.matched===true)p.beforeOnly++;
+                  else p.neither++;
+                  p.ticketsChanged+=Number(JSON.stringify(m.orders.map(t=>t.join('-')).sort())!==JSON.stringify(b.orders.map(t=>t.join('-')).sort()));
+                  p.orderChanged+=Number(JSON.stringify(m.order)!==JSON.stringify(b.order));
+                }
+                assert.equal(p.n,p.bothHit+p.morningOnly+p.beforeOnly+p.neither);
+                assert.equal(p.n,p.morning.settled);assert.equal(p.n,p.before.settled);
+              }
               const signature=p=>p?JSON.stringify([p.order,p.predictedOrder,p.orders,p.status,p.actual,p.payout,p.matched]):null;
               for(const group of [...rows.values()]){const {a}=group[0],actual=await w.axisIndividualBatchRead(env,date,a.venue,a.race,state,archive);
                 for(const {k,a} of group){const t=summary[k],g=actual?.groups?.find(g=>g.category===k);t.parityChecked++;if(!g||signature(g.morning)!==signature(a.morning)||signature(g.before)!==signature(a.before))t.mismatch++;}
