@@ -286,6 +286,19 @@ jobs:
                     const topology=a=>a.slice(0,2).map(zone).join('')+':'+(Math.abs(a[0]-a[1])===1?'adj':'sep');
                     sim={id,venue:row.venue,ranked,topCourses:courses,courseChanged:ranked.some(x=>x!==course.get(x)),frameGroup:topology(top),courseGroup:topology(courses),gap12:gapBand(g12),gap23:gapBand(g23),g12,g23,actual,actualRanks:actual.map(x=>ranked.indexOf(x)+1),actualCourses:actual.map(x=>course.get(x)),payout:settled.payout,variantRanks:{}};
                     sim.ability=abilityLayout(stats,course,ranked);
+                    // The anchors are evaluation ranks 1 and 2. Only the other four
+                    // boats may form a comparable-ability group; never bridge an anchor.
+                    if(sim.ability){
+                      const remaining=(edges,anchors)=>{
+                        const e=edges.filter(p=>p.ranks.every(v=>v>2)&&p.level!=='different');
+                        const inner=e.filter(p=>Number(p.edge.split('-')[0])<=3);
+                        const label=p=>{const [l,h]=p.edge.split('-').map(Number);return anchors.map(c=>h<c?'inner':l>c?'outer':'overlap').join('-');};
+                        const mask=(ps,strict=false)=>Array.from({length:5},(_,i)=>ps.some(p=>Number(p.edge.split('-')[0])===i+1&&(!strict||p.level==='strict'))?'1':'0').join('');
+                        return {anchors,edges:e,innerEdges:inner,mask:mask(e),strictMask:mask(e,true),innerMask:mask(inner),innerStrictMask:mask(inner,true),relative:e.map(p=>p.edge+':'+label(p)),innerShape:inner.map(p=>p.edge).join('|')||'none',relativeShape:e.map(label).sort().join('|')||'none'};
+                      };
+                      sim.remainingAbility={frame:remaining(sim.ability.adjacentFrame,ranked.slice(0,2)),course:remaining(sim.ability.adjacentCourse,courses.slice(0,2))};
+                    }
+
                   }
                 }
                 for(const variant of historyVariants){
@@ -333,7 +346,14 @@ jobs:
                 jointFrameTop3Exact:x=>x.ability?x.ranked.slice(0,3).join('-')+':'+x.ability.adjacentFrameMask:'unknown',
                 jointFullFrameRank:x=>x.ability?x.ranked.join('-')+':'+x.ability.adjacentFrameMask:'unknown',
                 jointFullCourseRank:x=>x.ability?x.ranked.map(b=>x.ability.adjacentCourse.find(p=>p.boats[0]===b)?.edge.split('-')[0]??'6').join('-')+':'+x.ability.adjacentCourseMask:'unknown',
-                jointRankGap:x=>x.ability?x.topCourses.map(zone).join('')+':'+x.ability.adjacentCourseMask.replaceAll('S','B')+':'+x.gap23:'unknown'
+                jointRankGap:x=>x.ability?x.topCourses.map(zone).join('')+':'+x.ability.adjacentCourseMask.replaceAll('S','B')+':'+x.gap23:'unknown',
+                remainingInnerExact:x=>x.remainingAbility?x.remainingAbility.course.anchors.join('-')+':'+x.remainingAbility.course.innerMask:'unknown',
+                remainingInnerStrict:x=>x.remainingAbility?x.remainingAbility.course.anchors.join('-')+':'+x.remainingAbility.course.innerStrictMask:'unknown',
+                remainingAllExact:x=>x.remainingAbility?x.remainingAbility.course.anchors.join('-')+':'+x.remainingAbility.course.mask:'unknown',
+                remainingInnerCoarse:x=>x.remainingAbility?x.courseGroup+':'+x.remainingAbility.course.innerShape:'unknown',
+                remainingRelative:x=>x.remainingAbility?x.courseGroup+':'+x.remainingAbility.course.relativeShape:'unknown',
+                remainingInnerGap:x=>x.remainingAbility?x.courseGroup+':'+x.remainingAbility.course.innerShape+':'+x.gap23:'unknown',
+                remainingFrameInner:x=>x.remainingAbility?x.remainingAbility.frame.anchors.join('-')+':'+x.remainingAbility.frame.innerMask:'unknown'
               };
               const grouped={};
               for(const [axis,key] of Object.entries(grouping)){
