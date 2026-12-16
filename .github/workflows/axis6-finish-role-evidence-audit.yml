@@ -60,10 +60,10 @@ jobs:
             if(br?.date===date&&br.venue===p.venue&&br.race===p.race&&Date.parse(br.deadlineAt)===dt&&bt>mt&&bt<dt&&dt-bt<=900000&&br.start?.verified===true&&br.exhibition?.verified===true&&perm(br.start.rows?.map(x=>x.boat))&&perm(br.exhibition.rows?.map(x=>x.boat))){
              c.beforeVerified++;
              const starts=br.start.rows.slice().sort((a,b)=>a.boat-b.boat),ex=br.exhibition.rows.slice().sort((a,b)=>a.boat-b.boat);
-             const st=starts.map(x=>typeof x.st==='number'&&Number.isFinite(x.st)&&x.st>=0&&x.st<=.5?x.st:typeof x.st==='string'&&/^F(?:\\.?\\d+)?$/i.test(x.st.trim())?'F':null);
+             const st=starts.map(x=>typeof x.startTiming==='number'&&Number.isFinite(x.startTiming)&&x.startTiming>=0&&x.startTiming<=1?x.startTiming:typeof x.startTiming==='string'&&/^F(?:\\.?\\d+)?$/i.test(x.startTiming.trim())?'F':null);
              const numeric=st.every(x=>typeof x==='number'),withF=st.every(x=>x!==null);
              c.fullNumericExST+=+numeric;c.fullExSTWithF+=+(withF&&!numeric);
-             const time=ex.map(x=>num(x.time,5,9));
+             const time=ex.map(x=>num(x.exhibitionTime,5,9));
              if(local&&motor&&avg&&withF&&time.every(x=>x!==null))c.fullDirect++;
              direct={capturedAt:br.capturedAt,exhibitionST:st,exhibitionTime:time,course:starts.map(x=>num(x.course,1,6))};
             }
