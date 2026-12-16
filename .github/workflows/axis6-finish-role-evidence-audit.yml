@@ -1,0 +1,85 @@
+name: AXIS finish-role evidence audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-finish-role-evidence-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only predeadline evidence and verified settlement
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const data=[],coverage=[];
+          for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,16);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a,b]=await Promise.all(['morning:','result-archive:v1:','before-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,source:records.length,invalid:0,excluded:0,unsettled:0,payoutMissing:0,abilityMissing:0,accepted:0,fullLocal:0,fullMotor:0,fullAverage:0,fullMorning:0,beforeVerified:0,fullNumericExST:0,fullExSTWithF:0,fullDirect:0};coverage.push(c);
+           for(const p of records){
+            const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
+            if(counts.get(id)!==1||!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[id]:null;
+            if(a?.date===date&&(a.exclusions?.[id]||f?.refundStatus==='yes')){c.excluded++;continue;}
+            if(f?.date!==date||f.venue!==p.venue||f.race!==p.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.unsettled++;continue;}
+            const actual=f.finishOrder.slice(0,3),q=f.payouts?.length===1?f.payouts[0]:null;
+            if(q?.combination!==actual.join('-')||!Number.isSafeInteger(q.yen)||q.yen<=0){c.payoutMissing++;continue;}
+            const stats=p.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.abilityMissing++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,national:num(x.nationwide?.winRate,.01,10),top2:num(x.nationwide?.secondPlaceRate,0,100),top3:num(x.nationwide?.thirdPlaceRate,0,100),local:num(x.local?.winRate,.01,10),motor:num(x.motor?.secondPlaceRate,.01,100),averageST:num(x.averageST,.001,.5)})).sort((a,b)=>a.boat-b.boat);
+            if(rows.some(x=>x.national===null||x.top2===null||x.top3===null||x.top2>x.top3)){c.abilityMissing++;continue;}
+            const local=rows.every(x=>x.local!==null),motor=rows.every(x=>x.motor!==null),avg=rows.every(x=>x.averageST!==null);
+            c.accepted++;c.fullLocal+=+local;c.fullMotor+=+motor;c.fullAverage+=+avg;c.fullMorning+=+(local&&motor&&avg);
+            const br=b?.date===date?b.records?.[id]:null,bt=Date.parse(br?.capturedAt);
+            let direct=null;
+            if(br?.date===date&&br.venue===p.venue&&br.race===p.race&&Date.parse(br.deadlineAt)===dt&&bt>mt&&bt<dt&&dt-bt<=900000&&br.start?.verified===true&&br.exhibition?.verified===true&&perm(br.start.rows?.map(x=>x.boat))&&perm(br.exhibition.rows?.map(x=>x.boat))){
+             c.beforeVerified++;
+             const starts=br.start.rows.slice().sort((a,b)=>a.boat-b.boat),ex=br.exhibition.rows.slice().sort((a,b)=>a.boat-b.boat);
+             const st=starts.map(x=>typeof x.st==='number'&&Number.isFinite(x.st)&&x.st>=0&&x.st<=.5?x.st:typeof x.st==='string'&&/^F(?:\\.?\\d+)?$/i.test(x.st.trim())?'F':null);
+             const numeric=st.every(x=>typeof x==='number'),withF=st.every(x=>x!==null);
+             c.fullNumericExST+=+numeric;c.fullExSTWithF+=+(withF&&!numeric);
+             const time=ex.map(x=>num(x.time,5,9));
+             if(local&&motor&&avg&&withF&&time.every(x=>x!==null))c.fullDirect++;
+             direct={capturedAt:br.capturedAt,exhibitionST:st,exhibitionTime:time,course:starts.map(x=>num(x.course,1,6))};
+            }
+            data.push({date,venue:p.venue,race:p.race,morningCapturedAt:p.capturedAt,deadlineAt:p.deadlineAt,rows,direct,actual,payout:q.yen});
+           }
+           assert.equal(c.source,c.invalid+c.excluded+c.unsettled+c.payoutMissing+c.abilityMissing+c.accepted);
+          }
+          const total=Object.fromEntries(Object.keys(coverage[0]).filter(k=>k!=='date').map(k=>[k,coverage.reduce((s,x)=>s+x[k],0)]));
+          assert.ok(data.length,'no eligible observations');
+          assert.equal(new Set(data.map(x=>[x.date,x.venue,x.race].join(':'))).size,data.length);
+          fs.writeFileSync('finish-role-evidence.json',JSON.stringify({coverage,total,data}));
+          console.log('AXIS_FINISH_ROLE_COVERAGE '+JSON.stringify({coverage,total,limits:'Historical data reused, not independent validation. Verified archive settlement and refund none required, explicit exclusions removed. No actual ST or actual entry in features. Numeric exhibition ST and F markers separate. No live app or KV changes.'}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finish-role-evidence
+          path: finish-role-evidence.json
+          retention-days: 90
+          if-no-files-found: error
