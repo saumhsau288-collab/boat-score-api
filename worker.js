@@ -2570,6 +2570,7 @@ function axisSharedG2Cards(host,data){
  const researchGroup=document.createElement('details'),researchSummary=document.createElement('summary');
  researchGroup.style.cssText='flex:0 0 calc((100% - 8px)/2);min-width:0;box-sizing:border-box;padding:7px 5px;border:1px solid #64748b;border-radius:8px;scroll-snap-align:start;overflow-wrap:anywhere';
  researchGroup.append(researchSummary);let researchCount=0;const seen=new Map();
+ const orderText=(order,size)=>Array.isArray(order)&&order.length===size&&new Set(order).size===size&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)?order.join('-'):'未確認';
  const validList=a=>Array.isArray(a)&&a.length===10&&a.every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set(a.map(x=>x.join('-'))).size===10;
  const methods=[['G2','g2Comparison','#ffffff'],['G2改','g2BeforeReference','#ffffff'],['G2＋TRACE','g2Trace','#ffffff']];
  for(const [name,key,color] of methods){
@@ -2606,7 +2607,7 @@ function axisSharedG2Cards(host,data){
  const roleSeen=new Map();const roleList=(label,items)=>{if(!validList(items))return;const key=JSON.stringify(items),prior=roleSeen.get(key);if(prior)newLine(label+'：「'+prior+'」と同じ10通り');else{roleSeen.set(key,label);newLine(label+'：'+items.map(t=>t.join('-')).join('、'));}};
  for(const [k,label] of [['morning','朝イチ'],['before','直前'],['manual','手動進入・S/D']]){
   const p=data?.newResearch?.[k];if(!p){newLine(label+'：'+(k==='manual'?'未適用':'保存待ち／未取得'));continue;}
-  newLine(label+'：'+axisSharedMorningOrderText(p.order,3)+'（'+(p.saved?'締切前保存':'参考・未保存')+'）');newLine('予想着順（1〜6着、4〜6着は朝評価点順の参考）：'+axisSharedMorningOrderText(p.predictedOrder,6));if(p.favorite)newLine('本命専用・1〜6着（4〜6着参考）：'+axisSharedMorningOrderText(p.favorite.predictedOrder,6));
+  newLine(label+'：'+orderText(p.order,3)+'（'+(p.saved?'締切前保存':'参考・未保存')+'）');newLine('予想着順（1〜6着、4〜6着は朝評価点順の参考）：'+orderText(p.predictedOrder,6));if(p.favorite)newLine('本命専用・1〜6着（4〜6着参考）：'+orderText(p.favorite.predictedOrder,6));
   const c=p.coverage||{},names={averageST:'平均ST',motor:'モーター',local:'当地',trace:'TRACE',exhibition:'展示',course:'進入',styles:'S/D',weather:'風波',venue:'場別'};
   newLine('反映：'+Object.keys(names).filter(x=>c[x]).map(x=>names[x]).join('・')+' ／ 展示ST '+(c.exhibitionST||0)+'/6・チルト '+(c.tilt||0)+'/6');
   roleList(label+'・新規研究10通り',p.orders);roleList(label+'・本命専用（暫定）10通り',p.favorite?.orders);axisCopyControls(newCard,[[label+' 新規研究',p.orders],[label+' 本命専用',p.favorite?.orders]]);
