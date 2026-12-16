@@ -48,7 +48,12 @@ jobs:
           const componentAnchor="if(!revised)return base;const top=+exTop.has(q.boat),coef=[[1.385,.922,1.503],[1.264,.935,1.120],[1.000,1.043,.995]][j];return base+";
           assert.equal(instrumented.split(componentAnchor).length,2,'third component anchor');
           instrumented=instrumented.replace(componentAnchor,"if(globalThis.__axisAuditAllRoleSink){const c=[[1.385,.922,1.503],[1.264,.935,1.120],[1.000,1.043,.995]][j];globalThis.__axisAuditAllRoleSink(q.boat,j,{base,exhibitionTop:revised?Math.log(c[0])*(+exTop.has(q.boat)):0,exhibitionTime:revised?Math.log(c[2])*(exMean-exTimes.get(q.boat))/.1:0,motorInteraction:revised?Math.log(c[1])*(+exTop.has(q.boat))*(motorOmitted?0:+(q.motor>=40)):0,integrated:revised&&integratedTrial?axisG2IntegratedTrialOffset(q,course,j,before,row.venue):0});}if(j===2&&globalThis.__axisAuditComponentSink)globalThis.__axisAuditComponentSink(q.boat,{base,exhibition:revised?Math.log(.995)*(exMean-exTimes.get(q.boat))/.1:0,motorInteraction:revised?Math.log(1.043)*(+exTop.has(q.boat))*(motorOmitted?0:+(q.motor>=40)):0,integrated:revised&&integratedTrial?axisG2IntegratedTrialOffset(q,course,j,before,row.venue):0});"+componentAnchor);
-          await writeFile(path,instrumented+'\nexport {axisG2MorningRows,axisG2MorningDisplaySelection,axisG2BeforeTenDisplay,axisNewResearchAssignments,axisPairBatchRead,axisPairBatchOverlay,axisIndividualBatchRead,axisNewResearchForecastCore,axisPairBatchForecast};\n');
+          // Historical counterfactual only: remove the launch-date gate in the temporary module,
+          // not the evidence, timestamp, identity, or result validation gates.
+          const launchGate="function axisNewResearchForecastCore(row,date,before=null,manual=null,interactive=false){\n if(date<'20261216'||!validSavedMorningRecord(row,date))return null;";
+          assert.equal(instrumented.split(launchGate).length,2,'historical core gate');
+          instrumented=instrumented.replace(launchGate,launchGate.replace("date<'20261216'||",""));
+          await writeFile(path,instrumented+'\nexport {axisG2MorningRows,axisG2MorningDisplaySelection,axisG2BeforeTenDisplay,axisNewResearchAssignments,axisPairBatchRead,axisPairBatchOverlay,axisIndividualBatchRead,axisNewResearchForecastCore,axisPairBatchForecast,axisNewResearchSettlement,validSavedMorningRecord};\n');
           try{
             const offset=Number(process.env.AUDIT_DAY_OFFSET??0);assert.ok(Number.isInteger(offset)&&offset>=0&&offset<=2);
             const w=await import(path),date=new Date(Date.now()+32400000-offset*86400000).toISOString().slice(0,10).replaceAll('-',''),cache=new Map();
@@ -204,6 +209,45 @@ jobs:
                   }
                 }
               }
+              // Distinct retrospective population. No selection by results and no stored forecast claims.
+              const historical={basis:'current_model_on_predeadline_archived_inputs_not_independent_validation',trainingOverlapPossible:true,sourceRows:records.length,verifiedFrozen:view.g2BeforeTenRows?.length??0,eligible:0,replayed:0,duplicate:0,invalidMorning:0,missingMotor:0,missingBefore:0,invalidBefore:0,excluded:0,unsettled:0,calculationUnavailable:0,counts:{}};
+              const historyVariants=['MMM','BBB','BMM','MBM','MMB','motor1','motor2','motor3','motor23','motor123'];
+              for(const k of historyVariants)historical.counts[k]={...empty(),gain:0,loss:0,rankImproved:0,rankWorsened:0};
+              const occurrences=new Map();for(const row of records){const id=row.venue+':'+row.race;occurrences.set(id,(occurrences.get(id)||0)+1);}
+              const frozenIndex=new Map((view.g2BeforeTenRows||[]).map(v=>[v.venue+':'+v.race,v]));
+              for(const row of records){
+                const id=row.venue+':'+row.race;
+                if(occurrences.get(id)!==1){historical.duplicate++;continue;}
+                if(!w.validSavedMorningRecord(row,date)||row.collectionPhase!=='morning_08'||new Date(Date.parse(row.capturedAt)+32400000).getUTCHours()!==8){historical.invalidMorning++;continue;}
+                const stats=row.raceCard?.statsByBoat;
+                if(!Array.isArray(stats)||stats.length!==6||!stats.every(x=>Number(x.motor?.secondPlaceRate)>0&&Number(x.motor?.secondPlaceRate)<=100)){historical.missingMotor++;continue;}
+                const settled=w.axisNewResearchSettlement({order:[1,2,3]},row,archive,date,now);
+                if(settled.status==='excluded'){historical.excluded++;continue;}
+                if(settled.status!=='settled'){historical.unsettled++;continue;}
+                const f=frozenIndex.get(id),b=beforeArchive?.date===date?beforeArchive.records?.[id]:null;
+                if(!f||!b){historical.missingBefore++;continue;}
+                const bt=Date.parse(b.capturedAt),mt=Date.parse(row.capturedAt),ft=Date.parse(f.savedAt),end=Date.parse(row.deadlineAt);
+                if(b.date!==date||b.venue!==row.venue||b.race!==row.race||b.deadlineAt!==row.deadlineAt||f.beforeCapturedAt!==b.capturedAt||f.capturedAt!==row.capturedAt||![bt,mt,ft,end].every(Number.isFinite)||!(mt<=bt&&bt<=ft&&ft<end&&end-bt<=900000)){historical.invalidBefore++;continue;}
+                historical.eligible++;
+                const calc=input=>{let v=null;const c=new Map();globalThis.__axisAuditRoleSink=x=>{v=x;};globalThis.__axisAuditAllRoleSink=(boat,j,t)=>c.set(boat+':'+j,t);try{return {p:w.axisNewResearchForecastCore(row,date,input),v,c};}finally{delete globalThis.__axisAuditRoleSink;delete globalThis.__axisAuditAllRoleSink;}};
+                let m,bv;try{m=calc(null);bv=calc(b);}catch{historical.calculationUnavailable++;continue;}
+                if(!m.p||!bv.p||m.v?.length!==6||bv.v?.length!==6||bv.c.size!==18){historical.calculationUnavailable++;continue;}
+                const maps=[m,bv].map(q=>new Map(q.v.map(v=>[v.boat,v.z]))),actual=settled.actual,actualKey=actual.join('-');let baseline=null;
+                for(const variant of historyVariants){
+                  const z=(boat,j)=>variant.startsWith('motor')?maps[0].get(boat)[j]+(variant.slice(5).includes(String(j+1))?bv.c.get(boat+':'+j).motorInteraction:0):maps[+(variant[j]==='B')].get(boat)[j];
+                  const pool=[];
+                  for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)pool.push({order:[i,j,k],score:z(i,0)+z(j,1)+z(k,2)});
+                  pool.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join('')));
+                  if(variant==='MMM')assert.deepEqual(pool.slice(0,10).map(v=>v.order),m.p.orders);
+                  if(variant==='BBB')assert.deepEqual(pool.slice(0,10).map(v=>v.order),bv.p.orders);
+                  const rank=pool.findIndex(v=>v.order.join('-')===actualKey)+1;assert.ok(rank>=1&&rank<=120);if(variant==='MMM')baseline=rank;
+                  const t=historical.counts[variant];tally(t,{order:pool[0].order,status:'settled',actual,payout:settled.payout,matched:rank<=10});
+                  t.gain+=Number(rank<=10&&baseline>10);t.loss+=Number(rank>10&&baseline<=10);t.rankImproved+=Number(rank<baseline);t.rankWorsened+=Number(rank>baseline);
+                }
+                historical.replayed++;
+              }
+              for(const t of Object.values(historical.counts)){assert.equal(t.settled,historical.replayed);assert.equal(t.hit-historical.counts.MMM.hit,t.gain-t.loss);}
+              console.log('AXIS_HISTORICAL_COUNTERFACTUAL '+JSON.stringify({date,...historical}));
               const mainTest=fresh();
               const mainSig=p=>JSON.stringify([p?.order,p?.orders]);
               for(const a of lists.main){
