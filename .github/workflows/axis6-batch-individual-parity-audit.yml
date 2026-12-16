@@ -236,7 +236,18 @@ jobs:
                 const broad=pairs,strict=pairs.filter(p=>p.strict);
                 const coarse=(ps,key)=>{const q=ps.map(p=>p[key]);return (q.some(v=>v[1]-v[0]===1)?'adj':'noadj')+':'+(q.some(v=>v[0]<=2&&v[1]>=4)?'split':'nosplit')+':'+(q.some(v=>v[0]>=4)?'outer':'noouter')+':'+(ps.length===0?'0':ps.length===1?'1':'2plus');};
                 const topType=ps=>{const p=ps.filter(v=>v.ranks[1]<=3);return p.length===3?'allTop3Pairs':p.length===2?'twoTop3Pairs':p.length===1?'oneTop3Pair':'none';};
-                return {bandsFrame:layout(x=>x),bandsCourse:layout(x=>course.get(x)),pairs,strictFrame:describe(strict,'boats'),strictCourse:describe(strict,'courses'),broadFrame:describe(broad,'boats'),broadCourse:describe(broad,'courses'),strictFrameExact:signature(strict,'boats'),strictCourseExact:signature(strict,'courses'),strictCourseCoarse:coarse(strict,'courses'),broadCourseCoarse:coarse(broad,'courses'),strictTop:topType(strict),broadTop:topType(broad),strictSTClose:strict.some(p=>p.stGap!==null&&p.stGap<=.02+1e-9)?'yes':strict.some(p=>p.stGap===null)?'unknown':'no'};
+                const neighbors=position=>{
+                  const ordered=a.slice().sort((x,y)=>position(x.boat)-position(y.boat));
+                  return ordered.slice(0,5).map((x,i)=>{
+                    const y=ordered[i+1],dw=Math.abs(x.w-y.w),d2=Math.abs(x.r2-y.r2),d3=Math.abs(x.r3-y.r3);
+                    const close=(w,p)=>dw<=w+1e-9&&d2<=p+1e-9&&d3<=p+1e-9;
+                    return {edge:(i+1)+'-'+(i+2),boats:[x.boat,y.boat],ranks:[ranked.indexOf(x.boat)+1,ranked.indexOf(y.boat)+1],abilityBands:abilityBand(x.w)+abilityBand(y.w),level:close(.3,5)?'strict':close(.5,10)?'broad_only':'different',stGap:x.st===null||y.st===null?null:Math.abs(x.st-y.st),dw,d2,d3};
+                  });
+                };
+                const adjacentFrame=neighbors(x=>x),adjacentCourse=neighbors(x=>course.get(x));
+                const mask=ns=>ns.map(p=>p.level==='strict'?'S':p.level==='broad_only'?'B':'-').join('');
+                const chain=ns=>{let n=1,best=1;for(const p of ns){n=p.level==='different'?1:n+1;best=Math.max(best,n);}return best;};
+                return {adjacentFrame,adjacentCourse,adjacentFrameMask:mask(adjacentFrame),adjacentCourseMask:mask(adjacentCourse),adjacentCourseChain:chain(adjacentCourse),bandsFrame:layout(x=>x),bandsCourse:layout(x=>course.get(x)),pairs,strictFrame:describe(strict,'boats'),strictCourse:describe(strict,'courses'),broadFrame:describe(broad,'boats'),broadCourse:describe(broad,'courses'),strictFrameExact:signature(strict,'boats'),strictCourseExact:signature(strict,'courses'),strictCourseCoarse:coarse(strict,'courses'),broadCourseCoarse:coarse(broad,'courses'),strictTop:topType(strict),broadTop:topType(broad),strictSTClose:strict.some(p=>p.stGap!==null&&p.stGap<=.02+1e-9)?'yes':strict.some(p=>p.stGap===null)?'unknown':'no'};
               }
 
               const evaluationIndex=new Map(morning.filter(p=>p.extensionVersion==='g2_order_20_v1').map(p=>[p.venue+':'+p.race,p]));
@@ -310,7 +321,11 @@ jobs:
                 abilityTop3:x=>x.ability?.strictTop??'unknown',abilityBroadTop3:x=>x.ability?.broadTop??'unknown',
                 abilityRankCombined:x=>x.ability?x.courseGroup+':'+x.ability.strictCourseCoarse+':'+x.ability.strictTop:'unknown',
                 abilityVenue:x=>x.ability?x.venue+':'+x.ability.strictCourseCoarse:'unknown',
-                abilityST:x=>x.ability?.strictSTClose??'unknown'
+                abilityST:x=>x.ability?.strictSTClose??'unknown',
+                adjacentAbilityFrame:x=>x.ability?.adjacentFrameMask??'unknown',
+                adjacentAbilityCourse:x=>x.ability?.adjacentCourseMask??'unknown',
+                adjacentAbilityChain:x=>x.ability?String(x.ability.adjacentCourseChain):'unknown',
+                adjacentAbilityRank:x=>x.ability?x.courseGroup+':'+x.ability.adjacentCourseMask:'unknown'
               };
               const grouped={};
               for(const [axis,key] of Object.entries(grouping)){
@@ -326,6 +341,29 @@ jobs:
                 assert.equal([...map.values()].reduce((n,g)=>n+g.n,0),similarity.cases.length);
                 grouped[axis]=Object.fromEntries([...map].sort((a,b)=>b[1].n-a[1].n||a[0].localeCompare(b[0])));
               }
+              // Neighbor-pair unit, not race unit. Each race contributes exactly five pairs per coordinate system.
+              const adjacencyGroups=new Map();let adjacencyN=0;
+              for(const x of similarity.cases){
+                if(!x.ability)continue;adjacencyN++;
+                for(const [basis,pairs] of [['frame',x.ability.adjacentFrame],['exhibitionCourse',x.ability.adjacentCourse]]){
+                  assert.equal(pairs.length,5);
+                  for(const p of pairs){
+                    const inner=x.actual.indexOf(p.boats[0]),outer=x.actual.indexOf(p.boats[1]),both=inner>=0&&outer>=0;
+                    const topPair=p.ranks.every(v=>v<=3)?'bothTop3':p.ranks.some(v=>v<=3)?'oneTop3':'neitherTop3';
+                    for(const [axis,group] of [['position',p.edge+':'+p.level],['positionRank',p.edge+':'+p.level+':'+topPair],['abilityBand',p.abilityBands+':'+p.level],['venuePosition',x.venue+':'+p.edge+':'+p.level]]){
+                      const key=basis+'|'+axis+'|'+group;
+                      if(!adjacencyGroups.has(key))adjacencyGroups.set(key,{basis,axis,group,n:0,innerPlace:[0,0,0],outerPlace:[0,0,0],both:0,innerOnly:0,outerOnly:0,neither:0,innerAheadBoth:0,outerAheadBoth:0});
+                      const t=adjacencyGroups.get(key);t.n++;
+                      if(inner>=0)t.innerPlace[inner]++;
+                      if(outer>=0)t.outerPlace[outer]++;
+                      if(both){t.both++;if(inner<outer)t.innerAheadBoth++;else t.outerAheadBoth++;}
+                      else if(inner>=0)t.innerOnly++;else if(outer>=0)t.outerOnly++;else t.neither++;
+                    }
+                  }
+                }
+              }
+              for(const basis of ['frame','exhibitionCourse'])for(const axis of ['position','positionRank','abilityBand','venuePosition'])assert.equal([...adjacencyGroups.values()].filter(t=>t.basis===basis&&t.axis===axis).reduce((n,t)=>n+t.n,0),5*adjacencyN);
+              for(const t of adjacencyGroups.values()){assert.equal(t.n,t.both+t.innerOnly+t.outerOnly+t.neither);assert.equal(t.both,t.innerAheadBoth+t.outerAheadBoth);console.log('AXIS_ADJACENT_ABILITY_GROUP '+JSON.stringify({date,...t}));}
               // Log individual rows separately to avoid GitHub Actions long-line truncation.
               console.log('AXIS_RACE_SIMILARITY_META '+JSON.stringify({date,basis:similarity.basis,pairedOnly:true,n:similarity.cases.length,invalidScores:similarity.invalidScores,invalidCourse:similarity.invalidCourse,abilityMissing:similarity.cases.filter(x=>!x.ability).length,abilityThresholds:{strict:[.3,5,5],broad:[.5,10,10],winBands:[5,7]}}));
               for(const x of similarity.cases)console.log('AXIS_RACE_SIMILARITY_CASE '+JSON.stringify({date,...x}));
