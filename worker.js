@@ -3085,7 +3085,7 @@ async function axisOfficialReview(date,venue,race,manual=null,env=null){
  if(!closed&&date===jstDateFromUtc(new Date())&&Number.isFinite(cutoff)&&Date.now()<cutoff&&(!archivedOfficial||(!manual&&Number.isFinite(Date.parse(archivedCardCapturedAt||''))&&Date.parse(archivedCardCapturedAt)<cutoff&&Date.parse(archivedCardCapturedAt)<=Date.now()))){
   const capturedAt=new Date().toISOString(),interactiveRow={...row,capturedAt,collectionPhase:'interactive_reference',predictedOrder:row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat)};
   const liveBefore=cutoff-Date.parse(capturedAt)<=900000?{date,venue,race,capturedAt,deadlineAt:row.deadlineAt,exhibition,start,weather}:null;
-  const liveNew=axisNewResearchLive(interactiveRow,date,liveBefore,manual);if(liveNew)liveG2.newResearch=liveNew;
+  try{const liveNew=typeof axisNewResearchLive==='function'?axisNewResearchLive(interactiveRow,date,liveBefore,manual):null;if(liveNew)liveG2.newResearch=liveNew;}catch{}
   const p=axisG2Projection(interactiveRow,date,null,null,true,false,false,true);
   if(p){const ref=x=>({...x,deadlineAt:row.deadlineAt,interactiveReference:true,referenceRecalculation:true,referenceInputSource:archivedOfficial?'verified_archived_card':'live_official_card',referenceInputCapturedAt:archivedOfficial?archivedCardCapturedAt:capturedAt,referenceArchiveSource:archivedOfficial?archivedCardSource:null,status:'upcoming',actual:null,hit:null,payout:null});liveG2.g2Comparison=ref(p);if(cutoff-Date.parse(capturedAt)<=900000){const b=axisG2Projection(interactiveRow,date,{date,venue,race,capturedAt,deadlineAt:row.deadlineAt,exhibition,start,weather},manual,true,false,false,true);if(b)liveG2.g2BeforeReference=ref(b);}}
  }
@@ -3852,7 +3852,7 @@ async function axisMemberSaved(request,env){
     let before=null;try{if(beforeRead.status==='fulfilled')before=JSON.parse(beforeRead.value||'null');}catch{}
     return axisSharedG2Data(state,date,venue,race,archive,before,manual,frozenRead.status==='fulfilled'?frozenRead.value:null);
   }catch{return null;}})():Promise.resolve(null);
-  const [reviewResult,g2Result,batchResult]=await Promise.allSettled([axisOfficialReview(date,venue,race,manual,env),g2Pending,(env.AXIS_MEMBER_MORNING_APPROVED==='1'||env.AXIS_MEMBER_DATA_APPROVED==='1')?axisIndividualBatchRead(env,date,venue,race):null]);
+  const [reviewResult,g2Result,batchResult]=await Promise.allSettled([axisOfficialReview(date,venue,race,manual,env),g2Pending,(env.AXIS_MEMBER_MORNING_APPROVED==='1'||env.AXIS_MEMBER_DATA_APPROVED==='1')&&typeof axisIndividualBatchRead==='function'?axisIndividualBatchRead(env,date,venue,race):null]);
   const review=reviewResult.status==='fulfilled'?reviewResult.value:null,g2Data=g2Result.status==='fulfilled'?g2Result.value:null;
   const result=review||{ready:false,reason:'official_inputs_unavailable'};
   if(manual&&(!result.ready||result.closed||!Number.isFinite(Date.parse(result.deadlineAt))||Date.now()>=Date.parse(result.deadlineAt)||result.manualApplied!==true)&&g2Data){g2Data.g2BeforeReference=null;if(g2Data.newResearch)g2Data.newResearch.manual=null;}
@@ -3904,7 +3904,7 @@ async function axisMemberSaved(request,env){
   try{if(beforeRead.status!=='fulfilled')throw beforeRead.reason;const beforeArchive=JSON.parse(beforeRead.value||'null');savedBefore=beforeArchive?.date===date?beforeArchive.records?.[id]:null;g2Data=axisSharedG2Data(state,date,venue,race,archive,beforeArchive,null,frozen);}catch{/* keep valid saved morning data */}
   const savedRacers=axisMemberSavedRacers(m,env,savedBefore);
  const replay=rankFrozenResearchG(m.rankedScores,f.prediction.version),verifiedOrder=replay&&JSON.stringify([replay.main,replay.upset])===JSON.stringify([f.prediction.main,f.prediction.upset])?replay.predictedOrder:null;
-  const batchAssignment=await axisIndividualBatchRead(env,date,venue,race,state,archive);
+  const batchAssignment=typeof axisIndividualBatchRead==='function'?await axisIndividualBatchRead(env,date,venue,race,state,archive):null;
   return reply(request,{ready:true,date,venue,race,...g2Data,batchAssignment,racers:savedRacers,weatherValues:savedRacers.length===6?axisMemberSavedWeather(m,env,savedBefore):null,racerScoreSource:'morning_saved',deadlineAt:f.deadlineAt,main:f.prediction.main,upset:f.prediction.upset,closed,excluded,morning:{main:f.prediction.main,upset:f.prediction.upset,predictedOrder:verifiedOrder,hit:actual&&!excluded?{main:f.prediction.main.some(x=>x.join('-')===actual),upset:f.prediction.upset.some(x=>x.join('-')===actual)}:null},normal,plus,localBase,actual,outcome,payout,exclusionReason:excluded?(settlement.refundStatus==='yes'?'返還':(settlement.boats||[]).map(x=>x.status).join('、')||'集計対象外'):null,refundStatus:settlement?.refundStatus||'unknown'});
  }catch(error){console.warn('member_saved_read_failed',date,venue,race,String(error?.name||'Error'));return fallback();}
 }
@@ -4608,7 +4608,7 @@ if(u.pathname==='/api/morning/race-predictions'){
  // Legacy administrator must prefer the same independently frozen G2 revised record as the shared page.
  const g2Frozen=date>='20261210'&&row?.morningG2?await readAxisG2FrozenBefore(env.MORNING_KV,date,venue,race):null;
  const g2Data=axisSharedG2Data(state,date,venue,race,resultArchive,beforeArchive,null,g2Frozen);
- const batchAssignment=await axisIndividualBatchRead(env,date,venue,race,state,resultArchive);
+ const batchAssignment=typeof axisIndividualBatchRead==='function'?await axisIndividualBatchRead(env,date,venue,race,state,resultArchive):null;
  return reply(request,{date,venue,race,officialReadOnly,...g2Data,batchAssignment,localRates,deadlineAt:yellowDeadline,morningDeadlineAt:row?.deadlineAt??null,morningHits,average:row?.averageMorning||null,morningNew:useNewMorning?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowResearchG,whiteG,yellowGPlus,yellowFamily,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
 }
 if(u.pathname==='/api/research/bonus-weather'){
@@ -5840,8 +5840,8 @@ async function loadLegacyInteractiveG2(generation,key,signal,saved,current){
   const d=await res.json(),p=legacyInteractiveG2(d,{date,venue:v,race:r},Date.now());
   if(!same()||d.date!==date||Number(d.venue)!==Number(v)||Number(d.race)!==Number(r))return;
   if(p&&!saved.g2Comparison){current.g2ReferenceData={...saved,...p};current.g2DeadlineAt=p.g2Comparison.deadlineAt;renderAxisG2Comparison(current.g2ReferenceData);}
-  if(d.ready!==true)return;
   if(renderLegacySelectedReference(d,key,saved))return;
+  if(d.ready!==true)return;
   const nl=String.fromCharCode(10),triple=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
   for(const [id,method,stored] of [['fixedResearchGOutput',d.morning,saved.whiteG],['blueResearchGPlus',d.plus||d.normal,saved.yellowGPlus]]){
    const el=document.getElementById(id);if(!el||stored||!method||!Array.isArray(method.main)||method.main.length!==10||!Array.isArray(method.upset)||![4,10].includes(method.upset.length)||![...method.main,...method.upset].every(triple)||new Set([...method.main,...method.upset].map(x=>x.join('-'))).size!==method.main.length+method.upset.length)continue;
