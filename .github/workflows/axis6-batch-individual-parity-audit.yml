@@ -98,6 +98,9 @@ jobs:
               const components=['courseAdjacent','exhibition','motorInteraction','integrated','residual'],variants=['morning','all',...components.map(k=>'only_'+k),...components.map(k=>'without_'+k)];
               const componentFresh=()=>Object.fromEntries(variants.map(k=>[k,empty()]));
               const compTest={basis:'exact_score_decomposition_third_only',unique:componentFresh(),groups:{single:componentFresh(),combined:componentFresh()},maxResidual:0};
+              // Fixed exhaustive subsets; diagnostic only, never select a live rule from these results.
+              const subsets=Array.from({length:1<<components.length},(_,i)=>i);
+              const subsetTest={basis:'exact_replay_third_component_factorial',components,counts:Object.fromEntries(subsets.map(i=>[i,{...empty(),gain:0,loss:0,rankImproved:0,rankWorsened:0}])),cases:[]};
               const fresh=()=>({eligible:0,replayed:0,missingEvidence:0,replayMismatch:0,masks:Object.fromEntries(masks.map(k=>[k,empty()]))});
               // The main model is evaluated independently below.
               for(const group of rows.values()){
@@ -122,6 +125,27 @@ jobs:
                   const m=new Map(mValues.map(v=>[v.boat,v.z])),b=new Map(bValues.map(v=>[v.boat,v.z]));
                   const diff=new Map([...m].map(([boat,v])=>{const x=mComp.get(boat),y=bComp.get(boat),d={courseAdjacent:y.base-x.base,exhibition:y.exhibition-x.exhibition,motorInteraction:y.motorInteraction-x.motorInteraction,integrated:y.integrated-x.integrated};
                     d.residual=b.get(boat)[2]-v[2]-Object.values(d).reduce((a,b)=>a+b,0);compTest.maxResidual=Math.max(compTest.maxResidual,Math.abs(d.residual));return [boat,d];}));
+                  const actualKey=a.morning.actual.join('-');
+                  const subsetResults=subsets.map(mask=>{
+                    const active=components.filter((_,i)=>mask&(1<<i)),pool=[];
+                    for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let l=1;l<=6;l++)if(new Set([i,j,l]).size===3){
+                      const z3=mask===31?b.get(l)[2]:m.get(l)[2]+active.reduce((sum,k)=>sum+diff.get(l)[k],0);
+                      pool.push({order:[i,j,l],score:m.get(i)[0]+m.get(j)[1]+z3});
+                    }
+                    pool.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join('')));
+                    const orders=pool.slice(0,10).map(v=>v.order),rank=pool.findIndex(v=>v.order.join('-')===actualKey)+1;
+                    assert.ok(rank>=1&&rank<=120);if(mask===0)assert.deepEqual(orders,a.morning.orders);
+                    return {mask,rank,order:orders[0],hit:rank<=10};
+                  });
+                  const baseline=subsetResults[0],full=subsetResults[31];
+                  for(const v of subsetResults){
+                    const t=subsetTest.counts[v.mask];tally(t,{order:v.order,status:'settled',actual:a.morning.actual,payout:a.morning.payout,matched:v.hit});
+                    t.gain+=Number(v.hit&&!baseline.hit);t.loss+=Number(!v.hit&&baseline.hit);
+                    t.rankImproved+=Number(v.rank<baseline.rank);t.rankWorsened+=Number(v.rank>baseline.rank);
+                  }
+                  if(subsetResults.some(v=>v.hit!==baseline.hit)){
+                    subsetTest.cases.push({id,groups:which.map(x=>x.k),actual:a.morning.actual,payout:a.morning.payout,baselineRank:baseline.rank,fullRank:full.rank,subsetRanks:subsetResults.map(v=>v.rank),boats:[...diff].map(([boat,d])=>({boat,...d}))});
+                  }
                   for(const variant of variants){
                     const active=variant==='all'?components:variant==='morning'?[]:variant.startsWith('only_')?[variant.slice(5)]:components.filter(k=>k!==variant.slice(8));
                     const z3=boat=>variant==='all'?b.get(boat)[2]:m.get(boat)[2]+active.reduce((s,k)=>s+diff.get(boat)[k],0),pool=[];
@@ -178,6 +202,10 @@ jobs:
                 for(const mask of masks){const orders=outputs[mask],actual=a.morning.actual;tally(mainTest.masks[mask],{order:orders[0],status:'settled',actual,payout:a.morning.payout,matched:orders.some(o=>o.join('-')===actual.join('-'))});}
               }
               console.log('AXIS_MAIN_ROLE_HYBRID '+JSON.stringify({date,basis:'exact_replay_original_pair_model',thirdRelationCorrection:'third_position_source',...mainTest}));
+              for(const t of Object.values(subsetTest.counts)){assert.equal(t.settled,test.uniqueReplayed);assert.equal(t.hit-subsetTest.counts[0].hit,t.gain-t.loss);}
+              assert.equal(subsetTest.counts[0].hit,compTest.unique.morning.hit);
+              assert.equal(subsetTest.counts[31].hit,compTest.unique.all.hit);
+              console.log('AXIS_THIRD_FACTORIAL '+JSON.stringify({date,...subsetTest}));
               console.log('AXIS_THIRD_COMPONENTS '+JSON.stringify({date,...compTest}));
               console.log('AXIS_ROLE_HYBRID '+JSON.stringify({date,...test}));
               const mismatches=Object.values(summary).reduce((n,t)=>n+t.mismatch,0);
