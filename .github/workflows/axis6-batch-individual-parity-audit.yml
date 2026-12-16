@@ -271,7 +271,30 @@ jobs:
               for(const t of Object.values(historical.counts)){assert.equal(t.settled,historical.replayed);assert.equal(t.hit-historical.counts.MMM.hit,t.gain-t.loss);}
               console.log('AXIS_HISTORICAL_COUNTERFACTUAL '+JSON.stringify({date,...historical}));
               assert.equal(similarity.cases.length+similarity.invalidScores+similarity.invalidCourse,historical.replayed);
+              // Partition before looking at outcomes. Each axis has one group per case.
+              const grouping={
+                frame:x=>x.frameGroup,course:x=>x.courseGroup,
+                exactFrameTop3:x=>x.ranked.slice(0,3).join('-'),exactCourseTop3:x=>x.topCourses.join('-'),
+                gap:x=>x.gap12+':'+x.gap23,nearFrame:x=>x.frameGroup+':'+x.gap23,
+                nearCourse:x=>x.courseGroup+':'+x.gap23,venueCourse:x=>x.venue+':'+x.courseGroup,
+                fullFrameRank:x=>x.ranked.join('-'),courseChange:x=>x.courseChanged?'changed':'unchanged'
+              };
+              const grouped={};
+              for(const [axis,key] of Object.entries(grouping)){
+                const map=new Map();
+                for(const x of similarity.cases){
+                  const k=key(x);
+                  if(!map.has(k))map.set(k,{n:0,rankAtFinish:Array.from({length:3},()=>Array(6).fill(0)),rankOrders:{},payoutBands:[0,0,0],payoutSum:0,variants:Object.fromEntries(historyVariants.map(v=>[v,{hit:0,gain:0,loss:0,improved:0,worsened:0}]))});
+                  const g=map.get(k);g.n++;g.payoutSum+=x.payout;g.payoutBands[x.payout<2000?0:x.payout<3000?1:2]++;
+                  x.actualRanks.forEach((v,i)=>g.rankAtFinish[i][v-1]++);
+                  const order=x.actualRanks.join('-');g.rankOrders[order]=(g.rankOrders[order]||0)+1;
+                  for(const v of historyVariants){const t=g.variants[v],a=x.variantRanks.MMM,b=x.variantRanks[v];t.hit+=+(b<=10);t.gain+=+(a>10&&b<=10);t.loss+=+(a<=10&&b>10);t.improved+=+(b<a);t.worsened+=+(b>a);}
+                }
+                assert.equal([...map.values()].reduce((n,g)=>n+g.n,0),similarity.cases.length);
+                grouped[axis]=Object.fromEntries([...map].sort((a,b)=>b[1].n-a[1].n||a[0].localeCompare(b[0])));
+              }
               console.log('AXIS_RACE_SIMILARITY '+JSON.stringify({date,...similarity}));
+              for(const [axis,groups] of Object.entries(grouped))console.log('AXIS_RACE_SIMILARITY_GROUPS '+JSON.stringify({date,axis,groups}));
 
               const mainTest=fresh();
               const mainSig=p=>JSON.stringify([p?.order,p?.orders]);
