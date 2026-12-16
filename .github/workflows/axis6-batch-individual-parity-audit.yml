@@ -1,0 +1,64 @@
+name: AXIS 6 batch and individual parity audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-batch-individual-parity-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare saved batch and individual readback with real archive, no writes
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFile,writeFile,unlink} from 'node:fs/promises';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN,'Read token required');
+          const path='./.axis-batch-audit-worker.mjs';
+          await writeFile(path,await readFile('worker.js','utf8')+'\nexport {axisG2MorningRows,axisG2MorningDisplaySelection,axisG2BeforeTenDisplay,axisNewResearchAssignments,axisPairBatchRead,axisPairBatchOverlay,axisIndividualBatchRead};\n');
+          try{
+            const w=await import(path),date=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-',''),cache=new Map();
+            const base='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+            const read=key=>{assert.match(key,/^(morning:|result-archive:v1:|g2-morning-selection:v1:|g2-payout-trial:v1:|axis-pair-batch:v1:|g2-before-frozen:v1:)/);if(!cache.has(key))cache.set(key,(async()=>{
+              for(let i=0;i<3;i++){try{const r=await fetch(base+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return await r.text();}catch(e){if(i===2)throw e;await new Promise(r=>setTimeout(r,500*(i+1)));}}
+            })());return cache.get(key);};
+            const kv={get:async key=>{if(!Array.isArray(key))return read(key);const out=new Map();for(let i=0;i<key.length;i+=8)await Promise.all(key.slice(i,i+8).map(async k=>out.set(k,await read(k))));return out;}};
+            const env={MORNING_KV:kv},[raw,ar]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]),state=JSON.parse(raw||'null'),archive=JSON.parse(ar||'null');
+            if(state?.date!==date||!Array.isArray(state.records)){console.log('AXIS_BATCH_PARITY '+JSON.stringify({date,status:'morning_missing'}));process.exitCode=2;}else{
+              const records=state.records,now=Date.now(),morning=w.axisG2MorningRows(records,date,archive,now);
+              const view=await w.axisG2MorningDisplaySelection(kv,date,morning,{main:[],upset:[],chaos:[]},[]);
+              Object.assign(view,await w.axisG2BeforeTenDisplay(kv,date,records,morning,now));
+              const assignments=w.axisNewResearchAssignments(date,records,archive,view,now);
+              const pair=w.axisPairBatchRead(JSON.parse(await read('axis-pair-batch:v1:'+date)||'null'),records,date,now);
+              const main=w.axisPairBatchOverlay(pair,records,archive,view.g2PairBatchBeforeRows,now);
+              const mainIds=new Set((main||[]).map(x=>x.venue+':'+x.race));
+              const lists={main:main||[],single:(assignments?.single||[]).filter(x=>!mainIds.has(x.venue+':'+x.race)),combined:(assignments?.combined||[]).filter(x=>!mainIds.has(x.venue+':'+x.race))};
+              const rows=new Map(),summary={};
+              const empty=()=>({saved:0,settled:0,hit:0,excluded:0,pending:0,upcoming:0,first:0,second:0,third:0,payoutSum:0});
+              const tally=(t,p)=>{if(!p)return;t.saved++;if(p.status==='excluded'){t.excluded++;return;}if(p.status==='upcoming'){t.upcoming++;return;}if(p.status!=='settled'){t.pending++;return;}t.settled++;t.hit+=Number(p.matched===true);if(p.matched===true)t.payoutSum+=p.payout||0;for(const [i,k] of ['first','second','third'].entries())t[k]+=Number(p.order?.[i]===p.actual?.[i]);};
+              for(const [k,ls] of Object.entries(lists)){const t=summary[k]={selected:ls.length,morning:empty(),before:empty(),parityChecked:0,mismatch:0};for(const a of ls){tally(t.morning,a.morning);tally(t.before,a.before);const id=a.venue+':'+a.race;if(!rows.has(id))rows.set(id,[]);rows.get(id).push({k,a});}}
+              const signature=p=>p?JSON.stringify([p.order,p.predictedOrder,p.orders,p.status,p.actual,p.payout,p.matched]):null;
+              for(const group of [...rows.values()]){const {a}=group[0],actual=await w.axisIndividualBatchRead(env,date,a.venue,a.race,state,archive);
+                for(const {k,a} of group){const t=summary[k],g=actual?.groups?.find(g=>g.category===k);t.parityChecked++;if(!g||signature(g.morning)!==signature(a.morning)||signature(g.before)!==signature(a.before))t.mismatch++;}
+              }
+              const mismatches=Object.values(summary).reduce((n,t)=>n+t.mismatch,0);
+              console.log('AXIS_BATCH_PARITY '+JSON.stringify({date,status:rows.size?'checked':'no_verified_selection',sourceRecords:records.length,g2Rows:morning.length,pairVerified:!!pair,payoutSelection:view.g2PayoutTrialStatus,unique:rows.size,beforeCoverage:view.g2BeforeTenCoverage,summary,mismatches}));
+              assert.equal(mismatches,0,'Batch/individual mismatch');
+            }
+          }finally{await unlink(path);}
+          JS
