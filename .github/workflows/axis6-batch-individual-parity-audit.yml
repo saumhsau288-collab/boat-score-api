@@ -216,6 +216,29 @@ jobs:
               const similarity={basis:'archived_morning_evaluation_and_verified_exhibition_course',pairedOnly:true,invalidScores:0,invalidCourse:0,cases:[]};
               const zone=c=>c<=2?'I':c===3?'M':'O';
               const gapBand=x=>x<5?'lt5':x<10?'5to10':'ge10';
+              // Ability-only comparison: no motor, course, exhibition or finishing information.
+              // Both thresholds are fixed research hypotheses, not fitted to this sample.
+              const abilityBand=x=>x>=7?'H':x>=5?'M':'L';
+              const abilityNum=(x,min,max)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=min&&Number(x)<=max?Number(x):null;
+              function abilityLayout(stats,course,ranked){
+                const a=stats.map(t=>({boat:t.boat,w:abilityNum(t.nationwide?.winRate,.01,10),r2:abilityNum(t.nationwide?.secondPlaceRate,0,100),r3:abilityNum(t.nationwide?.thirdPlaceRate,0,100),st:abilityNum(t.averageST,.01,.5)})).sort((x,y)=>x.boat-y.boat);
+                if(a.length!==6||new Set(a.map(x=>x.boat)).size!==6||a.some(x=>x.w===null||x.r2===null||x.r3===null||x.r2>x.r3))return null;
+                const layout=(position)=>a.slice().sort((x,y)=>position(x.boat)-position(y.boat)).map(x=>abilityBand(x.w)).join('');
+                const pairs=[];
+                for(let i=0;i<6;i++)for(let j=i+1;j<6;j++){
+                  const x=a[i],y=a[j],dw=Math.abs(x.w-y.w),d2=Math.abs(x.r2-y.r2),d3=Math.abs(x.r3-y.r3);
+                  const close=(w,p)=>dw<=w+1e-9&&d2<=p+1e-9&&d3<=p+1e-9;
+                  if(!close(.5,10))continue;
+                  pairs.push({boats:[x.boat,y.boat],courses:[course.get(x.boat),course.get(y.boat)].sort((u,v)=>u-v),ranks:[ranked.indexOf(x.boat)+1,ranked.indexOf(y.boat)+1].sort((u,v)=>u-v),strict:close(.3,5),dw,d2,d3,stGap:x.st===null||y.st===null?null:Math.abs(x.st-y.st)});
+                }
+                const describe=(ps,key)=>{const tokens=ps.map(p=>{const q=p[key];return q.map(zone).join('')+':'+(q[1]-q[0]===1?'adj':'sep');}).sort();return tokens.length?tokens.join('|'):'none';};
+                const signature=(ps,key)=>ps.map(p=>p[key].join('-')).sort().join('|')||'none';
+                const broad=pairs,strict=pairs.filter(p=>p.strict);
+                const coarse=(ps,key)=>{const q=ps.map(p=>p[key]);return (q.some(v=>v[1]-v[0]===1)?'adj':'noadj')+':'+(q.some(v=>v[0]<=2&&v[1]>=4)?'split':'nosplit')+':'+(q.some(v=>v[0]>=4)?'outer':'noouter')+':'+(ps.length===0?'0':ps.length===1?'1':'2plus');};
+                const topType=ps=>{const p=ps.filter(v=>v.ranks[1]<=3);return p.length===3?'allTop3Pairs':p.length===2?'twoTop3Pairs':p.length===1?'oneTop3Pair':'none';};
+                return {bandsFrame:layout(x=>x),bandsCourse:layout(x=>course.get(x)),pairs,strictFrame:describe(strict,'boats'),strictCourse:describe(strict,'courses'),broadFrame:describe(broad,'boats'),broadCourse:describe(broad,'courses'),strictFrameExact:signature(strict,'boats'),strictCourseExact:signature(strict,'courses'),strictCourseCoarse:coarse(strict,'courses'),broadCourseCoarse:coarse(broad,'courses'),strictTop:topType(strict),broadTop:topType(broad),strictSTClose:strict.some(p=>p.stGap!==null&&p.stGap<=.02+1e-9)?'yes':strict.some(p=>p.stGap===null)?'unknown':'no'};
+              }
+
               const evaluationIndex=new Map(morning.filter(p=>p.extensionVersion==='g2_order_20_v1').map(p=>[p.venue+':'+p.race,p]));
 
               for(const k of historyVariants)historical.counts[k]={...empty(),gain:0,loss:0,rankImproved:0,rankWorsened:0};
@@ -251,6 +274,7 @@ jobs:
                     const top=ranked.slice(0,3),courses=top.map(x=>course.get(x)),g12=sorted[0].score-sorted[1].score,g23=sorted[1].score-sorted[2].score;
                     const topology=a=>a.slice(0,2).map(zone).join('')+':'+(Math.abs(a[0]-a[1])===1?'adj':'sep');
                     sim={id,venue:row.venue,ranked,topCourses:courses,courseChanged:ranked.some(x=>x!==course.get(x)),frameGroup:topology(top),courseGroup:topology(courses),gap12:gapBand(g12),gap23:gapBand(g23),g12,g23,actual,actualRanks:actual.map(x=>ranked.indexOf(x)+1),actualCourses:actual.map(x=>course.get(x)),payout:settled.payout,variantRanks:{}};
+                    sim.ability=abilityLayout(stats,course,ranked);
                   }
                 }
                 for(const variant of historyVariants){
@@ -277,7 +301,16 @@ jobs:
                 exactFrameTop3:x=>x.ranked.slice(0,3).join('-'),exactCourseTop3:x=>x.topCourses.join('-'),
                 gap:x=>x.gap12+':'+x.gap23,nearFrame:x=>x.frameGroup+':'+x.gap23,
                 nearCourse:x=>x.courseGroup+':'+x.gap23,venueCourse:x=>x.venue+':'+x.courseGroup,
-                fullFrameRank:x=>x.ranked.join('-'),courseChange:x=>x.courseChanged?'changed':'unchanged'
+                fullFrameRank:x=>x.ranked.join('-'),courseChange:x=>x.courseChanged?'changed':'unchanged',
+                abilityBandsFrame:x=>x.ability?.bandsFrame??'unknown',abilityBandsCourse:x=>x.ability?.bandsCourse??'unknown',
+                abilityStrictFrame:x=>x.ability?.strictFrame??'unknown',abilityStrictCourse:x=>x.ability?.strictCourse??'unknown',
+                abilityStrictFrameExact:x=>x.ability?.strictFrameExact??'unknown',abilityStrictCourseExact:x=>x.ability?.strictCourseExact??'unknown',
+                abilityBroadFrame:x=>x.ability?.broadFrame??'unknown',abilityBroadCourse:x=>x.ability?.broadCourse??'unknown',
+                abilityStrictCoarse:x=>x.ability?.strictCourseCoarse??'unknown',abilityBroadCoarse:x=>x.ability?.broadCourseCoarse??'unknown',
+                abilityTop3:x=>x.ability?.strictTop??'unknown',abilityBroadTop3:x=>x.ability?.broadTop??'unknown',
+                abilityRankCombined:x=>x.ability?x.courseGroup+':'+x.ability.strictCourseCoarse+':'+x.ability.strictTop:'unknown',
+                abilityVenue:x=>x.ability?x.venue+':'+x.ability.strictCourseCoarse:'unknown',
+                abilityST:x=>x.ability?.strictSTClose??'unknown'
               };
               const grouped={};
               for(const [axis,key] of Object.entries(grouping)){
@@ -293,8 +326,10 @@ jobs:
                 assert.equal([...map.values()].reduce((n,g)=>n+g.n,0),similarity.cases.length);
                 grouped[axis]=Object.fromEntries([...map].sort((a,b)=>b[1].n-a[1].n||a[0].localeCompare(b[0])));
               }
-              console.log('AXIS_RACE_SIMILARITY '+JSON.stringify({date,...similarity}));
-              for(const [axis,groups] of Object.entries(grouped))console.log('AXIS_RACE_SIMILARITY_GROUPS '+JSON.stringify({date,axis,groups}));
+              // Log individual rows separately to avoid GitHub Actions long-line truncation.
+              console.log('AXIS_RACE_SIMILARITY_META '+JSON.stringify({date,basis:similarity.basis,pairedOnly:true,n:similarity.cases.length,invalidScores:similarity.invalidScores,invalidCourse:similarity.invalidCourse,abilityMissing:similarity.cases.filter(x=>!x.ability).length,abilityThresholds:{strict:[.3,5,5],broad:[.5,10,10],winBands:[5,7]}}));
+              for(const x of similarity.cases)console.log('AXIS_RACE_SIMILARITY_CASE '+JSON.stringify({date,...x}));
+              for(const [axis,groups] of Object.entries(grouped))for(const [group,counts] of Object.entries(groups))console.log('AXIS_RACE_SIMILARITY_GROUP '+JSON.stringify({date,axis,group,counts}));
 
               const mainTest=fresh();
               const mainSig=p=>JSON.stringify([p?.order,p?.orders]);
