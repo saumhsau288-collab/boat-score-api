@@ -1,0 +1,353 @@
+name: AXIS 6 isolated parallel dated evidence and role research
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-parallel-dated-role-research.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {start: '2026-11-14', id: early}
+          - {start: '2026-11-24', id: middle}
+          - {start: '2026-12-04', id: late}
+    steps:
+      - name: Read public B and K archives and reconcile identities
+        env:
+          START: ${{ matrix.start }}
+        run: |
+          set -euo pipefail
+          command -v 7z
+          python3 - <<'PY'
+          import hashlib,json,pathlib,subprocess,tempfile,urllib.request,re,unicodedata,collections,os,datetime
+          day=datetime.date.fromisoformat(os.environ['START'])
+          dates=[(day+datetime.timedelta(days=i)).strftime('%Y%m%d') for i in range(10)]
+          all_proofs=[]
+          reports = []
+          manifest = []
+          study_rows = []
+          for date in dates:
+              originals = {}
+              for kind in ("B", "K"):
+                  url = f"https://www1.mbrace.or.jp/od2/{kind}/{date[:6]}/{kind.lower()}{date[2:]}.lzh"
+                  info = {"date": date, "kind": kind, "source": url}
+                  try:
+                      with urllib.request.urlopen(url, timeout=25) as response:
+                          if response.geturl() != url:
+                              raise ValueError("unexpected redirect")
+                          data = response.read(4_000_001)
+                      if not (0 < len(data) <= 4_000_000):
+                          raise ValueError("archive size outside bound")
+                      info.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+                      with tempfile.TemporaryDirectory() as td:
+                          p = pathlib.Path(td) / "sample.lzh"
+                          p.write_bytes(data)
+                          result = subprocess.run(["7z", "e", "-so", str(p)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20, check=True)
+                          raw = result.stdout
+                      if not (0 < len(raw) <= 10_000_000):
+                          raise ValueError("decoded size outside bound")
+                      decoded = raw.decode("cp932", errors="strict")
+                      lines = decoded.splitlines()
+                      originals[kind] = lines
+                      info.update(status="decoded", decodedBytes=len(raw), lines=len(lines), markers={k:sum(k in x for x in lines) for k in ["番組表","競走成績","モーター","３連単","三連単","締切","返還","展示"]})
+                      print("AXIS_OFFICIAL_DOWNLOAD " + json.dumps(info, ensure_ascii=False))
+                      # No raw program names in audit logs.
+                  except Exception as e:
+                      info.update(status="blocked", reason=type(e).__name__+":"+str(e)[:160])
+                      print("AXIS_OFFICIAL_DOWNLOAD " + json.dumps(info, ensure_ascii=False))
+
+                  manifest.append(info)
+
+              def norm(x):
+                  return unicodedata.normalize("NFKC", x)
+              def emit(tag, value):
+                  print(tag+" "+json.dumps(value, ensure_ascii=False))
+              def blocks(lines, kind):
+                  venue = race = None
+                  for raw in lines:
+                      line = norm(raw)
+                      m = re.fullmatch(r"\s*(\d{2})"+kind+r"BGN\s*",line)
+                      if m:
+                          venue, race = int(m[1]), None
+                      elif re.fullmatch(r"\s*\d{2}"+kind+r"END\s*",line):
+                          venue = race = None
+                      if venue is not None:
+                          yield venue, line, raw
+              program = collections.defaultdict(list)
+              program_deadline = {}
+              header_candidates = collections.defaultdict(set)
+              bad_b = []
+              def token_shape(line):
+                  q=re.search(r'(?<![A-Z0-9])[AB][12](?![A-Z0-9])',line)
+                  if not q: return 'class_missing_or_adjacent'
+                  tokens=line[q.end():].split()[:12]
+                  def typ(t):
+                      if re.fullmatch(r'\d+\.\d+',t): return 'decimal_'+str(len(t.split('.')[0]))+'_'+str(len(t.split('.')[1]))
+                      if re.fullmatch(r'\d+',t): return 'integer_'+str(len(t))
+                      if re.fullmatch(r'[-.*]+',t): return 'placeholder'
+                      if re.fullmatch(r'[\d.]+',t): return 'numeric_joined'
+                      return 'other'
+                  return '|'.join(map(typ,tokens))
+              # Narrow fallback: official motor rate and three-digit boat number share a token.
+              # Keep all original six-boat, result motor identity, and settlement checks.
+              fused=re.compile(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d{1,3}\.\d{2})(\d{3})\s+(\d+\.\d{2})(?=\s|$)")
+              def fused_program(line):
+                  matches=list(fused.finditer(line))
+                  if len(matches)!=1:return None
+                  q=matches[0]
+                  if not (0<=float(q[2])<=10 and 0<=float(q[4])<=10 and all(0<=float(q[i])<=100 for i in (3,5,7,9)) and 1<=int(q[6])<=999 and 1<=int(q[8])<=999):return None
+                  return q
+              test=fused_program("1234 NAME 30A1 6.25 45.00 5.60 33.33 45 32.50123 41.25")
+              assert test and test[7]=="32.50" and test[8]=="123"
+              assert fused_program("1234 NAME 30A1 6.25 45.00 5.60 33.33 45 32.5012 41.25") is None
+              assert fused_program("1234 NAME 30A1 6.25 45.00 5.60 33.33 45 132.50123 41.25") is None
+              # Residual audit found exactly three layouts, each with a literal 100.00 rate.
+              # Keep the same nine capture groups as the standard parser.
+              hundred_layouts={
+                  7:re.compile(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})(100\.00)\s+(\d{1,3})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})(?=\s|$)"),
+                  18:re.compile(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})\s+(\d{1,3})(100\.00)(?=\s|$)"),
+                  20:re.compile(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})(100\.00)\s+(\d{1,3})\s+(\d+\.\d{2})(?=\s|$)")
+              }
+              def hundred_program(venue,line):
+                  matches=list(hundred_layouts[venue].finditer(line))
+                  if len(matches)!=1:return None
+                  q=matches[0]
+                  if not (0<=float(q[2])<=10 and 0<=float(q[4])<=10 and all(0<=float(q[i])<=100 for i in (3,5,7,9)) and 1<=int(q[6])<=999 and 1<=int(q[8])<=999):return None
+                  return q
+              q=hundred_program(7,"A1 7.09 49.48 9.86100.00 12 25.00 77 30.30")
+              assert q and q[4]=="9.86" and q[5]=="100.00" and q[7]=="25.00"
+              q=hundred_program(18,"A1 7.26 49.55 7.08 52.63 61 37.60 33100.00")
+              assert q and q[8]=="33" and q[9]=="100.00" and q[7]=="37.60"
+              q=hundred_program(20,"A1 4.64 27.55 4.79 27.91 8100.00 33 30.00")
+              assert q and q[6]=="8" and q[7]=="100.00"
+              assert hundred_program(20,"A1 4.64 27.55 4.79 27.91 81101.00 33 30.00") is None
+              recovered_shapes=collections.Counter()
+              recovered_hundred=collections.Counter()
+              race = None
+              old_v = None
+              for v,line,raw in blocks(originals.get("B", []),"B"):
+                  if v != old_v:
+                      race = None
+                      old_v = v
+                  if race is None and not re.match(r"^\s*[1-6]\s+\d{4}",line):
+                      for token in re.findall(r"(?<![A-Z0-9])(?:SG|G[123]|PG1)(?![A-Z0-9])|一般戦|一般競走|グレード",line):
+                          header_candidates[v].add(token)
+                  h = re.match(r"^\s*(\d{1,2})R\b.*?電話投票締切予定\s*(\d{2}:\d{2})",line)
+                  if h:
+                      race=int(h[1])
+                      program_deadline[v,race]=h[2]
+                      continue
+                  if race is None: continue
+                  m = re.match(r"^\s*([1-6])\s+(\d{4})(?=\D)",line)
+                  if not m: continue
+                  # Eight numeric fields follow the explicitly printed class, not the name.
+                  q = re.search(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})(?=\s|$)",line)
+                  if not q and v in (21,22):
+                      q=fused_program(line)
+                      if q: recovered_shapes[str(v)]+=1
+                  if not q and v in hundred_layouts:
+                      q=hundred_program(v,line)
+                      if q: recovered_hundred[str(v)]+=1
+                  if not q:
+                      bad_b.append({"venue":v,"race":race,"boat":int(m[1]),"shape":token_shape(line)})
+                      continue
+                  rate = float(q[7])
+                  if not (0 <= rate <= 100): continue
+                  program[v,race].append({"boat":int(m[1]),"reg":int(m[2]),"class":q[1],"national":float(q[2]),"local":float(q[4]),"motorNo":int(q[6]),"motor2":rate if rate>0 else None})
+              emit("AXIS_FUSED_PROGRAM_ROWS",{"date":date,"candidateRowsByVenue":dict(recovered_shapes),"hundredRateRowsByVenue":dict(recovered_hundred)})
+              valid_b={k:rows for k,rows in program.items() if len(rows)==6 and {r["boat"] for r in rows}==set(range(1,7)) and len({r["reg"] for r in rows})==6}
+              payouts=collections.defaultdict(list)
+              result_headers={}
+              methods=collections.defaultdict(list)
+              detail=collections.defaultdict(list)
+              race=None
+              old_v=None
+              for v,line,raw in blocks(originals.get("K", []),"K"):
+                  if v != old_v:
+                      race=None
+                      old_v=v
+                  p=re.match(r"^\s*(\d{1,2})R\s+([1-6]-[1-6]-[1-6])\s+([0-9,]+)\s+([1-6]-[1-6]-[1-6])\s+",line)
+                  if p and race is None:
+                      payouts[v,int(p[1])].append({"combo":p[2],"yen":int(p[3].replace(",",""))})
+                  h=re.match(r"^\s*(\d{1,2})R\s+.*?H\s*\d+m\s+.*?風\s*(.*?)\s*(\d+)m\s+波\s*(\d+)cm",line)
+                  if h:
+                      race=int(h[1])
+                      result_headers[v,race]={"direction":h[2].strip(),"wind":int(h[3]),"wave":int(h[4])}
+                      continue
+                  if race is None: continue
+                  # Only the explicitly labelled result-table header carries the winning method.
+                  if all(w in line for w in ("着","艇","登番","展示","進入","レースタイム")):
+                      m = re.search(r"レースタイム\s+(逃げ|差し|まくり差し|まくり|抜き|恵まれ)\s*$",line)
+                      if m: methods[v,race].append(m[1])
+                  # Keep shape samples for the fixed-width result-row parser, including nonfinish rows.
+                  if re.match(r"^\s*(?:[0-9]{1,2}|[FL]|欠|転|落|失|妨|不)\s+[1-6]\s+\d{4}",line):
+                      detail[v,race].append(line)
+              valid_p={k:rows[0] for k,rows in payouts.items() if len(rows)==1 and len(set(rows[0]["combo"].split("-")))==3 and rows[0]["yen"]>0}
+              emit("AXIS_OFFICIAL_PARSE_SUMMARY",{"date":date,"programHeaders":len(program_deadline),"programSixBoats":len(valid_b),"programBoats":sum(map(len,valid_b.values())),"motorPositive":sum(r["motor2"] is not None for rows in valid_b.values() for r in rows),"badProgramRows":len(bad_b),"resultPayoutUnique":len(valid_p),"weatherHeaders":len(result_headers),"resultDetailCandidates":len(detail),"resultDetailSix":sum(len(x)==6 for x in detail.values()),"programPayoutJoin":len(set(valid_b)&set(valid_p))})
+              # Suppress raw example lines.
+
+              # Strict retrospective row join. Actual race entry/ST is not exhibition entry/ST.
+              verified_pages = [x for x in all_proofs if x['date']==date]
+              frozen={(x["venue"],x["race"]):x for x in verified_pages}
+              page_payout={k:x["payout"] for k,x in frozen.items()}
+              result_re = re.compile(r"^\s*0?([1-6])\s+([1-6])\s+(\d{4})\s+(.+?)\s+(\d{1,3})\s+(\d{1,3})\s+(\d\.\d{2})\s+([1-6])\s+(\d\.\d{2})(?:\s|$)")
+              exclusions=collections.Counter()
+              failure_by_key={}
+              joined=[]
+              for k in sorted(set(valid_b)&set(valid_p)):
+                  if len(detail[k])!=6:
+                      exclusions["detail_count"]+=1
+                      failure_by_key[k]="detail_count"
+                      continue
+                  parsed=[result_re.match(x) for x in detail[k]]
+                  if not all(parsed):
+                      exclusions["detail_layout"]+=1
+                      failure_by_key[k]="detail_layout"
+                      continue
+                  rr=[{"rank":int(m[1]),"boat":int(m[2]),"reg":int(m[3]),"motorNo":int(m[5]),"exhibition":float(m[7]),"course":int(m[8]),"raceST":float(m[9])} for m in parsed]
+                  if any({x[field] for x in rr}!=set(range(1,7)) for field in ("rank","boat","course")):
+                      exclusions["permutation"]+=1
+                      failure_by_key[k]="permutation"
+                      continue
+                  if not all(5<=x["exhibition"]<=9 and 0<=x["raceST"]<=1 for x in rr):
+                      exclusions["range"]+=1
+                      failure_by_key[k]="range"
+                      continue
+                  bb={x["boat"]:x for x in valid_b[k]}
+                  if any((x["reg"],x["motorNo"])!=(bb[x["boat"]]["reg"],bb[x["boat"]]["motorNo"]) for x in rr):
+                      exclusions["identity_or_motor"]+=1
+                      failure_by_key[k]="identity_or_motor"
+                      continue
+                  finish=sorted(rr,key=lambda x:x["rank"])
+                  if "-".join(str(x["boat"]) for x in finish[:3])!=valid_p[k]["combo"]:
+                      exclusions["payout_order"]+=1
+                      failure_by_key[k]="payout_order"
+                      continue
+                  # Full numeric finish alone is NOT proof of no refund.
+                  if k in frozen and (page_payout[k]!=valid_p[k]["yen"] or frozen[k]["finish"]!=[x["boat"] for x in finish]):
+                      exclusions["page_payout_mismatch"]+=1
+                      failure_by_key[k]="page_payout_mismatch"
+                      continue
+                  boats=[dict(bb[x["boat"]],**{a:b for a,b in x.items() if a not in bb[x["boat"]]}) for x in rr]
+                  joined.append({"date":date,"venue":k[0],"race":k[1],"payout":valid_p[k]["yen"],"finish":[x["boat"] for x in finish],"archiveRefundVerified":k in page_payout,"weather":result_headers.get(k),"method":methods[k][0] if len(methods[k])==1 else None,"boats":boats})
+              emit("AXIS_OFFICIAL_JOIN_SUMMARY",{"date":date,"joined":len(joined),"excluded":dict(exclusions),"archiveVerified":sum(x["archiveRefundVerified"] for x in joined),"archiveExpected":len(page_payout),"motorPositive":sum(b["motor2"] is not None for x in joined for b in x["boats"])})
+              study_rows.extend(joined)
+              reports.append(dict(date=date,joined=len(joined),exclusions=dict(exclusions),programRaces=len(valid_b),payoutRaces=len(valid_p)))
+          keys=[(x['date'],x['venue'],x['race']) for x in study_rows]
+          assert len(keys)==len(set(keys)) and len(manifest)==20
+          out=pathlib.Path('evidence');out.mkdir()
+          report=dict(schema='axis6_parallel_dated_candidate_v1',promotionAllowed=False,dates=dates,manifest=manifest,reports=reports,rows=study_rows,limits=['Retrospective public B/K join; original pre-race timing and independent refund status not verified. Numeric finish and same-archive payout match are not independent refund evidence.'])
+          (out/'candidates.json').write_text(json.dumps(report,ensure_ascii=False,allow_nan=False))
+          print('AXIS_DATED_COLLECTION',json.dumps(dict(dates=dates,joined=len(keys),decoded=sum(x.get('status')=='decoded' for x in manifest),reports=reports),ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-dated-candidates-${{ matrix.id }}
+          path: evidence/candidates.json
+          retention-days: 90
+          if-no-files-found: error
+  research:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        topic: [first, second, third, placement, profiles]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: prior
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: axis6-dated-candidates-*
+          path: data
+      - name: Independent descriptive research
+        env:
+          TOPIC: ${{ matrix.topic }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C, pathlib as P,json,os,math,datetime
+          topic=os.environ['TOPIC']
+          docs=[json.loads(p.read_text()) for p in sorted(P.Path('data').rglob('candidates.json'))]
+          assert len(docs)==3 and all(d['promotionAllowed'] is False for d in docs)
+          dates=sorted(x for d in docs for x in d['dates'])
+          assert dates==[(datetime.date(2026,11,14)+datetime.timedelta(days=i)).strftime('%Y%m%d') for i in range(30)]
+          rows=[r for d in docs for r in d['rows']]
+          assert len(rows)==len({(r['date'],r['venue'],r['race']) for r in rows}) and rows
+          # Freeze historical ST at Nov 13, strictly before all test dates.
+          prior=C.defaultdict(lambda:[0,0.]);course=C.defaultdict(lambda:[0,0.]);history_dates=set()
+          for path in sorted(P.Path('prior/research-data/official-k-history/v1/daily').rglob('*.json')):
+              d=json.loads(path.read_text())
+              day=d.get('date','')
+              if not ('20260915'<=day<='20261113') or not isinstance(d.get('races'),list):continue
+              assert day not in history_dates;history_dates.add(day)
+              for r in d['races']:
+                  for b in r['racers']:
+                      st=b.get('actualST');c=b.get('actualCourse')
+                      if type(st) in (int,float) and 0<=st<=1 and c in range(1,7):
+                          for a in (prior[str(b['racerId']),c],course[c]):a[0]+=1;a[1]+=st
+          assert len(history_dates)==60 and all(course[i][0] for i in range(1,7))
+          def st(b):
+              n,t=prior.get((str(b['reg']),b['boat']),(0,0.))
+              m,s=course[b['boat']]
+              return (t+10*s/m)/(n+10),n
+          def valid(b):
+              return type(b['national']) in (int,float) and 0<b['national']<=10 and type(b['motor2']) in (int,float) and 0<b['motor2']<=100
+          def rank(v):return [sum(y<x for y in v)/5+(sum(y==x for y in v)-1)/10 for x in v]
+          def pack(g,b):
+              g['n']+=1;g['finishCounts'][b['rank']-1]+=1
+          def group():return dict(n=0,finishCounts=[0]*6)
+          stats={};coverage=C.Counter();bydate=C.Counter()
+          for r in rows:
+              bs=sorted(r['boats'],key=lambda b:b['boat'])
+              assert [b['boat'] for b in bs]==list(range(1,7)) and sorted(b['rank'] for b in bs)==list(range(1,7))
+              bydate[r['date']]+=1;coverage['joined']+=1
+              if not all(valid(b) for b in bs):coverage['missingNationalOrMotor']+=1;continue
+              coverage['complete']+=1
+              national=rank([b['national'] for b in bs]);motor=rank([b['motor2'] for b in bs])
+              history=[st(b) for b in bs];stRank=rank([-x[0] for x in history])
+              coverage['historyPairs5']+=sum(x[1]>=5 for x in history);coverage['entrants']+=6
+              if topic in ('first','second','third'):
+                  target={'first':1,'second':2,'third':3}[topic]
+                  # Role-specific descriptive rank comparisons, same fixed features across roles.
+                  methods={'national':national,'motor':motor,'historyST':stRank,'nationalMotor':[.7*a+.3*b for a,b in zip(national,motor)],'nationalST':[.7*a+.3*b for a,b in zip(national,stRank)],'allThree':[.6*a+.2*b+.2*c for a,b,c in zip(national,motor,stRank)]}
+                  truth=next(i for i,b in enumerate(bs) if b['rank']==target)
+                  for cohort in ('all',r['date'][:6],f"venue{r['venue']}"):
+                      g=stats.setdefault(cohort,dict(n=0,methods={}));g['n']+=1
+                      for name,s in methods.items():
+                          order=sorted(range(6),key=lambda i:(-round(s[i],12),i))
+                          m=g['methods'].setdefault(name,dict(top1=0,top3=0));m['top1']+=truth==order[0];m['top3']+=truth in order[:3]
+              elif topic=='placement':
+                  order=sorted(bs,key=lambda b:(-b['national'],b['boat']))
+                  if order[1]['national']==order[2]['national']:coverage['rankTie']+=1;continue
+                  top=order[:2];side='inner' if all(b['boat']<=3 for b in top) else 'outer' if all(b['boat']>=4 for b in top) else 'split'
+                  for key in (side,side+('/gap' if order[1]['national']-order[2]['national']>=.5-1e-9 else '/near')):
+                      g=stats.setdefault(key,dict(n=0,top2Winner=0,bothPodium=0,outerWinner=0));g['n']+=1
+                      g['top2Winner']+=any(b['rank']==1 for b in top);g['bothPodium']+=all(b['rank']<=3 for b in top);g['outerWinner']+=r['finish'][0]>=4
+              else:
+                  for b,(mean,n) in zip(bs,history):
+                      g=stats.setdefault(str(b['boat']),dict(n=0,historyKnown=0,history5=0,historySTSum=0.));g['n']+=1;g['historyKnown']+=n>0;g['history5']+=n>=5;g['historySTSum']+=mean
+          out=P.Path('report');out.mkdir()
+          summary=dict(schema='axis6_parallel_dated_role_v1',promotionAllowed=False,topic=topic,dates=dates,historyThrough='20261113',historyDates=len(history_dates),coverage=dict(coverage),byDate=dict(bydate),stats=stats,limits=['Different dates from Dec 14-16 cohort, but previously studied archives, not globally untouched. Public archive pre-race capture not independently verified. Refund absence not verified.','Prior ST strictly earlier than test dates; boat number is a proxy for course. Missing historical observations shrink to historical course mean. Actual finish and course not used as rank inputs.','Descriptive rank metrics, not exact ordered prediction or live app performance. Fixed weights, no tuning or promotion.'])
+          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2,allow_nan=False))
+          print('AXIS_PARALLEL_ROLE',json.dumps({**summary,'stats':{k:v for k,v in stats.items() if not k.startswith('venue')}},ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-dated-role-${{ matrix.topic }}
+          path: report/summary.json
+          retention-days: 90
+          if-no-files-found: error
