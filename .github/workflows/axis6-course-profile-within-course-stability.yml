@@ -1,0 +1,81 @@
+name: AXIS 6 isolated within-course profile stability
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-course-profile-within-course-stability.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-profiles-180day
+          run-id: 50000227351
+          github-token: ${{ github.token }}
+          path: input
+      - name: Compare matched players within each actual course
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,hashlib,json,math,pathlib,statistics
+          P=pathlib.Path
+          f=P('input/profiles.json');d=json.loads(f.read_text())
+          assert d['summary']['promotionAllowed'] is False and d['summary']['trainingThrough']=='20261213'
+          a,b=d['windows']['prior90'],d['windows']['90']
+          assert (a['summary']['start'],a['summary']['end'],b['summary']['start'],b['summary']['end'])==('20260617','20260914','20260915','20261213')
+          assert (a['summary']['races'],b['summary']['races'])==(13490,12257)
+          def index(w):
+              z={}
+              for i,p in w['profiles'].items():
+                  for c,x in p['byCourse'].items():
+                      n=x['runs'];s=x['stN']
+                      assert n>0 and sum(x['finishCounts'])==n and 0<=s<=n and c in tuple('123456')
+                      z[i,c]=x
+              assert sum(x['runs'] for x in z.values())==w['summary']['courseKnown']
+              return z
+          old,new=index(a),index(b)
+          common=sorted(set(old)&set(new))
+          def cor(x,y):
+              if len(x)<3 or max(x)==min(x) or max(y)==min(y):return None
+              return statistics.correlation(x,y)
+          def stats(keys,role):
+              def val(row):
+                  return row['stSumCs']/row['stN']/100 if role=='ST' else row['finishCounts'][int(role)-1]/row['runs']
+              x=[val(old[k]) for k in keys];y=[val(new[k]) for k in keys]
+              return dict(pairs=len(keys),pearson=cor(x,y),meanAbsChange=statistics.mean(abs(u-v) for u,v in zip(x,y)) if keys else None)
+          def compare(n,role):
+              keys=[k for k in common if min(old[k]['runs'],new[k]['runs'])>=n and (role!='ST' or min(old[k]['stN'],new[k]['stN'])>=n)]
+              groups={c:[k for k in keys if k[1]==c] for c in '123456'}
+              def val(row):
+                  return row['stSumCs']/row['stN']/100 if role=='ST' else row['finishCounts'][int(role)-1]/row['runs']
+              xx=[];yy=[];course_means={}
+              for c,ks in groups.items():
+                  if not ks:continue
+                  x=[val(old[k]) for k in ks];y=[val(new[k]) for k in ks]
+                  mx,my=statistics.mean(x),statistics.mean(y)
+                  xx.extend(v-mx for v in x);yy.extend(v-my for v in y)
+                  course_means[c]=dict(earlier=mx,later=my)
+              assert len(xx)==len(yy)==len(keys)
+              return dict(pooled=stats(keys,role),withinCourseCenteredPearson=cor(xx,yy),withinCourseCenteredMeanAbsChange=statistics.mean(abs(u-v) for u,v in zip(xx,yy)) if xx else None,byCourse={c:stats(ks,role) for c,ks in groups.items()},matchedGroupMeans=course_means)
+          # Synthetic check: high between-course correlation, negative within-course relation.
+          x=[0,1,10,11];y=[1,0,11,10]
+          assert cor(x,y)>.9 and abs(cor([-.5,.5,-.5,.5],[.5,-.5,.5,-.5])+1)<1e-12
+          results={str(n):{role:compare(n,role) for role in ['1','2','3','ST']} for n in [5,10,20]}
+          assert results['5']['1']['pooled']['pairs']==7336 and results['10']['1']['pooled']['pairs']==1357 and results['20']['1']['pooled']['pairs']==51
+          report=dict(schema='axis6_within_course_stability_v1',promotionAllowed=False,sourceProfileSha256=hashlib.sha256(f.read_bytes()).hexdigest(),sourceRun=50000227351,earlier=a['summary'],later=b['summary'],results=results,limits=['Descriptive paired retrospective comparison; later-period means used only to remove between-course differences, not to generate predictions.','Unweighted player-course pairs; repeated players and races may create dependence. No significance or causal claim.','Thresholds apply to both periods, including ST valid counts for ST; selected complete-history groups are not representative of all starts.','Normal-finish mixed-source sample, refund absence unverified. No pre-race, ticket-level or deployment evaluation.'])
+          out=P('within-course');out.mkdir()
+          (out/'summary.json').write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
+          print('AXIS_WITHIN_COURSE',json.dumps(report,ensure_ascii=False,allow_nan=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-within-course-stability
+          path: within-course/
+          retention-days: 90
+          if-no-files-found: error
