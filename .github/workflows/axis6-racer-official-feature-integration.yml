@@ -1,0 +1,84 @@
+name: AXIS 6 racer official feature integration
+on:
+  push:
+    branches: [research/official-k-archive]
+    paths: ['.github/workflows/axis6-racer-official-feature-integration.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: axis6-racer-official-feature-integration
+  cancel-in-progress: false
+jobs:
+  integrate:
+    if: github.ref == 'refs/heads/research/official-k-archive'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 63f691fe35777c608f7f1ad549b4f937293712de
+          persist-credentials: false
+      - name: Collect official term data and join existing verified research profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y lhasa
+          mkdir -p /tmp/axis-term output
+          curl --fail --show-error --silent --location --max-time 90 --retry 2 'https://www.boatrace.jp/static_extra/pc_static/download/data/kibetsu/fan2610.lzh' -o /tmp/axis-term/fan2610.lzh
+          (cd /tmp/axis-term && lha x fan2610.lzh)
+          python3 scripts/import-official-racer-course-counts.py --self-test
+          python3 - <<'PY'
+          import collections as C, datetime as D, hashlib, json, pathlib as P, runpy
+          base=P.Path('research-data/official-k-history/audits')
+          termroot=P.Path('/tmp/axis-term')
+          files=[p for p in termroot.iterdir() if p.is_file() and p.suffix.lower()=='.txt']
+          assert len(files)==1, 'expected one official TXT'
+          raw=files[0].read_bytes()
+          parser=runpy.run_path('scripts/import-official-racer-course-counts.py')
+          term=parser['parse_file'](raw)
+          heatpath=base/'2026-12-13-racer-heatmap-seed-v1.json'
+          historypath=base/'2026-12-14-90day-profiles-v1.json'
+          heat=json.loads(heatpath.read_bytes())
+          history=json.loads(historypath.read_bytes())
+          assert heat['promotionAllowed'] is False and history['promotionAllowed'] is False
+          assert heat['through']=='20261213' and heat['summary']['races']==12257
+          hp=heat['profiles']; windows=history['windows']; recent=windows['90']['profiles']
+          assert len(hp)==1622 and set(hp)==set(recent)
+          assert sum(p['all90']['runs'] for p in hp.values())==73542
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          def ratio(a,b):return a/b if b else None
+          def exact(counts):
+              n=sum(counts)
+              return {'n':n,'counts':counts,'rates123':[ratio(x,n) for x in counts[:3]]}
+          profiles={}
+          for rid in sorted(set(term['racers'])|set(hp)):
+              t=term['racers'].get(rid)
+              h=hp.get(rid)
+              r=recent.get(rid)
+              assert rid.isdigit() and len(rid)==4
+              if h:
+                  assert r and h['all90']['runs']==r['runs']
+              courses={}
+              for i in range(1,7):
+                  q=t[i-1] if t else None
+                  c=h['byCourse90'][str(i)] if h else None
+                  official=exact(q['finishCounts']) if q and q['status']=='available' else None
+                  observed=exact(c['counts']) if c else None
+                  courses[str(i)]={'officialTerm':official,'officialStatus':q['status'] if q else 'missing','recent90':observed,'recent50':h['recentByCourse50'][str(i)] if h and h['recentByCourse50'] else None,'observedTraits':r.get('courseDetails',{}).get(str(i)) if r else None}
+              profiles[rid]={'officialTermPresent':t is not None,'recentHistoryPresent':h is not None,'course':courses,'boat90':h['byBoat90'] if h else None,'overall90':h['all90'] if h else None,'recent50':h['recentOverall50'] if h else None,'traits90':r,'recent30':windows['30']['profiles'].get(rid),'prior60':windows['prior60']['profiles'].get(rid),'formComparison':history['comparisons'].get(rid)}
+          coverage={'union':len(profiles),'officialTerm':len(term['racers']),'recentHistory':len(hp),'matched':len(set(term['racers'])&set(hp)),'termOnly':len(set(term['racers'])-set(hp)),'historyOnly':len(set(hp)-set(term['racers'])),'officialCourseCells':dict(C.Counter(c['officialStatus'] for p in profiles.values() for c in p['course'].values()))}
+          assert coverage['union']==coverage['matched']+coverage['termOnly']+coverage['historyOnly']
+          out={'schema':'axis6_racer_feature_bundle_v1','promotionAllowed':False,'createdAt':D.datetime.now(D.timezone.utc).isoformat(),'source':{'officialTerm':{k:v for k,v in term.items() if k!='racers'},'officialAnnouncement':'https://boatrace.jp/owpc/pc/site/news/2026/11/52576/','officialPublishedDateJST':'2026-11-23','officialArchiveSHA256':digest(termroot/'fan2610.lzh'),'recentHistoryThrough':'2026-12-13','historyArchiveCommit':'63f691fe35777c608f7f1ad549b4f937293712de','heatmapSHA256':digest(heatpath),'historySHA256':digest(historypath)},'coverage':coverage,'limits':['Research only; not a prediction or a validated weight.','Official term and 90-day history overlap; never add their counts.','Official term normal-finisher counts and recent race-level exclusions differ.','For future replay only use data published/observed before target cutoff. This full bundle is not valid for races on or before 2026-12-13; same-day use requires availability evidence.','Boat and actual course are distinct; historical actual course is not a known future course.','Missing is null, not zero; retain counts and denominators.'],'profiles':profiles}
+          p=P.Path('output/racer-feature-bundle.json')
+          p.write_text(json.dumps(out,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)+'\n',encoding='utf-8')
+          P.Path('output/racer-feature-summary.json').write_text(json.dumps({'coverage':coverage,'source':out['source'],'limits':out['limits'],'bundleSHA256':digest(p)},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          print('AXIS_RACER_FEATURE_COVERAGE',json.dumps(coverage,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-racer-feature-bundle
+          path: output/
+          if-no-files-found: error
+          retention-days: 90
