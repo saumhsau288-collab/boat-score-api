@@ -1,0 +1,146 @@
+name: AXIS 6 parallel course and individual feature separation
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-parallel-course-role-separation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        topic: [first, second, third, adjacency, profiles]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: prior
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: axis6-dated-candidates-*
+          run-id: 50024299707
+          github-token: ${{ github.token }}
+          path: data
+      - name: Separate fixed course prior and individual features
+        env:
+          TOPIC: ${{ matrix.topic }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C, pathlib as P,json,os,math,datetime
+          topic=os.environ['TOPIC']
+          docs=[json.loads(p.read_text()) for p in sorted(P.Path('data').rglob('candidates.json'))]
+          assert len(docs)==3 and all(d['promotionAllowed'] is False for d in docs)
+          dates=sorted(x for d in docs for x in d['dates'])
+          assert dates==[(datetime.date(2026,11,14)+datetime.timedelta(days=i)).strftime('%Y%m%d') for i in range(30)]
+          rows=[r for d in docs for r in d['rows']]
+          assert len(rows)==len({(r['date'],r['venue'],r['race']) for r in rows}) and rows
+          import random
+          assert len(rows)==4143 and all(x.get('status')=='decoded' for d in docs for x in d['manifest'])
+          def record():return [0,0.,0,0,0,0]
+          pc=C.defaultdict(record);course=C.defaultdict(record);halves=C.defaultdict(record);seen=set()
+          for path in sorted(P.Path('prior/research-data/official-k-history/v1/daily').rglob('*.json')):
+              d=json.loads(path.read_text());day=d.get('date','')
+              if not ('20260915'<=day<='20261113') or not isinstance(d.get('races'),list):continue
+              assert day not in seen;seen.add(day)
+              half='recent' if day>='20261015' else 'older'
+              for r in d['races']:
+                  for b in r['racers']:
+                      c=b['actualCourse'];f=b['finish'];st=b.get('actualST')
+                      assert c in range(1,7) and f in range(1,7)
+                      for a in (pc[str(b['racerId']),c],course[c],halves[half,str(b['racerId']),c]):
+                          a[2]+=1
+                          if f<=3:a[2+f]+=1
+                          if type(st) in (int,float) and 0<=st<=1:a[0]+=1;a[1]+=st
+          assert len(seen)==60 and all(course[i][0] and course[i][2] for i in range(1,7))
+          def valid(b):
+              return type(b['national']) in (int,float) and 0<b['national']<=10 and type(b['motor2']) in (int,float) and 0<b['motor2']<=100
+          def rank(v):return [sum(y<x for y in v)/5+(sum(y==x for y in v)-1)/10 for x in v]
+          def blend(a,b,w):return [(1-w)*x+w*y for x,y in zip(a,b)]
+          def order(s):return sorted(range(6),key=lambda i:(-round(s[i],12),i))
+          def statsrow():return dict(n=0,finish=[0]*6)
+          def add(g,f):g['n']+=1;g['finish'][f-1]+=1
+          stats={};coverage=C.Counter();daily=C.defaultdict(lambda:C.defaultdict(lambda:[0,0,0]));strata=C.defaultdict(lambda:C.defaultdict(list))
+          for r in rows:
+              bs=sorted(r['boats'],key=lambda b:b['boat'])
+              assert [b['boat'] for b in bs]==list(range(1,7)) and sorted(b['rank'] for b in bs)==list(range(1,7))
+              coverage['joined']+=1
+              if not all(valid(b) for b in bs):continue
+              coverage['complete']+=1
+              cs=[course[b['boat']] for b in bs];ps=[pc.get((str(b['reg']),b['boat']),record()) for b in bs]
+              cn=[a[1]/a[0] for a in cs]
+              st=[(a[1]+10*m)/(a[0]+10) for a,m in zip(ps,cn)]
+              residual=[m-x for m,x in zip(cn,st)]
+              national=rank([b['national'] for b in bs]);motor=rank([b['motor2'] for b in bs]);ability=blend(national,motor,.3)
+              if topic in ('first','second','third'):
+                  f={'first':1,'second':2,'third':3}[topic]
+                  cp=[a[2+f]/a[2] for a in cs]
+                  hr=[(a[2+f]+20*p)/(a[2]+20)-p for a,p in zip(ps,cp)]
+                  base=blend(rank(cp),ability,.5)
+                  methods={'courseOnly':rank(cp),'courseST':rank([-x for x in cn]),'historicalST':rank([-x for x in st]),'courseNational':blend(rank(cp),national,.5),'courseNationalMotor':base,'plusSTResidual':blend(base,rank(residual),.2),'plusFinishResidual':blend(base,rank(hr),.2),'plusBothResiduals':blend(blend(base,rank(residual),.2),rank(hr),.2)}
+                  truth=next(i for i,b in enumerate(bs) if b['rank']==f)
+                  bp=order(base).index(truth)
+                  for key in ('all',r['date'][:6],f"venue{r['venue']}",'allSixHistory5' if all(a[0]>=5 for a in ps) else 'partialHistory'):
+                      g=stats.setdefault(key,dict(n=0,methods={}));g['n']+=1
+                      for name,s in methods.items():
+                          pos=order(s).index(truth);q=g['methods'].setdefault(name,dict(top1=0,top3=0,gain=0,loss=0))
+                          q['top1']+=pos==0;q['top3']+=pos<3;q['gain']+=pos<3 and bp>=3;q['loss']+=pos>=3 and bp<3
+                  for name,s in methods.items():
+                      pos=order(s).index(truth);q=daily[name][r['date']];q[0]+=1;q[1]+=pos<3;q[2]+=bp<3
+              elif topic=='adjacency':
+                  nr=order(national)
+                  if bs[nr[2]]['national']==bs[nr[3]]['national']:coverage['rankTie']+=1;continue
+                  for i in range(1,5):
+                      band='top3' if nr.index(i)<3 else 'bottom3'
+                      for side,j in [('inner',i-1),('outer',i+1)]:
+                          if min(ps[i][0],ps[j][0])<5:continue
+                          ds=[bs[i]['national']-bs[j]['national'],bs[i]['motor2']-bs[j]['motor2'],st[j]-st[i]]
+                          signs=[1 if d>=t-1e-10 else -1 if d<=-t+1e-10 else 0 for d,t in zip(ds,[.5,5,.02])]
+                          state='plus' if signs.count(1)>=2 and -1 not in signs else 'minus' if signs.count(-1)>=2 and 1 not in signs else 'mixed'
+                          for key in (f'{side}/{band}/{state}',f'{side}/all/{state}'):
+                              add(stats.setdefault(key,statsrow()),bs[i]['rank'])
+                          strata[side,i,band][state].append(bs[i]['rank'])
+              else:
+                  for b,a in zip(bs,ps):
+                      key=(str(b['reg']),b['boat']);old=halves.get(('older',*key),record());new=halves.get(('recent',*key),record())
+                      g=stats.setdefault(str(b['boat']),dict(n=0,known5=0,bothHalves5=0,fasterBy02=0,slowerBy02=0,stable=0))
+                      g['n']+=1;g['known5']+=a[0]>=5
+                      if min(old[0],new[0])>=5:
+                          g['bothHalves5']+=1;delta=new[1]/new[0]-old[1]/old[0]
+                          g['fasterBy02']+=delta<=-.02+1e-10;g['slowerBy02']+=delta>=.02-1e-10;g['stable']+=abs(delta)<.02-1e-10
+          assert coverage['complete']==3841
+          intervals={}
+          if daily:
+              # Descriptive paired date-block bootstrap, not independent validation.
+              for name,ds in daily.items():
+                  vals=list(ds.values());rng=random.Random(20261217);draws=[]
+                  for _ in range(2000):
+                      sample=[rng.choice(vals) for _ in vals];draws.append(sum(x[1]-x[2] for x in sample)/sum(x[0] for x in sample))
+                  draws.sort();intervals[name]=dict(difference=sum(x[1]-x[2] for x in vals)/sum(x[0] for x in vals),dateBlock95=[draws[50],draws[1949]],days=len(vals))
+          adjusted={}
+          if topic=='adjacency':
+              for side in ('inner','outer'):
+                  adjusted[side]={}
+                  for minimum in (5,10,20):
+                      pairs=[(g['plus'],g['minus']) for k,g in strata.items() if k[0]==side and min(len(g['plus']),len(g['minus']))>=minimum]
+                      w=sum(min(len(a),len(b)) for a,b in pairs)
+                      adjusted[side][str(minimum)]=dict(strata=len(pairs),weight=w,delta=[sum(min(len(a),len(b))*(a.count(f)/len(a)-b.count(f)/len(b)) for a,b in pairs)/w if w else None for f in (1,2,3)])
+          out=P.Path('report');out.mkdir()
+          summary=dict(schema='axis6_course_role_separation_v1',promotionAllowed=False,topic=topic,coverage=dict(coverage),stats=stats,intervals=intervals,adjusted=adjusted,limits=['Same 3841 races as run 50024299707; additional retrospective diagnostics, not new holdout. Frozen 60-day history through Nov13. Course used as boat proxy.','Historical racer ST and finish residuals shrink to course means. Fixed arbitrary weights, no fit. Date-block intervals descriptive; do not account for prior exploratory selection.','Independent refund absence and B archive pre-race capture not verified. No live or ordered-ticket performance; no deployment.'])
+          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2,allow_nan=False))
+          print('AXIS_COURSE_ROLE_SEPARATION',json.dumps({**summary,'stats':{k:v for k,v in stats.items() if not k.startswith('venue')}},ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-course-role-separation-${{ matrix.topic }}
+          path: report/summary.json
+          retention-days: 90
+          if-no-files-found: error
