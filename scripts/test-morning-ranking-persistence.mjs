@@ -1506,9 +1506,22 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.ok(read(view).includes('重複一覧省略')&&read(view).includes('同じ10通り'));
   assert.ok(read(view).includes('🎯 的中（集計対象外）')&&read(view).includes('1,230円'));
   assert.ok(read(view.children[2]).includes('精度検証中'));
-  const currentView=node();cards(currentView,{date:'20261218',newResearch:{individual:{order:base.order,predictedOrder:[...base.order,...[1,2,3,4,5,6].filter(v=>!base.order.includes(v))],orders:base.main,favorite:{orders:base.main}}}});
+  const finish={order:base.order,predictedOrder:[1,2,3,4,6,5],orders:base.main,favorite:{orders:base.main}};
+  const currentView=node();cards(currentView,{date:'20261218',newResearch:{individual:finish}});
   assert.equal(currentView.children.length,1,'only integrated forecast in current UI');
-  assert.ok(read(currentView).includes('1着 '+base.order[0]+'号艇')&&read(currentView).includes('6着 '));
+  const ranks=n=>[...(n.dataset?.predictedOrder?[n]:[]),...n.children.flatMap(ranks)];
+  const oneRow=(host,expected)=>{
+   const rows=ranks(host);
+   assert.deepEqual(rows.map(x=>x.textContent),expected);
+   for(const x of rows)assert.match(x.style.cssText,/white-space:nowrap/);
+   assert.doesNotMatch(read(host),/[1-6]着 [1-6]号艇/);
+  };
+  oneRow(currentView,['1 2 3 4 6 5']);
+  const manualView=node();
+  cards(manualView,{date:'20261218',venue:24,race:1,manualEntry:{},newResearch:{individualManual:{...finish,favorite:{...finish,predictedOrder:[1,2,3,6,5,4]}}},batchAssignment:{date:'20261218',venue:24,race:1,version:'axis_individual_batch_read_v1',groups:[{category:'main',morning:finish,before:finish}]}});
+  oneRow(manualView,['1 2 3 4 6 5','1 2 3 6 5 4','1 2 3 4 6 5','1 2 3 4 6 5']);
+  const partialView=node();cards(partialView,{date:'20261218',newResearch:{before:{...finish,predictedOrder:[1,2,3,4,4,5]}}});
+  oneRow(partialView,['1 2 3']);assert.ok(read(partialView).includes('4〜6着未確認'));
   assert.ok(read(currentView).includes(base.main.map(x=>x.join('-')).join('\n')),'ten orders must be vertical');
   assert.ok(!view.children[2].dataset.axisG2Method,'new research not eligible for historical nine-method blue frames');
   assert.ok(read(view.children.at(-1)).includes('研究比較 1方式'));
