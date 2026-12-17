@@ -1,0 +1,141 @@
+name: AXIS 6 preserve and audit racer features
+on:
+  push:
+    branches: [research/official-k-archive]
+    paths: ['.github/workflows/axis6-racer-feature-preservation.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: axis6-official-k-preserve
+  cancel-in-progress: false
+jobs:
+  preserve:
+    if: github.ref == 'refs/heads/research/official-k-archive'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/official-k-archive
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-racer-feature-bundle
+          run-id: 49971874017
+          github-token: ${{ github.token }}
+          path: /tmp/racer-bundle
+      - name: Verify source and create immutable role-neutral lookup
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C, datetime as D, hashlib, json, math, pathlib as P
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def dump(o):return (json.dumps(o,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)+'\n').encode()
+          src=P.Path('/tmp/racer-bundle')
+          raw=(src/'racer-feature-bundle.json').read_bytes()
+          report=json.loads((src/'racer-feature-summary.json').read_bytes())
+          bundle=json.loads(raw)
+          assert report['bundleSHA256']==sha(raw)
+          assert bundle['schema']=='axis6_racer_feature_bundle_v1' and bundle['promotionAllowed'] is False
+          assert report['coverage']==bundle['coverage'] and report['source']==bundle['source']
+          assert bundle['source']['recentHistoryThrough']=='2026-12-13'
+          assert bundle['source']['historyArchiveCommit']=='63f691fe35777c608f7f1ad549b4f937293712de'
+          stamp=D.datetime.fromisoformat(bundle['createdAt'])
+          assert stamp.tzinfo is not None and stamp.astimezone(D.timezone(D.timedelta(hours=9))).date()==D.date(2026,12,17)
+          assert stamp<=D.datetime.now(D.timezone.utc)
+          profiles=bundle['profiles']; cov=bundle['coverage']
+          assert len(profiles)==cov['union']==1659
+          assert sum(p['officialTermPresent'] for p in profiles.values())==1658
+          assert sum(p['recentHistoryPresent'] for p in profiles.values())==1622
+          assert sum(p['officialTermPresent'] and p['recentHistoryPresent'] for p in profiles.values())==1621
+          def fraction(n,d):
+              assert type(n) in (int,float) and math.isfinite(n) and type(d) is int and d>=0
+              return {'n':d,'value':n/d if d else None}
+          def binary(n,d):
+              assert 0<=n<=d
+              return fraction(n,d)
+          def finish(x):
+              if x is None:return None
+              n=x.get('n',x.get('runs')); counts=x['counts']
+              assert type(n) is int and n>=0 and len(counts)==6 and all(type(v) is int and v>=0 for v in counts) and sum(counts)==n
+              return {'n':n,'counts':counts,'first':counts[0]/n if n else None,'second':counts[1]/n if n else None,'third':counts[2]/n if n else None,'top2':sum(counts[:2])/n if n else None,'top3':sum(counts[:3])/n if n else None}
+          stats=C.Counter(); cells=C.Counter(); lookup={}
+          def count_metric(key,obj):
+              if obj is not None and obj['n']>0:
+                  stats[key+'_available']+=1
+                  for n in (5,10,20,30):
+                      if obj['n']>=n:stats[key+'_n_ge_'+str(n)]+=1
+          for rid,p in sorted(profiles.items()):
+              assert len(rid)==4 and rid.isascii() and rid.isdigit()
+              assert set(p['course'])==set('123456')
+              q={'course':{},'boat90':None,'overall90':finish(p['overall90']),'overall50':finish(p['recent50']),'traits90':None,'formComparison':p['formComparison']}
+              if p['boat90']:
+                  q['boat90']={str(k):finish(v) for k,v in p['boat90'].items()}
+              for i,c in p['course'].items():
+                  status=c['officialStatus']; cells[status]+=1
+                  assert status in ('available','no_normal_finish','missing')
+                  a,b,d=finish(c['officialTerm']),finish(c['recent90']),finish(c['recent50'])
+                  assert (a is not None)==(status=='available')
+                  for key,x in [('official_course',a),('recent90_course',b),('recent50_course',d)]:
+                      if x is not None and x['n']>0:
+                          cells[key+'_available']+=1
+                          for n in (5,10,20,30):
+                              if x['n']>=n:cells[key+'_n_ge_'+str(n)]+=1
+                  z=c['observedTraits']
+                  st=fraction(z['stSum'],z['stKnown']) if z else None
+                  if st and st['n']:
+                      assert 0<=st['value']<=.5
+                      cells['course_st_available']+=1
+                      if st['n']>=10:cells['course_st_n_ge_10']+=1
+                  q['course'][i]={'officialStatus':status,'officialTerm':a,'recent90':b,'recent50':d,'meanST90':st,'winningMethods90':z['methods'] if z else None}
+              r=p['traits90']
+              if r:
+                  st=fraction(r['actualSTSum'],r['actualSTKnown'])
+                  rel=fraction(r['relativeSTSum'],r['relativeSTKnown'])
+                  slow=binary(r['slowBy05'],r['relativeSTKnown'])
+                  # Only known free-entry observations count; unknown/fixed entry excluded.
+                  free=binary(r.get('freeOuterInward',0),r.get('freeOuterKnown',0))
+                  methods={'n':r['winMethodKnown'],'counts':r['methods']}
+                  assert sum(methods['counts'].values())==methods['n']<=r['wins']
+                  q['traits90']={'meanST':st,'relativeST':rel,'slowBy05':slow,'freeOuterInward':free,'winMethods':methods,'entryMatrixAllObserved':r['entryMatrix'],'byVenue':r['byVenue']}
+                  for key,v in [('meanST',st),('relativeST',rel),('freeOuterInward',free),('winMethods',methods)]:count_metric(key,v)
+                  assert q['overall90']['n']==r['runs']
+              for key in ('overall90','overall50'):count_metric(key,q[key])
+              stats['formComparison_available']+=q['formComparison'] is not None
+              lookup[rid]=q
+          assert {k:cells[k] for k in ('available','no_normal_finish','missing')}==cov['officialCourseCells']
+          manifest={'schema':'axis6_racer_feature_preservation_v1','sourceRun':49971874017,'sourceArtifact':17079300191,'sourceCommit':'e6fa9b00626ae70aa718912b156ad15df2fe8c0b','bundleSHA256':sha(raw),'availableNotBefore':stamp.isoformat(),'coverage':cov,'racerCoverage':dict(stats),'courseCellCoverage':dict(cells),'promotionAllowed':False,'missingFeatures':['course-specific ST variance','opponent-linked losses','venue-specific exact second/third counts','motor-independent skill','complete career records','post-2026-12-13 history'],'limits':['Descriptive research only; no validated ranking or scoring.','Do not sum overlapping official and recent windows.','Historical course is not a known future course.','Use only after availableNotBefore; historical replay requires separate as-of snapshots.','Samples and counts remain separate; null is missing, not zero.','Winning methods describe observed wins, not probability of winning by that method.','No free-entry inference from unknown or fixed entry.']}
+          root=P.Path('research-data/racer-features/v1/2026-12-17')
+          root.mkdir(parents=True,exist_ok=True)
+          def immutable(path,data):
+              if path.exists():assert path.read_bytes()==data,'immutable conflict: '+str(path)
+              else:path.write_bytes(data)
+          immutable(root/'source-bundle.json',raw)
+          # Partition to keep individual lookups small and preserve registration keys.
+          parts=C.defaultdict(dict)
+          for rid,q in lookup.items():parts[rid[:2]][rid]=q
+          manifest['parts']={}
+          for prefix,rows in sorted(parts.items()):
+              data=dump(rows);name='racer-'+prefix+'.json'
+              immutable(root/name,data)
+              manifest['parts'][name]={'sha256':sha(data),'racers':len(rows)}
+          assert sum(x['racers'] for x in manifest['parts'].values())==len(lookup)
+          immutable(root/'manifest.json',dump(manifest))
+          # Restore check from saved shards.
+          restored={}
+          for name,m in manifest['parts'].items():
+              data=(root/name).read_bytes();assert sha(data)==m['sha256']
+              rows=json.loads(data);assert not set(rows)&set(restored);restored.update(rows)
+          assert restored==lookup and sha((root/'source-bundle.json').read_bytes())==manifest['bundleSHA256']
+          print('AXIS_RACER_PRESERVATION',json.dumps({k:v for k,v in manifest.items() if k!='parts'},ensure_ascii=False))
+          PY
+          git add -- research-data/racer-features/v1/2026-12-17
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Preserve verified racer feature bundle and lookup shards'
+            git push origin HEAD:refs/heads/research/official-k-archive
+          fi
+          git fetch origin research/official-k-archive
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
+          git status --short
