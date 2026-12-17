@@ -2791,15 +2791,6 @@ function axisSharedG2MorningSelection(data,names,onSelect){
  const inverse=axisSharedG2InverseSection(view,names,onSelect);if(inverse)root.append(inverse);const trace=axisSharedG2InverseSection(view,names,onSelect,true);if(trace)root.append(trace);
  return root;
 }
-function axisIndividualFitFrame(frame,label,cutoff,now=Date.now()){
- if(!frame)return;
- frame.querySelector('[data-individual-fit]')?.remove();
- frame.style.borderColor='#ffffff';
- if(!label||!Number.isFinite(cutoff)||now>=cutoff)return;
- frame.style.borderColor='#60a5fa';
- const note=document.createElement('small');note.dataset.individualFit='1';note.style.cssText='display:block;color:#93c5fd;margin:5px 0;overflow-wrap:anywhere';note.textContent=label;frame.append(note);
- setTimeout(()=>{if(note.parentNode===frame){note.remove();frame.style.borderColor='#ffffff';}},Math.max(0,Math.min(2147483647,cutoff-now)));
-}
 function axisIndividualG2Reference(data,p,key,now=Date.now()){
  if(!['g2Comparison','g2BeforeReference'].includes(key)||p?.status==='excluded'||p?.interactiveReference||p?.referenceRecalculation||p?.manualCourseApplied||p?.motorPolicy||p?.stPolicy||p?.extensionVersion!=='g2_order_20_v1'||p?.main?.length!==10||p?.upset?.length!==10)return null;
  const cutoff=Date.parse(data?.deadlineAt||data?.g2Comparison?.deadlineAt||p.deadlineAt||'');
@@ -2941,7 +2932,7 @@ function axisSharedG2Cards(host,data){
 // Member-only pilot: no client prediction logic and no upstream requests.
 function axisLegacyBrandHeader(adminLinks=false){return "<header aria-label=\"AXIS 6\" style=\"display:flex;align-items:center;gap:12px;padding:12px 4px 14px;border-bottom:1px solid #354760;margin-bottom:10px\"><svg width=\"52\" height=\"52\" viewBox=\"0 0 64 64\" aria-hidden=\"true\" style=\"flex:none\"><rect x=\"1\" y=\"1\" width=\"62\" height=\"62\" rx=\"14\" fill=\"#17253b\" stroke=\"#4590c8\"/><path d=\"M9 47 L24 15 L39 47 M15 35 H33\" stroke=\"#72c8ff\" stroke-width=\"4\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M53 16 C39 16 36 29 36 38 C36 51 55 51 55 39 C55 29 43 28 37 35\" stroke=\"#e5f0ff\" stroke-width=\"3\" fill=\"none\" stroke-linecap=\"round\"/></svg><div><h1 style=\"margin:0;letter-spacing:.12em;font-size:1.65rem\">AXIS 6</h1><small style=\"letter-spacing:.08em;color:#72c8ff\">RACE ANALYTICS SYSTEM</small></div></header>" .replace('</header>',adminLinks?"<a id=\"axisAdminAccessLink\" href=\"/admin/access\" hidden style=\"margin-left:auto;color:#72c8ff;padding:10px\">利用者管理</a><a id=\"axisAdminCommonLink\" href=\"/app\" hidden style=\"color:#72c8ff;padding:10px\">共通画面</a></header>":'</header>');}
 function axisLegacyRaceSelect(kind){return kind==='venue'?"<select id=\"venue\"><option value=\"\">競艇場を選択</option><option value=\"1\">桐生</option><option value=\"2\">戸田</option><option value=\"3\">江戸川</option><option value=\"4\">平和島</option><option value=\"5\">多摩川</option><option value=\"6\">浜名湖</option><option value=\"7\">蒲郡</option><option value=\"8\">常滑</option><option value=\"9\">津</option><option value=\"10\">三国</option><option value=\"11\">びわこ</option><option value=\"12\">住之江</option><option value=\"13\">尼崎</option><option value=\"14\">鳴門</option><option value=\"15\">丸亀</option><option value=\"16\">児島</option><option value=\"17\">宮島</option><option value=\"18\">徳山</option><option value=\"19\">下関</option><option value=\"20\">若松</option><option value=\"21\">芦屋</option><option value=\"22\">福岡</option><option value=\"23\">唐津</option><option value=\"24\">大村</option></select>":"<select id=\"race\"><option value=\"\">レースを選択</option><option value=\"1\">1R</option><option value=\"2\">2R</option><option value=\"3\">3R</option><option value=\"4\">4R</option><option value=\"5\">5R</option><option value=\"6\">6R</option><option value=\"7\">7R</option><option value=\"8\">8R</option><option value=\"9\">9R</option><option value=\"10\">10R</option><option value=\"11\">11R</option><option value=\"12\">12R</option></select>";}
-function axisLegacyVenueRatePanel(member=false){return "<aside id=\"gVenueRates\" aria-label=\"開催場別G方式の過去検証\" style=\"min-width:0;border:1px solid #64748b;border-radius:8px;padding:7px;background:#101c2e;font-size:12px;line-height:1.45\"><strong id=\"gVenueTitle\">G方式・開催場別的中率</strong>"+(member?"<div id=\"memberVenueRates\" role=\"status\" aria-live=\"polite\">開催場を選択してください</div><button type=\"button\" id=\"memberVenueRefresh\" style=\"margin:3px 0;padding:5px;font-size:11px\">実績を取得</button><small style=\"font-size:10px;display:block\">締切前保存・結果照合済みの公式情報方式の実績のみ<br>緑：全国平均超／白：平均±3pt／黄：平均未満（±3pt外）</small></aside>":"<div id=\"gVenueValues\" aria-live=\"polite\" style=\"display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 6px;margin:5px 0\"></div><div id=\"gVenueSample\">開催場を選択してください</div><div style=\"margin-top:6px;border-top:1px solid #354760;padding-top:6px\"><strong>保存予想の実績（前3日）</strong><div id=\"gVenueLive\" role=\"status\">開催場を選択してください</div><div style=\"border-top:1px solid #354760;margin-top:6px;padding-top:6px\"><strong>直前予想・独自統計なし（前3日）</strong><div id=\"gVenueOfficial\" role=\"status\">開催場を選択してください</div></div><button type=\"button\" id=\"gVenueLiveRefresh\" style=\"margin:3px 0;padding:5px;font-size:11px\">実績を取得</button></div><div style=\"border-top:1px solid #354760;margin-top:6px;padding-top:6px\"><strong>公開版と共通の保存実績</strong><div id=\"gVenueCommon\" role=\"status\">開催場を選択してください</div></div><small style=\"font-size:10px;display:block\">過去参考値：11/29～12/03・朝評価点再計算（652R）<br>緑：平均超／白：平均±3pt／黄：平均未満（±3pt外）</small></aside>");}
+function axisLegacyVenueRatePanel(member=false){return "<aside id=\"gVenueRates\" aria-label=\"開催場別G方式の過去検証\" style=\"min-width:0;border:1px solid #64748b;border-radius:8px;padding:7px;background:#101c2e;font-size:12px;line-height:1.45\"><strong id=\"gVenueTitle\">G方式・開催場別的中率</strong>"+(member?"<div id=\"memberVenueRates\" role=\"status\" aria-live=\"polite\">開催場を選択してください</div><button type=\"button\" id=\"memberVenueRefresh\" style=\"margin:3px 0;padding:5px;font-size:11px\">実績を取得</button><small style=\"font-size:10px;display:block\">締切前保存・結果照合済みの公式情報方式の実績のみ<br>緑：全国平均超／白：平均±3pt／黄：平均未満（±3pt外）</small></aside>":"<div id=\"gVenueValues\" aria-live=\"polite\" style=\"display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 6px;margin:5px 0\"></div><div id=\"gVenueSample\">開催場を選択してください</div><div style=\"margin-top:6px;border-top:1px solid #354760;padding-top:6px\"><strong>保存予想の実績（前3日）</strong><div id=\"gVenueLive\" role=\"status\">開催場を選択してください</div><button type=\"button\" id=\"gVenueLiveRefresh\" style=\"margin:3px 0;padding:5px;font-size:11px\">実績を取得</button></div><div style=\"border-top:1px solid #354760;margin-top:6px;padding-top:6px\"><strong>公開版と共通の保存実績</strong><div id=\"gVenueCommon\" role=\"status\">開催場を選択してください</div></div><small style=\"font-size:10px;display:block\">過去参考値：11/29～12/03・朝評価点再計算（652R）<br>緑：平均超／白：平均±3pt／黄：平均未満（±3pt外）</small></aside>");}
 function axisRenderSharedVenueRates(box,data,selected){
  if(!box)return;
  axisSharedG2Cards.venueRates=data;
@@ -3223,7 +3214,6 @@ ${axisSharedG2SelectionLabel.toString()}
 ${axisSharedMorningG2Section.toString()}
 ${axisSharedG2VenueReference.toString()}
 ${axisSharedG2VenueOutline.toString()}
-${axisIndividualFitFrame.toString()}
 ${axisIndividualG2Reference.toString()}
 ${axisG2VenueCompare.toString()}
 ${axisApplyG2VenueComparison.toString()}
@@ -6152,7 +6142,6 @@ ${axisSharedMorningG2Section.toString()}
 ${axisSharedG2MorningSelection.toString()}
 ${axisSharedG2VenueReference.toString()}
 ${axisSharedG2VenueOutline.toString()}
-${axisIndividualFitFrame.toString()}
 ${axisIndividualG2Reference.toString()}
 ${axisG2VenueCompare.toString()}
 ${axisApplyG2VenueComparison.toString()}
@@ -7010,39 +6999,16 @@ function renderGVenueLive(rows,selected){
  }
  const note=document.createElement('small');note.textContent='照合 '+local.matched+'R・取得 '+days+'/3日'+(local.matched<30?'（参考値）':'');out.append(note);
 }
-function renderGVenueOfficial(rows,selected){
- const out=document.getElementById('gVenueOfficial');if(!out)return;
- const keys=['matched','main6Hits','mainHits','upsetHits','eitherHits','paired','pairedOfficialEitherHits','externalEitherHits'];
- const nation=Object.fromEntries(keys.map(k=>[k,0])),local={...nation};let days=0;
- const valid=q=>q&&keys.every(k=>Number.isSafeInteger(q[k])&&q[k]>=0&&q[k]<=q.matched)&&q.main6Hits<=q.mainHits&&q.eitherHits===q.mainHits+q.upsetHits&&q.pairedOfficialEitherHits<=q.paired&&q.externalEitherHits<=q.paired&&q.pairedOfficialEitherHits<=q.eitherHits;
- for(const row of rows){
-  const a=row?.researchG?.officialOnlyAudit,entries=Object.entries(a?.venues||{});
-  if(a?.version!=='official_only_gplus_v1'||!valid(a)||!entries.every(([v,b])=>/^([1-9]|1[0-9]|2[0-4])$/.test(v)&&valid(b))||!keys.every(k=>entries.reduce((n,[,b])=>n+b[k],0)===a[k]))continue;
-  days++;
-  for(const k of keys){nation[k]+=a[k];local[k]+=a.venues?.[selected]?.[k]||0;}
- }
- out.replaceChildren();
- if(!local.matched){out.textContent='照合済み実績なし（取得 '+days+'/3日）';return;}
- for(const [k,label] of [['main6Hits','本命6点'],['mainHits','本命10点'],['upsetHits','穴4点'],['eitherHits','合計14点']]){
-  const el=document.createElement('div'),rate=100*local[k]/local.matched,delta=rate-100*nation[k]/nation.matched;
-  el.textContent=label+' '+rate.toFixed(1)+'%';el.style.color=delta>3?'#86efac':delta< -3?'#facc15':'#ffffff';out.append(el);
- }
- const n=document.createElement('small');n.textContent='照合 '+local.matched+'R・取得 '+days+'/3日'+(local.matched<30?'（参考値）':'');out.append(n);
- if(local.paired){
-  const p=document.createElement('div');p.textContent='同一'+local.paired+'R：統計なし '+(100*local.pairedOfficialEitherHits/local.paired).toFixed(1)+'%／あり '+(100*local.externalEitherHits/local.paired).toFixed(1)+'%'+(local.paired<30?'（参考値）':'');out.append(p);
- }
-}
 async function loadGVenueLive(force=false){
  const selected=Number(venue.value),date=dateCode(),generation=++gVenueLiveGeneration,out=document.getElementById('gVenueLive');
  if(!out)return;
- const officialOut=document.getElementById('gVenueOfficial');
- if(!Number.isInteger(selected)||selected<1||selected>24||!/^20[0-9]{6}$/.test(date)){out.textContent='開催場を選択してください';if(officialOut)officialOut.textContent=out.textContent;return;}
- out.textContent='実績確認中…';if(officialOut)officialOut.textContent=out.textContent;
+ if(!Number.isInteger(selected)||selected<1||selected>24||!/^20[0-9]{6}$/.test(date)){out.textContent='開催場を選択してください';return;}
+ out.textContent='実績確認中…';
  const base=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00Z');
- if(!Number.isFinite(base)){out.textContent='開催日を確認してください';if(officialOut)officialOut.textContent=out.textContent;return;}
+ if(!Number.isFinite(base)){out.textContent='開催日を確認してください';return;}
  const dates=[1,2,3].map(n=>new Date(base-n*86400000).toISOString().slice(0,10).replace(/-/g,''));
  const rows=await Promise.all(dates.map(d=>loadSharedHistoricalSummary(d,force)));
- if(generation===gVenueLiveGeneration&&date===dateCode()&&selected===Number(venue.value)){renderGVenueLive(rows,selected);renderGVenueOfficial(rows,selected);}
+ if(generation===gVenueLiveGeneration&&date===dateCode()&&selected===Number(venue.value)){renderGVenueLive(rows,selected);}
 }
 venue.addEventListener('change',()=>void loadGVenueLive());
 day.addEventListener('change',()=>void loadGVenueLive());
@@ -9726,13 +9692,12 @@ function applyVerifiedStartAdjustment(baseScores,start,verifiedStats=[]){
     reason:null,averageSTSubstitutions:substitutions,method:'verified_faster_exhibition_or_average_st_v2_unvalidated'};
 }
 
-function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null,boatPenalty=0,rank4Boost=0){
+function rankServerYellowTrifectaCandidates(rows,bonus=0,start=null){
  if(!Array.isArray(rows)||rows.length!==6||new Set(rows.map(x=>x.boat)).size!==6||!rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score)))return {main:[],upset:[],ready:false};
  const scores=new Map(rows.map(x=>[x.boat,x.score])),comb=[];
- const orderedScores=rows.slice().sort((x,y)=>y.score-x.score||x.boat-y.boat),rank4Boat=orderedScores[2].score-orderedScores[3].score<=3?orderedScores[3].boat:null;
  for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++){
   if(a===b||a===c||b===c)continue;
-  comb.push({boats:[a,b,c],strength:(scores.get(a)+(a===1?bonus:0))*.56+scores.get(b)*.29+scores.get(c)*.15-boatPenalty*(a===6?2:a===5?1:0)+(c===rank4Boat?rank4Boost:0)});
+  comb.push({boats:[a,b,c],strength:(scores.get(a)+(a===1?bonus:0))*.56+scores.get(b)*.29+scores.get(c)*.15});
  }
  // Experimental conditional placement adjustment; verified exhibition course only.
  const courseRows=start?.rows;

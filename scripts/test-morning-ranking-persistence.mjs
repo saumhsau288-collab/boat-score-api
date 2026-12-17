@@ -1444,8 +1444,8 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const document={createElement:node},timers=[];
   const read=n=>[n.textContent,...n.children.flatMap(x=>[read(x)])].join(' ');
   const extract=name=>{const start=src.indexOf('function '+name+'('),end=src.indexOf('\n}',start)+2;assert.ok(start>=0&&end>start,name);return src.slice(start,end);};
-  const helpers=['axisCopyOrderText','axisCopyControls','axisSharedG2VenueReference','axisIndividualFitFrame','axisIndividualG2Reference','axisG2VenueCompare','axisApplyG2VenueComparison'].map(extract).join('\n')+'\n'+src.split('\n').find(l=>l.startsWith('function axisSharedMorningPayout('));
-  const {rates,cards,fit,frame}=vm.runInNewContext(src.slice(a,b)+'\n'+helpers+'\n'+src.slice(c,d)+'\n({rates:axisRenderSharedVenueRates,cards:axisSharedG2Cards,fit:axisIndividualG2Reference,frame:axisIndividualFitFrame})',{document,setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;}});
+  const helpers=['axisCopyOrderText','axisCopyControls','axisSharedG2VenueReference','axisIndividualG2Reference','axisG2VenueCompare','axisApplyG2VenueComparison'].map(extract).join('\n')+'\n'+src.split('\n').find(l=>l.startsWith('function axisSharedMorningPayout('));
+  const {rates,cards,fit}=vm.runInNewContext(src.slice(a,b)+'\n'+helpers+'\n'+src.slice(c,d)+'\n({rates:axisRenderSharedVenueRates,cards:axisSharedG2Cards,fit:axisIndividualG2Reference})',{document,setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;}});
   const row={matched:10,morningEitherHits:6,eitherHits:7},nation={matched:20,morningEitherHits:11,eitherHits:12};
   const box=node();rates(box,{g2Frozen:{selectedDay:{venues:{7:row},nation}}},'7');
   const display=read(box);
@@ -1519,10 +1519,6 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.equal(fit({...data,venue:23},{...saved,frozenBefore:true},'g2BeforeReference',now),null,'insufficient venue evidence stays white');
   assert.equal(fit({...data,manualEntry:true},{...saved,frozenBefore:true},'g2BeforeReference',now),null);
   assert.equal(fit(data,{...saved,frozenBefore:true},'g2BeforeReference',cutoff),null,'cutoff expires');
-  const panel=node();frame(panel,'fixture fit',cutoff,now);assert.equal(panel.style.borderColor,'#60a5fa');assert.equal(panel.children.length,1);assert.equal(timers.at(-1).ms,60000);
-  const oldTimer=timers.at(-1);frame(panel,'new fit',cutoff+5000,now);oldTimer.fn();assert.equal(panel.style.borderColor,'#60a5fa','stale timer cannot clear new fit');
-  timers.at(-1).fn();assert.equal(panel.style.borderColor,'#ffffff');assert.equal(panel.children.length,0);
-  frame(panel,'fixture fit',cutoff,now);frame(panel,null,0,now);assert.equal(panel.style.borderColor,'#ffffff');assert.equal(panel.children.length,0);
   const compare=vm.runInNewContext(extract('axisG2VenueCompare')+'\naxisG2VenueCompare;');
   const methods=['g2Comparison','g2BeforeReference','g2WeatherTrial','g2IntegratedTrial','g2Trace','g2BeforeTrace'];
   const today='20261214',all={date:today,venue:19,deadlineAt,...Object.fromEntries(methods.map(k=>[k,{...saved,frozenBefore:true}]))};
@@ -1543,7 +1539,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.equal(compare({...eight,plus:{...legacy,entrySource:'manual'}},eightRates).keys.length,7);
   console.log('Eight-method main-ten fairness and legacy source checks passed.');
   console.log('G2 six-method same-race venue comparison: winner, tie, insufficient samples, manual, stale date, unavailable methods passed.');
-  console.log('Individual prediction blue-frame: superior/inferior, tie, missing evidence, manual input, expiry and stale timer checks passed.');
+  console.log('Individual prediction blue-frame: superior/inferior, tie, missing evidence, manual input and expiry checks passed.');
   console.log('Compact venue rates and historical G2 reference display passed.');
  }
 
@@ -1753,7 +1749,25 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Legacy access client transient recovery, role change, malformed response and expiry passed.');
 }
 
- // Old B/F and G+ generation is physically removed from pair persistence; saved history remains readable.
+ // Removed dead B/F rank adjustments and old G+ display helpers, keeping G and shared venue renderers.
+{
+ const a=src.indexOf('function rankServerYellowTrifectaCandidates('),b=src.indexOf('\n}',a)+2;
+ assert.ok(a>=0&&b>a);
+ const source=src.slice(a,b);
+ assert.ok(!source.includes('boatPenalty')&&!source.includes('rank4Boost')&&!source.includes('rank4Boat'));
+ const rank=vm.runInNewContext(source+'\nrankServerYellowTrifectaCandidates;');
+ const rows=[1,2,3,4,5,6].map(boat=>({boat,score:70-boat*5}));
+ const result=rank(rows,0,null);
+ assert.equal(result.ready,true);
+ assert.equal(result.main.length,10);
+ assert.equal(result.upset.length,4);
+ assert.equal(new Set([...result.main,...result.upset].map(x=>x.join('-'))).size,14);
+ for(const name of ['axisIndividualFitFrame','renderGVenueOfficial','gVenueOfficial'])assert.ok(!src.includes(name),name);
+ assert.ok(src.includes('function renderGVenueLive(')&&src.includes('function axisRenderSharedVenueRates('));
+ console.log('Dead B/F rank branches and retired G+ venue UI removed; active rank and G venue paths retained.');
+}
+
+// Old B/F and G+ generation is physically removed from pair persistence; saved history remains readable.
 {
  const a=src.indexOf("if(u.pathname==='/api/morning/race-predictions')"),b=src.indexOf("if(u.pathname==='/api/research/bonus-weather')",a);
  assert.ok(a>=0&&b>a);
