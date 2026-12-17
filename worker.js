@@ -5928,67 +5928,6 @@ function trialPicks(rows,bonus=0){
  const upset=comb.filter(x=>(bonus===18?x.boats[0]!==firstPlaceOrder[0]:x.boats[0]>=4)&&!used.has(x.boats.join('-'))).slice(0,6).map(x=>x.boats);
  return {main,upset,firstPlaceBonus:bonus,predictionVersion:bonus===18?'boat_one_first_bonus18_v1':'legacy_v1',firstPlaceOrder};
 }
-function rankYellowTrifectaCandidates(rows,bonus=0,start=null){
- if(!Array.isArray(rows)||rows.length!==6||new Set(rows.map(x=>x.boat)).size!==6||!rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score)))return {main:[],upset:[],ready:false};
- const scores=new Map(rows.map(x=>[x.boat,x.score])),comb=[];
- for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++){
-  if(a===b||a===c||b===c)continue;
-  comb.push({boats:[a,b,c],strength:(scores.get(a)+(a===1?bonus:0))*.56+scores.get(b)*.29+scores.get(c)*.15});
- }
- // Experimental conditional placement adjustment; verified exhibition course only.
- const courseRows=start?.rows;
- if(start?.verified===true&&Array.isArray(courseRows)&&courseRows.length===6&&new Set(courseRows.map(x=>x.boat)).size===6&&new Set(courseRows.map(x=>x.course)).size===6&&courseRows.every(x=>scores.has(x.boat)&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6)&&courseRows.some(x=>x.boat===1&&x.course===1)){
-  const ordered=courseRows.slice().sort((a,b)=>a.course-b.course);
-  const outer=rows.filter(x=>x.boat!==1).sort((a,b)=>b.score-a.score||a.boat-b.boat);
-  const high=[[6,2,10],[5,5,16],[2,4,13],[3,3,20],[1,3,13]];
-  const low=[[5,5,21],[6,2,15],[3,5,18],[0,1,11],[0,1,18]];
-  const adjustment=(boat,pos)=>{
-   const i=ordered.findIndex(x=>x.boat===boat);
-   if(i<1)return 0;
-   const higher=scores.get(boat)>scores.get(ordered[i-1].boat);
-   const sample=(higher?high:low)[i-1];
-   const rate=(sample[pos]+3)/(sample[2]+15);
-   const top=outer[0].boat===boat&&outer[0].score>outer[1].score;
-   return 4*(rate-.2)+(top?.5:0);
-  };
-  for(const x of comb)if(x.boats[0]===1)x.strength+=adjustment(x.boats[1],0)+adjustment(x.boats[2],1);
- }
- comb.sort((a,b)=>b.strength-a.strength||a.boats.join('').localeCompare(b.boats.join('')));
- const main=comb.slice(0,10).map(x=>x.boats);
- const sr=start?.rows;
- let kadoCandidate=null,kadoAdded=false,kadoStatus='course_unverified';
- if(start?.verified===true&&Array.isArray(sr)&&sr.length===6&&new Set(sr.map(x=>x.boat)).size===6&&new Set(sr.map(x=>x.course)).size===6&&sr.every(x=>scores.has(x.boat)&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6)){
-  const ordered=sr.slice().sort((a,b)=>a.course-b.course);
-  const styles=ordered.map(x=>x.startStyleVerified===true&&['S','D'].includes(x.startStyle)?x.startStyle:null);
-  const verifiedStyles=styles.every(Boolean);
-  const possible=Array.from({length:7},(_,i)=>i).filter(n=>styles.every((v,i)=>v===null||v===(i<n?'S':'D')));
-  const boundaries=possible.filter(n=>n>0&&n<6).map(n=>n+1);
-  let kadoCourse=0;
-  if(!possible.length)kadoStatus='conflicting_styles';
-  else if(verifiedStyles){kadoCourse=boundaries[0]||0;kadoStatus=kadoCourse?'verified':'no_kado';}
-  else if(possible.length===1){kadoCourse=boundaries[0]||0;kadoStatus=kadoCourse?'inferred_partial':'inferred_no_kado';}
-  else if(boundaries.length){kadoCourse=boundaries.slice().sort((a,b)=>Math.abs(a-4)-Math.abs(b-4)||a-b)[0];kadoStatus=styles.some(Boolean)?'provisional_partial':'provisional_course4';}
-  else kadoStatus='inferred_no_kado';
-  const kado=ordered.find(x=>x.course===kadoCourse)?.boat;
-  const follower=ordered.find(x=>x.course===kadoCourse+1)?.boat;
-  const inner=ordered.filter(x=>x.course<kadoCourse).map(x=>scores.get(x.boat));
-  if(kado&&follower&&inner.length&&scores.get(kado)>=inner.reduce((a,b)=>a+b,0)/inner.length){
-   const candidates=[0,1].map(position=>comb.find(x=>x.boats[position]===kado&&x.boats.indexOf(follower)>position)).filter(Boolean);
-   kadoCandidate=candidates[0]?.boats||null;
-   const protectedKeys=new Set(candidates.map(x=>x.boats.join('-')));
-   for(const candidate of candidates){
-    if(main.some(x=>x.join('-')===candidate.boats.join('-')))continue;
-    const replace=main.map(x=>x.join('-')).findLastIndex(key=>!protectedKeys.has(key));
-    if(replace>=0){main[replace]=candidate.boats;kadoAdded=true;}
-   }
-  }
- }
- const used=new Set(main.map(x=>x.join('-')));
- const firstPlaceOrder=[1,2,3,4,5,6].sort((a,b)=>(scores.get(b)+(b===1?bonus:0))-(scores.get(a)+(a===1?bonus:0))||a-b);
- const highestScore=Math.max(...scores.values());
- const upset=comb.filter(x=>scores.get(x.boats[0])<highestScore&&x.boats.slice(1).some(b=>scores.get(b)===highestScore)&&!used.has(x.boats.join('-'))).slice(0,4).map(x=>x.boats);
- return {main,upset,firstPlaceBonus:bonus,ready:main.length===10&&upset.length===4,predictionVersion:'yellow_10_4_kado_follow_v7',firstPlaceOrder,kadoCandidate,kadoAdded,kadoStatus};
-}
 function compactPredictionText(full){
  const t=String(full||'').trim();
  if(!t)return '予想を実行してください。';
@@ -6084,14 +6023,7 @@ async function showFixedGThreeDays(){
  if(!Number.isFinite(base.getTime())||base.toISOString().slice(0,10).replaceAll('-','')!==date){el.textContent='日付を選択してください。';return;}
  const dates=[3,2,1].map(n=>new Date(base.getTime()-n*86400000).toISOString().slice(0,10).replaceAll('-',''));
  el.textContent='過去3日間集計取得中…';
- const rows=[];
- for(const d of dates){
-  if(controller.signal.aborted||request!==fixedGThreeRequest)return;
-  try{
-   const data=await loadSharedHistoricalSummary(d);
-   rows.push({date:d,data});
-  }catch{rows.push({date:d,data:null});}
- }
+ const rows=await Promise.all(dates.map(async d=>({date:d,data:await loadSharedHistoricalSummary(d)})));
  if(request!==fixedGThreeRequest||controller.signal.aborted)return;
  if(date!==dateCode()){el.textContent='日付が変更されました。再取得してください。';return;}
  el.textContent=formatFixedGThreeDays(rows);

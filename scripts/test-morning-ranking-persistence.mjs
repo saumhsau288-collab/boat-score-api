@@ -1192,7 +1192,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const route=src.slice(a,b);
  assert.ok(route.includes('axisSharedG2Data(state,date,venue,race,resultArchive,await axisLatestBeforeView(')&&route.includes('g2Frozen,evidence)'));
  const start=route.indexOf("if(request.method==='GET'&&u.searchParams.get('g2Only')==='1')");
- const end=route.indexOf(" const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)",start);
+ const end=route.indexOf(" const [state,beforeArchive,evidence]=await Promise.all(",start);
  assert.ok(start>=0&&end>start);
  const branch=route.slice(start,end);
  assert.ok(branch.includes('readAxisG2FrozenBefore')&&branch.includes('axisSharedG2Data')&&!branch.includes('.put('));
@@ -1205,7 +1205,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 // Execute the actual G2-only legacy route prefix: no YellowRaceLock or KV writes.
 {
  const a=src.indexOf("if(u.pathname==='/api/morning/race-predictions')");
- const b=src.indexOf(" const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');",a);
+ const b=src.indexOf(" const [state,beforeArchive,evidence]=await Promise.all(",a);
  assert.ok(a>=0&&b>a);
  const route=vm.runInNewContext('(async function(request,env,u,yellowInternal){'+src.slice(a,b)+'}})',{
   Promise,JSON,Number,
@@ -1770,6 +1770,9 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 // Current UI has no stale fixed venue table; manual and automatic historical reads share one pending request.
 {
  assert.ok(!src.includes('function updateGVenueRates(')&&!src.includes('gVenueValues')&&!src.includes('gVenueSample'));
+ assert.ok(!src.includes('function rankYellowTrifectaCandidates('));
+ assert.ok(src.includes('function rankServerYellowTrifectaCandidates('));
+ assert.ok(src.includes('const rows=await Promise.all(dates.map(async d=>({date:d,data:await loadSharedHistoricalSummary(d)})))'));
  const a=src.indexOf('const yellowHistoricalCache=new Map();'),b=src.indexOf('function formatFixedGVenueSummary(',a);
  assert.ok(a>=0&&b>a);
  let calls=0,resolve;
