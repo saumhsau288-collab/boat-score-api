@@ -1951,8 +1951,11 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  for(const id of ['predictSelected','runScenarioPrediction','axisG2ComparisonOutput','memberG2Methods','predictTwelveMethods','loadInventory','loadMorningRecovery']){
   assert.ok(src.includes('id="'+id+'"'),'Required existing control or region missing: '+id);
  }
- assert.ok(src.includes('aria-label="G2系着順予想横スクロール比較"'));
- assert.ok(src.includes('aria-label="G2系着順予想の横スクロール比較"'));
+ assert.match(src, /id="axisG2ComparisonOutput"[^>]*aria-label="統合着順予想"/);
+ assert.match(src, /id="memberG2Methods"[^>]*aria-label="統合着順予想"/);
+ assert.ok(src.includes("document.getElementById('memberG2Comparison').scrollIntoView()"));
+ assert.ok(!src.includes("document.getElementById('memberComparisons').scrollIntoView()"));
+ assert.ok(!src.includes('進入・チルト・風・波・直近50走データは予想点数に未反映です。'));
  console.log('Obsolete blank panel and orphan tab removed; active comparison and history controls retained.');
 }
 
