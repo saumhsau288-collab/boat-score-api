@@ -1,0 +1,167 @@
+name: AXIS integrated first second audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-integrated-first-second-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd2d51a9a3457b8a7bf8c42c81392b86d1ca85e1
+          persist-credentials: false
+      - name: Read only morning ability data and verify final results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          fs.writeFileSync('.ability-verify.mjs',fs.readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord};\n');
+          const {validSavedMorningRecord}=await import('./.ability-verify.mjs');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'archive HTTP '+r.status);return r.json();}
+          const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
+          const data=[],coverage=[],metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
+          for(let d=Date.UTC(2026,10,30);d<=Math.min(Date.UTC(2026,11,17),Date.now()+32400000);d+=86400000){
+           const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
+           const [m,a]=await Promise.all(['morning:','result-archive:v1:'].map(k=>read(k+date)));
+           const records=m?.date===date&&Array.isArray(m.records)?m.records:[],counts=new Map();
+           for(const p of records){const k=p?.venue+':'+p?.race;counts.set(k,(counts.get(k)||0)+1);}
+           const c={date,morningAvailable:!!m,resultAvailable:!!a,source:records.length,invalid:0,excluded:0,resultMissing:0,nationalMissing:0,localMissing:0,complete:0};coverage.push(c);
+           for(const p of records){
+            const id=p.venue+':'+p.race,mt=Date.parse(p.capturedAt),dt=Date.parse(p.deadlineAt);
+            if(counts.get(id)!==1||!validSavedMorningRecord(p,date)||p.collectionPhase!=='morning_08'||new Date(mt+32400000).getUTCHours()!==8||!(mt<dt)||dt>Date.now()){c.invalid++;continue;}
+            const f=a?.date===date?a.records?.[id]:null;
+            if(a?.date===date&&(a.exclusions?.[id]||f?.refundStatus==='yes')){c.excluded++;continue;}
+            if(f?.date!==date||f.venue!==p.venue||f.race!==p.race||f.verified!==true||f.refundStatus!=='none'||!perm(f.finishOrder)){c.resultMissing++;continue;}
+            const stats=p.raceCard?.statsByBoat;
+            if(!Array.isArray(stats)||!perm(stats.map(x=>x.boat))){c.nationalMissing++;continue;}
+            const rows=stats.map(x=>({boat:x.boat,v:[num(x.nationwide?.winRate,.01,10),num(x.nationwide?.secondPlaceRate,0,100),num(x.nationwide?.thirdPlaceRate,0,100),num(x.local?.winRate,.01,10)]}));
+            if(rows.some(x=>x.v.slice(0,3).some(v=>v===null)||x.v[1]>x.v[2])){c.nationalMissing++;continue;}
+            const complete=rows.every(x=>x.v[3]!==null);c[complete?'complete':'localMissing']++;
+            const q=f.payouts?.length===1?f.payouts[0]:null,actual=f.finishOrder.slice(0,3),payout=q?.combination===actual.join('-')&&Number.isSafeInteger(q.yen)&&q.yen>0?q.yen:null;
+            for(const x of rows){x.raw=x.v.map((v,i)=>v===null?null:v/(i===0||i===3?10:100));x.pct=x.v.map((v,i)=>v===null||rows.some(y=>y.v[i]===null)?null:(rows.filter(y=>y.v[i]<v).length+(rows.filter(y=>y.v[i]===v).length-1)/2)/5);}
+            for(const x of rows){const raw=stats.find(y=>y.boat===x.boat);x.st=num(raw.averageST,.01,.5);x.motor=num(raw.motor?.secondPlaceRate,.01,100);}
+            const traits=f.raceTraits?.rows,course=f.raceTraits?.verified===true&&Array.isArray(traits)&&perm(traits.map(x=>x.boat))&&perm(traits.map(x=>x.course))?Object.fromEntries(traits.map(x=>[x.boat,x.course])):null;
+            data.push({date,venue:p.venue,race:p.race,complete,rows,actual,finish:f.finishOrder,payout,course});
+           }
+           assert.equal(c.source,c.invalid+c.excluded+c.resultMissing+c.nationalMissing+c.localMissing+c.complete);
+          }
+          const B=[1,2,3,4,5,6], P=B.flatMap(a=>B.filter(b=>b!==a).flatMap(b=>B.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+          const z=a=>{const m=a.reduce((s,x)=>s+x,0)/6,sd=Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/6)||1;return a.map(x=>Math.max(-3,Math.min(3,(x-m)/sd)));};
+          const dot=(x,w)=>x.reduce((s,v,i)=>s+v*w[i],0);
+          const soft=a=>{const m=Math.max(...a),q=a.map(x=>Math.exp(x-m)),s=q.reduce((x,y)=>x+y,0);return q.map(x=>x/s);};
+          const configs={base:[],first:['first'],second:['second'],third:['third'],all:['first','second','third'],allNoFirst:['second','third'],allNoSecond:['first','third'],allNoThird:['first','second'],allLayout:['first','second','third','layout'],allVenue:['first','second','third','venue']};
+          function prepare(r){
+           const a=B.map(b=>r.rows.find(x=>x.boat===b)),v=a.map(x=>x.v[0]),rank=B.slice().sort((i,j)=>v[j-1]-v[i-1]||i-j);
+           const strong=v.map(x=>x>=6),ni=strong.slice(0,3).filter(Boolean).length,no=strong.slice(3).filter(Boolean).length;
+           const group=ni+no===0?12:ni+no===6?11:ni===0?(no===3?1:no===2?(strong[3]&&strong[5]?3:2):4):no===0?(strong[0]?9:10):v[0]<5&&no>=2?5:ni===1&&no===1?6:no>ni?7:8;
+           return {n:z(v),l:z(a.map(x=>x.v[3])),two:z(a.map(x=>x.v[1])),third:z(a.map(x=>x.v[2]-x.v[1])),motor:z(a.map(x=>x.motor)),st:z(a.map(x=>-x.st)),rank,group,v};
+          }
+          function features(r,b,prev,j,terms){
+           const c=r.ctx,i=b-1,head=prev[0],last=prev.at(-1),outer=+(b>=4),one=+(b===1);
+           let x=[...B.slice(1).map(q=>+(q===b)),c.n[i],c.l[i]];
+           if(j===0&&terms.includes('first'))x.push(c.st[i],b>1?c.st[i]-c.st[i-1]:0);
+           if(j===1&&terms.includes('second'))x.push(c.two[i],c.motor[i],+(Math.abs(b-head)===1));
+           if(j===2&&terms.includes('third'))x.push(c.third[i],c.motor[i],+(b===head-1),+(b===head+1),+(b===last-1),+(b===last+1));
+           if(terms.includes('layout'))x.push(+(c.rank[0]===b),+(c.rank[1]===b),...Array.from({length:12},(_,k)=>+(c.group===k+1)*outer),...Array.from({length:12},(_,k)=>+(c.group===k+1)*one));
+           if(terms.includes('venue'))for(let k=1;k<=24;k++)x.push(+(r.venue===k)*one,+(r.venue===k)*outer);
+           return x;
+          }
+          function train(rs,terms){
+           return [0,1,2].map(j=>{
+           const e=rs.map(r=>{const prev=r.actual.slice(0,j),bs=B.filter(b=>!prev.includes(b));return {x:bs.map(b=>features(r,b,prev,j,terms)),y:bs.indexOf(r.actual[j])};});
+           let w=Array(e[0].x[0].length).fill(0);
+           for(let t=0;t<100;t++){let g=w.map(x=>-.10*x);for(const {x,y} of e){const q=soft(x.map(v=>dot(v,w)));for(let i=0;i<x.length;i++){const d=(+(i===y)-q[i])/e.length;for(let k=0;k<w.length;k++)g[k]+=d*x[i][k];}}w=w.map((x,k)=>x+.3*g[k]);}return w;
+           });
+          }
+          function distribution(r,terms,w){
+           const maps=[0,1,2].map(()=>new Map());
+           for(const p of P)for(let j=0;j<3;j++){const prev=p.slice(0,j),k=prev.join('');if(maps[j].has(k))continue;const bs=B.filter(b=>!prev.includes(b)),q=soft(bs.map(b=>dot(features(r,b,prev,j,terms),w[j])));maps[j].set(k,new Map(bs.map((b,i)=>[b,q[i]])));}
+           const q=P.map(p=>p.reduce((s,b,j)=>s*maps[j].get(p.slice(0,j).join('')).get(b),1));assert.ok(Math.abs(q.reduce((a,b)=>a+b,0)-1)<1e-9);return q;
+          }
+          const good=data.filter(r=>r.complete&&r.payout!==null&&r.rows.every(b=>b.st!==null&&b.motor!==null));good.forEach(r=>r.ctx=prepare(r));
+          const tr=good.filter(r=>r.date<='20261210');assert.ok(tr.length>=100,'insufficient training');
+          const models=Object.fromEntries(Object.entries(configs).map(([k,v])=>[k,train(tr,v)]));
+          const headModels=Object.fromEntries(B.map(h=>{const rows=tr.filter(r=>r.actual[0]===h);return [h,{n:rows.length,w:rows.length?train(rows,configs.allLayout):null}]}));
+          const shrinkage=100;
+          function headConditional(r,pooled){
+           const q=Array(120).fill(0);
+           for(const h of B){
+            const ids=P.map((p,i)=>p[0]===h?i:-1).filter(i=>i>=0),model=headModels[h],mass=ids.reduce((s,i)=>s+pooled[i],0);
+            const specific=model.w?distribution(r,configs.allLayout,model.w):pooled,sm=ids.reduce((s,i)=>s+specific[i],0),w=model.n/(model.n+shrinkage);
+            assert.ok(mass>0&&sm>0);
+            for(const i of ids)q[i]=mass*((1-w)*pooled[i]/mass+w*specific[i]/sm);
+            assert.ok(Math.abs(ids.reduce((s,i)=>s+q[i],0)-mass)<1e-10);
+           }
+           assert.ok(Math.abs(q.reduce((s,x)=>s+x,0)-1)<1e-9);return q;
+          }
+          const blank=()=>({n:0,hit:0,logLossSum:0,stageTop1:[0,0,0],wrongOrder:0,missingSet:0,gain:0,loss:0,setLossSum:0,conditionalOrderLossSum:0,setTop1:0,setTop5:0,setTop10:0,conditionalOrderTop1:0,conditionalOrderTop3:0,orderMissFirstWrong:0,orderMissFirstRight:0,coveredOrderCountSum:0,setRankSum:0,conditionalOrderRankSum:0});
+          const setKey=p=>p.slice().sort((a,b)=>a-b).join('');
+          const setKeys=[...new Set(P.map(setKey))].sort();
+          const setIndices=Object.fromEntries(setKeys.map(k=>[k,P.map((p,i)=>setKey(p)===k?i:-1).filter(i=>i>=0)]));
+          assert.equal(setKeys.length,20);assert.ok(setKeys.every(k=>setIndices[k].length===6));
+          function add(o,q,rank,actual,baseHit){
+           const hit=rank<10,set=P[actual].slice().sort().join(''),ordered=q.map((_,i)=>i).sort((a,b)=>q[b]-q[a]||a-b),same=ordered.slice(0,10).some(i=>P[i].slice().sort().join('')===set);
+           const candidates=setIndices[set],mass=candidates.reduce((sum,i)=>sum+q[i],0),setMass=Object.fromEntries(setKeys.map(k=>[k,setIndices[k].reduce((sum,i)=>sum+q[i],0)]));
+           const setRank=setKeys.slice().sort((a,b)=>setMass[b]-setMass[a]||a.localeCompare(b)).indexOf(set);
+           const conditional=candidates.slice().sort((a,b)=>q[b]-q[a]||a-b),orderRank=conditional.indexOf(actual);
+           assert.ok(mass>0&&orderRank>=0&&setRank>=0);
+           o.setLossSum-=Math.log(mass);o.conditionalOrderLossSum-=Math.log(q[actual]/mass);
+           o.setTop1+=+(setRank<1);o.setTop5+=+(setRank<5);o.setTop10+=+(setRank<10);
+           o.conditionalOrderTop1+=+(orderRank<1);o.conditionalOrderTop3+=+(orderRank<3);
+           o.setRankSum+=setRank+1;o.conditionalOrderRankSum+=orderRank+1;
+           if(same){o.coveredOrderCountSum+=ordered.slice(0,10).filter(i=>setKey(P[i])===set).length;
+           if(!hit){o.orderMissFirstWrong+=+(P[conditional[0]][0]!==P[actual][0]);o.orderMissFirstRight+=+(P[conditional[0]][0]===P[actual][0]);}}
+           o.n++;o.hit+=+hit;o.logLossSum-=Math.log(q[actual]);o.wrongOrder+=+(!hit&&same);o.missingSet+=+(!same);o.gain+=+(!baseHit&&hit);o.loss+=+(baseHit&&!hit);
+           for(let j=0;j<3;j++){let m=Array(7).fill(0);P.forEach((p,i)=>m[p[j]]+=q[i]);let top=B.slice().sort((a,b)=>m[b]-m[a]||a-b)[0];o.stageTop1[j]+=+(top===P[actual][j]);}
+          }
+          function evaluate(rs){
+           const out={};
+           const orderedKeys=B.flatMap(a=>B.filter(b=>b!==a).map(b=>''+a+b));
+           const unorderedKeys=[...new Set(orderedKeys.map(k=>k.split('').sort().join('')))];
+           assert.equal(orderedKeys.length,30);assert.equal(unorderedKeys.length,15);
+           const make=()=>({n:0,ordered1:0,ordered2:0,unordered1:0,unordered2:0,firstOfBestPair:0,firstMarginal:0,tenOrder:0,tenPair:0,tenUnorderedPair:0});
+           for(const r of rs){
+            const actual=P.findIndex(p=>p.join('')===r.actual.join('')),target=r.actual.slice(0,2).join(''),targetU=target.split('').sort().join('');assert.ok(actual>=0);
+            const base=distribution(r,configs.base,models.base),layout=distribution(r,configs.allLayout,models.allLayout);
+            const masses=q=>Object.fromEntries(setKeys.map(k=>[k,setIndices[k].reduce((s,i)=>s+q[i],0)]));
+            const a=masses(base),b=masses(layout),crossed=P.map((p,i)=>a[setKey(p)]*layout[i]/b[setKey(p)]);
+            const variants={base,baseSetLayoutOrder:crossed,allLayout:layout,headSpecificLayout:headConditional(r,layout),headSpecificCrossed:headConditional(r,crossed)};
+            for(const [name,q] of Object.entries(variants)){
+             const om=Object.fromEntries(orderedKeys.map(k=>[k,0])),um=Object.fromEntries(unorderedKeys.map(k=>[k,0])),fm=Array(7).fill(0);
+             P.forEach((p,i)=>{const k=p.slice(0,2).join('');om[k]+=q[i];um[k.split('').sort().join('')]+=q[i];fm[p[0]]+=q[i];});
+             assert.ok(Math.abs(Object.values(om).reduce((s,x)=>s+x,0)-1)<1e-9);assert.ok(Math.abs(Object.values(um).reduce((s,x)=>s+x,0)-1)<1e-9);
+             const os=orderedKeys.slice().sort((a,b)=>om[b]-om[a]||a.localeCompare(b)),us=unorderedKeys.slice().sort((a,b)=>um[b]-um[a]||a.localeCompare(b)),first=B.slice().sort((a,b)=>fm[b]-fm[a]||a-b)[0];
+             const top=q.map((_,i)=>i).sort((a,b)=>q[b]-q[a]||a-b).slice(0,10);
+             const o=out[name]??=make();o.n++;o.ordered1+=+(os[0]===target);o.ordered2+=+os.slice(0,2).includes(target);o.unordered1+=+(us[0]===targetU);o.unordered2+=+us.slice(0,2).includes(targetU);o.firstOfBestPair+=+(Number(os[0][0])===r.actual[0]);o.firstMarginal+=+(first===r.actual[0]);o.tenOrder+=+top.includes(actual);o.tenPair+=+top.some(i=>P[i].slice(0,2).join('')===target);o.tenUnorderedPair+=+top.some(i=>P[i].slice(0,2).sort((a,b)=>a-b).join('')===targetU);
+            }
+           }
+           for(const o of Object.values(out)){assert.ok(o.ordered1<=o.ordered2&&o.unordered1<=o.unordered2&&o.tenOrder<=o.tenPair&&o.tenPair<=o.tenUnorderedPair);assert.ok(Object.values(o).every(x=>x<=o.n));}
+           return out;
+          }
+          const periods={middle:good.filter(r=>r.date>='20261211'&&r.date<='20261214'),late:good.filter(r=>r.date>='20261215'&&r.date<='20261217')};
+          const report={schema:'axis6_integrated_first_second_audit_v1',promotionAllowed:false,trainingN:tr.length,headTrainingN:Object.fromEntries(B.map(h=>[h,headModels[h].n])),shrinkage,trainingThrough:'20261210',configs,coverage,completeN:good.length,periods:Object.fromEntries(Object.entries(periods).map(([k,v])=>[k,evaluate(v)])),limits:['Exploratory reused dates, no fresh holdout. Ordered pairs marginalize third place across 4 possibilities; unordered pairs sum both orders; compare highest one/two pairs and coverage of existing ten exact orders separately. No fitting changes. Top3 means highest three marginal podium probabilities, independent of finishing order; bestSet means maximum joint unordered three-boat probability; tenSet means actual unordered set appears among global top ten exact orders. No model changes or future dates read. Common groups fixed by base marginal head, national win rank (not historical evaluation score), top2/top3/motor rank bands with shared ties, inner ST difference threshold 0.02 seconds, fixed layout/venue and marginal mass bands. No outcome-dependent routing. POST payout categories are outcome labels only, not usable predeadline input. Multiple small subgroups, no optimization or adoption. Actual winner/head strata and fixed-actual-head conditional diagnostics are retrospective only; not forecast hit rates. Predicted head is frozen marginal argmax using predeadline features. Archived verified actual course used only for post-race grouping on a matched subset; model inputs and training remain boat-number proxies. No independent source re-fetch. Missing course is not imputed. No 60-ticket union comparison. Head-specific conditional second/third models trained only on earlier actual winning boat groups; fixed 100-race shrinkage toward pooled distribution, head marginal probabilities preserved, no selection using future actual head. Exploratory only. Fixed 2x2 decomposition of base/layout set mass and conditional order, no coefficient tuning; same training window and ten distinct exact orders per variant. No outcome-dependent routing.','Archive exclusion and payout consistency required; independent individual nonfinish corroboration pending.','Complete cases only; no imputation, no live or deployment changes.','Boat number proxy; no actual start or course used as test feature.','National/local used once per stage; pure third is third minus second; no full nine-method parity.']};
+          fs.writeFileSync('integrated-first-second-audit.json',JSON.stringify(report,null,2));
+          console.log('AXIS_INTEGRATED_FIRST_SECOND '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: integrated-first-second-audit
+          path: integrated-first-second-audit.json
+          retention-days: 90
+          if-no-files-found: error
