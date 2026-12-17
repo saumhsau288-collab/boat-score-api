@@ -1286,6 +1286,25 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Unified latest snapshot: first forecast preserved, monotonic update, shared readback, no duplicate write and cutoff passed.');
 }
 
+// TRACE and beforeinfo reads start independently; TRACE failure must not suppress a verified beforeinfo read.
+{
+ const a=src.indexOf('async function axisParallelSnapshotInputs('),b=src.indexOf('async function runScheduledBeforeArchive(',a);
+ assert.ok(a>=0&&b>a);
+ const run=vm.runInNewContext(src.slice(a,b)+'\naxisParallelSnapshotInputs;');
+ let clock=1000,started=[],release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const result=run(async()=>{started.push('before');await gate;clock=1100;return {verified:true};},async()=>{started.push('trace');clock=1050;},()=>clock);
+ await new Promise(resolve=>setImmediate(resolve));
+ release();
+ const data=await result;
+ assert.equal(started.join(','),'before,trace');assert.equal(data.latest.verified,true);
+ assert.equal(data.traceMs,50);assert.equal(data.beforeReadMs,100);assert.equal(data.inputsMs,100);
+ const failure=await run(()=>({verified:true}),()=>{throw Error('trace unavailable');},()=>clock);
+ assert.equal(failure.traceFailed,true);assert.equal(failure.latest.verified,true);
+ await assert.rejects(run(()=>{throw Error('before unavailable');},()=>null,()=>clock),/before unavailable/);
+ console.log('Unified parallel snapshot inputs: independent start, timing, TRACE failure fallback passed.');
+}
+
 // First-save contention: another scan may publish while the TRACE lookup is pending.
 {
  const a=src.indexOf('async function saveAxisG2BeforeSnapshot('),b=src.indexOf('function axisG2MorningRows(',a);

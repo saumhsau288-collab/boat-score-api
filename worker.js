@@ -1866,6 +1866,16 @@ function discoverVenueDeadlines(html,date,venue,known,now=Date.now()){
  return times.map((deadlineAt,i)=>({date,venue,race:i+1,deadlineAt})).filter(row=>row.deadlineAt!==null&&!known.has(venue+':'+row.race)&&Date.parse(row.deadlineAt)>now+1000);
 }
 // Research-only time-stamped pre-deadline observations; never replace morning records.
+// Both operations belong to this request; never share in-flight I/O across isolates.
+async function axisParallelSnapshotInputs(readBefore,collectTrace,now=()=>Date.now()){
+ const started=now();
+ let beforeDone=started,traceDone=started;
+ const beforeTask=Promise.resolve().then(readBefore).finally(()=>{beforeDone=now();});
+ const traceTask=Promise.resolve().then(collectTrace).finally(()=>{traceDone=now();});
+ const [before,trace]=await Promise.allSettled([beforeTask,traceTask]);
+ if(before.status==='rejected')throw before.reason;
+ return {latest:before.value,traceFailed:trace.status==='rejected',traceMs:traceDone-started,beforeReadMs:beforeDone-started,inputsMs:Math.max(beforeDone,traceDone)-started};
+}
 async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
  const date=jstDateFromUtc(new Date(scheduledTime)),now=Date.now();
@@ -1988,25 +1998,35 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  const orderedG2=date>='20261218'?g2Candidates.slice().sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)):g2Candidates;
  await mapOfficialLimited(orderedG2,2,async b=>{
   const id=b.venue+':'+b.race,base=morningByRace.get(id),started=Date.now();
-  if(date>='20261218'&&!accessDenied&&env.TRACE_SOURCE_AUTHORIZED==='1'){
-   try{
-    if(Date.now()+25000<Date.parse(b.deadlineAt)&&!await env.MORNING_KV.get('recent50-evidence:v1:'+date+':'+id)){
-     traceCollection.attempted++;
-     const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});
-     const res=await workerFetchForArchive(new Request('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/makulabo/heatmap?'+params),env);
-     const data=await res.json();if(res.ok&&data.last50Verified===true)traceCollection.verified++;else traceCollection.unavailable++;
-    }
-   }catch{traceCollection.unavailable++;}
-  }
-  const traceDone=Date.now();let beforeDone=traceDone,status='failed';
+  let traceMs=0,beforeReadMs=0,inputsMs=0,saveStarted=started,status='failed';
   try{
-   const latest=date>='20261218'?await axisLatestBeforeView(env,{date,records:[base]},date,b.venue,b.race,state):state;
-   beforeDone=Date.now();
+   let latest=state;
+   if(date>='20261218'){
+    const inputs=await axisParallelSnapshotInputs(
+     ()=>axisLatestBeforeView(env,{date,records:[base]},date,b.venue,b.race,state),
+     async()=>{
+      if(accessDenied||env.TRACE_SOURCE_AUTHORIZED!=='1')return;
+      const cutoff=Date.parse(b.deadlineAt);
+      if(!(Date.now()+25000<cutoff))return;
+      const existing=await env.MORNING_KV.get('recent50-evidence:v1:'+date+':'+id);
+      // The read may have taken time. Do not start an optional upstream fetch near cutoff.
+      if(existing||!(Date.now()+25000<cutoff))return;
+      traceCollection.attempted++;
+      const params=new URLSearchParams({date,venue:String(b.venue),race:String(b.race)});
+      const res=await workerFetchForArchive(new Request('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/makulabo/heatmap?'+params),env);
+      const data=await res.json();
+      if(res.ok&&data.last50Verified===true)traceCollection.verified++;else traceCollection.unavailable++;
+     }
+    );
+    ({latest,traceMs,beforeReadMs,inputsMs}=inputs);
+    if(inputs.traceFailed)traceCollection.unavailable++;
+   }
+   saveStarted=Date.now();
    status=await saveAxisG2BeforeSnapshot(env.MORNING_KV,date,base,latest?.records?.[id]||b);g2SnapshotStats[status]++;
   }catch(e){g2SnapshotStats.failed++;console.warn('g2_before_snapshot_failed',id,String(e?.name||'Error'));}
   finally{if(date>='20261218'){
    const finished=Date.now();
-   console.log('two_method_snapshot_timing',JSON.stringify({date,venue:b.venue,race:b.race,status,traceMs:traceDone-started,beforeReadMs:beforeDone-traceDone,snapshotMs:finished-beforeDone,totalMs:finished-started,cutoffRemainingMs:Date.parse(b.deadlineAt)-finished}));
+   console.log('two_method_snapshot_timing',JSON.stringify({date,venue:b.venue,race:b.race,status,traceMs,beforeReadMs,inputsMs,snapshotMs:finished-saveStarted,totalMs:finished-started,cutoffRemainingMs:Date.parse(b.deadlineAt)-finished}));
   }}
  });
  if(date>='20261218'){
