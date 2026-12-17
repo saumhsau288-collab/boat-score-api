@@ -1,0 +1,140 @@
+name: AXIS 6 isolated motor and historical ST role interaction
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-motor-st-role-interaction.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7b9a25896c33f8eccbe26dbc439e62b219d18cec
+          path: evidence
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-profiles-365day
+          run-id: 50003008178
+          github-token: ${{ github.token }}
+          path: input
+      - name: Compare historical features against archived program ranks
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,hashlib,json,math,pathlib,subprocess
+          P=pathlib.Path
+          profile=P('input/profiles.json');d=json.loads(profile.read_text())
+          assert d['summary']['trainingThrough']=='20261213' and d['summary']['promotionAllowed'] is False
+          p=d['windows']['365']['profiles']
+          assert d['windows']['365']['summary']['races']==52090
+          base={}
+          for c in '123456':
+              rows=[v['byCourse'][c] for v in p.values() if c in v['byCourse']]
+              n=sum(x['runs'] for x in rows);s=sum(x['stN'] for x in rows)
+              base[c]=([sum(x['finishCounts'][j] for x in rows)/n for j in range(3)],sum(x['stSumCs'] for x in rows)/s)
+          def valid(x,lo,hi):return type(x) in (int,float) and math.isfinite(x) and lo<=x<=hi
+          def rankval(xs):
+              # Midrank in [0,1]; larger is better.
+              return [sum(y<x for y in xs)/5+sum(y==x for y in xs if True)/10-.1 for x in xs]
+          def rank(scores,boats):
+              return sorted(range(6),key=lambda i:(-round(scores[i],12),boats[i]))
+          ids=[('2026-12-14','dab0eddcd842cec04625140082ab132882cc04dc','11d2f6d6b2c357f756dae914d0838bf6caa913e9'),('2026-12-15','57ab380d218e8bfd5b52cbab5330f2d840d3d17f','3e45634e7503f4b008ed7a1a25eaaadefc9e488a'),('2026-12-16','f56a7b2784524b12a02df2ccdb17addc2930b5c0','bd2612e3b898e1807ebb4c7404a6b6847acb1f76')]
+          observations=[];coverage=collections.Counter();seen=set()
+          for date,bsha,ksha in ids:
+              b=P('evidence/research-data/racer-features/v1/motor-join-2026-12-14_16')/(date+'.json')
+              k=P('evidence/research-data/official-k-history/v1/daily')/date/'candidate.json'
+              for f,sha in [(b,bsha),(k,ksha)]:
+                  assert subprocess.check_output(['git','hash-object',str(f)],text=True).strip()==sha
+              B=json.loads(b.read_text());K=json.loads(k.read_text())
+              assert B['date']==K['date']==date and B['promotionAllowed'] is False and K['promotionAllowed'] is False
+              km={(r['venue'],r['race']):r for r in K['raceRecords']}
+              assert len(km)==len(K['raceRecords'])
+              for r in B['rows']:
+                  key=(r['venue'],r['race']);kr=km.get(key);assert kr
+                  assert (date,*key) not in seen;seen.add((date,*key))
+                  bs=sorted(r['boats'],key=lambda x:x['boat']);boats=[x['boat'] for x in bs]
+                  assert boats==list(range(1,7))
+                  actual={b:(f,c,i) for f,b,c,i in kr['rows']}
+                  assert len(actual)==6 and sorted(x[1] for x in actual.values())==boats
+                  assert all((x['finish'],str(x['racerId']))==(actual[x['boat']][0],str(actual[x['boat']][2])) for x in bs)
+                  coverage['joined']+=1
+                  if not all(valid(x['national'],.01,10) and valid(x['motor2'],.01,100) for x in bs):
+                      coverage['missingNationalOrMotor']+=1;continue
+                  coverage['evaluated']+=1
+                  changed=any(b!=actual[b][1] for b in boats)
+                  national=rankval([x['national'] for x in bs]);motor=rankval([x['motor2'] for x in bs])
+                  # Use archived program fields and prior history only for descriptive features.
+                  st=[];stn=[]
+                  for x in bs:
+                      c=str(x['boat']);_,st0=base[c]
+                      z=p.get(str(x['racerId']),{}).get('byCourse',{}).get(c,{})
+                      n=z.get('stN',0);stn.append(n)
+                      st.append((z.get('stSumCs',0)+10*st0)/(n+10)/100)
+                  course=rankval([base[str(x['boat'])][0][2] for x in bs])
+                  ability=[.7*x+.3*y for x,y in zip(national,motor)]
+                  baseline=[.5*x+.5*y for x,y in zip(ability,course)]
+                  ranks={i:j+1 for j,i in enumerate(rank(baseline,boats))}
+                  for i in range(1,5):
+                      x=bs[i];inner=bs[i-1];outer=bs[i+1]
+                      features={
+                          'motorVsInner':x['motor2']-inner['motor2'],
+                          'motorVsOuter':x['motor2']-outer['motor2'],
+                          'innerSTAdvantage':st[i]-st[i-1] if min(stn[i],stn[i-1])>=5 else None,
+                          'outerSTAdvantage':st[i]-st[i+1] if min(stn[i],stn[i+1])>=5 else None,
+                          'motorVsBoth':min(x['motor2']-inner['motor2'],x['motor2']-outer['motor2']),
+                          'innerSTAndOwnMotor':min((st[i]-st[i-1])/.02,(x['motor2']-inner['motor2'])/5) if min(stn[i],stn[i-1])>=5 else None,
+                          'outerSTAndOwnMotor':min((st[i]-st[i+1])/.02,(x['motor2']-outer['motor2'])/5) if min(stn[i],stn[i+1])>=5 else None
+                      }
+                      observations.append(dict(date=date,venue=r['venue'],race=r['race'],boat=x['boat'],rank=ranks[i],nationalRank=rank(national,boats).index(i)+1,changed=changed,finish=x['finish'],features=features))
+          assert coverage['joined']==405 and coverage['evaluated']==405 and len(observations)==1620
+          # Separate neighbor-fast ST and own motor advantage; never combine opposite-sign conditions.
+          report={}
+          for side in ('Inner','Outer'):
+              stkey=side.lower()+'STAdvantage'; motorkey='motorVs'+side
+              groups=collections.defaultdict(lambda:collections.defaultdict(list))
+              for r in observations:
+                  st=r['features'][stkey]; motor=r['features'][motorkey]
+                  if st is None: continue
+                  sb='fastNeighbor' if st>=.02-1e-10 else 'slowNeighbor' if st<=-.02+1e-10 else 'neutral'
+                  mb='highMotor' if motor>=5-1e-10 else 'lowMotor' if motor<=-5+1e-10 else 'neutral'
+                  for g in ('all',r['date'],f"boat{r['boat']}"):
+                      groups[g][(sb,mb)].append(r)
+              def pack(rows):
+                  return dict(n=len(rows),finishCounts=[sum(r['finish']==j for r in rows) for j in range(1,7)])
+              cells={g:{'/'.join(k):pack(v) for k,v in sorted(rows.items())} for g,rows in groups.items()}
+              contrasts={}
+              for sb in ('fastNeighbor','neutral','slowNeighbor'):
+                  strata=collections.defaultdict(lambda:collections.defaultdict(list))
+                  for r in observations:
+                      st=r['features'][stkey];motor=r['features'][motorkey]
+                      if st is None:continue
+                      state='fastNeighbor' if st>=.02-1e-10 else 'slowNeighbor' if st<=-.02+1e-10 else 'neutral'
+                      if state!=sb or abs(motor)<5-1e-10:continue
+                      strata[(r['boat'],r['nationalRank']<=3)][motor>=5-1e-10].append(r)
+                  contrasts[sb]={}
+                  for minimum in (5,10,20):
+                      usable=[(g[True],g[False]) for g in strata.values() if min(len(g[True]),len(g[False]))>=minimum]
+                      weight=sum(min(len(h),len(l)) for h,l in usable)
+                      delta=[sum(min(len(h),len(l))*(sum(x['finish']==f for x in h)/len(h)-sum(x['finish']==f for x in l)/len(l)) for h,l in usable)/weight if weight else None for f in (1,2,3)]
+                      contrasts[sb][str(minimum)]=dict(strata=len(usable),weight=weight,finishRateDifference=delta)
+              known=sum(v['n'] for v in cells['all'].values())
+              assert known+sum(r['features'][stkey] is None for r in observations)==len(observations)
+              report[side]=dict(known=known,cells=cells,contrasts=contrasts)
+          out=P('adjacency');out.mkdir()
+          summary=dict(schema='axis6_motor_st_role_interaction_v1',promotionAllowed=False,trainingThrough='20261213',sourceProfileSha256=hashlib.sha256(profile.read_bytes()).hexdigest(),sourceBlobs=ids,coverage=dict(coverage),anchorCount=len(observations),results=report,limits=['Same retrospective 405 races; not a new holdout. Boat number is a course proxy. ST is prior 365-day shrunk mean, not actual race ST.','Positive ST difference means neighbor is faster; positive motor difference means own motor rate higher. Separate cells; no causal or prediction claim.','Stratified motor contrasts by boat and national ability band; overlapping observations, no intervals or independent refund verification. No production changes.'])
+          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2,allow_nan=False))
+          print('AXIS_MOTOR_ST_ROLE_INTERACTION',json.dumps({**summary,'results':{k:{**v,'cells':{'all':v['cells']['all']}} for k,v in report.items()}},ensure_ascii=False,allow_nan=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-motor-st-role-interaction
+          path: adjacency/
+          retention-days: 90
+          if-no-files-found: error
