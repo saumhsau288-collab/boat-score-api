@@ -1959,6 +1959,9 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(!src.includes('id="predictTwelveMethods"'));
  assert.ok(!src.includes('twelvePredictionController'));
  assert.ok(!src.includes('id="twelveMethodOutput"'));
+ for(const id of ['predictCompact','combinedCompact','localBasePrediction','localCombinedPrediction'])assert.ok(!src.includes(id),'Hidden retired prediction output still present: '+id);
+ assert.ok(!src.includes('four-prediction-final:v4:'));
+ assert.ok(!src.includes('yellowHistoricalPointDisplay'));
  console.log('Obsolete blank panel and orphan tab removed; active comparison and history controls retained.');
 }
 
