@@ -1,0 +1,139 @@
+name: AXIS 6 isolated third-place adjacency audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-course-profile-third-adjacency.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7b9a25896c33f8eccbe26dbc439e62b219d18cec
+          path: evidence
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-profiles-365day
+          run-id: 50003008178
+          github-token: ${{ github.token }}
+          path: input
+      - name: Compare historical features against archived program ranks
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,hashlib,json,math,pathlib,subprocess
+          P=pathlib.Path
+          profile=P('input/profiles.json');d=json.loads(profile.read_text())
+          assert d['summary']['trainingThrough']=='20261213' and d['summary']['promotionAllowed'] is False
+          p=d['windows']['365']['profiles']
+          assert d['windows']['365']['summary']['races']==52090
+          base={}
+          for c in '123456':
+              rows=[v['byCourse'][c] for v in p.values() if c in v['byCourse']]
+              n=sum(x['runs'] for x in rows);s=sum(x['stN'] for x in rows)
+              base[c]=([sum(x['finishCounts'][j] for x in rows)/n for j in range(3)],sum(x['stSumCs'] for x in rows)/s)
+          def valid(x,lo,hi):return type(x) in (int,float) and math.isfinite(x) and lo<=x<=hi
+          def rankval(xs):
+              # Midrank in [0,1]; larger is better.
+              return [sum(y<x for y in xs)/5+sum(y==x for y in xs if True)/10-.1 for x in xs]
+          def rank(scores,boats):
+              return sorted(range(6),key=lambda i:(-round(scores[i],12),boats[i]))
+          ids=[('2026-12-14','dab0eddcd842cec04625140082ab132882cc04dc','11d2f6d6b2c357f756dae914d0838bf6caa913e9'),('2026-12-15','57ab380d218e8bfd5b52cbab5330f2d840d3d17f','3e45634e7503f4b008ed7a1a25eaaadefc9e488a'),('2026-12-16','f56a7b2784524b12a02df2ccdb17addc2930b5c0','bd2612e3b898e1807ebb4c7404a6b6847acb1f76')]
+          observations=[];coverage=collections.Counter();seen=set()
+          for date,bsha,ksha in ids:
+              b=P('evidence/research-data/racer-features/v1/motor-join-2026-12-14_16')/(date+'.json')
+              k=P('evidence/research-data/official-k-history/v1/daily')/date/'candidate.json'
+              for f,sha in [(b,bsha),(k,ksha)]:
+                  assert subprocess.check_output(['git','hash-object',str(f)],text=True).strip()==sha
+              B=json.loads(b.read_text());K=json.loads(k.read_text())
+              assert B['date']==K['date']==date and B['promotionAllowed'] is False and K['promotionAllowed'] is False
+              km={(r['venue'],r['race']):r for r in K['raceRecords']}
+              assert len(km)==len(K['raceRecords'])
+              for r in B['rows']:
+                  key=(r['venue'],r['race']);kr=km.get(key);assert kr
+                  assert (date,*key) not in seen;seen.add((date,*key))
+                  bs=sorted(r['boats'],key=lambda x:x['boat']);boats=[x['boat'] for x in bs]
+                  assert boats==list(range(1,7))
+                  actual={b:(f,c,i) for f,b,c,i in kr['rows']}
+                  assert len(actual)==6 and sorted(x[1] for x in actual.values())==boats
+                  assert all((x['finish'],str(x['racerId']))==(actual[x['boat']][0],str(actual[x['boat']][2])) for x in bs)
+                  coverage['joined']+=1
+                  if not all(valid(x['national'],.01,10) and valid(x['motor2'],.01,100) for x in bs):
+                      coverage['missingNationalOrMotor']+=1;continue
+                  coverage['evaluated']+=1
+                  changed=any(b!=actual[b][1] for b in boats)
+                  national=rankval([x['national'] for x in bs]);motor=rankval([x['motor2'] for x in bs])
+                  # Use archived program fields and prior history only for descriptive features.
+                  st=[];stn=[]
+                  for x in bs:
+                      c=str(x['boat']);_,st0=base[c]
+                      z=p.get(str(x['racerId']),{}).get('byCourse',{}).get(c,{})
+                      n=z.get('stN',0);stn.append(n)
+                      st.append((z.get('stSumCs',0)+10*st0)/(n+10)/100)
+                  course=rankval([base[str(x['boat'])][0][2] for x in bs])
+                  ability=[.7*x+.3*y for x,y in zip(national,motor)]
+                  baseline=[.5*x+.5*y for x,y in zip(ability,course)]
+                  ranks={i:j+1 for j,i in enumerate(rank(baseline,boats))}
+                  for i in range(1,5):
+                      x=bs[i];inner=bs[i-1];outer=bs[i+1]
+                      features={
+                          'motorVsInner':x['motor2']-inner['motor2'],
+                          'motorVsOuter':x['motor2']-outer['motor2'],
+                          'innerSTAdvantage':st[i]-st[i-1] if min(stn[i],stn[i-1])>=5 else None,
+                          'outerSTAdvantage':st[i]-st[i+1] if min(stn[i],stn[i+1])>=5 else None,
+                          'motorVsBoth':min(x['motor2']-inner['motor2'],x['motor2']-outer['motor2']),
+                          'innerSTAndOwnMotor':min((st[i]-st[i-1])/.02,(x['motor2']-inner['motor2'])/5) if min(stn[i],stn[i-1])>=5 else None,
+                          'outerSTAndOwnMotor':min((st[i]-st[i+1])/.02,(x['motor2']-outer['motor2'])/5) if min(stn[i],stn[i+1])>=5 else None
+                      }
+                      observations.append(dict(date=date,venue=r['venue'],race=r['race'],boat=x['boat'],rank=ranks[i],nationalRank=rank(national,boats).index(i)+1,changed=changed,finish=x['finish'],features=features))
+          assert coverage['joined']==405 and coverage['evaluated']==405 and len(observations)==1620
+          thresholds={'motorVsInner':5,'motorVsOuter':5,'innerSTAdvantage':.02,'outerSTAdvantage':.02,'motorVsBoth':5,'innerSTAndOwnMotor':1,'outerSTAndOwnMotor':1}
+          def bucket(x,t):
+              if x is None:return 'missing'
+              if x>=t-1e-10:return 'high'
+              if x<=-t+1e-10:return 'low'
+              return 'middle'
+          def counts(rows):
+              return dict(n=len(rows),finishCounts=[sum(r['finish']==j for r in rows) for j in range(1,7)])
+          def contrast(rows,feat,fields):
+              groups=collections.defaultdict(lambda:collections.defaultdict(list))
+              for r in rows:
+                  k=tuple(r[f] for f in fields)
+                  groups[k][bucket(r['features'][feat],thresholds[feat])].append(r)
+              # Within-stratum high vs low; minimum group weighting; descriptive only.
+              out={}
+              for minimum in (5,10):
+                  wt=delta=0;strata=0;covered=0
+                  for g in groups.values():
+                      h,l=g['high'],g['low']
+                      if min(len(h),len(l))<minimum:continue
+                      w=min(len(h),len(l));wt+=w;strata+=1;covered+=len(h)+len(l)
+                      delta+=w*(sum(r['finish']==3 for r in h)/len(h)-sum(r['finish']==3 for r in l)/len(l))
+                  out[str(minimum)]=dict(strata=strata,weight=wt,covered=covered,thirdRateDifference=delta/wt if wt else None)
+              return out
+          for r in observations:r['rankBand']='top3' if r['rank']<=3 else 'bottom3'
+          report={}
+          for feat,t in thresholds.items():
+              by={}
+              for group,rows in [('all',observations),*[(f'boat{b}',[r for r in observations if r['boat']==b]) for b in range(2,6)],*[(dt,[r for r in observations if r['date']==dt]) for dt,_,_ in ids],('changed',[r for r in observations if r['changed']]),('unchanged',[r for r in observations if not r['changed']])]:
+                  by[group]={k:counts([r for r in rows if bucket(r['features'][feat],t)==k]) for k in ('high','middle','low','missing')}
+                  assert sum(v['n'] for v in by[group].values())==len(rows)
+              report[feat]=dict(threshold=t,groups=by,adjustedBoatRank=contrast(observations,feat,('boat','rankBand')),adjustedBoatRankDate=contrast(observations,feat,('boat','rankBand','date')),adjustedBoatRankVenue=contrast(observations,feat,('boat','rankBand','venue')))
+          out=P('adjacency');out.mkdir()
+          summary=dict(schema='axis6_course_profile_third_adjacency_v1',promotionAllowed=False,trainingThrough='20261213',sourceProfileSha256=hashlib.sha256(profile.read_bytes()).hexdigest(),sourceBlobs=ids,coverage=dict(coverage),anchorCount=len(observations),results=report,limits=['Four overlapping anchor observations per race (boats 2-5). Boat-number neighbors are proxies, not confirmed pre-race entry. Actual course used only to classify changed entry after race.','365-day ST estimates shrink toward historical course mean with 10 equivalent starts; paired ST comparisons require at least five observed starts for both boats.','Motor and ST thresholds fixed descriptive values inherited from earlier work; conjunction uses minimum normalized margin, high requires both conditions, low means either is substantially negative.','Third-place rate differences are descriptive and adjusted only for listed strata, no causal or independent forecasting inference. Same reused 405R; no ticket accuracy, no promotion.','Morning archive capture and refund absence are not verified. No live application changes.'])
+          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2,allow_nan=False))
+          print('AXIS_THIRD_ADJACENCY',json.dumps({**summary,'results':{k:{**v,'groups':{'all':v['groups']['all']}} for k,v in report.items()}},ensure_ascii=False,allow_nan=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-course-profile-third-adjacency
+          path: adjacency/
+          retention-days: 90
+          if-no-files-found: error
