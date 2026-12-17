@@ -1,0 +1,70 @@
+{
+  "promotionAllowed": false,
+  "scope": "Stored K bytes/hash and independent token-based candidate identity check; no payout, incident absence, completeness or prediction verification",
+  "batches": [
+    {
+      "batch": "first",
+      "days": 15,
+      "races": 2124,
+      "matched": 2124,
+      "rejected": 144
+    },
+    {
+      "batch": "second",
+      "days": 15,
+      "races": 2214,
+      "matched": 2214,
+      "rejected": 162
+    },
+    {
+      "batch": "third",
+      "days": 60,
+      "races": 9152,
+      "matched": 9152,
+      "rejected": 552
+    }
+  ],
+  "dates": 90,
+  "candidateRaces": 13490,
+  "rawIdentityMismatches": 0,
+  "pairDiscrepancies": 0,
+  "remainingGap": 62,
+  "remainingPairs": 22,
+  "remainingByCourse": {
+    "1": {
+      "pairs": 4,
+      "starts": 11
+    },
+    "2": {
+      "pairs": 4,
+      "starts": 10
+    },
+    "3": {
+      "pairs": 4,
+      "starts": 16
+    },
+    "4": {
+      "pairs": 4,
+      "starts": 9
+    },
+    "5": {
+      "pairs": 4,
+      "starts": 14
+    },
+    "6": {
+      "pairs": 2,
+      "starts": 2
+    }
+  },
+  "sourceCommit": "ef09b0967c52111310252b1f75a4b590cf34bc9a",
+  "sourceRun": 49998969529,
+  "sourceJob": 154120357045,
+  "artifactId": 17090651975,
+  "artifactDigest": "sha256:1d463dbd1f7acaa20f81648beaf7340563305c52ee910a37e6196f19f85a5058",
+  "matchedStarts": 80940,
+  "limitations": [
+    "Independent token scan compares accepted candidate identities against stored K bytes, not all rejected races or independent official downloads.",
+    "No verified absence of refunds or incidents; no payout validation.",
+    "Not a predictive validation. No promotion, KV or deployment."
+  ]
+}
