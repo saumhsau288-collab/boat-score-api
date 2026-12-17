@@ -1253,6 +1253,39 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Unified latest beforeinfo read-only reference: identity, freshness, weather and deadline passed.');
 }
 
+// Verify that the two-method runtime keeps the first forecast intact and only
+// advances the common batch/individual snapshot with strictly newer evidence.
+{
+ const a=src.indexOf('function axisUnifiedEvidenceNewer('),b=src.indexOf('function axisNewResearchSettlement(',a);
+ const c=src.indexOf('async function saveAxisG2BeforeSnapshot('),d=src.indexOf('function axisG2MorningRows(',c);
+ assert.ok(a>=0&&b>a&&c>=0&&d>c);
+ const date='20261218',now=Date.parse('2026-12-18T03:00:00Z'),iso=x=>new Date(x).toISOString(),deadline=now+300000;
+ const row={date,venue:1,race:2,capturedAt:iso(now-600000),deadlineAt:iso(deadline)};
+ const initial={date,venue:1,race:2,capturedAt:row.capturedAt,deadlineAt:row.deadlineAt,phase:'before',manual:false,beforeCapturedAt:iso(now-120000),lateTraceCapturedAt:iso(now-150000),coverage:{trace:true,weather:true,exhibition:true,course:true,styles:true,exhibitionST:6,tilt:6},orders:[[1,2,3]]};
+ const snapshot={version:1,date,venue:1,race:2,morningCapturedAt:row.capturedAt,deadlineAt:row.deadlineAt,beforeCapturedAt:initial.beforeCapturedAt,savedAt:iso(now-100000),prediction:{original:true},newResearchPrediction:initial};
+ const key='g2-before-frozen:v1:'+date+':1:2';let raw=JSON.stringify(snapshot),writes=0,clock=now;
+ let next={...initial,beforeCapturedAt:iso(now-1000),lateTraceCapturedAt:iso(now-500),orders:[[2,1,3]]};
+ const validate=(p,r,dd,phase,bt,saved,t)=>p&&p.date===dd&&p.capturedAt===r.capturedAt&&p.deadlineAt===r.deadlineAt&&p.beforeCapturedAt===bt&&Date.parse(bt)<=Date.parse(saved)&&Date.parse(saved)<Date.parse(r.deadlineAt)&&Date.parse(saved)<=t?{...p,saved:true,savedAt:saved}:null;
+ const {newer,read,save}=vm.runInNewContext(src.slice(a,b)+'\n'+src.slice(c,d)+'\n({newer:axisUnifiedEvidenceNewer,read:axisUnifiedSavedBefore,save:saveAxisG2BeforeSnapshot});',{
+  Date,axisNewResearchSaved:validate,axisG2MorningRows:()=>[{main:[1],upset:[2]}],axisG2FrozenBefore:()=>true,axisNewResearchForecast:()=>next
+ });
+ const kv={async get(k){return k===key?raw:null;},async put(k,v){assert.equal(k,key);raw=v;writes++;}};
+ const before={capturedAt:next.beforeCapturedAt};
+ assert.equal(newer(next,initial),true);assert.equal(newer(initial,next),false);
+ assert.equal(newer({...next,coverage:{...next.coverage,weather:false}},initial),false);
+ assert.equal(await save(kv,date,row,before,()=>clock),'updated');
+ assert.equal(writes,1);const stored=JSON.parse(raw);
+ assert.deepEqual(stored.newResearchPrediction,initial);
+ assert.deepEqual(stored.prediction,snapshot.prediction);
+ assert.equal(stored.savedAt,snapshot.savedAt);
+ assert.equal(read(stored,row,date,now).orders[0].join('-'),'2-1-3');
+ assert.equal(await save(kv,date,row,before,()=>clock),'exists','identical evidence must not write');
+ next={...initial,beforeCapturedAt:iso(now-2000)};assert.equal(await save(kv,date,row,{capturedAt:next.beforeCapturedAt},()=>clock),'exists','older TRACE must not replace the latest');
+ clock=deadline;assert.equal(await save(kv,date,row,before,()=>clock),'ineligible');assert.equal(writes,1);
+ assert.equal(read({...stored,latestResearch:{...stored.latestResearch,savedAt:iso(deadline)}},row,date,deadline).orders[0].join('-'),'1-2-3');
+ console.log('Unified latest snapshot: first forecast preserved, monotonic update, shared readback, no duplicate write and cutoff passed.');
+}
+
 // Approved six-boat card fallback: never count recovery as morning G2, never leak scores to unapproved users.
 {
  const a=src.indexOf('async function axisMemberApprovedCard('),b=src.indexOf('async function axisMemberSaved(',a);
