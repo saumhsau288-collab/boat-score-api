@@ -1,0 +1,155 @@
+name: AXIS 6 racer additional trait evidence
+on:
+  push:
+    branches: [research/official-k-archive]
+    paths: ['.github/workflows/axis6-racer-additional-trait-evidence.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: axis6-official-k-preserve
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/research/official-k-archive'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/official-k-archive
+      - uses: actions/checkout@v4
+        with:
+          ref: 3ff9f1786c0f4787be60eade2c7a493a92ca7b40
+          path: audit-code
+          persist-credentials: false
+      - name: Calculate additional traits from verified historical results
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C, datetime as D, hashlib, importlib.util, json, math, pathlib as P, statistics
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def dump(o):return (json.dumps(o,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)+'\n').encode()
+          def load(name,file):
+              spec=importlib.util.spec_from_file_location(name,'audit-code/scripts/'+file)
+              m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+          service=load('service','axis6-compare-k-racer-history.py')
+          backup=load('backup','axis6-racer-daily-backup.py')
+          backup.test_rolling_profiles();service.self_test()
+          base=P.Path('research-data/racer-features/v1/2026-12-17')
+          manifest=json.loads((base/'manifest.json').read_bytes())
+          assert manifest['promotionAllowed'] is False
+          assert sha((base/'source-bundle.json').read_bytes())==manifest['bundleSHA256']
+          bundle=json.loads((base/'source-bundle.json').read_bytes())
+          groups={}; provenance=[]
+          root=P.Path('research-data/official-k-history/v1')
+          for d in sorted((root/'daily').iterdir()):
+              if not d.is_dir():continue
+              day=D.date.fromisoformat(d.name)
+              if not D.date(2026,9,15)<=day<=D.date(2026,11,29):continue
+              compact=day.strftime('%Y%m%d');name='k'+compact[2:]
+              data=(d/'candidate.json').read_bytes();obj=json.loads(data)
+              assert obj['date']==d.name and obj['promotionAllowed'] is False
+              assert sha((d/(name+'.lzh')).read_bytes())==obj['lzhSha256']
+              assert sha((d/(name+'.txt')).read_bytes())==obj['decodedSha256']
+              assert obj['accepted']==len(obj['raceRecords'])
+              provenance.append({'date':compact,'source':'official','sha256':sha(data),'races':obj['accepted']})
+              for r in obj['raceRecords']:
+                  key=(compact,r['venue'],r['race'])
+                  assert r['date']==compact and key not in groups and type(r['entryFixed']) is bool
+                  metrics={m['boat']:m for m in r['postRaceMetrics']}
+                  assert len(r['rows'])==6 and set(metrics)==set(range(1,7))
+                  groups[key]=[dict(boat=boat,finish=finish,racerId=str(rid),actualCourse=course,actualST=metrics[boat]['actualST'],kimarite=r['method'] if finish==1 else None) for finish,boat,course,rid in r['rows']]
+          svcroot=P.Path('research-data/racer-history/v1')
+          files=backup.read_tree(svcroot);backup.validate(files,files)
+          idx,conflicts=service.index_service(svcroot/'daily')
+          assert not conflicts and len(idx)==9402
+          sg=C.defaultdict(list)
+          for key,r in idx.items():sg[key[:3]].append(r)
+          assert len(sg)==1567 and not set(sg)&set(groups)
+          groups.update(sg)
+          for day in sorted({k[0] for k in sg}):
+              rows=[r for k,g in sorted(sg.items()) if k[0]==day for r in sorted(g,key=lambda x:x['boat'])]
+              provenance.append(dict(date=day,source='service',normalizedRowsSha256=sha(json.dumps(rows,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()),races=len(rows)//6))
+          expected={(D.date(2026,9,15)+D.timedelta(days=i)).strftime('%Y%m%d') for i in range(90)}
+          assert {k[0] for k in groups}==expected and len(groups)==12257
+          def cell():
+              return {'counts':[0]*6,'st':[],'opponentCourse':{},'winnerCourseWhenLost':{},'winnerMethodWhenLost':{},'losses':0,'lossMethodKnown':0}
+          def add(q,r,rows):
+              q['counts'][r['finish']-1]+=1
+              if backup.valid_st(r.get('actualST')):q['st'].append(r['actualST'])
+              win=next(x for x in rows if x['finish']==1)
+              for x in rows:
+                  if x['boat']==r['boat']:continue
+                  a=q['opponentCourse'].setdefault(str(x['actualCourse']),[0,0]);a[0]+=1;a[1]+=int(x['finish']<r['finish'])
+              if r['finish']!=1:
+                  q['losses']+=1
+                  k=str(win['actualCourse']);q['winnerCourseWhenLost'][k]=q['winnerCourseWhenLost'].get(k,0)+1
+                  if win.get('kimarite') in backup.METHODS:
+                      q['lossMethodKnown']+=1
+                      k=win['kimarite'];q['winnerMethodWhenLost'][k]=q['winnerMethodWhenLost'].get(k,0)+1
+          def final(q):
+              n=sum(q['counts']); st=q.pop('st')
+              assert sum(v[0] for v in q['opponentCourse'].values())==5*n
+              assert sum(v[1] for v in q['opponentCourse'].values())==sum(i*v for i,v in enumerate(q['counts']))
+              assert sum(q['winnerCourseWhenLost'].values())==q['losses']==n-q['counts'][0]
+              assert sum(q['winnerMethodWhenLost'].values())==q['lossMethodKnown']<=q['losses']
+              q['n']=n;q['stN']=len(st);q['meanST']=statistics.mean(st) if st else None
+              q['sampleSTSD']=statistics.stdev(st) if len(st)>=2 else None
+              q['rates123']=[v/n for v in q['counts'][:3]] if n else None
+              return q
+          profiles={}
+          for (date,venue,race),rows in sorted(groups.items()):
+              assert len(rows)==6 and {r['boat'] for r in rows}=={r['finish'] for r in rows}=={r['actualCourse'] for r in rows}==set(range(1,7))
+              assert len({str(r['racerId']) for r in rows})==6
+              for r in rows:
+                  rid=str(r['racerId']);assert len(rid)==4 and rid.isdigit()
+                  p=profiles.setdefault(rid,{'overall':cell(),'course':{},'venue':{}})
+                  for q in (p['overall'],p['course'].setdefault(str(r['actualCourse']),cell()),p['venue'].setdefault(str(venue),cell())):add(q,r,rows)
+          assert len(profiles)==1622
+          stats=C.Counter()
+          for rid,p in profiles.items():
+              p['overall']=final(p['overall'])
+              p['course']={k:final(q) for k,q in p['course'].items()}
+              p['venue']={k:final(q) for k,q in p['venue'].items()}
+              n=p['overall']['n']; old=bundle['profiles'][rid]
+              assert n==old['overall90']['runs']
+              assert p['overall']['counts']==old['overall90']['counts']
+              for k,q in p['course'].items():assert q['counts']==old['course'][k]['recent90']['counts']
+              assert sum(q['n'] for q in p['course'].values())==sum(q['n'] for q in p['venue'].values())==n
+              stats['racersWithKnownLossMethod']+=p['overall']['lossMethodKnown']>0
+              stats['racersWith10KnownLossMethods']+=p['overall']['lossMethodKnown']>=10
+              stats['courseCellsWithSTSD']+=sum(q['sampleSTSD'] is not None for q in p['course'].values())
+              stats['courseCellsWith10ST']+=sum(q['stN']>=10 for q in p['course'].values())
+              stats['venueCellsWith10Starts']+=sum(q['n']>=10 for q in p['venue'].values())
+              stats['venueCellsWithExactFinishCounts']+=len(p['venue'])
+          assert sum(p['overall']['n'] for p in profiles.values())==73542
+          assert sum(p['overall']['losses'] for p in profiles.values())==61285
+          dest=P.Path('research-data/racer-features/v1/2026-12-17-extra90')
+          dest.mkdir(parents=True,exist_ok=True)
+          def immutable(path,data):
+              if path.exists():assert path.read_bytes()==data
+              else:path.write_bytes(data)
+          shards=C.defaultdict(dict)
+          for rid,p in sorted(profiles.items()):shards[rid[:2]][rid]=p
+          index={}
+          for prefix,rows in sorted(shards.items()):
+              name='racer-'+prefix+'.json';data=dump(rows)
+              immutable(dest/name,data);index[name]={'sha256':sha(data),'racers':len(rows)}
+          restored={}
+          for name,m in index.items():
+              data=(dest/name).read_bytes();assert sha(data)==m['sha256']
+              rows=json.loads(data);assert not set(restored)&set(rows);restored.update(rows)
+          assert restored==profiles
+          out={'schema':'axis6_racer_additional_traits_v1','through':'2026-12-13','start':'2026-09-15','promotionAllowed':False,'sourceBundleSHA256':manifest['bundleSHA256'],'summary':dict(stats,races=12257,starts=73542,racers=1622),'parts':index,'sourceDays':provenance,'limits':['Historical descriptive evidence only; not a prediction.','Winner course/method observed in races lost, not proof of direct overtaking or causation.','opponentCourse stores [encounters, opponent finished ahead]; not opponent identity or direct attack.','ST sample standard deviation needs at least 2 valid starts; small samples unreliable.','Missing course and venue cells are unknown, not zero.','No motor-adjusted skill or data after Dec 13.','Use prospectively only after actual successful workflow completion; earlier replay must rebuild from earlier data.']}
+          immutable(dest/'manifest.json',dump(out))
+          print('AXIS_RACER_EXTRA_TRAITS',json.dumps(out['summary'],ensure_ascii=False))
+          PY
+          git add -- research-data/racer-features/v1/2026-12-17-extra90
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Preserve additional racer course ST and finishing evidence'
+            git push origin HEAD:refs/heads/research/official-k-archive
+          fi
+          git fetch origin research/official-k-archive
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
