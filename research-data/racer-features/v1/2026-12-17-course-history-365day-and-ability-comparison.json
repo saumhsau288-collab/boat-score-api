@@ -1,0 +1,1712 @@
+{
+  "schema": "axis6_365day_backfill_and_180day_ability_comparison_v1",
+  "promotionAllowed": false,
+  "backfill": {
+    "schema": "axis6_course_history_backfill_cumulative_v4",
+    "promotionAllowed": false,
+    "dates": [
+      "20251214",
+      "20251215",
+      "20251216",
+      "20251217",
+      "20251218",
+      "20251219",
+      "20251220",
+      "20251221",
+      "20251222",
+      "20251223",
+      "20251224",
+      "20251225",
+      "20251226",
+      "20251227",
+      "20251228",
+      "20251229",
+      "20251230",
+      "20251231",
+      "20260101",
+      "20260102",
+      "20260103",
+      "20260104",
+      "20260105",
+      "20260106",
+      "20260107",
+      "20260108",
+      "20260109",
+      "20260110",
+      "20260111",
+      "20260112",
+      "20260113",
+      "20260114",
+      "20260115",
+      "20260116",
+      "20260117",
+      "20260118",
+      "20260119",
+      "20260120",
+      "20260121",
+      "20260122",
+      "20260123",
+      "20260124",
+      "20260125",
+      "20260126",
+      "20260127",
+      "20260128",
+      "20260129",
+      "20260130",
+      "20260131",
+      "20260201",
+      "20260202",
+      "20260203",
+      "20260204",
+      "20260205",
+      "20260206",
+      "20260207",
+      "20260208",
+      "20260209",
+      "20260210",
+      "20260211",
+      "20260212",
+      "20260213",
+      "20260214",
+      "20260215",
+      "20260216",
+      "20260217",
+      "20260218",
+      "20260219",
+      "20260220",
+      "20260221",
+      "20260222",
+      "20260223",
+      "20260224",
+      "20260225",
+      "20260226",
+      "20260227",
+      "20260228",
+      "20260301",
+      "20260302",
+      "20260303",
+      "20260304",
+      "20260305",
+      "20260306",
+      "20260307",
+      "20260308",
+      "20260309",
+      "20260310",
+      "20260311",
+      "20260312",
+      "20260313",
+      "20260314",
+      "20260315",
+      "20260316",
+      "20260317",
+      "20260318",
+      "20260319",
+      "20260320",
+      "20260321",
+      "20260322",
+      "20260323",
+      "20260324",
+      "20260325",
+      "20260326",
+      "20260327",
+      "20260328",
+      "20260329",
+      "20260330",
+      "20260331",
+      "20260401",
+      "20260402",
+      "20260403",
+      "20260404",
+      "20260405",
+      "20260406",
+      "20260407",
+      "20260408",
+      "20260409",
+      "20260410",
+      "20260411",
+      "20260412",
+      "20260413",
+      "20260414",
+      "20260415",
+      "20260416",
+      "20260417",
+      "20260418",
+      "20260419",
+      "20260420",
+      "20260421",
+      "20260422",
+      "20260423",
+      "20260424",
+      "20260425",
+      "20260426",
+      "20260427",
+      "20260428",
+      "20260429",
+      "20260430",
+      "20260501",
+      "20260502",
+      "20260503",
+      "20260504",
+      "20260505",
+      "20260506",
+      "20260507",
+      "20260508",
+      "20260509",
+      "20260510",
+      "20260511",
+      "20260512",
+      "20260513",
+      "20260514",
+      "20260515",
+      "20260516",
+      "20260517",
+      "20260518",
+      "20260519",
+      "20260520",
+      "20260521",
+      "20260522",
+      "20260523",
+      "20260524",
+      "20260525",
+      "20260526",
+      "20260527",
+      "20260528",
+      "20260529",
+      "20260530",
+      "20260531",
+      "20260601",
+      "20260602",
+      "20260603",
+      "20260604",
+      "20260605",
+      "20260606",
+      "20260607",
+      "20260608",
+      "20260609",
+      "20260610",
+      "20260611",
+      "20260612",
+      "20260613",
+      "20260614",
+      "20260615",
+      "20260616",
+      "20260617",
+      "20260618",
+      "20260619",
+      "20260620",
+      "20260621",
+      "20260622",
+      "20260623",
+      "20260624",
+      "20260625",
+      "20260626",
+      "20260627",
+      "20260628",
+      "20260629",
+      "20260630",
+      "20260701",
+      "20260702",
+      "20260703",
+      "20260704",
+      "20260705",
+      "20260706",
+      "20260707",
+      "20260708",
+      "20260709",
+      "20260710",
+      "20260711",
+      "20260712",
+      "20260713",
+      "20260714",
+      "20260715",
+      "20260716",
+      "20260717",
+      "20260718",
+      "20260719",
+      "20260720",
+      "20260721",
+      "20260722",
+      "20260723",
+      "20260724",
+      "20260725",
+      "20260726",
+      "20260727",
+      "20260728",
+      "20260729",
+      "20260730",
+      "20260731",
+      "20260801",
+      "20260802",
+      "20260803",
+      "20260804",
+      "20260805",
+      "20260806",
+      "20260807",
+      "20260808",
+      "20260809",
+      "20260810",
+      "20260811",
+      "20260812",
+      "20260813",
+      "20260814",
+      "20260815",
+      "20260816",
+      "20260817",
+      "20260818",
+      "20260819",
+      "20260820",
+      "20260821",
+      "20260822",
+      "20260823",
+      "20260824",
+      "20260825",
+      "20260826",
+      "20260827",
+      "20260828",
+      "20260829",
+      "20260830",
+      "20260831",
+      "20260901",
+      "20260902",
+      "20260903",
+      "20260904",
+      "20260905",
+      "20260906",
+      "20260907",
+      "20260908",
+      "20260909",
+      "20260910",
+      "20260911",
+      "20260912",
+      "20260913",
+      "20260914"
+    ],
+    "newDates": [
+      "20251214",
+      "20251215",
+      "20251216",
+      "20251217",
+      "20251218",
+      "20251219",
+      "20251220",
+      "20251221",
+      "20251222",
+      "20251223",
+      "20251224",
+      "20251225",
+      "20251226",
+      "20251227",
+      "20251228",
+      "20251229",
+      "20251230",
+      "20251231",
+      "20260101",
+      "20260102",
+      "20260103",
+      "20260104",
+      "20260105",
+      "20260106",
+      "20260107",
+      "20260108",
+      "20260109",
+      "20260110",
+      "20260111",
+      "20260112",
+      "20260113",
+      "20260114",
+      "20260115",
+      "20260116",
+      "20260117",
+      "20260118",
+      "20260119",
+      "20260120",
+      "20260121",
+      "20260122",
+      "20260123",
+      "20260124",
+      "20260125",
+      "20260126",
+      "20260127",
+      "20260128",
+      "20260129",
+      "20260130",
+      "20260131",
+      "20260201",
+      "20260202",
+      "20260203",
+      "20260204",
+      "20260205",
+      "20260206",
+      "20260207",
+      "20260208",
+      "20260209",
+      "20260210",
+      "20260211",
+      "20260212",
+      "20260213",
+      "20260214",
+      "20260215",
+      "20260216",
+      "20260217",
+      "20260218",
+      "20260219",
+      "20260220",
+      "20260221",
+      "20260222",
+      "20260223",
+      "20260224",
+      "20260225",
+      "20260226",
+      "20260227",
+      "20260228",
+      "20260301",
+      "20260302",
+      "20260303",
+      "20260304",
+      "20260305",
+      "20260306",
+      "20260307",
+      "20260308",
+      "20260309",
+      "20260310",
+      "20260311",
+      "20260312",
+      "20260313",
+      "20260314",
+      "20260315",
+      "20260316",
+      "20260317",
+      "20260318",
+      "20260319",
+      "20260320",
+      "20260321",
+      "20260322",
+      "20260323",
+      "20260324",
+      "20260325",
+      "20260326",
+      "20260327",
+      "20260328",
+      "20260329",
+      "20260330",
+      "20260331",
+      "20260401",
+      "20260402",
+      "20260403",
+      "20260404",
+      "20260405",
+      "20260406",
+      "20260407",
+      "20260408",
+      "20260409",
+      "20260410",
+      "20260411",
+      "20260412",
+      "20260413",
+      "20260414",
+      "20260415",
+      "20260416",
+      "20260417",
+      "20260418",
+      "20260419",
+      "20260420",
+      "20260421",
+      "20260422",
+      "20260423",
+      "20260424",
+      "20260425",
+      "20260426",
+      "20260427",
+      "20260428",
+      "20260429",
+      "20260430",
+      "20260501",
+      "20260502",
+      "20260503",
+      "20260504",
+      "20260505",
+      "20260506",
+      "20260507",
+      "20260508",
+      "20260509",
+      "20260510",
+      "20260511",
+      "20260512",
+      "20260513",
+      "20260514",
+      "20260515",
+      "20260516",
+      "20260517",
+      "20260518",
+      "20260519",
+      "20260520",
+      "20260521",
+      "20260522",
+      "20260523",
+      "20260524",
+      "20260525",
+      "20260526",
+      "20260527",
+      "20260528",
+      "20260529",
+      "20260530",
+      "20260531",
+      "20260601",
+      "20260602",
+      "20260603",
+      "20260604",
+      "20260605",
+      "20260606",
+      "20260607",
+      "20260608",
+      "20260609",
+      "20260610",
+      "20260611",
+      "20260612",
+      "20260613",
+      "20260614",
+      "20260615",
+      "20260616"
+    ],
+    "previousRun": 49996245050,
+    "newCandidateRaces": 26343,
+    "candidateRaces": 39833,
+    "targets": 222,
+    "initialGap": 391,
+    "candidateGapFilled": 339,
+    "newGapFilled": 10,
+    "remainingGap": 52,
+    "candidatePairsReachingFive": 206,
+    "scope": "K parser candidates only; no independent raw/incident/payout verification; no production merge",
+    "remainingPairsByCourse": {
+      "1": 3,
+      "2": 2,
+      "3": 4,
+      "4": 3,
+      "5": 4,
+      "6": 0
+    },
+    "remainingGapByCourse": {
+      "1": 10,
+      "2": 6,
+      "3": 15,
+      "4": 7,
+      "5": 14,
+      "6": 0
+    },
+    "remaining": [
+      {
+        "racerId": "3582",
+        "course": 5,
+        "priorStarts": 0,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 5
+      },
+      {
+        "racerId": "5374",
+        "course": 2,
+        "priorStarts": 0,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 5
+      },
+      {
+        "racerId": "5396",
+        "course": 1,
+        "priorStarts": 2,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 3
+      },
+      {
+        "racerId": "5396",
+        "course": 2,
+        "priorStarts": 4,
+        "testOccurrences": 2,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 1
+      },
+      {
+        "racerId": "5404",
+        "course": 1,
+        "priorStarts": 1,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 4
+      },
+      {
+        "racerId": "5404",
+        "course": 3,
+        "priorStarts": 3,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 1,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 1,
+        "remainingGap": 1
+      },
+      {
+        "racerId": "5405",
+        "course": 3,
+        "priorStarts": 0,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 1,
+        "additionalCandidateStarts": 1,
+        "remainingGap": 4
+      },
+      {
+        "racerId": "5411",
+        "course": 3,
+        "priorStarts": 0,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 5
+      },
+      {
+        "racerId": "5417",
+        "course": 1,
+        "priorStarts": 2,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 3
+      },
+      {
+        "racerId": "5421",
+        "course": 3,
+        "priorStarts": 0,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 5
+      },
+      {
+        "racerId": "5449",
+        "course": 4,
+        "priorStarts": 4,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 1
+      },
+      {
+        "racerId": "5454",
+        "course": 4,
+        "priorStarts": 3,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 2
+      },
+      {
+        "racerId": "5454",
+        "course": 5,
+        "priorStarts": 3,
+        "testOccurrences": 3,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 2
+      },
+      {
+        "racerId": "5455",
+        "course": 4,
+        "priorStarts": 1,
+        "testOccurrences": 1,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 4
+      },
+      {
+        "racerId": "5455",
+        "course": 5,
+        "priorStarts": 1,
+        "testOccurrences": 3,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 4
+      },
+      {
+        "racerId": "5458",
+        "course": 5,
+        "priorStarts": 2,
+        "testOccurrences": 2,
+        "previousCandidateStarts": 0,
+        "newCandidateStarts": 0,
+        "additionalCandidateStarts": 0,
+        "remainingGap": 3
+      }
+    ],
+    "sourceCommit": "55f70471b228059fdb68f54064e9805650177cde",
+    "sourceRun": 49998016983,
+    "sourceJob": 154117238866,
+    "artifactId": 17091078690,
+    "artifactDigest": "sha256:3b485959382aef726a2c416886e51847f6ba60ae556916bad43fd5acdf4cdee8",
+    "combinedCandidateRaces": 52090,
+    "combinedCandidateStarts": 312540
+  },
+  "comparison": {
+    "schema": "axis6_course_profile_ability_overlap_v1",
+    "promotionAllowed": false,
+    "trainingThrough": "20261213",
+    "sourceProfileSha256": "de02877ae3ff2c35a31307c650c6bdd8dd6e4990397be04ac62d1cb061477635",
+    "sourceBlobs": [
+      [
+        "2026-12-14",
+        "dab0eddcd842cec04625140082ab132882cc04dc",
+        "11d2f6d6b2c357f756dae914d0838bf6caa913e9"
+      ],
+      [
+        "2026-12-15",
+        "57ab380d218e8bfd5b52cbab5330f2d840d3d17f",
+        "3e45634e7503f4b008ed7a1a25eaaadefc9e488a"
+      ],
+      [
+        "2026-12-16",
+        "f56a7b2784524b12a02df2ccdb17addc2930b5c0",
+        "bd2612e3b898e1807ebb4c7404a6b6847acb1f76"
+      ]
+    ],
+    "coverage": {
+      "joined": 405,
+      "evaluated": 405
+    },
+    "cohorts": {
+      "all": {
+        "1": {
+          "n": 405,
+          "methods": {
+            "national": {
+              "top1": 133,
+              "top3": 296,
+              "rankSum": 1045,
+              "top3BoundaryTies": 6
+            },
+            "abilityMotor": {
+              "top1": 126,
+              "top3": 300,
+              "rankSum": 1044,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 220,
+              "top3": 343,
+              "rankSum": 776,
+              "top3BoundaryTies": 23
+            },
+            "plusHistory": {
+              "top1": 227,
+              "top3": 355,
+              "rankSum": 751,
+              "top3BoundaryTies": 8
+            },
+            "plusST": {
+              "top1": 227,
+              "top3": 349,
+              "rankSum": 757,
+              "top3BoundaryTies": 10
+            },
+            "plusBoth": {
+              "top1": 231,
+              "top3": 354,
+              "rankSum": 741,
+              "top3BoundaryTies": 3
+            }
+          }
+        },
+        "2": {
+          "n": 405,
+          "methods": {
+            "national": {
+              "top1": 85,
+              "top3": 259,
+              "rankSum": 1201,
+              "top3BoundaryTies": 6
+            },
+            "abilityMotor": {
+              "top1": 81,
+              "top3": 253,
+              "rankSum": 1227,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 96,
+              "top3": 250,
+              "rankSum": 1183,
+              "top3BoundaryTies": 18
+            },
+            "plusHistory": {
+              "top1": 102,
+              "top3": 256,
+              "rankSum": 1179,
+              "top3BoundaryTies": 15
+            },
+            "plusST": {
+              "top1": 86,
+              "top3": 265,
+              "rankSum": 1186,
+              "top3BoundaryTies": 7
+            },
+            "plusBoth": {
+              "top1": 94,
+              "top3": 253,
+              "rankSum": 1196,
+              "top3BoundaryTies": 3
+            }
+          }
+        },
+        "3": {
+          "n": 405,
+          "methods": {
+            "national": {
+              "top1": 73,
+              "top3": 225,
+              "rankSum": 1342,
+              "top3BoundaryTies": 6
+            },
+            "abilityMotor": {
+              "top1": 74,
+              "top3": 226,
+              "rankSum": 1350,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 91,
+              "top3": 248,
+              "rankSum": 1261,
+              "top3BoundaryTies": 18
+            },
+            "plusHistory": {
+              "top1": 96,
+              "top3": 245,
+              "rankSum": 1252,
+              "top3BoundaryTies": 14
+            },
+            "plusST": {
+              "top1": 85,
+              "top3": 228,
+              "rankSum": 1303,
+              "top3BoundaryTies": 11
+            },
+            "plusBoth": {
+              "top1": 84,
+              "top3": 243,
+              "rankSum": 1277,
+              "top3BoundaryTies": 4
+            }
+          }
+        }
+      },
+      "2026-12-14": {
+        "1": {
+          "n": 126,
+          "methods": {
+            "national": {
+              "top1": 45,
+              "top3": 95,
+              "rankSum": 312,
+              "top3BoundaryTies": 1
+            },
+            "abilityMotor": {
+              "top1": 45,
+              "top3": 97,
+              "rankSum": 307,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 75,
+              "top3": 110,
+              "rankSum": 231,
+              "top3BoundaryTies": 9
+            },
+            "plusHistory": {
+              "top1": 72,
+              "top3": 113,
+              "rankSum": 225,
+              "top3BoundaryTies": 1
+            },
+            "plusST": {
+              "top1": 72,
+              "top3": 110,
+              "rankSum": 229,
+              "top3BoundaryTies": 3
+            },
+            "plusBoth": {
+              "top1": 75,
+              "top3": 109,
+              "rankSum": 227,
+              "top3BoundaryTies": 1
+            }
+          }
+        },
+        "2": {
+          "n": 126,
+          "methods": {
+            "national": {
+              "top1": 23,
+              "top3": 81,
+              "rankSum": 379,
+              "top3BoundaryTies": 1
+            },
+            "abilityMotor": {
+              "top1": 24,
+              "top3": 79,
+              "rankSum": 383,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 27,
+              "top3": 71,
+              "rankSum": 386,
+              "top3BoundaryTies": 6
+            },
+            "plusHistory": {
+              "top1": 25,
+              "top3": 73,
+              "rankSum": 387,
+              "top3BoundaryTies": 6
+            },
+            "plusST": {
+              "top1": 22,
+              "top3": 75,
+              "rankSum": 392,
+              "top3BoundaryTies": 2
+            },
+            "plusBoth": {
+              "top1": 27,
+              "top3": 69,
+              "rankSum": 398,
+              "top3BoundaryTies": 1
+            }
+          }
+        },
+        "3": {
+          "n": 126,
+          "methods": {
+            "national": {
+              "top1": 22,
+              "top3": 69,
+              "rankSum": 418,
+              "top3BoundaryTies": 1
+            },
+            "abilityMotor": {
+              "top1": 20,
+              "top3": 71,
+              "rankSum": 422,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 29,
+              "top3": 73,
+              "rankSum": 390,
+              "top3BoundaryTies": 7
+            },
+            "plusHistory": {
+              "top1": 30,
+              "top3": 74,
+              "rankSum": 381,
+              "top3BoundaryTies": 6
+            },
+            "plusST": {
+              "top1": 28,
+              "top3": 70,
+              "rankSum": 401,
+              "top3BoundaryTies": 1
+            },
+            "plusBoth": {
+              "top1": 29,
+              "top3": 76,
+              "rankSum": 384,
+              "top3BoundaryTies": 0
+            }
+          }
+        }
+      },
+      "unchanged": {
+        "1": {
+          "n": 321,
+          "methods": {
+            "national": {
+              "top1": 101,
+              "top3": 236,
+              "rankSum": 841,
+              "top3BoundaryTies": 5
+            },
+            "abilityMotor": {
+              "top1": 101,
+              "top3": 238,
+              "rankSum": 834,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 170,
+              "top3": 273,
+              "rankSum": 616,
+              "top3BoundaryTies": 17
+            },
+            "plusHistory": {
+              "top1": 180,
+              "top3": 283,
+              "rankSum": 591,
+              "top3BoundaryTies": 7
+            },
+            "plusST": {
+              "top1": 183,
+              "top3": 277,
+              "rankSum": 595,
+              "top3BoundaryTies": 8
+            },
+            "plusBoth": {
+              "top1": 186,
+              "top3": 282,
+              "rankSum": 578,
+              "top3BoundaryTies": 2
+            }
+          }
+        },
+        "2": {
+          "n": 321,
+          "methods": {
+            "national": {
+              "top1": 68,
+              "top3": 206,
+              "rankSum": 948,
+              "top3BoundaryTies": 5
+            },
+            "abilityMotor": {
+              "top1": 62,
+              "top3": 202,
+              "rankSum": 973,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 76,
+              "top3": 196,
+              "rankSum": 941,
+              "top3BoundaryTies": 15
+            },
+            "plusHistory": {
+              "top1": 79,
+              "top3": 201,
+              "rankSum": 932,
+              "top3BoundaryTies": 12
+            },
+            "plusST": {
+              "top1": 70,
+              "top3": 210,
+              "rankSum": 934,
+              "top3BoundaryTies": 7
+            },
+            "plusBoth": {
+              "top1": 74,
+              "top3": 199,
+              "rankSum": 943,
+              "top3BoundaryTies": 2
+            }
+          }
+        },
+        "3": {
+          "n": 321,
+          "methods": {
+            "national": {
+              "top1": 60,
+              "top3": 174,
+              "rankSum": 1079,
+              "top3BoundaryTies": 5
+            },
+            "abilityMotor": {
+              "top1": 57,
+              "top3": 176,
+              "rankSum": 1092,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 68,
+              "top3": 193,
+              "rankSum": 1019,
+              "top3BoundaryTies": 15
+            },
+            "plusHistory": {
+              "top1": 69,
+              "top3": 192,
+              "rankSum": 1012,
+              "top3BoundaryTies": 12
+            },
+            "plusST": {
+              "top1": 66,
+              "top3": 181,
+              "rankSum": 1041,
+              "top3BoundaryTies": 7
+            },
+            "plusBoth": {
+              "top1": 64,
+              "top3": 190,
+              "rankSum": 1025,
+              "top3BoundaryTies": 3
+            }
+          }
+        }
+      },
+      "allSix5": {
+        "1": {
+          "n": 342,
+          "methods": {
+            "national": {
+              "top1": 114,
+              "top3": 250,
+              "rankSum": 886,
+              "top3BoundaryTies": 5
+            },
+            "abilityMotor": {
+              "top1": 110,
+              "top3": 254,
+              "rankSum": 882,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 188,
+              "top3": 288,
+              "rankSum": 651,
+              "top3BoundaryTies": 19
+            },
+            "plusHistory": {
+              "top1": 196,
+              "top3": 298,
+              "rankSum": 629,
+              "top3BoundaryTies": 8
+            },
+            "plusST": {
+              "top1": 193,
+              "top3": 294,
+              "rankSum": 636,
+              "top3BoundaryTies": 9
+            },
+            "plusBoth": {
+              "top1": 198,
+              "top3": 298,
+              "rankSum": 621,
+              "top3BoundaryTies": 3
+            }
+          }
+        },
+        "2": {
+          "n": 342,
+          "methods": {
+            "national": {
+              "top1": 69,
+              "top3": 221,
+              "rankSum": 1015,
+              "top3BoundaryTies": 5
+            },
+            "abilityMotor": {
+              "top1": 65,
+              "top3": 214,
+              "rankSum": 1042,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 79,
+              "top3": 206,
+              "rankSum": 1015,
+              "top3BoundaryTies": 16
+            },
+            "plusHistory": {
+              "top1": 84,
+              "top3": 212,
+              "rankSum": 1008,
+              "top3BoundaryTies": 15
+            },
+            "plusST": {
+              "top1": 69,
+              "top3": 220,
+              "rankSum": 1014,
+              "top3BoundaryTies": 6
+            },
+            "plusBoth": {
+              "top1": 74,
+              "top3": 208,
+              "rankSum": 1026,
+              "top3BoundaryTies": 2
+            }
+          }
+        },
+        "3": {
+          "n": 342,
+          "methods": {
+            "national": {
+              "top1": 62,
+              "top3": 186,
+              "rankSum": 1152,
+              "top3BoundaryTies": 5
+            },
+            "abilityMotor": {
+              "top1": 61,
+              "top3": 186,
+              "rankSum": 1159,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 78,
+              "top3": 214,
+              "rankSum": 1058,
+              "top3BoundaryTies": 16
+            },
+            "plusHistory": {
+              "top1": 83,
+              "top3": 210,
+              "rankSum": 1046,
+              "top3BoundaryTies": 13
+            },
+            "plusST": {
+              "top1": 71,
+              "top3": 197,
+              "rankSum": 1097,
+              "top3BoundaryTies": 11
+            },
+            "plusBoth": {
+              "top1": 74,
+              "top3": 206,
+              "rankSum": 1072,
+              "top3BoundaryTies": 3
+            }
+          }
+        }
+      },
+      "changed": {
+        "1": {
+          "n": 84,
+          "methods": {
+            "national": {
+              "top1": 32,
+              "top3": 60,
+              "rankSum": 204,
+              "top3BoundaryTies": 1
+            },
+            "abilityMotor": {
+              "top1": 25,
+              "top3": 62,
+              "rankSum": 210,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 50,
+              "top3": 70,
+              "rankSum": 160,
+              "top3BoundaryTies": 6
+            },
+            "plusHistory": {
+              "top1": 47,
+              "top3": 72,
+              "rankSum": 160,
+              "top3BoundaryTies": 1
+            },
+            "plusST": {
+              "top1": 44,
+              "top3": 72,
+              "rankSum": 162,
+              "top3BoundaryTies": 2
+            },
+            "plusBoth": {
+              "top1": 45,
+              "top3": 72,
+              "rankSum": 163,
+              "top3BoundaryTies": 1
+            }
+          }
+        },
+        "2": {
+          "n": 84,
+          "methods": {
+            "national": {
+              "top1": 17,
+              "top3": 53,
+              "rankSum": 253,
+              "top3BoundaryTies": 1
+            },
+            "abilityMotor": {
+              "top1": 19,
+              "top3": 51,
+              "rankSum": 254,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 20,
+              "top3": 54,
+              "rankSum": 242,
+              "top3BoundaryTies": 3
+            },
+            "plusHistory": {
+              "top1": 23,
+              "top3": 55,
+              "rankSum": 247,
+              "top3BoundaryTies": 3
+            },
+            "plusST": {
+              "top1": 16,
+              "top3": 55,
+              "rankSum": 252,
+              "top3BoundaryTies": 0
+            },
+            "plusBoth": {
+              "top1": 20,
+              "top3": 54,
+              "rankSum": 253,
+              "top3BoundaryTies": 1
+            }
+          }
+        },
+        "3": {
+          "n": 84,
+          "methods": {
+            "national": {
+              "top1": 13,
+              "top3": 51,
+              "rankSum": 263,
+              "top3BoundaryTies": 1
+            },
+            "abilityMotor": {
+              "top1": 17,
+              "top3": 50,
+              "rankSum": 258,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 23,
+              "top3": 55,
+              "rankSum": 242,
+              "top3BoundaryTies": 3
+            },
+            "plusHistory": {
+              "top1": 27,
+              "top3": 53,
+              "rankSum": 240,
+              "top3BoundaryTies": 2
+            },
+            "plusST": {
+              "top1": 19,
+              "top3": 47,
+              "rankSum": 262,
+              "top3BoundaryTies": 4
+            },
+            "plusBoth": {
+              "top1": 20,
+              "top3": 53,
+              "rankSum": 252,
+              "top3BoundaryTies": 1
+            }
+          }
+        }
+      },
+      "partialHistory": {
+        "1": {
+          "n": 63,
+          "methods": {
+            "national": {
+              "top1": 19,
+              "top3": 46,
+              "rankSum": 159,
+              "top3BoundaryTies": 1
+            },
+            "abilityMotor": {
+              "top1": 16,
+              "top3": 46,
+              "rankSum": 162,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 32,
+              "top3": 55,
+              "rankSum": 125,
+              "top3BoundaryTies": 4
+            },
+            "plusHistory": {
+              "top1": 31,
+              "top3": 57,
+              "rankSum": 122,
+              "top3BoundaryTies": 0
+            },
+            "plusST": {
+              "top1": 34,
+              "top3": 55,
+              "rankSum": 121,
+              "top3BoundaryTies": 1
+            },
+            "plusBoth": {
+              "top1": 33,
+              "top3": 56,
+              "rankSum": 120,
+              "top3BoundaryTies": 0
+            }
+          }
+        },
+        "2": {
+          "n": 63,
+          "methods": {
+            "national": {
+              "top1": 16,
+              "top3": 38,
+              "rankSum": 186,
+              "top3BoundaryTies": 1
+            },
+            "abilityMotor": {
+              "top1": 16,
+              "top3": 39,
+              "rankSum": 185,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 17,
+              "top3": 44,
+              "rankSum": 168,
+              "top3BoundaryTies": 2
+            },
+            "plusHistory": {
+              "top1": 18,
+              "top3": 44,
+              "rankSum": 171,
+              "top3BoundaryTies": 0
+            },
+            "plusST": {
+              "top1": 17,
+              "top3": 45,
+              "rankSum": 172,
+              "top3BoundaryTies": 1
+            },
+            "plusBoth": {
+              "top1": 20,
+              "top3": 45,
+              "rankSum": 170,
+              "top3BoundaryTies": 1
+            }
+          }
+        },
+        "3": {
+          "n": 63,
+          "methods": {
+            "national": {
+              "top1": 11,
+              "top3": 39,
+              "rankSum": 190,
+              "top3BoundaryTies": 1
+            },
+            "abilityMotor": {
+              "top1": 13,
+              "top3": 40,
+              "rankSum": 191,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 13,
+              "top3": 34,
+              "rankSum": 203,
+              "top3BoundaryTies": 2
+            },
+            "plusHistory": {
+              "top1": 13,
+              "top3": 35,
+              "rankSum": 206,
+              "top3BoundaryTies": 1
+            },
+            "plusST": {
+              "top1": 14,
+              "top3": 31,
+              "rankSum": 206,
+              "top3BoundaryTies": 0
+            },
+            "plusBoth": {
+              "top1": 10,
+              "top3": 37,
+              "rankSum": 205,
+              "top3BoundaryTies": 1
+            }
+          }
+        }
+      },
+      "2026-12-15": {
+        "1": {
+          "n": 124,
+          "methods": {
+            "national": {
+              "top1": 38,
+              "top3": 93,
+              "rankSum": 321,
+              "top3BoundaryTies": 3
+            },
+            "abilityMotor": {
+              "top1": 35,
+              "top3": 93,
+              "rankSum": 325,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 60,
+              "top3": 100,
+              "rankSum": 254,
+              "top3BoundaryTies": 6
+            },
+            "plusHistory": {
+              "top1": 62,
+              "top3": 105,
+              "rankSum": 246,
+              "top3BoundaryTies": 2
+            },
+            "plusST": {
+              "top1": 66,
+              "top3": 106,
+              "rankSum": 242,
+              "top3BoundaryTies": 1
+            },
+            "plusBoth": {
+              "top1": 65,
+              "top3": 106,
+              "rankSum": 238,
+              "top3BoundaryTies": 1
+            }
+          }
+        },
+        "2": {
+          "n": 124,
+          "methods": {
+            "national": {
+              "top1": 28,
+              "top3": 84,
+              "rankSum": 354,
+              "top3BoundaryTies": 3
+            },
+            "abilityMotor": {
+              "top1": 29,
+              "top3": 83,
+              "rankSum": 356,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 32,
+              "top3": 82,
+              "rankSum": 346,
+              "top3BoundaryTies": 5
+            },
+            "plusHistory": {
+              "top1": 29,
+              "top3": 80,
+              "rankSum": 363,
+              "top3BoundaryTies": 5
+            },
+            "plusST": {
+              "top1": 32,
+              "top3": 87,
+              "rankSum": 343,
+              "top3BoundaryTies": 3
+            },
+            "plusBoth": {
+              "top1": 28,
+              "top3": 82,
+              "rankSum": 361,
+              "top3BoundaryTies": 1
+            }
+          }
+        },
+        "3": {
+          "n": 124,
+          "methods": {
+            "national": {
+              "top1": 28,
+              "top3": 68,
+              "rankSum": 398,
+              "top3BoundaryTies": 3
+            },
+            "abilityMotor": {
+              "top1": 26,
+              "top3": 70,
+              "rankSum": 409,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 26,
+              "top3": 75,
+              "rankSum": 396,
+              "top3BoundaryTies": 4
+            },
+            "plusHistory": {
+              "top1": 29,
+              "top3": 73,
+              "rankSum": 399,
+              "top3BoundaryTies": 4
+            },
+            "plusST": {
+              "top1": 26,
+              "top3": 70,
+              "rankSum": 406,
+              "top3BoundaryTies": 3
+            },
+            "plusBoth": {
+              "top1": 26,
+              "top3": 72,
+              "rankSum": 404,
+              "top3BoundaryTies": 3
+            }
+          }
+        }
+      },
+      "2026-12-16": {
+        "1": {
+          "n": 155,
+          "methods": {
+            "national": {
+              "top1": 50,
+              "top3": 108,
+              "rankSum": 412,
+              "top3BoundaryTies": 2
+            },
+            "abilityMotor": {
+              "top1": 46,
+              "top3": 110,
+              "rankSum": 412,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 85,
+              "top3": 133,
+              "rankSum": 291,
+              "top3BoundaryTies": 8
+            },
+            "plusHistory": {
+              "top1": 93,
+              "top3": 137,
+              "rankSum": 280,
+              "top3BoundaryTies": 5
+            },
+            "plusST": {
+              "top1": 89,
+              "top3": 133,
+              "rankSum": 286,
+              "top3BoundaryTies": 6
+            },
+            "plusBoth": {
+              "top1": 91,
+              "top3": 139,
+              "rankSum": 276,
+              "top3BoundaryTies": 1
+            }
+          }
+        },
+        "2": {
+          "n": 155,
+          "methods": {
+            "national": {
+              "top1": 34,
+              "top3": 94,
+              "rankSum": 468,
+              "top3BoundaryTies": 2
+            },
+            "abilityMotor": {
+              "top1": 28,
+              "top3": 91,
+              "rankSum": 488,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 37,
+              "top3": 97,
+              "rankSum": 451,
+              "top3BoundaryTies": 7
+            },
+            "plusHistory": {
+              "top1": 48,
+              "top3": 103,
+              "rankSum": 429,
+              "top3BoundaryTies": 4
+            },
+            "plusST": {
+              "top1": 32,
+              "top3": 103,
+              "rankSum": 451,
+              "top3BoundaryTies": 2
+            },
+            "plusBoth": {
+              "top1": 39,
+              "top3": 102,
+              "rankSum": 437,
+              "top3BoundaryTies": 1
+            }
+          }
+        },
+        "3": {
+          "n": 155,
+          "methods": {
+            "national": {
+              "top1": 23,
+              "top3": 88,
+              "rankSum": 526,
+              "top3BoundaryTies": 2
+            },
+            "abilityMotor": {
+              "top1": 28,
+              "top3": 85,
+              "rankSum": 519,
+              "top3BoundaryTies": 0
+            },
+            "abilityMotorCourse": {
+              "top1": 36,
+              "top3": 100,
+              "rankSum": 475,
+              "top3BoundaryTies": 7
+            },
+            "plusHistory": {
+              "top1": 37,
+              "top3": 98,
+              "rankSum": 472,
+              "top3BoundaryTies": 4
+            },
+            "plusST": {
+              "top1": 31,
+              "top3": 88,
+              "rankSum": 496,
+              "top3BoundaryTies": 7
+            },
+            "plusBoth": {
+              "top1": 29,
+              "top3": 95,
+              "rankSum": 489,
+              "top3BoundaryTies": 1
+            }
+          }
+        }
+      }
+    },
+    "limits": [
+      "Retrospective B archive, morning capture not verified; boat number used as course proxy. K actual course only for retrospective strata, not ranking input.",
+      "Fixed research weights and same sample across variants; no tuning or promotion. Same December 14-16 cohort previously analyzed, not independent holdout.",
+      "National and motor positive required; no local imputation. History missing uses course aggregate.",
+      "Top1/top3 rank diagnostics only, not ordered trifecta or betting performance. Refund absence unverified."
+    ],
+    "sourceCommit": "d3b8ec4884773279941567d823d4c7d05c45333f",
+    "sourceRun": 50002214632,
+    "sourceJob": 154130987835,
+    "artifactId": 17090184948,
+    "artifactDigest": "sha256:11f1119fb7ed23c5fc65463d6300048c9ecede43e71ef0e2ba21083f756e046d"
+  },
+  "limits": [
+    "365-day candidate collection completed; the additional 185 days have not undergone independent raw identity or settlement verification or full profile aggregation.",
+    "405-race comparison uses 180-day profiles only, retrospective program archive, boat-number course proxy, unverified morning timing and refunds. Reused evaluation dates, fixed exploratory weights, no independent confirmation.",
+    "Top-three inclusion is not ordered trifecta accuracy. No deployment or promotion."
+  ]
+}
