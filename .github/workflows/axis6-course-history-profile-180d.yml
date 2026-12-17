@@ -46,7 +46,9 @@ jobs:
           import collections,datetime as dt,hashlib,json,math,pathlib,runpy,re
           P=pathlib.Path
           lib=runpy.run_path('scripts/axis6-racer-combined-profiles-90d.py')
-          races,sources=lib['load'](P('history'))
+          archive_root=P('history/research-data')
+          assert (archive_root/'racer-history/v1').is_dir() and (archive_root/'official-k-history/v1').is_dir(), 'pinned archive directories missing'
+          races,sources=lib['load'](archive_root)
           assert len(races)==12257
           assert set(k[0] for k in races)=={(dt.date(2026,9,15)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(90)}
           methods={'逃げ','差し','まくり','まくり差し','抜き','恵まれ'}
