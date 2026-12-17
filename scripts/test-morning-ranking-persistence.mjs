@@ -2125,7 +2125,10 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  }
  assert.match(src, /id="axisG2ComparisonOutput"[^>]*aria-label="統合着順予想"/);
  assert.match(src, /id="memberG2Methods"[^>]*aria-label="統合着順予想"/);
- assert.ok(src.includes("document.getElementById('memberG2Comparison').scrollIntoView()"));
+ assert.ok(!src.includes("document.getElementById('memberG2Comparison').scrollIntoView()"));
+ assert.ok(!src.includes("document.getElementById('memberScenario').scrollIntoView()"));
+ assert.ok(src.includes("document.getElementById('venue').scrollIntoView()"));
+ assert.ok(src.includes("document.getElementById('morningMember').scrollIntoView()"));
  assert.ok(!src.includes("document.getElementById('memberComparisons').scrollIntoView()"));
  assert.ok(!src.includes('進入・チルト・風・波・直近50走データは予想点数に未反映です。'));
  assert.ok(!src.includes('id="predictTwelveMethods"'));
