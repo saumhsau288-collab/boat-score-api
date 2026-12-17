@@ -781,9 +781,10 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const page=vm.runInNewContext(src.slice(begin,end)+'\naxisMemberPage;',{Response,axisLegacyRaceSelect:()=>'<select></select>',axisSharedRacerCell:()=>{}});
  for(const admin of [false,true]){
   const response=page(false,admin),html=await response.text();
-  for(const id of ['memberRoleNotice','memberMethods','memberG2Methods','memberRacers','memberTableScroll','memberTableLeft','memberTableRight','memberScenario','memberMorningRows','memberVenueRates','memberFormation','load']){
+  for(const id of ['memberRoleNotice','memberG2Methods','memberRacers','memberTableScroll','memberTableLeft','memberTableRight','memberScenario','memberMorningRows','memberFormation','load']){
    assert.ok(html.includes('id="'+id+'"'),'Missing shared element '+id);
   }
+  for(const id of ['memberComparisons','memberMethods','gVenueRates','memberVenueRates'])assert.ok(!html.includes('id="'+id+'"'),'Obsolete panel remains '+id);
   assert.equal(html.includes('id="memberAdminMenu" hidden'),admin);
   const script=html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script);new vm.Script(script);
