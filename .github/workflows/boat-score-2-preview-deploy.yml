@@ -555,13 +555,13 @@ jobs:
             // Run the actual G summary browser functions against synthetic archived data.
             {
               const code=fs.readFileSync('worker.js','utf8');
-              const ui=code.slice(code.indexOf('function formatFixedGVenueSummary(g)'),code.indexOf('function renderSavedMorningBlue(){'));
+              const ui=code.slice(code.indexOf('const yellowHistoricalCache=new Map();'),code.indexOf('function renderSavedMorningBlue(){'));
               assert.ok(ui.includes('async function showFixedGThreeDays()'));
               const el={fixedGDailySummary:{textContent:''},fixedGThreeDays:{textContent:''}};
               let chosen='20261203';const requested=[];
               const bucket=(eligible,saved,matched,mainHits,upsetHits,excluded=0,pending=0)=>({eligible,saved,absent:eligible-saved,invalid:0,matched,mainHits,upsetHits,eitherHits:mainHits+upsetHits,misses:matched-mainHits-upsetHits,excluded,pending});
               const pair=(matched,gHits,leftHits,rightHits)=>({matched,gHits,leftHits,rightHits});
-              const day=(date,q,independent)=>({status:'ok',date,researchG:{...q,venues:{21:q},independent}});
+              const day=(date,q,independent)=>({status:'ok',date,modes:[],researchG:{...q,venues:{21:q},independent}});
               const open=bucket(2,2,0,0,0),closed=bucket(10,10,6,3,1,2,2);
               const current=day('20261203',pair(5,3,2,1),{open,closed,venues:{21:{open,closed}}});
               const data={'20261130':day('20261130',pair(0,0,0,0),null),'20261202':day('20261202',pair(3,2,1,2),{closed:bucket(4,4,4,2,1)}),'20261203':current};
@@ -587,7 +587,7 @@ jobs:
               console.log('AXIS_G_SUMMARY_UI_FIXTURE passed');
             }
             const source=fs.readFileSync('worker.js','utf8');
-            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：外部提供データ','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
+            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE取得・予想反映情報','<th>TRACE（直近50走）</th>','データ出典：外部提供データ','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
             assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
             console.log('AXIS_TRACE_LABEL_FIXTURE passed');
             // Exercise signed service claims through the actual worker, not a mocked authorization decision.
@@ -1096,13 +1096,13 @@ jobs:
             // Run the actual G summary browser functions against synthetic archived data.
             {
               const code=fs.readFileSync('worker.js','utf8');
-              const ui=code.slice(code.indexOf('function formatFixedGVenueSummary(g)'),code.indexOf('function renderSavedMorningBlue(){'));
+              const ui=code.slice(code.indexOf('const yellowHistoricalCache=new Map();'),code.indexOf('function renderSavedMorningBlue(){'));
               assert.ok(ui.includes('async function showFixedGThreeDays()'));
               const el={fixedGDailySummary:{textContent:''},fixedGThreeDays:{textContent:''}};
               let chosen='20261203';const requested=[];
               const bucket=(eligible,saved,matched,mainHits,upsetHits,excluded=0,pending=0)=>({eligible,saved,absent:eligible-saved,invalid:0,matched,mainHits,upsetHits,eitherHits:mainHits+upsetHits,misses:matched-mainHits-upsetHits,excluded,pending});
               const pair=(matched,gHits,leftHits,rightHits)=>({matched,gHits,leftHits,rightHits});
-              const day=(date,q,independent)=>({status:'ok',date,researchG:{...q,venues:{21:q},independent}});
+              const day=(date,q,independent)=>({status:'ok',date,modes:[],researchG:{...q,venues:{21:q},independent}});
               const open=bucket(2,2,0,0,0),closed=bucket(10,10,6,3,1,2,2);
               const current=day('20261203',pair(5,3,2,1),{open,closed,venues:{21:{open,closed}}});
               const data={'20261130':day('20261130',pair(0,0,0,0),null),'20261202':day('20261202',pair(3,2,1,2),{closed:bucket(4,4,4,2,1)}),'20261203':current};
@@ -1128,7 +1128,7 @@ jobs:
               console.log('AXIS_G_SUMMARY_UI_FIXTURE passed');
             }
             const source=fs.readFileSync('worker.js','utf8');
-            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：外部提供データ','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
+            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE取得・予想反映情報','<th>TRACE（直近50走）</th>','データ出典：外部提供データ','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
             assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
             console.log('AXIS_TRACE_LABEL_FIXTURE passed');
             // Exercise signed service claims through the actual worker, not a mocked authorization decision.
@@ -1447,13 +1447,13 @@ jobs:
             // Run the actual G summary browser functions against synthetic archived data.
             {
               const code=fs.readFileSync('worker.js','utf8');
-              const ui=code.slice(code.indexOf('function formatFixedGVenueSummary(g)'),code.indexOf('function renderSavedMorningBlue(){'));
+              const ui=code.slice(code.indexOf('const yellowHistoricalCache=new Map();'),code.indexOf('function renderSavedMorningBlue(){'));
               assert.ok(ui.includes('async function showFixedGThreeDays()'));
               const el={fixedGDailySummary:{textContent:''},fixedGThreeDays:{textContent:''}};
               let chosen='20261203';const requested=[];
               const bucket=(eligible,saved,matched,mainHits,upsetHits,excluded=0,pending=0)=>({eligible,saved,absent:eligible-saved,invalid:0,matched,mainHits,upsetHits,eitherHits:mainHits+upsetHits,misses:matched-mainHits-upsetHits,excluded,pending});
               const pair=(matched,gHits,leftHits,rightHits)=>({matched,gHits,leftHits,rightHits});
-              const day=(date,q,independent)=>({status:'ok',date,researchG:{...q,venues:{21:q},independent}});
+              const day=(date,q,independent)=>({status:'ok',date,modes:[],researchG:{...q,venues:{21:q},independent}});
               const open=bucket(2,2,0,0,0),closed=bucket(10,10,6,3,1,2,2);
               const current=day('20261203',pair(5,3,2,1),{open,closed,venues:{21:{open,closed}}});
               const data={'20261130':day('20261130',pair(0,0,0,0),null),'20261202':day('20261202',pair(3,2,1,2),{closed:bucket(4,4,4,2,1)}),'20261203':current};
@@ -1479,7 +1479,7 @@ jobs:
               console.log('AXIS_G_SUMMARY_UI_FIXTURE passed');
             }
             const source=fs.readFileSync('worker.js','utf8');
-            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE反映：前後の点数・買い目比較','<th>TRACE（直近50走）</th>','データ出典：外部提供データ','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
+            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE取得・予想反映情報','<th>TRACE（直近50走）</th>','データ出典：外部提供データ','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
             assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
             console.log('AXIS_TRACE_LABEL_FIXTURE passed');
             // Exercise signed service claims through the actual worker, not a mocked authorization decision.
@@ -2682,13 +2682,13 @@ jobs:
             // Run the actual G summary browser functions against synthetic archived data.
             {
               const code=fs.readFileSync('worker.js','utf8');
-              const ui=code.slice(code.indexOf('function formatFixedGVenueSummary(g)'),code.indexOf('function renderSavedMorningBlue(){'));
+              const ui=code.slice(code.indexOf('const yellowHistoricalCache=new Map();'),code.indexOf('function renderSavedMorningBlue(){'));
               assert.ok(ui.includes('async function showFixedGThreeDays()'));
               const el={fixedGDailySummary:{textContent:''},fixedGThreeDays:{textContent:''}};
               let chosen='20261203';const requested=[];
               const bucket=(eligible,saved,matched,mainHits,upsetHits,excluded=0,pending=0)=>({eligible,saved,absent:eligible-saved,invalid:0,matched,mainHits,upsetHits,eitherHits:mainHits+upsetHits,misses:matched-mainHits-upsetHits,excluded,pending});
               const pair=(matched,gHits,leftHits,rightHits)=>({matched,gHits,leftHits,rightHits});
-              const day=(date,q,independent)=>({status:'ok',date,researchG:{...q,venues:{21:q},independent}});
+              const day=(date,q,independent)=>({status:'ok',date,modes:[],researchG:{...q,venues:{21:q},independent}});
               const open=bucket(2,2,0,0,0),closed=bucket(10,10,6,3,1,2,2);
               const current=day('20261203',pair(5,3,2,1),{open,closed,venues:{21:{open,closed}}});
               const data={'20261130':day('20261130',pair(0,0,0,0),null),'20261202':day('20261202',pair(3,2,1,2),{closed:bucket(4,4,4,2,1)}),'20261203':current};
