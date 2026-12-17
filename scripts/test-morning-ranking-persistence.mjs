@@ -1948,7 +1948,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(!src.includes('id="familyPredictionOutput"'));
  assert.ok(!src.includes('data-panel="historyPanel"'));
  assert.ok(src.includes('data-panel="makulaboPanel"')&&src.includes('id="makulaboPanel"'));
- for(const id of ['predictSelected','runScenarioPrediction','axisG2ComparisonOutput','memberG2Methods','predictTwelveMethods','loadInventory','loadMorningRecovery']){
+ for(const id of ['predictSelected','runScenarioPrediction','axisG2ComparisonOutput','memberG2Methods','loadInventory','loadMorningRecovery']){
   assert.ok(src.includes('id="'+id+'"'),'Required existing control or region missing: '+id);
  }
  assert.match(src, /id="axisG2ComparisonOutput"[^>]*aria-label="統合着順予想"/);
@@ -1956,6 +1956,9 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.ok(src.includes("document.getElementById('memberG2Comparison').scrollIntoView()"));
  assert.ok(!src.includes("document.getElementById('memberComparisons').scrollIntoView()"));
  assert.ok(!src.includes('進入・チルト・風・波・直近50走データは予想点数に未反映です。'));
+ assert.ok(!src.includes('id="predictTwelveMethods"'));
+ assert.ok(!src.includes('twelvePredictionController'));
+ assert.ok(!src.includes('id="twelveMethodOutput"'));
  console.log('Obsolete blank panel and orphan tab removed; active comparison and history controls retained.');
 }
 
