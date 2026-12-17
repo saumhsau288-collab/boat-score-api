@@ -1,0 +1,700 @@
+{
+  "schema": "axis6_course_profile_third_adjacency_v1",
+  "promotionAllowed": false,
+  "trainingThrough": "20261213",
+  "sourceProfileSha256": "44c8c260630ffbb30c7419775a859e2b7d999d8cdf0298d5d23e61a52fca0011",
+  "sourceBlobs": [
+    [
+      "2026-12-14",
+      "dab0eddcd842cec04625140082ab132882cc04dc",
+      "11d2f6d6b2c357f756dae914d0838bf6caa913e9"
+    ],
+    [
+      "2026-12-15",
+      "57ab380d218e8bfd5b52cbab5330f2d840d3d17f",
+      "3e45634e7503f4b008ed7a1a25eaaadefc9e488a"
+    ],
+    [
+      "2026-12-16",
+      "f56a7b2784524b12a02df2ccdb17addc2930b5c0",
+      "bd2612e3b898e1807ebb4c7404a6b6847acb1f76"
+    ]
+  ],
+  "coverage": {
+    "joined": 405,
+    "evaluated": 405
+  },
+  "anchorCount": 1620,
+  "results": {
+    "motorVsInner": {
+      "threshold": 5,
+      "groups": {
+        "all": {
+          "high": {
+            "n": 460,
+            "finishCounts": [
+              51,
+              74,
+              91,
+              94,
+              84,
+              66
+            ]
+          },
+          "middle": {
+            "n": 676,
+            "finishCounts": [
+              66,
+              139,
+              119,
+              122,
+              124,
+              106
+            ]
+          },
+          "low": {
+            "n": 484,
+            "finishCounts": [
+              47,
+              89,
+              89,
+              87,
+              76,
+              96
+            ]
+          },
+          "missing": {
+            "n": 0,
+            "finishCounts": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "adjustedBoatRank": {
+        "5": {
+          "strata": 6,
+          "weight": 401,
+          "covered": 903,
+          "thirdRateDifference": 0.0005756288159762267
+        },
+        "10": {
+          "strata": 6,
+          "weight": 401,
+          "covered": 903,
+          "thirdRateDifference": 0.0005756288159762267
+        }
+      },
+      "adjustedBoatRankDate": {
+        "5": {
+          "strata": 18,
+          "weight": 397,
+          "covered": 903,
+          "thirdRateDifference": 0.0019127581394794762
+        },
+        "10": {
+          "strata": 14,
+          "weight": 364,
+          "covered": 810,
+          "thirdRateDifference": 0.0032303530160902967
+        }
+      },
+      "adjustedBoatRankVenue": {
+        "5": {
+          "strata": 30,
+          "weight": 221,
+          "covered": 502,
+          "thirdRateDifference": 0.021298284420456365
+        },
+        "10": {
+          "strata": 6,
+          "weight": 67,
+          "covered": 146,
+          "thirdRateDifference": 0.059772317235003807
+        }
+      }
+    },
+    "motorVsOuter": {
+      "threshold": 5,
+      "groups": {
+        "all": {
+          "high": {
+            "n": 492,
+            "finishCounts": [
+              61,
+              94,
+              97,
+              90,
+              81,
+              69
+            ]
+          },
+          "middle": {
+            "n": 675,
+            "finishCounts": [
+              58,
+              136,
+              128,
+              130,
+              118,
+              105
+            ]
+          },
+          "low": {
+            "n": 453,
+            "finishCounts": [
+              45,
+              72,
+              74,
+              83,
+              85,
+              94
+            ]
+          },
+          "missing": {
+            "n": 0,
+            "finishCounts": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "adjustedBoatRank": {
+        "5": {
+          "strata": 7,
+          "weight": 399,
+          "covered": 932,
+          "thirdRateDifference": 0.02388600500089284
+        },
+        "10": {
+          "strata": 6,
+          "weight": 394,
+          "covered": 908,
+          "thirdRateDifference": 0.024322709579450794
+        }
+      },
+      "adjustedBoatRankDate": {
+        "5": {
+          "strata": 18,
+          "weight": 390,
+          "covered": 908,
+          "thirdRateDifference": 0.023882547801068868
+        },
+        "10": {
+          "strata": 15,
+          "weight": 369,
+          "covered": 837,
+          "thirdRateDifference": 0.027234384173614956
+        }
+      },
+      "adjustedBoatRankVenue": {
+        "5": {
+          "strata": 30,
+          "weight": 210,
+          "covered": 512,
+          "thirdRateDifference": 0.058934412148697865
+        },
+        "10": {
+          "strata": 3,
+          "weight": 33,
+          "covered": 72,
+          "thirdRateDifference": 0.2222222222222222
+        }
+      }
+    },
+    "innerSTAdvantage": {
+      "threshold": 0.02,
+      "groups": {
+        "all": {
+          "high": {
+            "n": 394,
+            "finishCounts": [
+              16,
+              60,
+              75,
+              84,
+              83,
+              76
+            ]
+          },
+          "middle": {
+            "n": 904,
+            "finishCounts": [
+              92,
+              196,
+              162,
+              170,
+              152,
+              132
+            ]
+          },
+          "low": {
+            "n": 257,
+            "finishCounts": [
+              51,
+              44,
+              55,
+              39,
+              37,
+              31
+            ]
+          },
+          "missing": {
+            "n": 65,
+            "finishCounts": [
+              5,
+              2,
+              7,
+              10,
+              12,
+              29
+            ]
+          }
+        }
+      },
+      "adjustedBoatRank": {
+        "5": {
+          "strata": 6,
+          "weight": 172,
+          "covered": 573,
+          "thirdRateDifference": -0.00009495548877595762
+        },
+        "10": {
+          "strata": 5,
+          "weight": 167,
+          "covered": 560,
+          "thirdRateDifference": 0.011878249436709792
+        }
+      },
+      "adjustedBoatRankDate": {
+        "5": {
+          "strata": 14,
+          "weight": 164,
+          "covered": 548,
+          "thirdRateDifference": 0.023969295529865674
+        },
+        "10": {
+          "strata": 9,
+          "weight": 129,
+          "covered": 382,
+          "thirdRateDifference": 0.03764312753487796
+        }
+      },
+      "adjustedBoatRankVenue": {
+        "5": {
+          "strata": 4,
+          "weight": 25,
+          "covered": 65,
+          "thirdRateDifference": 0.14727272727272728
+        },
+        "10": {
+          "strata": 0,
+          "weight": 0,
+          "covered": 0,
+          "thirdRateDifference": null
+        }
+      }
+    },
+    "outerSTAdvantage": {
+      "threshold": 0.02,
+      "groups": {
+        "all": {
+          "high": {
+            "n": 269,
+            "finishCounts": [
+              19,
+              45,
+              44,
+              63,
+              49,
+              49
+            ]
+          },
+          "middle": {
+            "n": 831,
+            "finishCounts": [
+              90,
+              160,
+              159,
+              148,
+              146,
+              128
+            ]
+          },
+          "low": {
+            "n": 423,
+            "finishCounts": [
+              49,
+              87,
+              77,
+              79,
+              72,
+              59
+            ]
+          },
+          "missing": {
+            "n": 97,
+            "finishCounts": [
+              6,
+              10,
+              19,
+              13,
+              17,
+              32
+            ]
+          }
+        }
+      },
+      "adjustedBoatRank": {
+        "5": {
+          "strata": 7,
+          "weight": 200,
+          "covered": 684,
+          "thirdRateDifference": 0.0006219293737051812
+        },
+        "10": {
+          "strata": 4,
+          "weight": 179,
+          "covered": 531,
+          "thirdRateDifference": 0.03290446335771518
+        }
+      },
+      "adjustedBoatRankDate": {
+        "5": {
+          "strata": 12,
+          "weight": 179,
+          "covered": 531,
+          "thirdRateDifference": 0.023363848717118513
+        },
+        "10": {
+          "strata": 10,
+          "weight": 164,
+          "covered": 463,
+          "thirdRateDifference": 0.006590107128127207
+        }
+      },
+      "adjustedBoatRankVenue": {
+        "5": {
+          "strata": 11,
+          "weight": 66,
+          "covered": 159,
+          "thirdRateDifference": 0.01223763610127247
+        },
+        "10": {
+          "strata": 0,
+          "weight": 0,
+          "covered": 0,
+          "thirdRateDifference": null
+        }
+      }
+    },
+    "motorVsBoth": {
+      "threshold": 5,
+      "groups": {
+        "all": {
+          "high": {
+            "n": 259,
+            "finishCounts": [
+              31,
+              47,
+              51,
+              49,
+              47,
+              34
+            ]
+          },
+          "middle": {
+            "n": 687,
+            "finishCounts": [
+              68,
+              134,
+              127,
+              133,
+              119,
+              106
+            ]
+          },
+          "low": {
+            "n": 674,
+            "finishCounts": [
+              65,
+              121,
+              121,
+              121,
+              118,
+              128
+            ]
+          },
+          "missing": {
+            "n": 0,
+            "finishCounts": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "adjustedBoatRank": {
+        "5": {
+          "strata": 6,
+          "weight": 259,
+          "covered": 888,
+          "thirdRateDifference": 0.004314828983842717
+        },
+        "10": {
+          "strata": 6,
+          "weight": 259,
+          "covered": 888,
+          "thirdRateDifference": 0.004314828983842717
+        }
+      },
+      "adjustedBoatRankDate": {
+        "5": {
+          "strata": 16,
+          "weight": 254,
+          "covered": 837,
+          "thirdRateDifference": 0.009338097938173006
+        },
+        "10": {
+          "strata": 12,
+          "weight": 224,
+          "covered": 739,
+          "thirdRateDifference": 0.02554409319774975
+        }
+      },
+      "adjustedBoatRankVenue": {
+        "5": {
+          "strata": 17,
+          "weight": 112,
+          "covered": 309,
+          "thirdRateDifference": 0.047861024393808536
+        },
+        "10": {
+          "strata": 1,
+          "weight": 10,
+          "covered": 25,
+          "thirdRateDifference": 0.06666666666666668
+        }
+      }
+    },
+    "innerSTAndOwnMotor": {
+      "threshold": 1,
+      "groups": {
+        "all": {
+          "high": {
+            "n": 123,
+            "finishCounts": [
+              4,
+              18,
+              26,
+              30,
+              29,
+              16
+            ]
+          },
+          "middle": {
+            "n": 795,
+            "finishCounts": [
+              73,
+              164,
+              136,
+              155,
+              150,
+              117
+            ]
+          },
+          "low": {
+            "n": 637,
+            "finishCounts": [
+              82,
+              118,
+              130,
+              108,
+              93,
+              106
+            ]
+          },
+          "missing": {
+            "n": 65,
+            "finishCounts": [
+              5,
+              2,
+              7,
+              10,
+              12,
+              29
+            ]
+          }
+        }
+      },
+      "adjustedBoatRank": {
+        "5": {
+          "strata": 6,
+          "weight": 121,
+          "covered": 725,
+          "thirdRateDifference": 0.01591430938369426
+        },
+        "10": {
+          "strata": 5,
+          "weight": 114,
+          "covered": 666,
+          "thirdRateDifference": 0.03814656454828007
+        }
+      },
+      "adjustedBoatRankDate": {
+        "5": {
+          "strata": 11,
+          "weight": 101,
+          "covered": 515,
+          "thirdRateDifference": 0.05006347492649563
+        },
+        "10": {
+          "strata": 3,
+          "weight": 44,
+          "covered": 174,
+          "thirdRateDifference": 0.09372294372294371
+        }
+      },
+      "adjustedBoatRankVenue": {
+        "5": {
+          "strata": 4,
+          "weight": 20,
+          "covered": 71,
+          "thirdRateDifference": 0.07183257918552036
+        },
+        "10": {
+          "strata": 0,
+          "weight": 0,
+          "covered": 0,
+          "thirdRateDifference": null
+        }
+      }
+    },
+    "outerSTAndOwnMotor": {
+      "threshold": 1,
+      "groups": {
+        "all": {
+          "high": {
+            "n": 82,
+            "finishCounts": [
+              5,
+              14,
+              13,
+              21,
+              17,
+              12
+            ]
+          },
+          "middle": {
+            "n": 721,
+            "finishCounts": [
+              79,
+              142,
+              142,
+              132,
+              121,
+              105
+            ]
+          },
+          "low": {
+            "n": 720,
+            "finishCounts": [
+              74,
+              136,
+              125,
+              137,
+              129,
+              119
+            ]
+          },
+          "missing": {
+            "n": 97,
+            "finishCounts": [
+              6,
+              10,
+              19,
+              13,
+              17,
+              32
+            ]
+          }
+        }
+      },
+      "adjustedBoatRank": {
+        "5": {
+          "strata": 5,
+          "weight": 76,
+          "covered": 685,
+          "thirdRateDifference": -0.0061298162777482556
+        },
+        "10": {
+          "strata": 5,
+          "weight": 76,
+          "covered": 685,
+          "thirdRateDifference": -0.0061298162777482556
+        }
+      },
+      "adjustedBoatRankDate": {
+        "5": {
+          "strata": 8,
+          "weight": 56,
+          "covered": 406,
+          "thirdRateDifference": -0.02505065366218531
+        },
+        "10": {
+          "strata": 1,
+          "weight": 13,
+          "covered": 80,
+          "thirdRateDifference": 0.021814006888633775
+        }
+      },
+      "adjustedBoatRankVenue": {
+        "5": {
+          "strata": 0,
+          "weight": 0,
+          "covered": 0,
+          "thirdRateDifference": null
+        },
+        "10": {
+          "strata": 0,
+          "weight": 0,
+          "covered": 0,
+          "thirdRateDifference": null
+        }
+      }
+    }
+  },
+  "limits": [
+    "Four overlapping anchor observations per race (boats 2-5). Boat-number neighbors are proxies, not confirmed pre-race entry. Actual course used only to classify changed entry after race.",
+    "365-day ST estimates shrink toward historical course mean with 10 equivalent starts; paired ST comparisons require at least five observed starts for both boats.",
+    "Motor and ST thresholds fixed descriptive values inherited from earlier work; conjunction uses minimum normalized margin, high requires both conditions, low means either is substantially negative.",
+    "Third-place rate differences are descriptive and adjusted only for listed strata, no causal or independent forecasting inference. Same reused 405R; no ticket accuracy, no promotion.",
+    "Morning archive capture and refund absence are not verified. No live application changes."
+  ],
+  "sourceCommit": "25384bffb0711a772dfbcc5fb2e89e8125b70098",
+  "sourceRun": 50004453922,
+  "sourceJob": 154138369876,
+  "artifactId": 17093525132,
+  "artifactDigest": "sha256:ce05a53367dfaf81fcb5d7219eb123c65813b187e6f709c17181b08747ce0f68",
+  "interpretation": [
+    "Own motor relative to outer neighbor shows modest positive descriptive difference after boat/rank adjustment; venue comparison has reduced coverage and is not independent.",
+    "Inner ST advantage plus own motor advantage shows modest association; venue strata with minimum 10 unavailable.",
+    "ST alone and motor relative to inner neighbor are near zero in broad adjusted comparison.",
+    "Do not compare differences as independent estimates: different strata and overlapping anchor observations. No predictive or causal claim. No promotion.",
+    "Next study should separate actual preceding finisher identities from pre-race features; use new dated cohort and one fixed baseline."
+  ]
+}
