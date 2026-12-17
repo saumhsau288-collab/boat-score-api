@@ -177,7 +177,7 @@ jobs:
           const begin=src.indexOf('function parseOfficialFinishOrder(html) {');
           const end=src.indexOf('function normalizeLast50RacerName',begin);
           if(begin<0||end<=begin)throw Error('pinned finish parser missing');
-          const parse=new Function(src.slice(begin,end)+'\\nreturn parseOfficialFinishOrder;')();
+          const parse=new Function(src.slice(begin,end)+String.fromCharCode(10)+'return parseOfficialFinishOrder;')();
           const input=JSON.parse(fs.readFileSync(0,'utf8'));
           const out=[];
           for(let i=0;i<input.length;i+=2){
