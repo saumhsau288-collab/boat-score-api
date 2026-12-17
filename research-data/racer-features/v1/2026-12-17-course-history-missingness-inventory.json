@@ -1,0 +1,1422 @@
+{
+  "schema": "axis6_course_history_missingness_inventory_v1",
+  "promotionAllowed": false,
+  "sourceBlobs": [
+    "1b734bb5ae1e182a65b2553d96797ec584e0db74",
+    "dab0eddcd842cec04625140082ab132882cc04dc",
+    "57ab380d218e8bfd5b52cbab5330f2d840d3d17f",
+    "f56a7b2784524b12a02df2ccdb17addc2930b5c0",
+    "11d2f6d6b2c357f756dae914d0838bf6caa913e9",
+    "3e45634e7503f4b008ed7a1a25eaaadefc9e488a",
+    "bd2612e3b898e1807ebb4c7404a6b6847acb1f76"
+  ],
+  "trainingThrough": "2026-12-13",
+  "testDates": [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16"
+  ],
+  "accepted": 405,
+  "rejected": 0,
+  "counts": [
+    {
+      "course": 1,
+      "total": 405,
+      "zero": 1,
+      "oneTwo": 7,
+      "threeFour": 33,
+      "fivePlus": 364
+    },
+    {
+      "course": 2,
+      "total": 405,
+      "zero": 1,
+      "oneTwo": 6,
+      "threeFour": 25,
+      "fivePlus": 373
+    },
+    {
+      "course": 3,
+      "total": 405,
+      "zero": 4,
+      "oneTwo": 3,
+      "threeFour": 18,
+      "fivePlus": 380
+    },
+    {
+      "course": 4,
+      "total": 405,
+      "zero": 0,
+      "oneTwo": 5,
+      "threeFour": 43,
+      "fivePlus": 357
+    },
+    {
+      "course": 5,
+      "total": 405,
+      "zero": 2,
+      "oneTwo": 14,
+      "threeFour": 28,
+      "fivePlus": 361
+    },
+    {
+      "course": 6,
+      "total": 405,
+      "zero": 0,
+      "oneTwo": 9,
+      "threeFour": 46,
+      "fivePlus": 350
+    }
+  ],
+  "missingHistogram": [
+    215,
+    144,
+    38,
+    7,
+    1,
+    0,
+    0
+  ],
+  "uniqueMissingRacerCourse": 222,
+  "uniqueMissingRacers": 164,
+  "missingRacerCourse": [
+    {
+      "racerId": "3105",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3156",
+      "course": 1,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3156",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3156",
+      "course": 3,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3156",
+      "course": 5,
+      "priorStarts": 3,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "3175",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "3207",
+      "course": 2,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3207",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3207",
+      "course": 5,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3251",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3391",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3406",
+      "course": 3,
+      "priorStarts": 2,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "3422",
+      "course": 6,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3461",
+      "course": 2,
+      "priorStarts": 2,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "3461",
+      "course": 6,
+      "priorStarts": 2,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "3467",
+      "course": 3,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3470",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3470",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3471",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3497",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3497",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3499",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3532",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3532",
+      "course": 4,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3538",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3546",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3548",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3567",
+      "course": 1,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3567",
+      "course": 3,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3567",
+      "course": 4,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3568",
+      "course": 6,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3569",
+      "course": 3,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3582",
+      "course": 5,
+      "priorStarts": 0,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3616",
+      "course": 2,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3616",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3620",
+      "course": 3,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3654",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3654",
+      "course": 5,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3656",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3659",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3715",
+      "course": 2,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3742",
+      "course": 2,
+      "priorStarts": 3,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "3742",
+      "course": 4,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3742",
+      "course": 5,
+      "priorStarts": 1,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3790",
+      "course": 3,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3811",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3811",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3828",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3843",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3859",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3871",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3873",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3882",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3888",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3922",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3939",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3951",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3955",
+      "course": 5,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3959",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3965",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "3967",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "3967",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "3981",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "3982",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4020",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "4041",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4047",
+      "course": 5,
+      "priorStarts": 2,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "4055",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4071",
+      "course": 2,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4071",
+      "course": 3,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4071",
+      "course": 6,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4097",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4097",
+      "course": 4,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4138",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4167",
+      "course": 1,
+      "priorStarts": 0,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4167",
+      "course": 3,
+      "priorStarts": 0,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4167",
+      "course": 5,
+      "priorStarts": 0,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4168",
+      "course": 6,
+      "priorStarts": 1,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4169",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4186",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4191",
+      "course": 3,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4195",
+      "course": 1,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4220",
+      "course": 1,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4220",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4229",
+      "course": 4,
+      "priorStarts": 3,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "4229",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4240",
+      "course": 3,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4263",
+      "course": 3,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4292",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4324",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4344",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4366",
+      "course": 5,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4380",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4380",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4382",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4408",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4408",
+      "course": 4,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4408",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4414",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4450",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4466",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4479",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4487",
+      "course": 1,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4505",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4526",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4533",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4534",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4546",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4548",
+      "course": 1,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4583",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4583",
+      "course": 5,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4626",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4626",
+      "course": 2,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4640",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4653",
+      "course": 2,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4669",
+      "course": 4,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4692",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4692",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4705",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4705",
+      "course": 5,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4718",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4718",
+      "course": 3,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4718",
+      "course": 5,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4724",
+      "course": 1,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4738",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4778",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "4781",
+      "course": 4,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4786",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4804",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4821",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4836",
+      "course": 3,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4836",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4839",
+      "course": 5,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4878",
+      "course": 5,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4888",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4890",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4895",
+      "course": 2,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4895",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4898",
+      "course": 3,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4917",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4933",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4973",
+      "course": 3,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4982",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "4991",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "4995",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5023",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5042",
+      "course": 2,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5042",
+      "course": 4,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5042",
+      "course": 6,
+      "priorStarts": 1,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5061",
+      "course": 2,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5061",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5070",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5074",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5077",
+      "course": 3,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5089",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5096",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5098",
+      "course": 1,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5098",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5098",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5098",
+      "course": 6,
+      "priorStarts": 1,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5100",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5100",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5102",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5102",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5122",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "5133",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5133",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5141",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5164",
+      "course": 4,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5164",
+      "course": 5,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5167",
+      "course": 3,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5175",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5177",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5196",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5201",
+      "course": 5,
+      "priorStarts": 3,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "5201",
+      "course": 6,
+      "priorStarts": 1,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5211",
+      "course": 1,
+      "priorStarts": 1,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5211",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5219",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5221",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5245",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5253",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5253",
+      "course": 5,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5258",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5258",
+      "course": 4,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5262",
+      "course": 6,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5273",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5284",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5284",
+      "course": 3,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5306",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5306",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5308",
+      "course": 3,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5323",
+      "course": 1,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5323",
+      "course": 5,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5353",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5366",
+      "course": 2,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5369",
+      "course": 1,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5373",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5374",
+      "course": 2,
+      "priorStarts": 0,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5377",
+      "course": 2,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5377",
+      "course": 5,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5377",
+      "course": 6,
+      "priorStarts": 3,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "5378",
+      "course": 1,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5383",
+      "course": 2,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5384",
+      "course": 5,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5396",
+      "course": 1,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5396",
+      "course": 2,
+      "priorStarts": 4,
+      "testOccurrences": 2
+    },
+    {
+      "racerId": "5404",
+      "course": 1,
+      "priorStarts": 1,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5404",
+      "course": 3,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5405",
+      "course": 3,
+      "priorStarts": 0,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5409",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5411",
+      "course": 3,
+      "priorStarts": 0,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5417",
+      "course": 1,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5421",
+      "course": 3,
+      "priorStarts": 0,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5426",
+      "course": 4,
+      "priorStarts": 2,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5434",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5449",
+      "course": 4,
+      "priorStarts": 4,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5454",
+      "course": 4,
+      "priorStarts": 3,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5454",
+      "course": 5,
+      "priorStarts": 3,
+      "testOccurrences": 3
+    },
+    {
+      "racerId": "5455",
+      "course": 4,
+      "priorStarts": 1,
+      "testOccurrences": 1
+    },
+    {
+      "racerId": "5455",
+      "course": 5,
+      "priorStarts": 1,
+      "testOccurrences": 3
+    },
+    {
+      "racerId": "5458",
+      "course": 5,
+      "priorStarts": 2,
+      "testOccurrences": 2
+    }
+  ],
+  "limits": [
+    "Retrospective actual-course coverage only; not prediction evidence.",
+    "Same 405 races as previous audit; no new source collection.",
+    "Normal-finisher sample; payout and incident exclusions not fully audited.",
+    "Historical missing course count is not zero ability; no model/deployment change."
+  ]
+}
