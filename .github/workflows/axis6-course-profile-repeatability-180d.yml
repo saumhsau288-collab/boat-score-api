@@ -1,0 +1,100 @@
+name: AXIS 6 isolated course profile temporal repeatability
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-course-profile-repeatability-180d.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-profiles-180day
+          run-id: 50000227351
+          github-token: ${{ github.token }}
+          path: input
+      - name: Compare disjoint historical windows
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,hashlib,json,math,pathlib,statistics
+          P=pathlib.Path
+          f=P('input/profiles.json')
+          data=json.loads(f.read_text())
+          assert data['summary']['promotionAllowed'] is False and data['summary']['trainingThrough']=='20261213'
+          w=data['windows'];a=w['prior90'];b=w['90']
+          assert a['summary']['start']=='20260617' and a['summary']['end']=='20260914'
+          assert b['summary']['start']=='20260915' and b['summary']['end']=='20261213'
+          assert a['summary']['races']==13490 and b['summary']['races']==12257
+          def rows(window):
+              out={}
+              for racer,p in window['profiles'].items():
+                  for c,x in p['byCourse'].items():
+                      n=x['runs'];f=x['finishCounts'];s=x['stN']
+                      assert c in '123456' and len(c)==1 and n>0 and len(f)==6 and sum(f)==n and 0<=s<=n
+                      out[racer,c]=x
+              assert sum(x['runs'] for x in out.values())==window['summary']['courseKnown']
+              return out
+          old,new=rows(a),rows(b)
+          def baseline(c):
+              r=[v for (i,k),v in old.items() if k==c]
+              n=sum(x['runs'] for x in r);s=sum(x['stN'] for x in r)
+              assert n and s
+              return [sum(x['finishCounts'][j] for x in r)/n for j in range(3)],sum(x['stSumCs'] for x in r)/s
+          base={c:baseline(c) for c in '123456'}
+          def corr(a,b):
+              return statistics.correlation(a,b) if len(a)>=3 and min(max(a)-min(a),max(b)-min(b))>0 else None
+          def stability(keys):
+              out={}
+              for j in range(3):
+                  x=[old[k]['finishCounts'][j]/old[k]['runs'] for k in keys]
+                  y=[new[k]['finishCounts'][j]/new[k]['runs'] for k in keys]
+                  out[str(j+1)]=dict(pairs=len(x),pearson=corr(x,y),meanAbsChange=sum(abs(u-v) for u,v in zip(x,y))/len(x) if x else None)
+              stkeys=[k for k in keys if min(old[k]['stN'],new[k]['stN'])>=5]
+              x=[old[k]['stSumCs']/old[k]['stN']/100 for k in stkeys]
+              y=[new[k]['stSumCs']/new[k]['stN']/100 for k in stkeys]
+              out['ST']=dict(pairs=len(x),pearson=corr(x,y),meanAbsChange=sum(abs(u-v) for u,v in zip(x,y))/len(x) if x else None)
+              return out
+          def evaluate(keys):
+              # Later observations are never used to estimate forecasts. Actual course
+              # is a retrospective condition, not an available pre-race prediction.
+              n=sum(new[k]['runs'] for k in keys);sn=sum(new[k]['stN'] for k in keys)
+              out={}
+              for label,weight in [('courseBaseline',None),('rawIndividual',0),('shrink5',5),('shrink10',10),('shrink20',20)]:
+                  losses=[0.0]*3;stloss=0.
+                  for k in keys:
+                      x=old.get(k);y=new[k];p0,st0=base[k[1]]
+                      m=x['runs'] if x else 0
+                      for j,p in enumerate(p0):
+                          if weight is not None and m:
+                              p=(x['finishCounts'][j]+weight*p)/(m+weight)
+                          h=y['finishCounts'][j]
+                          losses[j]+=h*(1-p)**2+(y['runs']-h)*p*p
+                      s=x['stN'] if x else 0
+                      p=st0 if weight is None or not s else (x['stSumCs']+weight*st0)/(s+weight)
+                      stloss+=max(0,y['stSquaredSumCs']-2*p*y['stSumCs']+y['stN']*p*p)
+                  out[label]=dict(brier=[v/n for v in losses] if n else None,stRmse=math.sqrt(stloss/sn)/100 if sn else None)
+              return dict(pairs=len(keys),starts=n,stObservations=sn,metrics=out)
+          common=sorted(set(old)&set(new))
+          groups={'allLater':sorted(new),'old0':sorted(set(new)-set(old))}
+          for lo,hi in [(1,4),(5,9),(10,19),(20,100000)]:
+              groups[f'old{lo}-{hi}' if hi<100000 else 'old20plus']=[k for k in common if lo<=old[k]['runs']<=hi]
+          assert sum(len(v) for k,v in groups.items() if k!='allLater')==len(new)
+          by_course={c:evaluate([k for k in groups['allLater'] if k[1]==c]) for c in '123456'}
+          report=dict(schema='axis6_course_profile_temporal_repeatability_v1',promotionAllowed=False,sourceProfileSha256=hashlib.sha256(f.read_bytes()).hexdigest(),train=a['summary'],evaluation=b['summary'],stability={str(n):stability([k for k in common if min(old[k]['runs'],new[k]['runs'])>=n]) for n in (5,10,20)},evaluationByEarlierSample={k:evaluate(v) for k,v in groups.items()},evaluationByCourse=by_course,limits=['Retrospective actual-course conditioning, not pre-race or ticket-level evaluation.','Normal-finish candidate samples; mixed source; refund absence unverified.','Brier is calculated separately for exact first, second and third finish indicators; smaller is better.','ST uses aggregate squared errors on later observed starts; lower RMSE is better.','All weights fixed before this run, no selection or promotion based on these evaluation dates.','Paired stability correlations depend on both periods meeting thresholds and do not establish causation or future performance.'])
+          out=P('repeatability');out.mkdir()
+          (out/'summary.json').write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
+          print('AXIS_COURSE_REPEATABILITY',json.dumps(report,ensure_ascii=False,allow_nan=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-course-profile-repeatability-180day
+          path: repeatability/
+          retention-days: 90
+          if-no-files-found: error
