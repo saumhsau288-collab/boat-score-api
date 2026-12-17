@@ -1505,7 +1505,11 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.ok(read(view).includes('直前情報：展示タイム・展示進入を反映'));
   assert.ok(read(view).includes('重複一覧省略')&&read(view).includes('同じ10通り'));
   assert.ok(read(view).includes('🎯 的中（集計対象外）')&&read(view).includes('1,230円'));
-  assert.ok(read(view.children[2]).includes('独立検証中'));
+  assert.ok(read(view.children[2]).includes('精度検証中'));
+  const currentView=node();cards(currentView,{date:'20261218',newResearch:{individual:{order:base.order,predictedOrder:[...base.order,...[1,2,3,4,5,6].filter(v=>!base.order.includes(v))],orders:base.main,favorite:{orders:base.main}}}});
+  assert.equal(currentView.children.length,1,'only integrated forecast in current UI');
+  assert.ok(read(currentView).includes('1着 '+base.order[0]+'号艇')&&read(currentView).includes('6着 '));
+  assert.ok(read(currentView).includes(base.main.map(x=>x.join('-')).join('\n')),'ten orders must be vertical');
   assert.ok(!view.children[2].dataset.axisG2Method,'new research not eligible for historical nine-method blue frames');
   assert.ok(read(view.children.at(-1)).includes('研究比較 1方式'));
   assert.ok(!read(view).includes('グレード補正未実装'));

@@ -200,9 +200,10 @@ jobs:
             assert.ok(match,'Rendered member script missing');
             new vm.Script(match[1],{filename:'axis-member-inline.js'});
             if(!admin)script=match[1];
-            for(const id of ['memberFormationRows','memberApplyFormation','memberScenarioRows','memberScenarioRun','memberMorningRows','memberMorningRefresh','memberVenueRates','memberMethods']){
+            for(const id of ['memberFormationRows','memberApplyFormation','memberScenarioRows','memberScenarioRun','memberMorningRows','memberMorningRefresh','memberG2Methods']){
               assert.ok(rendered.includes('id="'+id+'"'),'Missing member element '+id);
             }
+            assert.ok(!rendered.includes('id="memberComparisons"')&&!rendered.includes('id="gVenueRates"'),'Retired panels must not return');
             assert.equal(rendered.includes('<h2>管理者モード</h2>'),admin&&publicMode);
             if(admin&&publicMode)assert.ok(rendered.includes('href="/admin/access"'));
           }
