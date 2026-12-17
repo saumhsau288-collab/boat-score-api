@@ -1,0 +1,341 @@
+{
+  "schema": "axis6_finish_feature_stratified_audit_v1",
+  "promotionAllowed": false,
+  "trainingThrough": "2026-12-13",
+  "testDates": [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16"
+  ],
+  "sourceBlobs": {
+    "history": "1b734bb5ae1e182a65b2553d96797ec584e0db74",
+    "heatmap": "8ced2cfb017e6719a6952c383a15e6aa93960727",
+    "joined": [
+      "dab0eddcd842cec04625140082ab132882cc04dc",
+      "57ab380d218e8bfd5b52cbab5330f2d840d3d17f",
+      "f56a7b2784524b12a02df2ccdb17addc2930b5c0"
+    ]
+  },
+  "coverage": {
+    "joinedRaces": 405,
+    "completeRaces": 396,
+    "completeBoats": 2376,
+    "heatmapThroughRaw": "20261213",
+    "minimumHistoryRuns": 10,
+    "minimumActualSTKnown": 10,
+    "minimumRelativeSTKnown": 10
+  },
+  "method": {
+    "strata": "boat number for national; boat number x national top-two status for other variables; ties at second value included",
+    "contrast": "only strata with >=10 observations per compared group; weighted by combined group counts within stratum; difference in finish probability (fraction), not causal; counts are unadjusted matched-stratum totals",
+    "trends": "recent30 vs prior60; minimum 10 and 20 runs; ST +/-0.02 sec; top3 +/-0.10; stable between cutoffs",
+    "boatSpecific": "boat-position history rate minus overall history rate; >=5 starts in boat, >=0.10 difference; stable between +/-0.10; does not remove composition of historical starts"
+  },
+  "results": [
+    {
+      "name": "nationalTop2",
+      "a": "top2",
+      "b": "other",
+      "matchedStrata": 6,
+      "countsA": {
+        "n": 795,
+        "f": [
+          218,
+          174,
+          152
+        ]
+      },
+      "countsB": {
+        "n": 1581,
+        "f": [
+          178,
+          222,
+          244
+        ]
+      },
+      "standardizedDifference": [
+        0.13035501239524244,
+        0.08001730336398621,
+        0.045684070625633726
+      ]
+    },
+    {
+      "name": "motorTop2",
+      "a": "top2",
+      "b": "other",
+      "matchedStrata": 12,
+      "countsA": {
+        "n": 800,
+        "f": [
+          148,
+          125,
+          152
+        ]
+      },
+      "countsB": {
+        "n": 1576,
+        "f": [
+          248,
+          271,
+          244
+        ]
+      },
+      "standardizedDifference": [
+        0.027289937279909356,
+        -0.015373732886926525,
+        0.036711109223095666
+      ]
+    },
+    {
+      "name": "ST90Top2",
+      "a": "top2",
+      "b": "other",
+      "matchedStrata": 12,
+      "countsA": {
+        "n": 792,
+        "f": [
+          185,
+          147,
+          146
+        ]
+      },
+      "countsB": {
+        "n": 1584,
+        "f": [
+          211,
+          249,
+          250
+        ]
+      },
+      "standardizedDifference": [
+        0.056455349579988545,
+        0.006177289633502979,
+        0.013246430328515723
+      ]
+    },
+    {
+      "name": "relativeST90Top2",
+      "a": "top2",
+      "b": "other",
+      "matchedStrata": 12,
+      "countsA": {
+        "n": 792,
+        "f": [
+          179,
+          144,
+          149
+        ]
+      },
+      "countsB": {
+        "n": 1584,
+        "f": [
+          217,
+          252,
+          247
+        ]
+      },
+      "standardizedDifference": [
+        0.03339089278077798,
+        0.004732647940281447,
+        0.025311185152509092
+      ]
+    },
+    {
+      "name": "STTrend",
+      "a": "improved",
+      "b": "stable",
+      "matchedStrata": 11,
+      "countsA": {
+        "n": 225,
+        "f": [
+          37,
+          45,
+          33
+        ]
+      },
+      "countsB": {
+        "n": 1118,
+        "f": [
+          228,
+          185,
+          180
+        ]
+      },
+      "standardizedDifference": [
+        -0.030973645266772834,
+        0.02776105684403671,
+        -0.018372436404138937
+      ]
+    },
+    {
+      "name": "STTrend",
+      "a": "worsened",
+      "b": "stable",
+      "matchedStrata": 12,
+      "countsA": {
+        "n": 288,
+        "f": [
+          49,
+          54,
+          44
+        ]
+      },
+      "countsB": {
+        "n": 1193,
+        "f": [
+          237,
+          205,
+          204
+        ]
+      },
+      "standardizedDifference": [
+        -0.030120474986808664,
+        0.011483963751195723,
+        -0.017105761984210988
+      ]
+    },
+    {
+      "name": "top3Trend",
+      "a": "improved",
+      "b": "stable",
+      "matchedStrata": 12,
+      "countsA": {
+        "n": 446,
+        "f": [
+          87,
+          81,
+          60
+        ]
+      },
+      "countsB": {
+        "n": 817,
+        "f": [
+          168,
+          141,
+          133
+        ]
+      },
+      "standardizedDifference": [
+        -0.009614057337080258,
+        0.008251531570910393,
+        -0.02630199572711056
+      ]
+    },
+    {
+      "name": "top3Trend",
+      "a": "worsened",
+      "b": "stable",
+      "matchedStrata": 12,
+      "countsA": {
+        "n": 451,
+        "f": [
+          69,
+          84,
+          90
+        ]
+      },
+      "countsB": {
+        "n": 817,
+        "f": [
+          168,
+          141,
+          133
+        ]
+      },
+      "standardizedDifference": [
+        -0.05364434824753223,
+        0.00953582024855499,
+        0.02931365378075976
+      ]
+    },
+    {
+      "name": "boatSpecific1",
+      "a": "higher",
+      "b": "stable",
+      "matchedStrata": 6,
+      "countsA": {
+        "n": 264,
+        "f": [
+          102,
+          51,
+          32
+        ]
+      },
+      "countsB": {
+        "n": 639,
+        "f": [
+          83,
+          133,
+          114
+        ]
+      },
+      "standardizedDifference": [
+        0.04128914335486798,
+        -0.02999977934565237,
+        -0.006414375764951219
+      ]
+    },
+    {
+      "name": "boatSpecific2",
+      "a": "higher",
+      "b": "stable",
+      "matchedStrata": 11,
+      "countsA": {
+        "n": 475,
+        "f": [
+          91,
+          101,
+          83
+        ]
+      },
+      "countsB": {
+        "n": 1012,
+        "f": [
+          194,
+          200,
+          169
+        ]
+      },
+      "standardizedDifference": [
+        0.0026575423064796977,
+        -0.007174495345342365,
+        -0.0041533809146893684
+      ]
+    },
+    {
+      "name": "boatSpecific3",
+      "a": "higher",
+      "b": "stable",
+      "matchedStrata": 11,
+      "countsA": {
+        "n": 452,
+        "f": [
+          48,
+          88,
+          86
+        ]
+      },
+      "countsB": {
+        "n": 1116,
+        "f": [
+          145,
+          187,
+          190
+        ]
+      },
+      "standardizedDifference": [
+        -0.005121143410137453,
+        0.023056170610210334,
+        0.017231716825513818
+      ]
+    }
+  ],
+  "limits": [
+    "Reused three-day period; not independent.",
+    "Archived programs not frozen morning captures.",
+    "Repeated racers and races; no significance or causal claims.",
+    "Complete-case selection; no joint trifecta test.",
+    "Aggregated audit only; stratum-level counts not persisted in this file.",
+    "No model or app changes."
+  ]
+}
