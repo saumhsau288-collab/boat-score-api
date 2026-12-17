@@ -813,6 +813,8 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  }
  const revised={...data,g2BeforeReference:{scenarioOrders:orders.slice().reverse()}};
  assert.equal(run(revised,[[1],[],[]],{}).main[0].join('-'),'1-6-5');
+ const role={...data,newResearch:{review:{scenarioOrders:orders.slice().reverse()}}};
+ assert.equal(run(role,[[1],[],[]],{}).main[0].join('-'),'1-6-5','integrated review ranking takes precedence');
  for(const bad of [orders.slice(0,119),[...orders.slice(0,-1),orders[0]],[...orders.slice(0,-1),[1,1,2]]]){
   assert.equal(run({g2Comparison:{scenarioOrders:bad}},[[1],[],[]],{}),undefined);
  }
@@ -1189,7 +1191,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const a=src.indexOf("if(u.pathname==='/api/morning/race-predictions')"),b=src.indexOf("if(u.pathname==='/api/research/bonus-weather')",a);
  assert.ok(a>=0&&b>a);
  const route=src.slice(a,b);
- assert.ok(route.includes('axisSharedG2Data(state,date,venue,race,resultArchive,beforeArchive,null,g2Frozen)'));
+ assert.ok(route.includes('axisSharedG2Data(state,date,venue,race,resultArchive,beforeArchive,')&&route.includes('g2Frozen,evidence)'));
  const start=route.indexOf("if(request.method==='GET'&&u.searchParams.get('g2Only')==='1')");
  const end=route.indexOf(" const state=JSON.parse",start);
  assert.ok(start>=0&&end>start);
