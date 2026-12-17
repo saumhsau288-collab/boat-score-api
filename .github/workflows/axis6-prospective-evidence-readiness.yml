@@ -1,0 +1,141 @@
+name: AXIS prospective evidence readiness audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-prospective-evidence-readiness.yml']
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'JST YYYYMMDD (20261217 or later; completed date preferred)'
+        required: true
+        type: string
+        default: '20261217'
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f123525b4de21d551bb1a5a15ebe394f1f21abee
+          persist-credentials: false
+      - name: Inventory original pre-deadline fields and corroborate settlement
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          AUDIT_DATE: ${{ inputs.date || '20261217' }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, pathlib, subprocess, tempfile, urllib.request, re, unicodedata, collections
+          import os, datetime, concurrent.futures
+          base="https://boat-score-2-preview.saumh-sau-288.workers.dev"
+          # Use the same authorized Node fetch transport as the successful feature audit.
+          node_read = r"""
+          const [url, path, date] = process.argv.slice(1);
+          if (!process.env.CF_ACCESS_CLIENT_ID || !process.env.CF_ACCESS_CLIENT_SECRET) throw Error('Missing service credentials');
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET,Accept:'application/json'};
+          const r=await fetch(url,{headers,redirect:'manual',signal:AbortSignal.timeout(60000)});
+          if(r.status!==200 || !(r.headers.get('content-type')||'').includes('application/json')) throw Error(path+' '+date+' HTTP '+r.status);
+          const reader=r.body.getReader(); let n=0; const chunks=[];
+          for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>16000000){await reader.cancel();throw Error('Archive size limit');}chunks.push(Buffer.from(value));}
+          process.stdout.write(Buffer.concat(chunks));
+          """
+          def read(path,date,extra=""):
+              print("AXIS_ARCHIVE_READ "+json.dumps({"date":date,"path":path}),flush=True)
+              result=subprocess.run(["node","--input-type=module","-e",node_read,base+path+"?date="+date+extra,path,date],stdout=subprocess.PIPE,timeout=70,check=True)
+              a=json.loads(result.stdout)
+              assert a["date"]==date
+              return a
+          def day(t):
+              return t.astimezone(datetime.timezone(datetime.timedelta(hours=9)))
+          def time(t):
+              return datetime.datetime.fromisoformat(t.replace("Z","+00:00"))
+          def perm(a):
+              return isinstance(a,list) and len(a)==6 and all(type(x)==int for x in a) and sorted(a)==list(range(1,7))
+          import runpy, math
+          date=os.environ['AUDIT_DATE']
+          assert re.fullmatch(r'20\d{6}',date)
+          requested=datetime.datetime.strptime(date,'%Y%m%d').date()
+          now=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9)))
+          assert datetime.date(2026,12,17)<=requested<=now.date()
+          m=read('/api/research/morning-records',date)
+          result=read('/api/research/result-archive',date)
+          rows=m.get('records',[])
+          assert isinstance(rows,list) and isinstance(result.get('records',{}),dict)
+          counts=collections.Counter((x.get('venue'),x.get('race')) for x in rows)
+          cov=collections.Counter();evidence=[]
+          def numeric(x,low,high):
+              if isinstance(x,bool) or x is None or not str(x).strip():return None
+              try:v=float(x)
+              except (TypeError,ValueError):return None
+              return v if math.isfinite(v) and low<=v<=high else None
+          for x in rows:
+              cov['originalRows']+=1
+              v,n=x.get('venue'),x.get('race')
+              try:
+                  assert type(v)==int and type(n)==int and 1<=v<=24 and 1<=n<=12 and counts[v,n]==1 and x.get('date')==date
+                  assert x.get('collectionPhase')=='morning_08' and x.get('ready') is True and x.get('officialVerified') is True and x.get('statsVerified') is True
+                  c,d=time(x['capturedAt']),time(x['deadlineAt'])
+                  assert c<d and day(c).strftime('%Y%m%d')==date and day(d).strftime('%Y%m%d')==date and day(c).hour==8
+                  scores=x['rankedScores'];order=x['predictedOrder']
+                  assert perm(order) and perm([y['boat'] for y in scores]) and all(type(y['score']) in (int,float) and math.isfinite(y['score']) for y in scores)
+                  assert [y['boat'] for y in sorted(scores,key=lambda y:(-y['score'],y['boat']))]==order
+              except (AssertionError,KeyError,TypeError,ValueError):
+                  cov['notStrictMorning']+=1;continue
+              cov['strictMorning']+=1
+              stats=(x.get('raceCard') or {}).get('statsByBoat')
+              if not isinstance(stats,list) or not perm([y.get('boat') for y in stats]):
+                  cov['noSixBoatStats']+=1;continue
+              boats=[dict(boat=y['boat'],national=numeric((y.get('nationwide') or {}).get('winRate'),.01,10),motor2=numeric((y.get('motor') or {}).get('secondPlaceRate'),.01,100),averageST=numeric(y.get('averageST'),0,.5)) for y in sorted(stats,key=lambda y:y['boat'])]
+              cov['sixBoatStats']+=1
+              for field in ('national','motor2','averageST'):
+                  cov['six_'+field]+=all(b[field] is not None for b in boats)
+              if not all(b['national'] is not None and b['motor2'] is not None for b in boats):
+                  cov['missingCoreFields']+=1;continue
+              cov['coreComplete']+=1
+              key=f'{v}:{n}'
+              z=result.get('records',{}).get(key)
+              if result.get('exclusions',{}).get(key):
+                  cov['archiveExcluded']+=1;continue
+              if not z or z.get('verified') is not True or z.get('date')!=date or z.get('venue')!=v or z.get('race')!=n or not perm(z.get('finishOrder')):
+                  cov['unsettledOrInvalid']+=1;continue
+              if z.get('refundStatus')!='none':
+                  cov['refundUnknownOrPresent']+=1;continue
+              pp=z.get('payouts') or [];f=z['finishOrder']
+              if len(pp)!=1 or pp[0].get('combination')!='-'.join(map(str,f[:3])) or type(pp[0].get('yen'))!=int or pp[0]['yen']<=0:
+                  cov['payoutInvalid']+=1;continue
+              cov['archiveSettledNoRefund']+=1
+              evidence.append(dict(venue=v,race=n,finish=f,payout=pp[0]['yen']))
+          audit=runpy.run_path('scripts/axis6-service-daily-refund-audit.py')
+          audit['self_test']()
+          url=f'https://www.boatrace.jp/owpc/pc/race/pay?hd={date}'
+          daily={'status':'not_checked','source':url};checks=[]
+          try:
+              with urllib.request.urlopen(url,timeout=25) as response:
+                  if response.geturl()!=url:raise ValueError('unexpected redirect')
+                  raw=response.read(4_000_001)
+              if not 0<len(raw)<=4_000_000:raise ValueError('size')
+              entries=audit['parse_daily'](raw,date)
+              daily.update(status='parsed',sha256=hashlib.sha256(raw).hexdigest(),entries=len(entries),positiveControls=sum(any(x['status']=='refund_marked' for x in v) for v in entries.values()))
+              for e in evidence:
+                  status,payout=audit['classify'](entries,(e['venue'],e['race']),e['finish'][:3])
+                  if status=='daily_no_refund_marker' and payout!=e['payout']:status='payout_mismatch'
+                  checks.append(status)
+          except Exception as exc:
+              daily.update(status='blocked',reason=type(exc).__name__+':'+str(exc)[:120])
+          countsDaily=collections.Counter(checks)
+          summary=dict(schema='axis6_prospective_evidence_readiness_v1',date=date,checkedAt=now.isoformat(),coverage=dict(cov),daily=daily,independentMarkerChecks=dict(countsDaily),promotionAllowed=False,limits=['Dec17 is a readiness audit, not certified untouched; prospective protocol begins Dec18. Original timestamped morning archive only; no replacement by retrospective B data.','Daily refund marker corroborates archived settlement but is not alone proof of no F or capsize. Incomplete or ambiguous records remain ineligible. No model execution, no runtime or KV writes.'])
+          pathlib.Path('evidence-readiness.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
+          print('AXIS_PROSPECTIVE_READINESS',json.dumps(summary,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-prospective-evidence-readiness
+          path: evidence-readiness.json
+          retention-days: 90
+          if-no-files-found: error
