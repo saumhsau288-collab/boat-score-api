@@ -1,0 +1,104 @@
+name: AXIS 6 isolated course backfill settlement evidence
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-course-history-backfill-settlement.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260831-20260914
+          run-id: 49994876392
+          github-token: ${{ github.token }}
+          path: inputs/first
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260816-20260914-cumulative
+          run-id: 49995578553
+          github-token: ${{ github.token }}
+          path: inputs/second
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260617-20260914-cumulative
+          run-id: 49996245050
+          github-token: ${{ github.token }}
+          path: inputs/third
+      - name: Inspect archived settlement evidence without promotion
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,hashlib,json,pathlib,re,runpy,unicodedata
+          P=pathlib.Path
+          markers=runpy.run_path('scripts/axis6-k-accident-text-audit.py')['markers']
+          def scan(text):
+              venue=None;detail=False;payout=collections.defaultdict(list);headers=collections.Counter()
+              for raw in text.splitlines():
+                  line=unicodedata.normalize('NFKC',raw)
+                  m=re.fullmatch(r'\s*(\d{2})KBGN\s*',line)
+                  if m:venue=int(m[1]);detail=False;continue
+                  if re.fullmatch(r'\s*\d{2}KEND\s*',line):venue=None;detail=False;continue
+                  if venue is None:continue
+                  h=re.match(r'^\s*(\d{1,2})R\s+.*?H\s*\d+m',line)
+                  if h:detail=True;headers[venue,int(h[1])]+=1;continue
+                  if detail:continue
+                  p=re.match(r'^\s*(\d{1,2})R\s+([1-6]-[1-6]-[1-6])\s+([0-9,]+)\s+([1-6]-[1-6]-[1-6])\s+',line)
+                  if p:payout[venue,int(p[1])].append((p[2],int(p[3].replace(',',''))))
+              return payout,headers
+          fixture='21KBGN\n 1R 1-2-3 1,200 1-2-3 900\n 1R 予選 H1800m 晴\n F 6 5066 選手\n21KEND'
+          p,h=scan(fixture)
+          assert p[21,1]==[('1-2-3',1200)] and h[21,1]==1 and markers(fixture)[21,1]
+          counts=collections.Counter();daily={};details=[];keys=set();dates=set();rejected=0
+          for batch in ['first','second','third']:
+              root=P('inputs')/batch;c=json.loads((root/'candidates.json').read_text())
+              sources={s['date']:s for s in c['sources']}; assert set(sources)==set(c['dates']) and not dates&set(sources);dates.update(sources)
+              by_day=collections.defaultdict(list)
+              for r in c['raceRecords']:by_day[r['date']].append(r)
+              files={}
+              for f in (root/'decoded').rglob('*'):
+                  m=re.fullmatch(r'k(\d{6})\.txt',f.name,re.I)
+                  if f.is_file() and m:
+                      day='20'+m[1];assert day not in files;files[day]=f
+              assert set(files)==set(sources)
+              for day,f in sorted(files.items()):
+                  raw=f.read_bytes();s=sources[day]
+                  assert hashlib.sha256(raw).hexdigest()==s['sha256']
+                  txt=raw.decode('cp932');p,h=scan(txt);marks=markers(txt)
+                  dc=collections.Counter();known=set()
+                  assert len(by_day[day])==s['accepted']
+                  for r in by_day[day]:
+                      k=(r['venue'],r['race']);rk=(day,*k);assert rk not in keys;keys.add(rk);known.add(k)
+                      order=sorted(r['rows']);combo='-'.join(str(x[1]) for x in order[:3])
+                      ps=p.get(k,[]);ms=marks.get(k,[])
+                      payout_status='matched' if len(ps)==1 and ps[0][0]==combo and ps[0][1]>0 else 'missing' if not ps else 'ambiguous' if len(ps)>1 else 'mismatch'
+                      status='explicit_marker' if ms else 'unverified_no_detected_marker'
+                      dc['payout_'+payout_status]+=1;dc[status]+=1
+                      if h[k]!=1:dc['header_not_unique']+=1
+                      if payout_status!='matched' or ms or h[k]!=1:details.append(dict(date=day,venue=k[0],race=k[1],combo=combo,payoutCandidates=ps,markers=ms,headerCount=h[k]))
+                  dc['markers_outside_accepted']=sum(k not in known for k in marks)
+                  dc['rejected_parser_races']=s['rejected'];rejected+=s['rejected']
+                  daily[day]=dict(dc);counts.update(dc)
+          assert len(keys)==13490 and len(dates)==90 and rejected==858
+          assert sum(counts['payout_'+x] for x in ['matched','missing','ambiguous','mismatch'])==len(keys)
+          assert counts['explicit_marker']+counts['unverified_no_detected_marker']==len(keys)
+          summary=dict(promotionAllowed=False,dates=len(dates),candidateRaces=len(keys),counts=dict(counts),scope='Stored official K text payout table and explicit incident/refund marker audit only. Absence of detected marker is NOT verified no refund. No live official reconciliation, prediction, or production merge.')
+          out=P('settlement-report');out.mkdir();(out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2));(out/'details.json').write_text(json.dumps(dict(daily=daily,exceptions=details),ensure_ascii=False,indent=2))
+          print('AXIS_BACKFILL_SETTLEMENT',json.dumps(summary,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis6-course-backfill-settlement-90day
+          path: settlement-report/
+          retention-days: 90
+          if-no-files-found: warn
