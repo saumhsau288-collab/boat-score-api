@@ -1,0 +1,86 @@
+name: AXIS racer burst type profile audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-racer-burst-profile-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: history
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c3e09a6f2fefde0ded85c8ff9105fe49ef39d309
+          path: tools
+          persist-credentials: false
+      - name: Classify and independently check descriptive stability
+        run: |
+          python3 - <<'PY'
+          import collections as C, json, pathlib as P, runpy, math
+          lib=runpy.run_path('tools/scripts/axis6-racer-combined-profiles-90d.py')
+          races,_=lib['load'](P.Path('history/research-data'))
+          assert len(races)==12257
+          hist=C.defaultdict(list)
+          for (date,venue,race),g in sorted(races.items()):
+              for r in g['rows']:
+                  hist[r['racerId']].append(dict(date=date,venue=venue,boat=r['boat'],course=r.get('actualCourse'),finish=r['finish'],st=r.get('actualST'),method=r.get('kimarite'),name=r.get('name') or r.get('racerName')))
+          def stats(a):
+              n=len(a);w=sum(x['finish']==1 for x in a);m=sum(x['finish'] in (2,3) for x in a);o=n-w-m
+              return dict(n=n,w=w,m=m,o=o,winRate=w/n if n else None,offRate=o/n if n else None)
+          def profile(a):
+              p=stats(a);n=p['n']
+              if n<30:return dict(**p,type='insufficient',courses=[])
+              w=p['winRate'];o=p['offRate'];m=p['m']/n
+              # Separate unstable win/outs from simply weak racers and stable winners.
+              if w>=.15 and o>=.45 and m<=.35:typ='burst_candidate'
+              elif w>=.20 and o<.40:typ='stable_top'
+              elif w<.10 and o>=.60:typ='low_win'
+              elif w<.15 and m>=.40:typ='place_oriented'
+              else:typ='mixed'
+              courses=[]
+              for c in range(1,7):
+                  z=stats([x for x in a if x['course']==c])
+                  # Shrink to own overall rate; require both observed wins and enough course starts.
+                  gain=(z['w']-z['n']*w)/(z['n']+10)
+                  if z['n']>=8 and z['w']>=3 and gain>=.07:
+                      courses.append(dict(course=c,**z,shrunkenGain=gain))
+              fast=stats([x for x in a if type(x['st']) in (float,int) and 0<=x['st']<=.13])
+              slow=stats([x for x in a if type(x['st']) in (float,int) and .13<x['st']<=.5])
+              speed=(fast['winRate']-slow['winRate']) if min(fast['n'],slow['n'])>=8 else None
+              methods=C.Counter(x['method'] for x in a if x['finish']==1 and x['method'] in ('逃げ','差し','まくり','まくり差し','抜き','恵まれ'))
+              return dict(**p,type=typ,courses=courses,fast=fast,slow=slow,fastWinGap=speed,methods=dict(methods))
+          profiles={};counts=C.Counter();stable=C.Counter();total=0
+          for rid,a in sorted(hist.items()):
+              p=profile(a);counts[p['type']]+=1
+              train=[x for x in a if x['date']<'20261114'];test=[x for x in a if x['date']>='20261114']
+              q=profile(train);t=stats(test)
+              if q['type']=='burst_candidate' and t['n']>=10:
+                  stable['trainBurstWith10Test']+=1
+                  stable['testWin15Off45']+=int(t['winRate']>=.15 and t['offRate']>=.45 and t['m']/t['n']<=.35)
+                  stable['testStarts']+=t['n'];stable['testWins']+=t['w'];stable['testOuts']+=t['o']
+              if p['type']=='burst_candidate':
+                  total+=1
+                  stable['fullBurstWithCourse']+=bool(p['courses'])
+                  stable['fullBurstWithOuterCourse']+=any(c['course']>=3 for c in p['courses'])
+                  stable['fullBurstFastGap10']+=p['fastWinGap'] is not None and p['fastWinGap']>=.10
+              profiles[rid]=dict(name=next((x['name'] for x in reversed(a) if x['name']),None),full=p,earlier=q,later=t)
+          assert sum(counts.values())==len(hist) and sum(len(a) for a in hist.values())==73542
+          examples=[dict(racerId=rid,name=p['name'],n=p['full']['n'],wins=p['full']['w'],outs=p['full']['o'],courses=p['full']['courses'],fastWinGap=p['full']['fastWinGap'],methods=p['full']['methods']) for rid,p in profiles.items() if p['full']['type']=='burst_candidate' and any(c['course']>=3 for c in p['full']['courses'])]
+          examples.sort(key=lambda x:(-max(c['shrunkenGain'] for c in x['courses'] if c['course']>=3),-x['n'],x['racerId']))
+          summary=dict(races=len(races),starts=73542,racers=len(hist),counts=dict(counts),checks=dict(stable),examples=examples[:12],promotionAllowed=False)
+          P.Path('burst-profiles.json').write_text(json.dumps(dict(summary=summary,profiles=profiles,limits='Descriptive historical labels, threshold hypotheses, not predictions. Actual course and ST only from past races; unknown values not imputed. Separate earlier and later time windows. No deployment.'),ensure_ascii=False))
+          print('AXIS_BURST_PROFILE '+json.dumps(summary,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: racer-burst-profiles
+          path: burst-profiles.json
+          if-no-files-found: error
