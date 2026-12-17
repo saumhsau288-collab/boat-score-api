@@ -2600,10 +2600,10 @@ function axisSharedG2Cards(host,data){
  const researchGroup=document.createElement('details'),researchSummary=document.createElement('summary');
  researchGroup.style.cssText='flex:0 0 auto;min-width:0;box-sizing:border-box;padding:7px 5px;border:1px solid #64748b;border-radius:8px;scroll-snap-align:start;overflow-wrap:anywhere';
  researchGroup.append(researchSummary);let researchCount=0;const seen=new Map();
- const usable=p=>orderText(p?.order,3)!=='未確認'&&validList(p?.main)&&validList(p?.upset);
- const currentKey=usable(data?.g2BeforeReference)?'g2BeforeReference':'g2Comparison';
  const orderText=(order,size)=>Array.isArray(order)&&order.length===size&&new Set(order).size===size&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6)?order.join('-'):'未確認';
  const validList=a=>Array.isArray(a)&&a.length===10&&a.every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(b=>Number.isInteger(b)&&b>=1&&b<=6))&&new Set(a.map(x=>x.join('-'))).size===10;
+ const usable=p=>orderText(p?.order,3)!=='未確認'&&validList(p?.main)&&validList(p?.upset);
+ const currentKey=usable(data?.g2BeforeReference)?'g2BeforeReference':'g2Comparison';
  const methods=[['G2','g2Comparison','#ffffff'],['G2改','g2BeforeReference','#ffffff'],['G2＋TRACE','g2Trace','#ffffff']];
  methods.sort((a,b)=>Number(b[1]===currentKey)-Number(a[1]===currentKey));
  for(const [name,key,color] of methods){
