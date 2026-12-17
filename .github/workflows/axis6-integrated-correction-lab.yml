@@ -63,7 +63,9 @@ jobs:
             labelMinStarts:30, labelMinWin:.15, labelMaxSecondThird:.35,
             strictCourseStarts:8, strictCourseWins:3, strictCourseGain:.07,
             fastST:.13, fastGapMin:.10, strictAverageST:.15, strictInnerSTAdvantage:.02,
-            courseShrinkage:10
+            courseShrinkage:10,
+            profileWeights:{ability:1,personal:1,course:1,venue:1,layout:1,attack:1},
+            residualL2:.12,residualSteps:80,residualLearningRate:.25,venueCoursePrior:40
           });
           assert.ok(tuning.thirdWeight>=0&&tuning.thirdWeight<=1&&tuning.headLogOffset>=0);
           // Instrument a temporary copy only. Use the exact app forecast's 120 scores,
@@ -79,6 +81,18 @@ jobs:
           const perm=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
           const num=(x,lo,hi)=>x!=null&&typeof x!=='boolean'&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=lo&&Number(x)<=hi?Number(x):null;
           const history=new Map(Object.entries(JSON.parse(fs.readFileSync('prior-racer-evidence.json','utf8'))));
+          // Historical population course/venue priors use only the pinned pre-window archive.
+          const population=new Map(),venuePopulation=new Map();
+          function increment(m,k,z){const a=m.get(k)||[0,0,0,0];a[0]++;if(z.finish>=1&&z.finish<=3)a[z.finish]++;m.set(k,a);}
+          for(const past of history.values())for(const z of past){
+           if(z.date>='20261130'||!Number.isInteger(z.course)||z.course<1||z.course>6)continue;
+           increment(population,z.course,z);increment(venuePopulation,Number(z.venue)+':'+z.course,z);
+          }
+          function venueCoursePrior(venue,course,j){
+           const p=population.get(course)||[0,0,0,0],v=venuePopulation.get(Number(venue)+':'+course)||[0,0,0,0];
+           const center=(p[j+1]+2)/(p[0]+12);
+           return (v[j+1]-v[0]*center)/(v[0]+tuning.venueCoursePrior);
+          }
           const validIds=a=>Array.isArray(a)&&perm(a.map(x=>x?.boat))&&new Set(a.map(x=>String(x.racerId))).size===6&&a.every(x=>/^\d{4}$/.test(String(x.racerId)));
           const data=[],coverage=[],metricNames=['nationalWin','nationalTop2','nationalTop3','localWin'];
           for(let d=Date.UTC(2026,10,30);d<=Math.min(Date.UTC(2026,11,17),Date.now()+32400000);d+=86400000){
@@ -112,6 +126,19 @@ jobs:
              const shrink=(a,f,center)=>a.reduce((s,z)=>s+f(z)-center,0)/(a.length+20);
              const meanST=(a)=>shrink(a,z=>.17-Number(z.st),0)*10;
              x.hist={n:past.length,byRole:[0,1,2].map(j=>[shrink(past,z=>+(z.finish===j+1),1/6),shrink(same,z=>+(z.finish===j+1),1/6),shrink(sameCourse,z=>+(z.finish===j+1),1/6),shrink(venue,z=>+(z.finish===j+1),1/6),shrink(recent,z=>+(z.finish===j+1),1/6)]),st:[meanST(starts),meanST(recentST),meanST(recentST)-meanST(starts)],entry:shrink(past.filter(z=>Number.isInteger(z.course)),z=>+(z.course<z.boat),.15),methods:['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].map(k=>shrink(methods,z=>+(z.method===k),1/6)),counts:[Math.min(1,past.length/30),Math.min(1,same.length/10),Math.min(1,sameCourse.length/10),Math.min(1,venue.length/10),Math.min(1,recentST.length/10),Math.min(1,methods.length/10)]};
+             const venueCourse=sameCourse.filter(z=>Number(z.venue)===Number(p.venue)),courseMethods=methods.filter(z=>z.course===x.boat);
+             const rateOf=(a,j,center)=>shrink(a,z=>+(z.finish===j+1),center);
+             const stDeviation=a=>{if(a.length<5)return 0;const m=a.reduce((s,z)=>s+Number(z.st),0)/a.length;return Math.sqrt(a.reduce((s,z)=>s+(Number(z.st)-m)**2,0)/a.length)*10*a.length/(a.length+20);};
+             x.profile={
+              starts:past.length,courseStarts:sameCourse.length,venueStarts:venue.length,venueCourseStarts:venueCourse.length,methodStarts:methods.length,
+              form:[0,1,2].map(j=>rateOf(recent,j,(past.filter(z=>z.finish===j+1).length+2)/(past.length+12))),
+              courseRelative:[0,1,2].map(j=>rateOf(sameCourse,j,(past.filter(z=>z.finish===j+1).length+2)/(past.length+12))),
+              venueRelative:[0,1,2].map(j=>rateOf(venue,j,(past.filter(z=>z.finish===j+1).length+2)/(past.length+12))),
+              venueCourse:[0,1,2].map(j=>rateOf(venueCourse,j,(sameCourse.filter(z=>z.finish===j+1).length+2)/(sameCourse.length+12))),
+              courseVenuePopulation:[0,1,2].map(j=>venueCoursePrior(p.venue,x.boat,j)),
+              stDeviation:stDeviation(starts),recentSTDeviation:stDeviation(recentST),
+              courseMethods:['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].map(k=>shrink(courseMethods,z=>+(z.method===k),1/6))
+             };
              const won=a=>a.filter(z=>z.finish===1).length,off=past.filter(z=>z.finish>=4).length,rate=past.length?won(past)/past.length:0;
              const eligible=past.length>=tuning.labelMinStarts&&rate>=tuning.labelMinWin&&off/past.length>=tuning.minOffPodium&&(past.length-won(past)-off)/past.length<=tuning.labelMaxSecondThird;
              const gain=(won(sameCourse)-sameCourse.length*rate)/(sameCourse.length+tuning.courseShrinkage);
@@ -200,6 +227,45 @@ jobs:
            }
           });
           const tr=good.filter(r=>r.date<='20261210');assert.ok(tr.length>=100,'insufficient training');
+          // One shared residual model over the exact app baseline. Independent feature blocks
+          // allow zeroing or scaling each block without replacing the base forecast.
+          const blocks=Object.keys(tuning.profileWeights);
+          function profileBlocks(r,b,prev,j){
+           const x=r.rows.find(t=>t.boat===b),f=x.hist,h=x.profile,ctx=r.ctx,inner=r.rows.find(t=>t.boat===b-1),outer=r.rows.find(t=>t.boat===b+1),lead=prev[0],second=prev[1],i=b-1;
+           const ns=inner?inner.st-x.st:0,os=outer?outer.st-x.st:0;
+           const nb=inner?inner.hist.methods:[0,0,0,0,0,0],ob=outer?outer.hist.methods:[0,0,0,0,0,0];
+           return {
+            ability:[ctx.n[i],ctx.l[i],ctx.two[i],ctx.third[i],ctx.motor[i],ctx.st[i],ns/.03,os/.03],
+            personal:[f.byRole[j][0],f.byRole[j][4],h.form[j],...f.st,h.stDeviation,h.recentSTDeviation,f.counts[0],f.counts[4],f.entry],
+            course:[...B.slice(1).map(k=>+(b===k)),f.byRole[j][1],f.byRole[j][2],h.courseRelative[j],f.counts[1],f.counts[2]],
+            venue:[f.byRole[j][3],h.venueRelative[j],h.venueCourse[j],h.courseVenuePopulation[j],f.counts[3],Math.min(1,h.venueCourseStarts/10),...Array.from({length:24},(_,k)=>+(Number(r.venue)===k+1)*+(b===1)),...Array.from({length:24},(_,k)=>+(Number(r.venue)===k+1)*+(b>=4))],
+            layout:[+(ctx.rank[0]===b),+(ctx.rank[1]===b),...Array.from({length:12},(_,k)=>+(ctx.group===k+1)*+(b<=3)),...Array.from({length:12},(_,k)=>+(ctx.group===k+1)*+(b>=4)),lead==null?0:+(Math.abs(b-lead)===1),second==null?0:+(Math.abs(b-second)===1),second==null?0:+(b>Math.min(lead,second)&&b<Math.max(lead,second))],
+            attack:[...f.methods,...h.courseMethods,f.counts[5],nb[2],nb[3],ob[2],ob[3],f.methods[2]*ns/.03,f.methods[3]*ns/.03,nb[2]*+(b>=2),ob[3]*+(b<=5),lead==null?0:+(b===lead+1),lead==null?0:+(b===lead-1)]
+           };
+          }
+          const profileTrain=tr.filter(r=>r.appQ);assert.ok(profileTrain.length>=100);
+          const appPrefix=new Map();
+          for(let j=0;j<3;j++)for(const p of P){const key=p.slice(0,j).join('');if(appPrefix.has(key))continue;const prev=p.slice(0,j),bs=B.filter(b=>!prev.includes(b));appPrefix.set(key,{prev,bs,ids:bs.map(b=>P.map((q,i)=>q.slice(0,j+1).join('')===prev.concat(b).join('')?i:-1).filter(i=>i>=0))});}
+          function baseConditional(r,key){
+           const a=appPrefix.get(key),m=a.ids.map(ids=>ids.reduce((s,i)=>s+r.appQ[i],0)),sum=m.reduce((s,x)=>s+x,0);
+           return m.map(x=>Math.log(x/sum));
+          }
+          const flat=(x,scale)=>blocks.flatMap(k=>x[k].map(v=>v*scale[k]));
+          const unit=Object.fromEntries(blocks.map(k=>[k,1]));
+          const profileModels=[0,1,2].map(j=>{
+           const examples=profileTrain.map(r=>{const prev=r.actual.slice(0,j),key=prev.join(''),bs=appPrefix.get(key).bs;
+            return {x:bs.map(b=>flat(profileBlocks(r,b,prev,j),unit)),offset:baseConditional(r,key),y:bs.indexOf(r.actual[j])};});
+           let w=Array(examples[0].x[0].length).fill(0);
+           for(let t=0;t<tuning.residualSteps;t++){const g=w.map(v=>-tuning.residualL2*v);for(const e of examples){const q=soft(e.x.map((x,i)=>e.offset[i]+dot(x,w)));for(let i=0;i<q.length;i++){const d=((i===e.y?1:0)-q[i])/examples.length;for(let k=0;k<w.length;k++)g[k]+=d*e.x[i][k];}}w=w.map((v,k)=>v+tuning.residualLearningRate*g[k]);}
+           assert.ok(w.every(Number.isFinite));return w;
+          });
+          function profileDistribution(r,scale){
+           if(blocks.every(k=>scale[k]===0))return r.appQ.slice();
+           const probs=new Map();
+           for(const [key,{prev,bs}] of appPrefix){const j=prev.length,offset=baseConditional(r,key);const q=soft(bs.map((b,i)=>offset[i]+dot(flat(profileBlocks(r,b,prev,j),scale),profileModels[j])));probs.set(key,new Map(bs.map((b,i)=>[b,q[i]])));}
+           const q=P.map(p=>p.reduce((s,b,j)=>s*probs.get(p.slice(0,j).join('')).get(b),1));
+           assert.ok(q.every(Number.isFinite)&&Math.abs(q.reduce((s,x)=>s+x,0)-1)<1e-9);return q;
+          }
           const models=Object.fromEntries(Object.entries(configs).map(([k,v])=>[k,train(tr,v)]));
           const headModels=Object.fromEntries(B.map(h=>{const rows=tr.filter(r=>r.actual[0]===h);return [h,{n:rows.length,w:rows.length?train(rows,configs.allLayout):null,hist:rows.length?train(rows,configs.racerNoMethod):null}]}));
           const shrinkage=100;
@@ -237,7 +303,7 @@ jobs:
           // Two parallel research arms with a common baseline and factorial interaction.
           function evaluate(rs){
            const out={};
-           const make=()=>({n:0,hit:0,headHit:0,pairCovered:0,thirdMiss:0,gain:0,loss:0,headGain:0,headLoss:0,changed:0});
+           const make=()=>({n:0,hit:0,headHit:0,pairCovered:0,thirdMiss:0,gain:0,loss:0,headGain:0,headLoss:0,changed:0,topOrderPositionHits:[0,0,0]});
            const headMass=q=>B.map(b=>P.reduce((s,p,i)=>s+(p[0]===b?q[i]:0),0));
            const top=q=>q.map((_,i)=>i).sort((a,b)=>q[b]-q[a]||a-b).slice(0,10);
            const bestHead=q=>{const m=headMass(q);return B.slice().sort((a,b)=>m[b-1]-m[a-1]||a-b)[0];};
@@ -281,19 +347,32 @@ jobs:
              const ctx=boost(base,masks.context),opp=boost(base,opportunity),close=(h,k)=>Math.abs(rows[h-1].st-rows[k-1].st)<=tuning.closeST+1e-9;
              const w=tuning.thirdEnabled?tuning.thirdWeight:0;
              const selections={base:{q:base,t:original},context:{q:ctx},opportunity:{q:opp},thirdQuarter:third(base,path,w,false),thirdCloseST:third(base,path,w,false,close),thirdAdjacent:third(base,path,w,true),combined:third(opp,path,w,false,close),combinedAll:third(opp,path,w,false),combinedAdjacent:third(opp,path,w,true)};
+             if(name==='appIntegrated'){
+              const scale=tuning.profileWeights,full=profileDistribution(r,scale),zero=profileDistribution(r,Object.fromEntries(blocks.map(k=>[k,0])));
+              assert.deepEqual(zero,base);
+              selections.allProfiles={q:full};
+              const boosted=boost(full,opportunity);
+              selections.allProfilesBurst={q:boosted};
+              selections.allResearch=third(boosted,path,w,true);
+              assert.equal(selections.allResearch.t.filter(i=>pairKey(P[i])===pair).length,top(boosted).filter(i=>pairKey(P[i])===pair).length);
+              for(const block of blocks){
+               selections['only'+block]={q:profileDistribution(r,Object.fromEntries(blocks.map(k=>[k,k===block?scale[k]:0])))};
+               selections['without'+block]={q:profileDistribution(r,{...scale,[block]:0})};
+              }
+             }
              if(!tuning.burstEnabled||tuning.headLogOffset===0)assert.deepEqual(top(opp),original);
              if(w===0)assert.deepEqual(selections.thirdQuarter.t.slice().sort((a,b)=>a-b),original.slice().sort((a,b)=>a-b));
              for(const [k,{q,t:fixed}] of Object.entries(selections)){
               const t=fixed||top(q),hit=t.includes(actual),h=bestHead(q)===r.actual[0],covered=t.some(i=>pairKey(P[i])===pair),changed=t.slice().sort((a,b)=>a-b).join(',')!==original.slice().sort((a,b)=>a-b).join(',');
-              for(const group of groups){const o=(out[group]??={})[name+'_'+k]??=make();o.n++;o.hit+=+hit;o.headHit+=+h;o.pairCovered+=+covered;o.thirdMiss+=+(covered&&!hit);o.gain+=+(!originalHit&&hit);o.loss+=+(originalHit&&!hit);o.headGain+=+(!h0&&h);o.headLoss+=+(h0&&!h);o.changed+=+changed;}
+              for(const group of groups){const o=(out[group]??={})[name+'_'+k]??=make();o.n++;o.hit+=+hit;o.headHit+=+h;o.pairCovered+=+covered;o.thirdMiss+=+(covered&&!hit);o.gain+=+(!originalHit&&hit);o.loss+=+(originalHit&&!hit);o.headGain+=+(!h0&&h);o.headLoss+=+(h0&&!h);o.changed+=+changed;const first=t.slice().sort((i,j)=>q[j]-q[i]||i-j)[0];for(let j=0;j<3;j++)o.topOrderPositionHits[j]+=+(P[first][j]===r.actual[j]);}
              }
             }
            }
-           for(const g of Object.values(out))for(const [k,o] of Object.entries(g)){const name=k.split('_')[0],b=g[name+'_base'];assert.equal(o.hit-b.hit,o.gain-o.loss);assert.equal(o.headHit-b.headHit,o.headGain-o.headLoss);assert.equal(o.pairCovered,o.hit+o.thirdMiss);if(k.endsWith('thirdQuarter')||k.endsWith('thirdAdjacent')||k.endsWith('thirdCloseST'))assert.equal(o.pairCovered,b.pairCovered);if(k.includes('_combined'))assert.equal(o.pairCovered,g[name+'_opportunity'].pairCovered);}
+           for(const g of Object.values(out))for(const [k,o] of Object.entries(g)){const name=k.split('_')[0],b=g[name+'_base'];assert.equal(o.hit-b.hit,o.gain-o.loss);assert.equal(o.headHit-b.headHit,o.headGain-o.headLoss);assert.equal(o.pairCovered,o.hit+o.thirdMiss);if(k.endsWith('thirdQuarter')||k.endsWith('thirdAdjacent')||k.endsWith('thirdCloseST'))assert.equal(o.pairCovered,b.pairCovered);if(k.includes('_combined'))assert.equal(o.pairCovered,g[name+'_opportunity'].pairCovered);if(k.endsWith('_allResearch'))assert.equal(o.pairCovered,g[name+'_allProfilesBurst'].pairCovered);}
            return out;
           }
           const periods={middle:good.filter(r=>r.date>='20261211'&&r.date<='20261214'),late:good.filter(r=>r.date>='20261215'&&r.date<='20261217')};
-          const report={schema:'axis6_integrated_correction_lab_v1',promotionAllowed:false,tuning,appSource:'124d334ee6c257a08a9dd7d08cb00bab2c87041b',trainingN:tr.length,trainingThrough:'20261210',completeN:good.length,appCompleteN:good.filter(r=>r.appQ).length,periods:Object.fromEntries(Object.entries(periods).map(([k,v])=>[k,evaluate(v)])),limits:['Exact frozen-morning app forecast re-ranked in research only. appIntegrated_base reproduces app 10 orders; softmax of app additive scores is a relative weighting, not a calibrated probability. Older head and headHistory retained for comparison. appIntegrated coverage can be smaller; compare within each base. Burst uses previous-date history, course proxy and morning ST/motor. Third path conditional model trained through December 10; keeps exact ordered first-second quotas. Combined variants apply burst first and third-only reranking second. Thresholds are exploratory and dates reused; no independent holdout, trajectories, live deployment, KV writes or retroactive saved predictions. Historical publication availability not proven. Payout strata are retrospective.']};
+          const report={schema:'axis6_integrated_correction_lab_v2',promotionAllowed:false,tuning,profileTrainingN:profileTrain.length,profileModelCoefficients:profileModels,profileBlocks:blocks,coverage,appSource:'124d334ee6c257a08a9dd7d08cb00bab2c87041b',trainingN:tr.length,trainingThrough:'20261210',completeN:good.length,appCompleteN:good.filter(r=>r.appQ).length,periods:Object.fromEntries(Object.entries(periods).map(([k,v])=>[k,evaluate(v)])),limits:['Exact frozen-morning app forecast re-ranked in research only. appIntegrated_base reproduces app 10 orders; softmax of app additive scores is a relative weighting, not a calibrated probability. Older head and headHistory retained for comparison. appIntegrated coverage can be smaller; compare within each base. Burst uses previous-date history, course proxy and morning ST/motor. Third path conditional model trained through December 10; keeps exact ordered first-second quotas. Combined variants apply burst first and third-only reranking second. Thresholds are exploratory and dates reused; no independent holdout, trajectories, live deployment, KV writes or retroactive saved predictions. Historical publication availability not proven. Payout strata are retrospective.','Joint residual fit uses frozen morning app conditional log weights; feature blocks for ability, personal recent form/ST variation, historical actual-course rates, venue and venue-course shrinkage, twelve ability layouts, winning-method and adjacent attack proxies. Only/without block comparisons use the same fitted coefficients (not separately refit); no result inputs for target predictions. No direct trajectory, race grade, true morning entry or S/D inference.']};
           fs.writeFileSync('integrated-correction-lab.json',JSON.stringify(report,null,2));
           console.log('AXIS_INTEGRATED_CORRECTION_LAB '+JSON.stringify(report));
           NODE
