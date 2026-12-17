@@ -1,0 +1,139 @@
+{
+  "schema": "axis6_st_course_entry_audit_v1",
+  "promotionAllowed": false,
+  "trainingThrough": "2026-12-13",
+  "sourceBlob": "1b734bb5ae1e182a65b2553d96797ec584e0db74",
+  "testSources": [
+    {
+      "date": "2026-12-14",
+      "blob": "11d2f6d6b2c357f756dae914d0838bf6caa913e9"
+    },
+    {
+      "date": "2026-12-15",
+      "blob": "3e45634e7503f4b008ed7a1a25eaaadefc9e488a"
+    },
+    {
+      "date": "2026-12-16",
+      "blob": "bd2612e3b898e1807ebb4c7404a6b6847acb1f76"
+    }
+  ],
+  "methods": {
+    "trendWeight": 0.25,
+    "courseShrinkPriorN": 10,
+    "entryWeights": "historical observed course frequency conditional on boat; no test actual course used"
+  },
+  "mae": {
+    "global": {
+      "n": 2076,
+      "mae": 0.05276695172594416
+    },
+    "individual90": {
+      "n": 2076,
+      "mae": 0.05081210848628558
+    },
+    "individual30": {
+      "n": 2076,
+      "mae": 0.052069460363329156
+    },
+    "individual60": {
+      "n": 2076,
+      "mae": 0.05106206499042558
+    },
+    "trendBlend": {
+      "n": 2076,
+      "mae": 0.05088367321248078
+    },
+    "coursePrior": {
+      "n": 2076,
+      "mae": 0.0519851889160864
+    },
+    "courseAdjusted": {
+      "n": 2076,
+      "mae": 0.049991513607606015
+    },
+    "courseShrink": {
+      "n": 2076,
+      "mae": 0.050337730537367904
+    },
+    "courseAdjustedShrink": {
+      "n": 2076,
+      "mae": 0.04994135823348731
+    },
+    "entryWeighted": {
+      "n": 2076,
+      "mae": 0.04990786442251406
+    },
+    "entryTrend": {
+      "n": 2076,
+      "mae": 0.04999083606730012
+    }
+  },
+  "completeRaceN": 108,
+  "rankStats": {
+    "individual90": {
+      "pairs": 1508,
+      "concordant": 948,
+      "fastestCredit": 37,
+      "winnerCredit": 21
+    },
+    "coursePrior": {
+      "pairs": 1508,
+      "concordant": 913,
+      "fastestCredit": 43,
+      "winnerCredit": 69
+    },
+    "courseAdjusted": {
+      "pairs": 1508,
+      "concordant": 963,
+      "fastestCredit": 44,
+      "winnerCredit": 45
+    },
+    "courseAdjustedShrink": {
+      "pairs": 1508,
+      "concordant": 952,
+      "fastestCredit": 40,
+      "winnerCredit": 35
+    },
+    "entryWeighted": {
+      "pairs": 1508,
+      "concordant": 954,
+      "fastestCredit": 42,
+      "winnerCredit": 34
+    },
+    "entryTrend": {
+      "pairs": 1508,
+      "concordant": 968,
+      "fastestCredit": 43,
+      "winnerCredit": 35
+    }
+  },
+  "relativeSlowRateGroups": {
+    "low": {
+      "n": 1295,
+      "slow": 0,
+      "abs": 63.005491291301276,
+      "completeN": 434,
+      "completeSlow": 27
+    },
+    "medium": {
+      "n": 649,
+      "slow": 0,
+      "abs": 34.964411013291,
+      "completeN": 176,
+      "completeSlow": 29
+    },
+    "high": {
+      "n": 94,
+      "slow": 0,
+      "abs": 5.450146852848169,
+      "completeN": 27,
+      "completeSlow": 8
+    }
+  },
+  "limits": [
+    "Retrospective 3-day holdout, reused for exploratory comparisons; not final independent validation.",
+    "Relative late-start indicator is not ST variance. Group cutoff exploratory.",
+    "Normal finish sample only, official and service archives mixed; entry-fixed status partly unknown.",
+    "No app changes."
+  ]
+}
