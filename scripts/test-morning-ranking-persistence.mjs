@@ -1191,9 +1191,9 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const a=src.indexOf("if(u.pathname==='/api/morning/race-predictions')"),b=src.indexOf("if(u.pathname==='/api/research/bonus-weather')",a);
  assert.ok(a>=0&&b>a);
  const route=src.slice(a,b);
- assert.ok(route.includes('axisSharedG2Data(state,date,venue,race,resultArchive,beforeArchive,')&&route.includes('g2Frozen,evidence)'));
+ assert.ok(route.includes('axisSharedG2Data(state,date,venue,race,resultArchive,await axisLatestBeforeView(')&&route.includes('g2Frozen,evidence)'));
  const start=route.indexOf("if(request.method==='GET'&&u.searchParams.get('g2Only')==='1')");
- const end=route.indexOf(" const state=JSON.parse",start);
+ const end=route.indexOf(" const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)",start);
  assert.ok(start>=0&&end>start);
  const branch=route.slice(start,end);
  assert.ok(branch.includes('readAxisG2FrozenBefore')&&branch.includes('axisSharedG2Data')&&!branch.includes('.put('));
@@ -1212,6 +1212,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   Promise,JSON,Number,
   reply:(request,body,status=200)=>({body,status}),
   readAxisG2FrozenBefore:async(kv,date,v,r)=>JSON.parse(await kv.get('g2-before-frozen:v1:'+date+':'+v+':'+r)),
+  axisLatestBeforeView:async(env,state,date,venue,race,archive)=>archive,
   axisSharedG2Data:(m,d,v,r,a,b,manual,f)=>({g2Comparison:m,g2BeforeReference:f,g2WeatherTrial:f?.weather||null,g2IntegratedTrial:f?.integrated||null})
  });
  const date='20261211',reads=[];
@@ -1229,6 +1230,28 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Legacy G2-only GET: actual route avoids write-capable lock, four reads, invalid race rejected.');
 }
 
+
+
+// Newly verified exhibition evidence can update the active reference without altering the archive.
+{
+ const a=src.indexOf('async function axisLatestBeforeView('),b=src.indexOf('function axisSharedG2Data(',a);
+ assert.ok(a>=0&&b>a);
+ const now=Date.parse('2026-12-18T03:00:00Z'),iso=x=>new Date(x).toISOString(),date='20261218',venue=1,race=2;
+ const racers=Array.from({length:6},(_,i)=>({boat:i+1,name:'r'+(i+1)}));
+ const row={date,venue,race,deadlineAt:iso(now+300000),capturedAt:iso(now-600000),raceCard:{racers}};
+ const state={date,records:[row]},old={date,records:{'1:2':{capturedAt:iso(now-60000),weather:{verified:true}}}};
+ let shared={savedAt:now-1000,exhibition:{verified:true,rows:racers.map(x=>({...x,exhibitionTime:6.7}))},start:{verified:true,rows:racers.map(x=>({boat:x.boat,course:x.boat}))},weather:{verified:true,windSpeed:4,waveHeight:5}};
+ const latest=vm.runInNewContext(src.slice(a,b)+'\naxisLatestBeforeView;',{Date,jstDateFromUtc:()=>date,validSavedMorningRecord:()=>true,readSharedVerifiedBeforeinfo:async()=>shared,yellowStartValid:x=>x?.verified===true,last50RacerNamesMatch:(a,b)=>a===b});
+ const view=await latest({},state,date,venue,race,old,now);
+ assert.equal(view.records['1:2'].capturedAt,iso(now-1000));assert.equal(view.records['1:2'].weather.waveHeight,5);
+ assert.equal(old.records['1:2'].capturedAt,iso(now-60000),'original archive unchanged');
+ assert.equal(await latest({},state,date,venue,race,old,now+300000),old,'closed');
+ assert.equal(await latest({},state,date,venue,3,old,now),old,'wrong race');
+ shared={...shared,savedAt:now-120000};assert.equal(await latest({},state,date,venue,race,old,now),old,'older evidence');
+ shared={...shared,savedAt:now-1000,weather:null};assert.equal(await latest({},state,date,venue,race,old,now),old,'do not discard known weather');
+ shared={...shared,weather:{verified:true},exhibition:{...shared.exhibition,rows:shared.exhibition.rows.slice(0,5)}};assert.equal(await latest({},state,date,venue,race,old,now),old,'incomplete exhibition');
+ console.log('Unified latest beforeinfo read-only reference: identity, freshness, weather and deadline passed.');
+}
 
 // Approved six-boat card fallback: never count recovery as morning G2, never leak scores to unapproved users.
 {
