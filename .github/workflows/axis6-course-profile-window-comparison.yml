@@ -1,0 +1,130 @@
+name: AXIS 6 isolated course profile window comparison
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-course-profile-window-comparison.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7b9a25896c33f8eccbe26dbc439e62b219d18cec
+          path: evidence
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-profiles-365day
+          run-id: 50003008178
+          github-token: ${{ github.token }}
+          path: input
+      - name: Compare historical features against archived program ranks
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,hashlib,json,math,pathlib,subprocess
+          P=pathlib.Path
+          profile=P('input/profiles.json');d=json.loads(profile.read_text())
+          assert d['summary']['trainingThrough']=='20261213' and d['summary']['promotionAllowed'] is False
+          windows={w:d['windows'][w]['profiles'] for w in ('30','90','180','365')}
+          for w,n in [('30',3769),('90',12257),('180',25747),('365',52090)]:
+              assert d['windows'][w]['summary']['races']==n and d['windows'][w]['summary']['end']=='20261213'
+          p=windows['365']
+          base={}
+          for c in '123456':
+              rows=[v['byCourse'][c] for v in p.values() if c in v['byCourse']]
+              n=sum(x['runs'] for x in rows);s=sum(x['stN'] for x in rows)
+              base[c]=([sum(x['finishCounts'][j] for x in rows)/n for j in range(3)],sum(x['stSumCs'] for x in rows)/s)
+          def valid(x,lo,hi):return type(x) in (int,float) and math.isfinite(x) and lo<=x<=hi
+          def rankval(xs):
+              # Midrank in [0,1]; larger is better.
+              return [sum(y<x for y in xs)/5+sum(y==x for y in xs if True)/10-.1 for x in xs]
+          def rank(scores,boats):
+              return sorted(range(6),key=lambda i:(-round(scores[i],12),boats[i]))
+          def getrow(w,r,c):
+              return windows[w].get(r,{}).get('byCourse',{}).get(c,{})
+          def counts(z):
+              n=z.get('runs',0);fs=z.get('finishCounts',[0]*6);s=z.get('stN',0);t=z.get('stSumCs',0)
+              assert sum(fs)==n and 0<=s<=n
+              return n,fs,s,t
+          def estimate(w,r,c,j):
+              p0,st0=base[c]
+              n,fs,s,t=counts(getrow(w if w!='mix' else '365',r,c))
+              if w!='mix':
+                  return (fs[j]+20*p0[j])/(n+20),-(t+10*st0)/(s+10)
+              rn,rf,rs,rt=counts(getrow('30',r,c))
+              on,of,os,ot=n-rn,[a-b for a,b in zip(fs,rf)],s-rs,t-rt
+              assert min(on,os,ot,*of)>=0 and sum(of)==on and os<=on
+              op=(of[j]+20*p0[j])/(on+20);ost=(ot+10*st0)/(os+10)
+              rp=(rf[j]+20*p0[j])/(rn+20);rst=(rt+10*st0)/(rs+10)
+              # Equal short/older weight when both observed; no overlapping starts.
+              return ((op+rp)/2 if on and rn else rp if rn else op),-((ost+rst)/2 if os and rs else rst if rs else ost)
+          assert rankval([1,1,1,1,1,1])==[.5]*6
+          ids=[('2026-12-14','dab0eddcd842cec04625140082ab132882cc04dc','11d2f6d6b2c357f756dae914d0838bf6caa913e9'),('2026-12-15','57ab380d218e8bfd5b52cbab5330f2d840d3d17f','3e45634e7503f4b008ed7a1a25eaaadefc9e488a'),('2026-12-16','f56a7b2784524b12a02df2ccdb17addc2930b5c0','bd2612e3b898e1807ebb4c7404a6b6847acb1f76')]
+          cohorts={};coverage=collections.Counter();seen=set()
+          for date,bsha,ksha in ids:
+              b=P('evidence/research-data/racer-features/v1/motor-join-2026-12-14_16')/(date+'.json')
+              k=P('evidence/research-data/official-k-history/v1/daily')/date/'candidate.json'
+              for f,sha in [(b,bsha),(k,ksha)]:
+                  assert subprocess.check_output(['git','hash-object',str(f)],text=True).strip()==sha
+              B=json.loads(b.read_text());K=json.loads(k.read_text())
+              assert B['date']==K['date']==date and B['promotionAllowed'] is False and K['promotionAllowed'] is False
+              km={(r['venue'],r['race']):r for r in K['raceRecords']}
+              assert len(km)==len(K['raceRecords'])
+              for r in B['rows']:
+                  key=(r['venue'],r['race']);kr=km.get(key);assert kr
+                  assert (date,*key) not in seen;seen.add((date,*key))
+                  bs=sorted(r['boats'],key=lambda x:x['boat']);boats=[x['boat'] for x in bs]
+                  assert boats==list(range(1,7))
+                  actual={b:(f,c,i) for f,b,c,i in kr['rows']}
+                  assert len(actual)==6 and sorted(x[1] for x in actual.values())==boats
+                  assert all((x['finish'],str(x['racerId']))==(actual[x['boat']][0],str(actual[x['boat']][2])) for x in bs)
+                  coverage['joined']+=1
+                  if not all(valid(x['national'],.01,10) and valid(x['motor2'],.01,100) for x in bs):
+                      coverage['missingNationalOrMotor']+=1;continue
+                  coverage['evaluated']+=1
+                  changed=any(b!=actual[b][1] for b in boats)
+                  national=rankval([x['national'] for x in bs]);motor=rankval([x['motor2'] for x in bs])
+                  for j in range(3):
+                      course_r=rankval([base[str(x['boat'])][0][j] for x in bs])
+                      ability=[.7*x+.3*y for x,y in zip(national,motor)]
+                      baseline=[.5*x+.5*y for x,y in zip(ability,course_r)]
+                      scores={'base':baseline}
+                      n5=sum(getrow('365',str(x['racerId']),str(x['boat'])).get('runs',0)>=5 for x in bs)
+                      for w in ('30','90','180','365','mix'):
+                          est=[estimate(w,str(x['racerId']),str(x['boat']),j) for x in bs]
+                          h=rankval([a for a,b in est]);st=rankval([b for a,b in est])
+                          scores[w+'_history']=[.8*x+.2*y for x,y in zip(baseline,h)]
+                          scores[w+'_ST']=[.8*x+.2*y for x,y in zip(baseline,st)]
+                          scores[w+'_both']=[.6*x+.2*y+.2*z for x,y,z in zip(baseline,h,st)]
+                      truth=next(i for i,x in enumerate(bs) if x['finish']==j+1)
+                      basepos=rank(baseline,boats).index(truth)
+                      for group in ['all',date,'changed' if changed else 'unchanged','allSix5_365' if n5==6 else 'partialHistory_365']:
+                          q=cohorts.setdefault(group,{}).setdefault(str(j+1),{'n':0,'methods':{}});q['n']+=1
+                          for label,sc in scores.items():
+                              order=rank(sc,boats);v=q['methods'].setdefault(label,{'top1':0,'top3':0,'rankSum':0,'top3BoundaryTies':0,'top3GainVsBase':0,'top3LossVsBase':0})
+                              pos=order.index(truth);v['top1']+=pos==0;v['top3']+=pos<3;v['rankSum']+=pos+1
+                              v['top3GainVsBase']+=pos<3 and basepos>=3
+                              v['top3LossVsBase']+=pos>=3 and basepos<3
+                              v['top3BoundaryTies']+=round(sc[order[2]],12)==round(sc[order[3]],12)
+          assert coverage['joined']==405 and coverage['joined']==coverage['evaluated']+coverage['missingNationalOrMotor']
+          for group in cohorts.values():
+              for q in group.values():
+                  for v in q['methods'].values():
+                      assert v['top3']-q['methods']['base']['top3']==v['top3GainVsBase']-v['top3LossVsBase']
+          report=dict(schema='axis6_course_profile_window_comparison_v1',promotionAllowed=False,trainingThrough='20261213',sourceProfileSha256=hashlib.sha256(profile.read_bytes()).hexdigest(),sourceBlobs=ids,coverage=dict(coverage),cohorts=cohorts,limits=['Retrospective B archive, morning capture not verified; boat number used as course proxy. K actual course only for retrospective strata, not ranking input.','Fixed common 365-day course baseline, fixed shrinkage 20 finish and 10 ST; mixed variant equally combines non-overlapping older 335 and recent 30 estimates when observed. No tuning or promotion. Same December 14-16 cohort previously analyzed, not independent holdout.','National and motor positive required; no local imputation. History missing uses course aggregate.','Top1/top3 rank diagnostics only, not ordered trifecta or betting performance. Refund absence unverified.'])
+          out=P('overlap');out.mkdir();(out/'summary.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print('AXIS_PROFILE_WINDOW_COMPARISON',json.dumps({**report,'cohorts':{'all':cohorts['all']}},ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-course-profile-window-comparison
+          path: overlap/
+          retention-days: 90
+          if-no-files-found: error
