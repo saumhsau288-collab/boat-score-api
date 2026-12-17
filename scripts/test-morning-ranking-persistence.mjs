@@ -1792,6 +1792,17 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Obsolete fixed venue table deleted, shared historical requests coalesced and independent race inputs parallelized.');
 }
 
+// Hidden, unadopted browser six-ticket forecast must not execute alongside unified prediction.
+{
+ for(const name of ['trialConditions','resetTrialConditions','trialPicks','compactPredictionText','updateCombinedPredictionPanel','combinedPredictionOutput','trialWind','trialApply','trialEntry'])assert.ok(!src.includes(name),name);
+ const a=src.indexOf('function updateRecent50Compare('),b=src.indexOf('function updatePositionHeatmap(',a);
+ assert.ok(a>=0&&b>a);
+ const compare=src.slice(a,b);
+ assert.ok(compare.includes('recent50SupplementForSelection()')&&compare.includes('void renderSavedMorningBlue()'));
+ assert.ok(src.includes('function updatePositionHeatmap(')&&src.includes('function renderSavedMorningBlue('));
+ console.log('Hidden six-ticket calculation and controls removed; TRACE comparison, heatmap and saved forecast refresh retained.');
+}
+
 // Old B/F and G+ generation is physically removed from pair persistence; saved history remains readable.
 {
  const a=src.indexOf("if(u.pathname==='/api/morning/race-predictions')"),b=src.indexOf("if(u.pathname==='/api/research/bonus-weather')",a);
