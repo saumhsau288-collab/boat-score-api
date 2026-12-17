@@ -1286,6 +1286,33 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Unified latest snapshot: first forecast preserved, monotonic update, shared readback, no duplicate write and cutoff passed.');
 }
 
+// Individual display scopes only the final projection, never the full-group identity validation.
+{
+ const a=src.indexOf('function axisNewResearchAssignments('),b=src.indexOf('// Independent-period audit:',a);
+ const c=src.indexOf('function axisPairBatchOverlay('),d=src.indexOf('// Read-only assignment from existing immutable morning selection',c);
+ assert.ok(a>=0&&b>a&&c>=0&&d>c);
+ const date='20261218',now=Date.parse('2026-12-18T03:00:00Z'),at='2026-12-17T23:30:00Z',capturedAt='2026-12-17T23:10:00Z',deadlineAt='2026-12-18T04:00:00Z';
+ const order=[1,2,3],prediction={order,orders:[order],favorite:{order,orders:[order]}};
+ const records=Array.from({length:6},(_,i)=>({venue:1,race:i+1,capturedAt,deadlineAt,morningNewResearch:prediction}));
+ const rows=records.map(r=>({venue:r.venue,race:r.race,capturedAt,deadlineAt,...prediction}));
+ const view={g2Categories:{main:[]},g2SelectionSavedAt:at,g2PayoutTrialStatus:'verified',g2PayoutTrial:{savedAt:at,groups:{single:rows,combined:rows}}};
+ let settlements=0;
+ const {assign,overlay}=vm.runInNewContext(src.slice(a,b)+src.slice(c,d)+'\n({assign:axisNewResearchAssignments,overlay:axisPairBatchOverlay});',{
+  Date,axisG2MorningFreezeWindow:()=>true,axisNewResearchSaved:p=>p,
+  axisNewResearchSettlement:p=>{if(!p)return null;settlements++;return {...p,status:'upcoming',actual:null};},
+  axisResearchForecastView:p=>p
+ });
+ const full=assign(date,records,null,view,now);assert.equal(settlements,12);
+ settlements=0;const one=assign(date,records,null,view,now,'1:2');
+ assert.equal(settlements,2);assert.equal(JSON.stringify(one.single[0]),JSON.stringify(full.single[1]));assert.equal(JSON.stringify(one.combined[0]),JSON.stringify(full.combined[1]));
+ const duplicate={...view,g2PayoutTrial:{savedAt:at,groups:{single:[...rows,rows[0]],combined:rows}}};
+ assert.equal(assign(date,records,null,duplicate,now,'1:2').single,null);
+ const saved={date,rows};settlements=0;const allPair=overlay(saved,records,null,[],now,[]);assert.equal(settlements,12);
+ settlements=0;const onePair=overlay(saved,records,null,[],now,[],'1:2');assert.equal(settlements,2);
+ assert.equal(JSON.stringify(onePair[0]),JSON.stringify(allPair[1]));
+ console.log('Unified individual assignment scope: identical target, full duplicate guard and fewer settlement calls passed.');
+}
+
 // TRACE and beforeinfo reads start independently; TRACE failure must not suppress a verified beforeinfo read.
 {
  const a=src.indexOf('async function axisParallelSnapshotInputs('),b=src.indexOf('async function runScheduledBeforeArchive(',a);

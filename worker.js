@@ -3581,10 +3581,10 @@ function axisPairBatchBeforeRead(snapshot,row,date,now=Date.now()){
  if(!Array.isArray(p.orders)||p.orders.length!==10||!p.orders.every(triple)||new Set(p.orders.map(x=>x.join('-'))).size!==10||!triple(p.order)||p.order.join('-')!==p.orders[0].join('-'))return null;
  return p;
 }
-function axisPairBatchOverlay(saved,records,archive,beforeRows,now=Date.now(),roleBeforeRows=[]){
+function axisPairBatchOverlay(saved,records,archive,beforeRows,now=Date.now(),roleBeforeRows=[],targetId=null){
  if(!saved)return null;
  const id=p=>p.venue+':'+p.race,index=new Map(records.map(r=>[id(r),r])),before=new Map((beforeRows||[]).map(p=>[id(p),p]));
- return saved.rows.map(p=>{const r=index.get(id(p)),pack=x=>{if(!x)return null;const q=axisNewResearchSettlement(x,r,archive,saved.date,now);return {...axisResearchForecastView(q,r),matched:q.actual?q.orders.some(o=>o.join('-')===q.actual.join('-')):null};};
+ return (targetId===null?saved.rows:saved.rows.filter(p=>id(p)===targetId)).map(p=>{const r=index.get(id(p)),pack=x=>{if(!x)return null;const q=axisNewResearchSettlement(x,r,archive,saved.date,now);return {...axisResearchForecastView(q,r),matched:q.actual?q.orders.some(o=>o.join('-')===q.actual.join('-')):null};};
   const legacy=pack(p),legacyBefore=pack(before.get(id(p)));let m=legacy,b=legacyBefore;
   // From 12/18 use the same immutable role-model snapshots for all three batch categories.
   // Keep pair layout as selection only; never replace an absent role forecast with old tickets.
@@ -3611,8 +3611,9 @@ async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=nu
   const records=state.records,matched=records.filter(r=>r?.venue===venue&&r.race===race);
   if(matched.length!==1||!validSavedMorningRecord(matched[0],date))return null;
   const morning=axisG2MorningRows(records,date,archive,now);
-  const view=await axisG2MorningDisplaySelection(kv,date,morning,{main:[],upset:[],chaos:[]},[]);
-  let pair=null;try{pair=axisPairBatchRead(JSON.parse(await kv.get('axis-pair-batch:v1:'+date)||'null'),records,date,now);}catch{}
+  let pair;try{pair=axisPairBatchRead(JSON.parse(await kv.get('axis-pair-batch:v1:'+date)||'null'),records,date,now);}catch{}
+  // Reuse the validated full-cohort pair selection in the payout reader, not a partial cohort.
+  const view=await axisG2MorningDisplaySelection(kv,date,morning,{main:[],upset:[],chaos:[]},[],pair);
   const inMain=pair?.rows.some(p=>p.venue===venue&&p.race===race);
   const isSelected=k=>view.g2PayoutTrialStatus==='verified'&&view.g2PayoutTrial?.groups?.[k]?.some(p=>p.venue===venue&&p.race===race);
   if(!inMain&&!isSelected('single')&&!isSelected('combined'))return null;
@@ -3620,9 +3621,10 @@ async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=nu
   const target=morning.filter(p=>p.venue===venue&&p.race===race);
   const before=await axisG2BeforeTenDisplay(kv,date,matched,target,now,snapshotOverride);
   Object.assign(view,before);
-  const assignments=axisNewResearchAssignments(date,records,archive,view,now);
+  const targetId=venue+':'+race;
+  const assignments=inMain?null:axisNewResearchAssignments(date,records,archive,view,now,targetId);
   const groups=[];
-  if(inMain){const a=axisPairBatchOverlay(pair,records,archive,before.g2PairBatchBeforeRows,now,before.g2NewResearchBeforeRows||[])?.find(p=>p.venue===venue&&p.race===race);if(a)groups.push({category:'main',savedAt:pair.savedAt,morning:a.morning,before:a.before});}
+  if(inMain){const a=axisPairBatchOverlay(pair,records,archive,before.g2PairBatchBeforeRows,now,before.g2NewResearchBeforeRows||[],targetId)?.find(p=>p.venue===venue&&p.race===race);if(a)groups.push({category:'main',savedAt:pair.savedAt,morning:a.morning,before:a.before});}
   else for(const k of ['single','combined'])if(isSelected(k)){
    const a=assignments?.[k]?.find(p=>p.venue===venue&&p.race===race);
    if(a)groups.push({category:k,savedAt:view.g2PayoutTrial.savedAt,morning:a.morning,before:a.before});
@@ -3630,7 +3632,7 @@ async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=nu
   return groups.length?{version:'axis_individual_batch_read_v1',date,venue,race,groups}:null;
  }catch(e){console.warn('individual_batch_read_unavailable',String(e?.name||'Error'));return null;}
 }
-function axisNewResearchAssignments(date,records,archive,view,now=Date.now()){
+function axisNewResearchAssignments(date,records,archive,view,now=Date.now(),targetId=null){
  if(date<'20261216')return null;
  const id=r=>r.venue+':'+r.race,counts=new Map(),index=new Map();
  for(const r of records||[]){if(!r)continue;const k=id(r);counts.set(k,(counts.get(k)||0)+1);index.set(k,r);}
@@ -3638,7 +3640,8 @@ function axisNewResearchAssignments(date,records,archive,view,now=Date.now()){
  const group=(key,rows,at,max)=>{
   const t=Date.parse(at||''),valid=Number.isFinite(t)&&t<=now&&axisG2MorningFreezeWindow(date,t)&&Array.isArray(rows)&&rows.length<=max&&new Set(rows.map(id)).size===rows.length;
   if(!valid)return null;
-  return rows.map(p=>{
+  // Validate the complete saved group before selecting an individual display row.
+  return (targetId===null?rows:rows.filter(p=>id(p)===targetId)).map(p=>{
    const k=id(p),r=index.get(k),identity=counts.get(k)===1&&r?.capturedAt===p.capturedAt&&r?.deadlineAt===p.deadlineAt&&Date.parse(r.capturedAt)<=t&&t<Date.parse(r.deadlineAt);
    const morning=identity?axisNewResearchSettlement(axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,now),r,archive,date,now):null;
    const b=identity?before.get(k):null,revised=b&&b.capturedAt===r.capturedAt&&b.deadlineAt===r.deadlineAt?axisNewResearchSettlement(b,r,archive,date,now):null;
@@ -3692,12 +3695,12 @@ function axisIndependentMorningAudit(date,records,archive,view,now=Date.now()){
  return {version:'axis_independent_quality_v1',date,period:'20261216-20261222',source:'verified_saved_morning_only',all,groups,newResearch,unverifiedRecords:(Array.isArray(records)?records.length:0)-all.n};
 }
 
-async function axisG2MorningDisplaySelection(kv,date,morningG2,categories,boatOneRanking){
+async function axisG2MorningDisplaySelection(kv,date,morningG2,categories,boatOneRanking,validatedPair=undefined){
  const validTickets=a=>Array.isArray(a)&&a.length===10&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(n=>Number.isInteger(n)&&n>=1&&n<=6));
  const g2Index=new Map(morningG2.map(p=>[p.venue+':'+p.race,p]));
  const asG2=p=>{const g=g2Index.get(p.venue+':'+p.race),ok=g?.extensionVersion==='g2_order_20_v1'&&validTickets(g.main)&&validTickets(g.upset)&&new Set([...g.main,...g.upset].map(t=>t.join('-'))).size===20;return {venue:p.venue,race:p.race,deadlineAt:g?.deadlineAt||p.deadlineAt||null,capturedAt:g?.capturedAt||null,order:g?.order||null,predictedOrder:ok?g.evaluationOrder:[],g2PredictedOrder:ok?g.predictedOrder:[],main:ok?g.main:[],upset:ok?g.upset:[],status:g?.status==='excluded'?'excluded':!ok?'pending':g.hit?(g.hit.main||g.hit.upset?'hit':'miss'):g.status==='upcoming'?'upcoming':'pending',actual:g?.actual||null,payout:g?.payout??null,...(g?.exclusionReason?{exclusionReason:g.exclusionReason}:{}),predictionMethod:'axis_g2_morning_m5_projection_v1',g2Saved:!!ok,...(ok&&g.tenTrial?{tenTrial:g.tenTrial}:{}),...(ok&&g.traceComparison?{traceComparison:g.traceComparison}:{}),...(ok&&axisG2SelectionMetricsValid(g.selectionMetrics)?{selectionMetrics:g.selectionMetrics}:{}),...(ok&&axisG2InverseMetricsValid(g.inverseSelectionMetrics)&&!g.motorPolicy&&!g.stPolicy?{inverseSelectionMetrics:g.inverseSelectionMetrics}:{}),...(g?.motorPolicy?{motorPolicy:g.motorPolicy,motorOmittedBoats:g.motorOmittedBoats}:{}),...(g?.stPolicy?{stPolicy:g.stPolicy,stOmittedBoats:g.stOmittedBoats}:{})};};
  const g2Rows=morningG2.map(asG2);let fixed=null,inverseFixed=null,traceFixed=null,unifiedFixed=null,unifiedStatus='not_saved';try{const snapshot=JSON.parse(await kv.get('g2-morning-selection:v1:'+date)||'null');fixed=axisG2ReadMorningSelection(snapshot,date,g2Rows);if(snapshot?.unifiedSelection){unifiedStatus='invalid';if(snapshot.date===date&&snapshot.version===1)unifiedFixed=axisG2UnifiedRead(snapshot.unifiedSelection,date,g2Rows,Date.parse(snapshot.savedAt));if(unifiedFixed)unifiedStatus='verified';}if(date>='20261212'&&fixed&&snapshot.inverseSelection?.savedAt===snapshot.savedAt)inverseFixed=axisG2ReadMorningSelection(snapshot.inverseSelection,date,axisG2InverseSelectionRows(g2Rows));if(date>='20261212'&&fixed&&snapshot.traceSelection?.savedAt===snapshot.savedAt&&g2Rows.some(p=>p.traceComparison))traceFixed=axisG2ReadMorningSelection(snapshot.traceSelection,date,axisG2TraceSelectionRows(g2Rows));}catch{if(!unifiedFixed)unifiedStatus='unavailable';}
- let payoutTrial=null,payoutTrialStatus='not_saved';if(date>=AXIS_PAYOUT_TRIAL_START)try{const raw=await kv.get('g2-payout-trial:v1:'+date);if(raw){const saved=JSON.parse(raw);let pair=null;if(saved.mainSource==='axis_dominant_pair_rate_priority_v1'){const [m,p]=await Promise.all([kv.get('morning:'+date),kv.get('axis-pair-batch:v1:'+date)]),state=JSON.parse(m||'null');if(state?.date===date&&Array.isArray(state.records))pair=axisPairBatchRead(JSON.parse(p||'null'),state.records,date);}payoutTrial=axisG2PayoutTrialRead(saved,date,g2Rows,fixed,Date.now(),pair);payoutTrialStatus=payoutTrial?'verified':'invalid';}}catch{payoutTrialStatus='unavailable';}
+ let payoutTrial=null,payoutTrialStatus='not_saved';if(date>=AXIS_PAYOUT_TRIAL_START)try{const raw=await kv.get('g2-payout-trial:v1:'+date);if(raw){const saved=JSON.parse(raw);let pair=null;if(saved.mainSource==='axis_dominant_pair_rate_priority_v1'){if(validatedPair!==undefined)pair=validatedPair;else{const [m,p]=await Promise.all([kv.get('morning:'+date),kv.get('axis-pair-batch:v1:'+date)]),state=JSON.parse(m||'null');if(state?.date===date&&Array.isArray(state.records))pair=axisPairBatchRead(JSON.parse(p||'null'),state.records,date);}}payoutTrial=axisG2PayoutTrialRead(saved,date,g2Rows,fixed,Date.now(),pair);payoutTrialStatus=payoutTrial?'verified':'invalid';}}catch{payoutTrialStatus='unavailable';}
  const selected=fixed||axisG2SelectMorning(g2Rows,date>='20261212');
  const fallbackRows=rows=>(rows||[]).map(asG2).filter(p=>p.g2Saved).slice(0,20);
  return {g2Categories:selected.eligible?selected.categories:Object.fromEntries(['main','upset','chaos'].map(k=>[k,fallbackRows(categories[k])])),g2BoatOne:selected.eligible?selected.boatOne:fallbackRows(boatOneRanking),g2SelectionMethod:selected.eligible?selected.method:'legacy_screening',g2SelectionEligible:selected.eligible,g2SelectionSavedAt:fixed?.savedAt||null,...(date>=AXIS_PAYOUT_TRIAL_START?{g2PayoutTrialStatus:payoutTrialStatus,...(payoutTrial?{g2PayoutTrial:payoutTrial}:{})}:{}),...(date>='20261214'?{g2UnifiedCoverage:{status:unifiedStatus,morningSaved:g2Rows.filter(p=>p.g2Saved&&axisG2UnifiedOrdersValid(p.tenTrial,p)).length,morningBaseline:g2Rows.filter(p=>p.g2Saved).length,eligible:unifiedFixed?.eligible??null}}:{}),...(unifiedFixed?{g2UnifiedSelection:unifiedFixed}:{}),...(traceFixed?{g2TraceSelection:{categories:traceFixed.categories,eligible:traceFixed.eligible,savedAt:traceFixed.savedAt}}:{}),...(inverseFixed?{g2InverseSelection:{categories:inverseFixed.categories,eligible:inverseFixed.eligible,savedAt:inverseFixed.savedAt}}:{}),g2TenTrialRows:g2Rows.filter(p=>p.g2Saved&&p.tenTrial),g2TenTraceTrialRows:g2Rows.filter(p=>p.g2Saved&&p.traceComparison?.tenTrial?.version==='g2_ten_trace_sensitivity_v1').map(p=>({...p,...p.traceComparison,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt})),g2SavedCount:g2Rows.filter(p=>p.g2Saved).length,g2OrderOnlyCount:g2Rows.filter(p=>!p.g2Saved).length};
