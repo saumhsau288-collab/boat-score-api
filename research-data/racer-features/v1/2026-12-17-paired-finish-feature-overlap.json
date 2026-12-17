@@ -1,0 +1,2525 @@
+{
+  "schema": "axis6_paired_finish_feature_overlap_v1",
+  "promotionAllowed": false,
+  "sourceCommit": "a2ee63cc008610c7ffa7a26849c59b49090211d5",
+  "sourceBlobs": [
+    "1b734bb5ae1e182a65b2553d96797ec584e0db74",
+    "dab0eddcd842cec04625140082ab132882cc04dc",
+    "57ab380d218e8bfd5b52cbab5330f2d840d3d17f",
+    "f56a7b2784524b12a02df2ccdb17addc2930b5c0"
+  ],
+  "trainingThrough": "2026-12-13",
+  "testDates": [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16"
+  ],
+  "method": {
+    "cohort": "reproduce prior 243; course subset all six historical boat-number-as-course >=5 runs; trend subset all six prior60 and recent30 >=10 ST observations",
+    "scores": "prior scores unchanged; course historical raw top3 and win proportion, ST change prior60 minus recent30 mean",
+    "top3": "descending rounded 6 decimals, boat number ascending; top3 ties counted; descriptive marginal and paired overlap only",
+    "boatGroup": "actual finisher boat number 1-3 vs 4-6; not actual entry course"
+  },
+  "full": {
+    "n": 243,
+    "features": {
+      "national": {
+        "top3ByFinish": [
+          181,
+          158,
+          128
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 211,
+              "hit": 154
+            },
+            "outer": {
+              "n": 32,
+              "hit": 27
+            }
+          },
+          {
+            "inner": {
+              "n": 142,
+              "hit": 86
+            },
+            "outer": {
+              "n": 101,
+              "hit": 72
+            }
+          },
+          {
+            "inner": {
+              "n": 110,
+              "hit": 64
+            },
+            "outer": {
+              "n": 133,
+              "hit": 64
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 70,
+            "top3ByFinish": [
+              55,
+              48,
+              34
+            ]
+          },
+          "20261215": {
+            "n": 73,
+            "top3ByFinish": [
+              57,
+              52,
+              38
+            ]
+          },
+          "20261216": {
+            "n": 100,
+            "top3ByFinish": [
+              69,
+              58,
+              56
+            ]
+          }
+        }
+      },
+      "average": {
+        "top3ByFinish": [
+          169,
+          161,
+          131
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 211,
+              "hit": 143
+            },
+            "outer": {
+              "n": 32,
+              "hit": 26
+            }
+          },
+          {
+            "inner": {
+              "n": 142,
+              "hit": 92
+            },
+            "outer": {
+              "n": 101,
+              "hit": 69
+            }
+          },
+          {
+            "inner": {
+              "n": 110,
+              "hit": 63
+            },
+            "outer": {
+              "n": 133,
+              "hit": 68
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 70,
+            "top3ByFinish": [
+              52,
+              47,
+              38
+            ]
+          },
+          "20261215": {
+            "n": 73,
+            "top3ByFinish": [
+              51,
+              52,
+              38
+            ]
+          },
+          "20261216": {
+            "n": 100,
+            "top3ByFinish": [
+              66,
+              62,
+              55
+            ]
+          }
+        }
+      },
+      "blend": {
+        "top3ByFinish": [
+          173,
+          160,
+          139
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 211,
+              "hit": 146
+            },
+            "outer": {
+              "n": 32,
+              "hit": 27
+            }
+          },
+          {
+            "inner": {
+              "n": 142,
+              "hit": 91
+            },
+            "outer": {
+              "n": 101,
+              "hit": 69
+            }
+          },
+          {
+            "inner": {
+              "n": 110,
+              "hit": 65
+            },
+            "outer": {
+              "n": 133,
+              "hit": 74
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 70,
+            "top3ByFinish": [
+              49,
+              51,
+              40
+            ]
+          },
+          "20261215": {
+            "n": 73,
+            "top3ByFinish": [
+              54,
+              53,
+              41
+            ]
+          },
+          "20261216": {
+            "n": 100,
+            "top3ByFinish": [
+              70,
+              56,
+              58
+            ]
+          }
+        }
+      },
+      "motor": {
+        "top3ByFinish": [
+          130,
+          117,
+          126
+        ],
+        "tiesAtTop3": 1,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 211,
+              "hit": 115
+            },
+            "outer": {
+              "n": 32,
+              "hit": 15
+            }
+          },
+          {
+            "inner": {
+              "n": 142,
+              "hit": 66
+            },
+            "outer": {
+              "n": 101,
+              "hit": 51
+            }
+          },
+          {
+            "inner": {
+              "n": 110,
+              "hit": 56
+            },
+            "outer": {
+              "n": 133,
+              "hit": 70
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 70,
+            "top3ByFinish": [
+              38,
+              38,
+              38
+            ]
+          },
+          "20261215": {
+            "n": 73,
+            "top3ByFinish": [
+              38,
+              38,
+              38
+            ]
+          },
+          "20261216": {
+            "n": 100,
+            "top3ByFinish": [
+              54,
+              41,
+              50
+            ]
+          }
+        }
+      },
+      "st": {
+        "top3ByFinish": [
+          162,
+          136,
+          123
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 211,
+              "hit": 139
+            },
+            "outer": {
+              "n": 32,
+              "hit": 23
+            }
+          },
+          {
+            "inner": {
+              "n": 142,
+              "hit": 77
+            },
+            "outer": {
+              "n": 101,
+              "hit": 59
+            }
+          },
+          {
+            "inner": {
+              "n": 110,
+              "hit": 54
+            },
+            "outer": {
+              "n": 133,
+              "hit": 69
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 70,
+            "top3ByFinish": [
+              42,
+              44,
+              38
+            ]
+          },
+          "20261215": {
+            "n": 73,
+            "top3ByFinish": [
+              50,
+              40,
+              31
+            ]
+          },
+          "20261216": {
+            "n": 100,
+            "top3ByFinish": [
+              70,
+              52,
+              54
+            ]
+          }
+        }
+      }
+    },
+    "pairs": {
+      "national:average": {
+        "overlapCounts": [
+          0,
+          5,
+          90,
+          148
+        ],
+        "finish": [
+          {
+            "both": 161,
+            "onlyFirst": 20,
+            "onlySecond": 8,
+            "neither": 54
+          },
+          {
+            "both": 145,
+            "onlyFirst": 13,
+            "onlySecond": 16,
+            "neither": 69
+          },
+          {
+            "both": 116,
+            "onlyFirst": 12,
+            "onlySecond": 15,
+            "neither": 100
+          }
+        ]
+      },
+      "national:blend": {
+        "overlapCounts": [
+          0,
+          8,
+          105,
+          130
+        ],
+        "finish": [
+          {
+            "both": 163,
+            "onlyFirst": 18,
+            "onlySecond": 10,
+            "neither": 52
+          },
+          {
+            "both": 139,
+            "onlyFirst": 19,
+            "onlySecond": 21,
+            "neither": 64
+          },
+          {
+            "both": 115,
+            "onlyFirst": 13,
+            "onlySecond": 24,
+            "neither": 91
+          }
+        ]
+      },
+      "national:motor": {
+        "overlapCounts": [
+          19,
+          108,
+          104,
+          12
+        ],
+        "finish": [
+          {
+            "both": 97,
+            "onlyFirst": 84,
+            "onlySecond": 33,
+            "neither": 29
+          },
+          {
+            "both": 73,
+            "onlyFirst": 85,
+            "onlySecond": 44,
+            "neither": 41
+          },
+          {
+            "both": 63,
+            "onlyFirst": 65,
+            "onlySecond": 63,
+            "neither": 52
+          }
+        ]
+      },
+      "national:st": {
+        "overlapCounts": [
+          3,
+          49,
+          147,
+          44
+        ],
+        "finish": [
+          {
+            "both": 133,
+            "onlyFirst": 48,
+            "onlySecond": 29,
+            "neither": 33
+          },
+          {
+            "both": 104,
+            "onlyFirst": 54,
+            "onlySecond": 32,
+            "neither": 53
+          },
+          {
+            "both": 87,
+            "onlyFirst": 41,
+            "onlySecond": 36,
+            "neither": 79
+          }
+        ]
+      },
+      "average:blend": {
+        "overlapCounts": [
+          0,
+          2,
+          63,
+          178
+        ],
+        "finish": [
+          {
+            "both": 162,
+            "onlyFirst": 7,
+            "onlySecond": 11,
+            "neither": 63
+          },
+          {
+            "both": 147,
+            "onlyFirst": 14,
+            "onlySecond": 13,
+            "neither": 69
+          },
+          {
+            "both": 124,
+            "onlyFirst": 7,
+            "onlySecond": 15,
+            "neither": 97
+          }
+        ]
+      },
+      "average:motor": {
+        "overlapCounts": [
+          19,
+          118,
+          93,
+          13
+        ],
+        "finish": [
+          {
+            "both": 89,
+            "onlyFirst": 80,
+            "onlySecond": 41,
+            "neither": 33
+          },
+          {
+            "both": 76,
+            "onlyFirst": 85,
+            "onlySecond": 41,
+            "neither": 41
+          },
+          {
+            "both": 64,
+            "onlyFirst": 67,
+            "onlySecond": 62,
+            "neither": 50
+          }
+        ]
+      },
+      "average:st": {
+        "overlapCounts": [
+          2,
+          54,
+          144,
+          43
+        ],
+        "finish": [
+          {
+            "both": 122,
+            "onlyFirst": 47,
+            "onlySecond": 40,
+            "neither": 34
+          },
+          {
+            "both": 103,
+            "onlyFirst": 58,
+            "onlySecond": 33,
+            "neither": 49
+          },
+          {
+            "both": 91,
+            "onlyFirst": 40,
+            "onlySecond": 32,
+            "neither": 80
+          }
+        ]
+      },
+      "blend:motor": {
+        "overlapCounts": [
+          15,
+          80,
+          122,
+          26
+        ],
+        "finish": [
+          {
+            "both": 100,
+            "onlyFirst": 73,
+            "onlySecond": 30,
+            "neither": 40
+          },
+          {
+            "both": 86,
+            "onlyFirst": 74,
+            "onlySecond": 31,
+            "neither": 52
+          },
+          {
+            "both": 76,
+            "onlyFirst": 63,
+            "onlySecond": 50,
+            "neither": 54
+          }
+        ]
+      },
+      "blend:st": {
+        "overlapCounts": [
+          2,
+          50,
+          151,
+          40
+        ],
+        "finish": [
+          {
+            "both": 124,
+            "onlyFirst": 49,
+            "onlySecond": 38,
+            "neither": 32
+          },
+          {
+            "both": 101,
+            "onlyFirst": 59,
+            "onlySecond": 35,
+            "neither": 48
+          },
+          {
+            "both": 94,
+            "onlyFirst": 45,
+            "onlySecond": 29,
+            "neither": 75
+          }
+        ]
+      },
+      "motor:st": {
+        "overlapCounts": [
+          15,
+          99,
+          119,
+          10
+        ],
+        "finish": [
+          {
+            "both": 83,
+            "onlyFirst": 47,
+            "onlySecond": 79,
+            "neither": 34
+          },
+          {
+            "both": 66,
+            "onlyFirst": 51,
+            "onlySecond": 70,
+            "neither": 56
+          },
+          {
+            "both": 66,
+            "onlyFirst": 60,
+            "onlySecond": 57,
+            "neither": 60
+          }
+        ]
+      }
+    }
+  },
+  "course": {
+    "n": 124,
+    "features": {
+      "national": {
+        "top3ByFinish": [
+          92,
+          79,
+          69
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 108,
+              "hit": 80
+            },
+            "outer": {
+              "n": 16,
+              "hit": 12
+            }
+          },
+          {
+            "inner": {
+              "n": 73,
+              "hit": 42
+            },
+            "outer": {
+              "n": 51,
+              "hit": 37
+            }
+          },
+          {
+            "inner": {
+              "n": 55,
+              "hit": 33
+            },
+            "outer": {
+              "n": 69,
+              "hit": 36
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 29,
+            "top3ByFinish": [
+              22,
+              21,
+              16
+            ]
+          },
+          "20261215": {
+            "n": 42,
+            "top3ByFinish": [
+              31,
+              29,
+              22
+            ]
+          },
+          "20261216": {
+            "n": 53,
+            "top3ByFinish": [
+              39,
+              29,
+              31
+            ]
+          }
+        }
+      },
+      "average": {
+        "top3ByFinish": [
+          81,
+          79,
+          75
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 108,
+              "hit": 69
+            },
+            "outer": {
+              "n": 16,
+              "hit": 12
+            }
+          },
+          {
+            "inner": {
+              "n": 73,
+              "hit": 47
+            },
+            "outer": {
+              "n": 51,
+              "hit": 32
+            }
+          },
+          {
+            "inner": {
+              "n": 55,
+              "hit": 35
+            },
+            "outer": {
+              "n": 69,
+              "hit": 40
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 29,
+            "top3ByFinish": [
+              19,
+              20,
+              19
+            ]
+          },
+          "20261215": {
+            "n": 42,
+            "top3ByFinish": [
+              26,
+              29,
+              24
+            ]
+          },
+          "20261216": {
+            "n": 53,
+            "top3ByFinish": [
+              36,
+              30,
+              32
+            ]
+          }
+        }
+      },
+      "blend": {
+        "top3ByFinish": [
+          87,
+          79,
+          78
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 108,
+              "hit": 74
+            },
+            "outer": {
+              "n": 16,
+              "hit": 13
+            }
+          },
+          {
+            "inner": {
+              "n": 73,
+              "hit": 43
+            },
+            "outer": {
+              "n": 51,
+              "hit": 36
+            }
+          },
+          {
+            "inner": {
+              "n": 55,
+              "hit": 35
+            },
+            "outer": {
+              "n": 69,
+              "hit": 43
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 29,
+            "top3ByFinish": [
+              20,
+              22,
+              19
+            ]
+          },
+          "20261215": {
+            "n": 42,
+            "top3ByFinish": [
+              28,
+              29,
+              26
+            ]
+          },
+          "20261216": {
+            "n": 53,
+            "top3ByFinish": [
+              39,
+              28,
+              33
+            ]
+          }
+        }
+      },
+      "motor": {
+        "top3ByFinish": [
+          78,
+          57,
+          64
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 108,
+              "hit": 67
+            },
+            "outer": {
+              "n": 16,
+              "hit": 11
+            }
+          },
+          {
+            "inner": {
+              "n": 73,
+              "hit": 34
+            },
+            "outer": {
+              "n": 51,
+              "hit": 23
+            }
+          },
+          {
+            "inner": {
+              "n": 55,
+              "hit": 29
+            },
+            "outer": {
+              "n": 69,
+              "hit": 35
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 29,
+            "top3ByFinish": [
+              23,
+              16,
+              12
+            ]
+          },
+          "20261215": {
+            "n": 42,
+            "top3ByFinish": [
+              25,
+              20,
+              23
+            ]
+          },
+          "20261216": {
+            "n": 53,
+            "top3ByFinish": [
+              30,
+              21,
+              29
+            ]
+          }
+        }
+      },
+      "st": {
+        "top3ByFinish": [
+          73,
+          60,
+          69
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 108,
+              "hit": 62
+            },
+            "outer": {
+              "n": 16,
+              "hit": 11
+            }
+          },
+          {
+            "inner": {
+              "n": 73,
+              "hit": 32
+            },
+            "outer": {
+              "n": 51,
+              "hit": 28
+            }
+          },
+          {
+            "inner": {
+              "n": 55,
+              "hit": 29
+            },
+            "outer": {
+              "n": 69,
+              "hit": 40
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 29,
+            "top3ByFinish": [
+              18,
+              14,
+              15
+            ]
+          },
+          "20261215": {
+            "n": 42,
+            "top3ByFinish": [
+              25,
+              20,
+              21
+            ]
+          },
+          "20261216": {
+            "n": 53,
+            "top3ByFinish": [
+              30,
+              26,
+              33
+            ]
+          }
+        }
+      },
+      "courseTop3": {
+        "top3ByFinish": [
+          111,
+          76,
+          60
+        ],
+        "tiesAtTop3": 23,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 108,
+              "hit": 103
+            },
+            "outer": {
+              "n": 16,
+              "hit": 8
+            }
+          },
+          {
+            "inner": {
+              "n": 73,
+              "hit": 56
+            },
+            "outer": {
+              "n": 51,
+              "hit": 20
+            }
+          },
+          {
+            "inner": {
+              "n": 55,
+              "hit": 39
+            },
+            "outer": {
+              "n": 69,
+              "hit": 21
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 29,
+            "top3ByFinish": [
+              27,
+              19,
+              13
+            ]
+          },
+          "20261215": {
+            "n": 42,
+            "top3ByFinish": [
+              35,
+              23,
+              22
+            ]
+          },
+          "20261216": {
+            "n": 53,
+            "top3ByFinish": [
+              49,
+              34,
+              25
+            ]
+          }
+        }
+      },
+      "courseWin": {
+        "top3ByFinish": [
+          106,
+          71,
+          56
+        ],
+        "tiesAtTop3": 38,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 108,
+              "hit": 100
+            },
+            "outer": {
+              "n": 16,
+              "hit": 6
+            }
+          },
+          {
+            "inner": {
+              "n": 73,
+              "hit": 57
+            },
+            "outer": {
+              "n": 51,
+              "hit": 14
+            }
+          },
+          {
+            "inner": {
+              "n": 55,
+              "hit": 41
+            },
+            "outer": {
+              "n": 69,
+              "hit": 15
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 29,
+            "top3ByFinish": [
+              25,
+              16,
+              13
+            ]
+          },
+          "20261215": {
+            "n": 42,
+            "top3ByFinish": [
+              36,
+              29,
+              17
+            ]
+          },
+          "20261216": {
+            "n": 53,
+            "top3ByFinish": [
+              45,
+              26,
+              26
+            ]
+          }
+        }
+      }
+    },
+    "pairs": {
+      "national:average": {
+        "overlapCounts": [
+          0,
+          4,
+          43,
+          77
+        ],
+        "finish": [
+          {
+            "both": 78,
+            "onlyFirst": 14,
+            "onlySecond": 3,
+            "neither": 29
+          },
+          {
+            "both": 72,
+            "onlyFirst": 7,
+            "onlySecond": 7,
+            "neither": 38
+          },
+          {
+            "both": 66,
+            "onlyFirst": 3,
+            "onlySecond": 9,
+            "neither": 46
+          }
+        ]
+      },
+      "national:blend": {
+        "overlapCounts": [
+          0,
+          6,
+          54,
+          64
+        ],
+        "finish": [
+          {
+            "both": 82,
+            "onlyFirst": 10,
+            "onlySecond": 5,
+            "neither": 27
+          },
+          {
+            "both": 68,
+            "onlyFirst": 11,
+            "onlySecond": 11,
+            "neither": 34
+          },
+          {
+            "both": 64,
+            "onlyFirst": 5,
+            "onlySecond": 14,
+            "neither": 41
+          }
+        ]
+      },
+      "national:motor": {
+        "overlapCounts": [
+          11,
+          52,
+          53,
+          8
+        ],
+        "finish": [
+          {
+            "both": 60,
+            "onlyFirst": 32,
+            "onlySecond": 18,
+            "neither": 14
+          },
+          {
+            "both": 36,
+            "onlyFirst": 43,
+            "onlySecond": 21,
+            "neither": 24
+          },
+          {
+            "both": 36,
+            "onlyFirst": 33,
+            "onlySecond": 28,
+            "neither": 27
+          }
+        ]
+      },
+      "national:st": {
+        "overlapCounts": [
+          3,
+          25,
+          75,
+          21
+        ],
+        "finish": [
+          {
+            "both": 62,
+            "onlyFirst": 30,
+            "onlySecond": 11,
+            "neither": 21
+          },
+          {
+            "both": 46,
+            "onlyFirst": 33,
+            "onlySecond": 14,
+            "neither": 31
+          },
+          {
+            "both": 51,
+            "onlyFirst": 18,
+            "onlySecond": 18,
+            "neither": 37
+          }
+        ]
+      },
+      "national:courseTop3": {
+        "overlapCounts": [
+          1,
+          29,
+          68,
+          26
+        ],
+        "finish": [
+          {
+            "both": 83,
+            "onlyFirst": 9,
+            "onlySecond": 28,
+            "neither": 4
+          },
+          {
+            "both": 49,
+            "onlyFirst": 30,
+            "onlySecond": 27,
+            "neither": 18
+          },
+          {
+            "both": 45,
+            "onlyFirst": 24,
+            "onlySecond": 15,
+            "neither": 40
+          }
+        ]
+      },
+      "national:courseWin": {
+        "overlapCounts": [
+          0,
+          40,
+          63,
+          21
+        ],
+        "finish": [
+          {
+            "both": 79,
+            "onlyFirst": 13,
+            "onlySecond": 27,
+            "neither": 5
+          },
+          {
+            "both": 47,
+            "onlyFirst": 32,
+            "onlySecond": 24,
+            "neither": 21
+          },
+          {
+            "both": 38,
+            "onlyFirst": 31,
+            "onlySecond": 18,
+            "neither": 37
+          }
+        ]
+      },
+      "average:blend": {
+        "overlapCounts": [
+          0,
+          1,
+          35,
+          88
+        ],
+        "finish": [
+          {
+            "both": 80,
+            "onlyFirst": 1,
+            "onlySecond": 7,
+            "neither": 36
+          },
+          {
+            "both": 72,
+            "onlyFirst": 7,
+            "onlySecond": 7,
+            "neither": 38
+          },
+          {
+            "both": 70,
+            "onlyFirst": 5,
+            "onlySecond": 8,
+            "neither": 41
+          }
+        ]
+      },
+      "average:motor": {
+        "overlapCounts": [
+          7,
+          61,
+          49,
+          7
+        ],
+        "finish": [
+          {
+            "both": 53,
+            "onlyFirst": 28,
+            "onlySecond": 25,
+            "neither": 18
+          },
+          {
+            "both": 35,
+            "onlyFirst": 44,
+            "onlySecond": 22,
+            "neither": 23
+          },
+          {
+            "both": 39,
+            "onlyFirst": 36,
+            "onlySecond": 25,
+            "neither": 24
+          }
+        ]
+      },
+      "average:st": {
+        "overlapCounts": [
+          1,
+          24,
+          82,
+          17
+        ],
+        "finish": [
+          {
+            "both": 55,
+            "onlyFirst": 26,
+            "onlySecond": 18,
+            "neither": 25
+          },
+          {
+            "both": 45,
+            "onlyFirst": 34,
+            "onlySecond": 15,
+            "neither": 30
+          },
+          {
+            "both": 55,
+            "onlyFirst": 20,
+            "onlySecond": 14,
+            "neither": 35
+          }
+        ]
+      },
+      "average:courseTop3": {
+        "overlapCounts": [
+          1,
+          30,
+          70,
+          23
+        ],
+        "finish": [
+          {
+            "both": 73,
+            "onlyFirst": 8,
+            "onlySecond": 38,
+            "neither": 5
+          },
+          {
+            "both": 49,
+            "onlyFirst": 30,
+            "onlySecond": 27,
+            "neither": 18
+          },
+          {
+            "both": 47,
+            "onlyFirst": 28,
+            "onlySecond": 13,
+            "neither": 36
+          }
+        ]
+      },
+      "average:courseWin": {
+        "overlapCounts": [
+          0,
+          46,
+          59,
+          19
+        ],
+        "finish": [
+          {
+            "both": 68,
+            "onlyFirst": 13,
+            "onlySecond": 38,
+            "neither": 5
+          },
+          {
+            "both": 50,
+            "onlyFirst": 29,
+            "onlySecond": 21,
+            "neither": 24
+          },
+          {
+            "both": 40,
+            "onlyFirst": 35,
+            "onlySecond": 16,
+            "neither": 33
+          }
+        ]
+      },
+      "blend:motor": {
+        "overlapCounts": [
+          6,
+          37,
+          65,
+          16
+        ],
+        "finish": [
+          {
+            "both": 60,
+            "onlyFirst": 27,
+            "onlySecond": 18,
+            "neither": 19
+          },
+          {
+            "both": 41,
+            "onlyFirst": 38,
+            "onlySecond": 16,
+            "neither": 29
+          },
+          {
+            "both": 46,
+            "onlyFirst": 32,
+            "onlySecond": 18,
+            "neither": 28
+          }
+        ]
+      },
+      "blend:st": {
+        "overlapCounts": [
+          2,
+          25,
+          78,
+          19
+        ],
+        "finish": [
+          {
+            "both": 57,
+            "onlyFirst": 30,
+            "onlySecond": 16,
+            "neither": 21
+          },
+          {
+            "both": 44,
+            "onlyFirst": 35,
+            "onlySecond": 16,
+            "neither": 29
+          },
+          {
+            "both": 55,
+            "onlyFirst": 23,
+            "onlySecond": 14,
+            "neither": 32
+          }
+        ]
+      },
+      "blend:courseTop3": {
+        "overlapCounts": [
+          1,
+          31,
+          72,
+          20
+        ],
+        "finish": [
+          {
+            "both": 79,
+            "onlyFirst": 8,
+            "onlySecond": 32,
+            "neither": 5
+          },
+          {
+            "both": 50,
+            "onlyFirst": 29,
+            "onlySecond": 26,
+            "neither": 19
+          },
+          {
+            "both": 44,
+            "onlyFirst": 34,
+            "onlySecond": 16,
+            "neither": 30
+          }
+        ]
+      },
+      "blend:courseWin": {
+        "overlapCounts": [
+          1,
+          41,
+          64,
+          18
+        ],
+        "finish": [
+          {
+            "both": 73,
+            "onlyFirst": 14,
+            "onlySecond": 33,
+            "neither": 4
+          },
+          {
+            "both": 48,
+            "onlyFirst": 31,
+            "onlySecond": 23,
+            "neither": 22
+          },
+          {
+            "both": 41,
+            "onlyFirst": 37,
+            "onlySecond": 15,
+            "neither": 31
+          }
+        ]
+      },
+      "motor:st": {
+        "overlapCounts": [
+          6,
+          53,
+          58,
+          7
+        ],
+        "finish": [
+          {
+            "both": 44,
+            "onlyFirst": 34,
+            "onlySecond": 29,
+            "neither": 17
+          },
+          {
+            "both": 31,
+            "onlyFirst": 26,
+            "onlySecond": 29,
+            "neither": 38
+          },
+          {
+            "both": 38,
+            "onlyFirst": 26,
+            "onlySecond": 31,
+            "neither": 29
+          }
+        ]
+      },
+      "motor:courseTop3": {
+        "overlapCounts": [
+          4,
+          60,
+          52,
+          8
+        ],
+        "finish": [
+          {
+            "both": 71,
+            "onlyFirst": 7,
+            "onlySecond": 40,
+            "neither": 6
+          },
+          {
+            "both": 29,
+            "onlyFirst": 28,
+            "onlySecond": 47,
+            "neither": 20
+          },
+          {
+            "both": 32,
+            "onlyFirst": 32,
+            "onlySecond": 28,
+            "neither": 32
+          }
+        ]
+      },
+      "motor:courseWin": {
+        "overlapCounts": [
+          3,
+          56,
+          57,
+          8
+        ],
+        "finish": [
+          {
+            "both": 65,
+            "onlyFirst": 13,
+            "onlySecond": 41,
+            "neither": 5
+          },
+          {
+            "both": 32,
+            "onlyFirst": 25,
+            "onlySecond": 39,
+            "neither": 28
+          },
+          {
+            "both": 28,
+            "onlyFirst": 36,
+            "onlySecond": 28,
+            "neither": 32
+          }
+        ]
+      },
+      "st:courseTop3": {
+        "overlapCounts": [
+          4,
+          41,
+          67,
+          12
+        ],
+        "finish": [
+          {
+            "both": 66,
+            "onlyFirst": 7,
+            "onlySecond": 45,
+            "neither": 6
+          },
+          {
+            "both": 41,
+            "onlyFirst": 19,
+            "onlySecond": 35,
+            "neither": 29
+          },
+          {
+            "both": 36,
+            "onlyFirst": 33,
+            "onlySecond": 24,
+            "neither": 31
+          }
+        ]
+      },
+      "st:courseWin": {
+        "overlapCounts": [
+          3,
+          45,
+          66,
+          10
+        ],
+        "finish": [
+          {
+            "both": 63,
+            "onlyFirst": 10,
+            "onlySecond": 43,
+            "neither": 8
+          },
+          {
+            "both": 36,
+            "onlyFirst": 24,
+            "onlySecond": 35,
+            "neither": 29
+          },
+          {
+            "both": 38,
+            "onlyFirst": 31,
+            "onlySecond": 18,
+            "neither": 37
+          }
+        ]
+      },
+      "courseTop3:courseWin": {
+        "overlapCounts": [
+          0,
+          11,
+          62,
+          51
+        ],
+        "finish": [
+          {
+            "both": 103,
+            "onlyFirst": 8,
+            "onlySecond": 3,
+            "neither": 10
+          },
+          {
+            "both": 55,
+            "onlyFirst": 21,
+            "onlySecond": 16,
+            "neither": 32
+          },
+          {
+            "both": 41,
+            "onlyFirst": 19,
+            "onlySecond": 15,
+            "neither": 49
+          }
+        ]
+      }
+    }
+  },
+  "trend": {
+    "n": 59,
+    "features": {
+      "national": {
+        "top3ByFinish": [
+          41,
+          34,
+          38
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 51,
+              "hit": 37
+            },
+            "outer": {
+              "n": 8,
+              "hit": 4
+            }
+          },
+          {
+            "inner": {
+              "n": 38,
+              "hit": 19
+            },
+            "outer": {
+              "n": 21,
+              "hit": 15
+            }
+          },
+          {
+            "inner": {
+              "n": 27,
+              "hit": 17
+            },
+            "outer": {
+              "n": 32,
+              "hit": 21
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 11,
+            "top3ByFinish": [
+              8,
+              6,
+              8
+            ]
+          },
+          "20261215": {
+            "n": 23,
+            "top3ByFinish": [
+              16,
+              15,
+              15
+            ]
+          },
+          "20261216": {
+            "n": 25,
+            "top3ByFinish": [
+              17,
+              13,
+              15
+            ]
+          }
+        }
+      },
+      "average": {
+        "top3ByFinish": [
+          37,
+          34,
+          42
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 51,
+              "hit": 33
+            },
+            "outer": {
+              "n": 8,
+              "hit": 4
+            }
+          },
+          {
+            "inner": {
+              "n": 38,
+              "hit": 21
+            },
+            "outer": {
+              "n": 21,
+              "hit": 13
+            }
+          },
+          {
+            "inner": {
+              "n": 27,
+              "hit": 17
+            },
+            "outer": {
+              "n": 32,
+              "hit": 25
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 11,
+            "top3ByFinish": [
+              8,
+              6,
+              8
+            ]
+          },
+          "20261215": {
+            "n": 23,
+            "top3ByFinish": [
+              14,
+              14,
+              16
+            ]
+          },
+          "20261216": {
+            "n": 25,
+            "top3ByFinish": [
+              15,
+              14,
+              18
+            ]
+          }
+        }
+      },
+      "blend": {
+        "top3ByFinish": [
+          38,
+          36,
+          41
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 51,
+              "hit": 33
+            },
+            "outer": {
+              "n": 8,
+              "hit": 5
+            }
+          },
+          {
+            "inner": {
+              "n": 38,
+              "hit": 20
+            },
+            "outer": {
+              "n": 21,
+              "hit": 16
+            }
+          },
+          {
+            "inner": {
+              "n": 27,
+              "hit": 15
+            },
+            "outer": {
+              "n": 32,
+              "hit": 26
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 11,
+            "top3ByFinish": [
+              8,
+              6,
+              8
+            ]
+          },
+          "20261215": {
+            "n": 23,
+            "top3ByFinish": [
+              14,
+              15,
+              15
+            ]
+          },
+          "20261216": {
+            "n": 25,
+            "top3ByFinish": [
+              16,
+              15,
+              18
+            ]
+          }
+        }
+      },
+      "motor": {
+        "top3ByFinish": [
+          40,
+          29,
+          27
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 51,
+              "hit": 32
+            },
+            "outer": {
+              "n": 8,
+              "hit": 8
+            }
+          },
+          {
+            "inner": {
+              "n": 38,
+              "hit": 18
+            },
+            "outer": {
+              "n": 21,
+              "hit": 11
+            }
+          },
+          {
+            "inner": {
+              "n": 27,
+              "hit": 12
+            },
+            "outer": {
+              "n": 32,
+              "hit": 15
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 11,
+            "top3ByFinish": [
+              7,
+              5,
+              7
+            ]
+          },
+          "20261215": {
+            "n": 23,
+            "top3ByFinish": [
+              17,
+              11,
+              9
+            ]
+          },
+          "20261216": {
+            "n": 25,
+            "top3ByFinish": [
+              16,
+              13,
+              11
+            ]
+          }
+        }
+      },
+      "st": {
+        "top3ByFinish": [
+          34,
+          28,
+          38
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 51,
+              "hit": 31
+            },
+            "outer": {
+              "n": 8,
+              "hit": 3
+            }
+          },
+          {
+            "inner": {
+              "n": 38,
+              "hit": 17
+            },
+            "outer": {
+              "n": 21,
+              "hit": 11
+            }
+          },
+          {
+            "inner": {
+              "n": 27,
+              "hit": 18
+            },
+            "outer": {
+              "n": 32,
+              "hit": 20
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 11,
+            "top3ByFinish": [
+              5,
+              5,
+              9
+            ]
+          },
+          "20261215": {
+            "n": 23,
+            "top3ByFinish": [
+              14,
+              10,
+              14
+            ]
+          },
+          "20261216": {
+            "n": 25,
+            "top3ByFinish": [
+              15,
+              13,
+              15
+            ]
+          }
+        }
+      },
+      "stChange": {
+        "top3ByFinish": [
+          34,
+          29,
+          29
+        ],
+        "tiesAtTop3": 0,
+        "byFinishBoatGroup": [
+          {
+            "inner": {
+              "n": 51,
+              "hit": 30
+            },
+            "outer": {
+              "n": 8,
+              "hit": 4
+            }
+          },
+          {
+            "inner": {
+              "n": 38,
+              "hit": 19
+            },
+            "outer": {
+              "n": 21,
+              "hit": 10
+            }
+          },
+          {
+            "inner": {
+              "n": 27,
+              "hit": 15
+            },
+            "outer": {
+              "n": 32,
+              "hit": 14
+            }
+          }
+        ],
+        "byDate": {
+          "20261214": {
+            "n": 11,
+            "top3ByFinish": [
+              7,
+              4,
+              3
+            ]
+          },
+          "20261215": {
+            "n": 23,
+            "top3ByFinish": [
+              14,
+              12,
+              11
+            ]
+          },
+          "20261216": {
+            "n": 25,
+            "top3ByFinish": [
+              13,
+              13,
+              15
+            ]
+          }
+        }
+      }
+    },
+    "pairs": {
+      "national:average": {
+        "overlapCounts": [
+          0,
+          3,
+          22,
+          34
+        ],
+        "finish": [
+          {
+            "both": 34,
+            "onlyFirst": 7,
+            "onlySecond": 3,
+            "neither": 15
+          },
+          {
+            "both": 30,
+            "onlyFirst": 4,
+            "onlySecond": 4,
+            "neither": 21
+          },
+          {
+            "both": 36,
+            "onlyFirst": 2,
+            "onlySecond": 6,
+            "neither": 15
+          }
+        ]
+      },
+      "national:blend": {
+        "overlapCounts": [
+          0,
+          3,
+          30,
+          26
+        ],
+        "finish": [
+          {
+            "both": 34,
+            "onlyFirst": 7,
+            "onlySecond": 4,
+            "neither": 14
+          },
+          {
+            "both": 28,
+            "onlyFirst": 6,
+            "onlySecond": 8,
+            "neither": 17
+          },
+          {
+            "both": 35,
+            "onlyFirst": 3,
+            "onlySecond": 6,
+            "neither": 15
+          }
+        ]
+      },
+      "national:motor": {
+        "overlapCounts": [
+          5,
+          28,
+          25,
+          1
+        ],
+        "finish": [
+          {
+            "both": 26,
+            "onlyFirst": 15,
+            "onlySecond": 14,
+            "neither": 4
+          },
+          {
+            "both": 15,
+            "onlyFirst": 19,
+            "onlySecond": 14,
+            "neither": 11
+          },
+          {
+            "both": 18,
+            "onlyFirst": 20,
+            "onlySecond": 9,
+            "neither": 12
+          }
+        ]
+      },
+      "national:st": {
+        "overlapCounts": [
+          2,
+          11,
+          34,
+          12
+        ],
+        "finish": [
+          {
+            "both": 27,
+            "onlyFirst": 14,
+            "onlySecond": 7,
+            "neither": 11
+          },
+          {
+            "both": 22,
+            "onlyFirst": 12,
+            "onlySecond": 6,
+            "neither": 19
+          },
+          {
+            "both": 30,
+            "onlyFirst": 8,
+            "onlySecond": 8,
+            "neither": 13
+          }
+        ]
+      },
+      "national:stChange": {
+        "overlapCounts": [
+          3,
+          25,
+          29,
+          2
+        ],
+        "finish": [
+          {
+            "both": 25,
+            "onlyFirst": 16,
+            "onlySecond": 9,
+            "neither": 9
+          },
+          {
+            "both": 14,
+            "onlyFirst": 20,
+            "onlySecond": 15,
+            "neither": 10
+          },
+          {
+            "both": 20,
+            "onlyFirst": 18,
+            "onlySecond": 9,
+            "neither": 12
+          }
+        ]
+      },
+      "average:blend": {
+        "overlapCounts": [
+          0,
+          0,
+          15,
+          44
+        ],
+        "finish": [
+          {
+            "both": 36,
+            "onlyFirst": 1,
+            "onlySecond": 2,
+            "neither": 20
+          },
+          {
+            "both": 31,
+            "onlyFirst": 3,
+            "onlySecond": 5,
+            "neither": 20
+          },
+          {
+            "both": 39,
+            "onlyFirst": 3,
+            "onlySecond": 2,
+            "neither": 15
+          }
+        ]
+      },
+      "average:motor": {
+        "overlapCounts": [
+          1,
+          36,
+          19,
+          3
+        ],
+        "finish": [
+          {
+            "both": 25,
+            "onlyFirst": 12,
+            "onlySecond": 15,
+            "neither": 7
+          },
+          {
+            "both": 15,
+            "onlyFirst": 19,
+            "onlySecond": 14,
+            "neither": 11
+          },
+          {
+            "both": 19,
+            "onlyFirst": 23,
+            "onlySecond": 8,
+            "neither": 9
+          }
+        ]
+      },
+      "average:st": {
+        "overlapCounts": [
+          0,
+          9,
+          41,
+          9
+        ],
+        "finish": [
+          {
+            "both": 24,
+            "onlyFirst": 13,
+            "onlySecond": 10,
+            "neither": 12
+          },
+          {
+            "both": 22,
+            "onlyFirst": 12,
+            "onlySecond": 6,
+            "neither": 19
+          },
+          {
+            "both": 34,
+            "onlyFirst": 8,
+            "onlySecond": 4,
+            "neither": 13
+          }
+        ]
+      },
+      "average:stChange": {
+        "overlapCounts": [
+          2,
+          24,
+          32,
+          1
+        ],
+        "finish": [
+          {
+            "both": 23,
+            "onlyFirst": 14,
+            "onlySecond": 11,
+            "neither": 11
+          },
+          {
+            "both": 17,
+            "onlyFirst": 17,
+            "onlySecond": 12,
+            "neither": 13
+          },
+          {
+            "both": 22,
+            "onlyFirst": 20,
+            "onlySecond": 7,
+            "neither": 10
+          }
+        ]
+      },
+      "blend:motor": {
+        "overlapCounts": [
+          1,
+          25,
+          29,
+          4
+        ],
+        "finish": [
+          {
+            "both": 27,
+            "onlyFirst": 11,
+            "onlySecond": 13,
+            "neither": 8
+          },
+          {
+            "both": 18,
+            "onlyFirst": 18,
+            "onlySecond": 11,
+            "neither": 12
+          },
+          {
+            "both": 20,
+            "onlyFirst": 21,
+            "onlySecond": 7,
+            "neither": 11
+          }
+        ]
+      },
+      "blend:st": {
+        "overlapCounts": [
+          1,
+          11,
+          41,
+          6
+        ],
+        "finish": [
+          {
+            "both": 24,
+            "onlyFirst": 14,
+            "onlySecond": 10,
+            "neither": 11
+          },
+          {
+            "both": 20,
+            "onlyFirst": 16,
+            "onlySecond": 8,
+            "neither": 15
+          },
+          {
+            "both": 33,
+            "onlyFirst": 8,
+            "onlySecond": 5,
+            "neither": 13
+          }
+        ]
+      },
+      "blend:stChange": {
+        "overlapCounts": [
+          1,
+          21,
+          37,
+          0
+        ],
+        "finish": [
+          {
+            "both": 24,
+            "onlyFirst": 14,
+            "onlySecond": 10,
+            "neither": 11
+          },
+          {
+            "both": 20,
+            "onlyFirst": 16,
+            "onlySecond": 9,
+            "neither": 14
+          },
+          {
+            "both": 21,
+            "onlyFirst": 20,
+            "onlySecond": 8,
+            "neither": 10
+          }
+        ]
+      },
+      "motor:st": {
+        "overlapCounts": [
+          4,
+          27,
+          25,
+          3
+        ],
+        "finish": [
+          {
+            "both": 22,
+            "onlyFirst": 18,
+            "onlySecond": 12,
+            "neither": 7
+          },
+          {
+            "both": 13,
+            "onlyFirst": 16,
+            "onlySecond": 15,
+            "neither": 15
+          },
+          {
+            "both": 21,
+            "onlyFirst": 6,
+            "onlySecond": 17,
+            "neither": 15
+          }
+        ]
+      },
+      "motor:stChange": {
+        "overlapCounts": [
+          2,
+          24,
+          31,
+          2
+        ],
+        "finish": [
+          {
+            "both": 24,
+            "onlyFirst": 16,
+            "onlySecond": 10,
+            "neither": 9
+          },
+          {
+            "both": 15,
+            "onlyFirst": 14,
+            "onlySecond": 14,
+            "neither": 16
+          },
+          {
+            "both": 13,
+            "onlyFirst": 14,
+            "onlySecond": 16,
+            "neither": 16
+          }
+        ]
+      },
+      "st:stChange": {
+        "overlapCounts": [
+          5,
+          28,
+          21,
+          5
+        ],
+        "finish": [
+          {
+            "both": 19,
+            "onlyFirst": 15,
+            "onlySecond": 15,
+            "neither": 10
+          },
+          {
+            "both": 16,
+            "onlyFirst": 12,
+            "onlySecond": 13,
+            "neither": 18
+          },
+          {
+            "both": 21,
+            "onlyFirst": 17,
+            "onlySecond": 8,
+            "neither": 13
+          }
+        ]
+      }
+    }
+  },
+  "limits": [
+    "Dates reused, no prospective forecast verification or payout or current actual course.",
+    "Historical course proxy uses boat number; raw rate with small denominators and selection effects.",
+    "No causal attribution, no application changes or selection rule."
+  ]
+}
