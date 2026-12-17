@@ -685,6 +685,9 @@ async function saveAxisG2BeforeSnapshot(kv,date,row,before,now=()=>Date.now()){
  let recent=null;if(date>='20261218')try{recent=JSON.parse(await kv.get('recent50-evidence:v1:'+date+':'+row.venue+':'+row.race)||'null');}catch{}
  const newResearchPrediction=date>='20261216'?axisNewResearchForecast(row,date,before,null,recent):null;
  let pairBatchPrediction=null;if(date>='20261216'&&date<'20261218')try{pairBatchPrediction=axisPairBatchForecast(row,date,before,now());}catch{}
+ // Recheck first-save contention after any evidence read or calculation. KV is not a CAS;
+ // this narrows the race window but cannot guarantee cross-isolate atomicity.
+ if(date>='20261218'&&await kv.get(key)!=null)return 'exists';
  const saved=now();
  if(saved<captured||saved>=cutoff)return 'ineligible';
  const timedClass=date>='20261212'&&date<'20261218'?axisG2TimedClassTrial(morning,prediction):null;
@@ -1984,7 +1987,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  const traceCollection={attempted:0,verified:0,unavailable:0};
  const orderedG2=date>='20261218'?g2Candidates.slice().sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)):g2Candidates;
  await mapOfficialLimited(orderedG2,2,async b=>{
-  const id=b.venue+':'+b.race,base=morningByRace.get(id);
+  const id=b.venue+':'+b.race,base=morningByRace.get(id),started=Date.now();
   if(date>='20261218'&&!accessDenied&&env.TRACE_SOURCE_AUTHORIZED==='1'){
    try{
     if(Date.now()+25000<Date.parse(b.deadlineAt)&&!await env.MORNING_KV.get('recent50-evidence:v1:'+date+':'+id)){
@@ -1995,7 +1998,16 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
     }
    }catch{traceCollection.unavailable++;}
   }
-  try{const latest=date>='20261218'?await axisLatestBeforeView(env,{date,records:[base]},date,b.venue,b.race,state):state;const status=await saveAxisG2BeforeSnapshot(env.MORNING_KV,date,base,latest?.records?.[id]||b);g2SnapshotStats[status]++;}catch(e){g2SnapshotStats.failed++;console.warn('g2_before_snapshot_failed',id,String(e?.name||'Error'));}
+  const traceDone=Date.now();let beforeDone=traceDone,status='failed';
+  try{
+   const latest=date>='20261218'?await axisLatestBeforeView(env,{date,records:[base]},date,b.venue,b.race,state):state;
+   beforeDone=Date.now();
+   status=await saveAxisG2BeforeSnapshot(env.MORNING_KV,date,base,latest?.records?.[id]||b);g2SnapshotStats[status]++;
+  }catch(e){g2SnapshotStats.failed++;console.warn('g2_before_snapshot_failed',id,String(e?.name||'Error'));}
+  finally{if(date>='20261218'){
+   const finished=Date.now();
+   console.log('two_method_snapshot_timing',JSON.stringify({date,venue:b.venue,race:b.race,status,traceMs:traceDone-started,beforeReadMs:beforeDone-traceDone,snapshotMs:finished-beforeDone,totalMs:finished-started,cutoffRemainingMs:Date.parse(b.deadlineAt)-finished}));
+  }}
  });
  if(date>='20261218'){
   if(shared){shared.date=date;shared.morning=morning;shared.before=state;}

@@ -1286,6 +1286,32 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Unified latest snapshot: first forecast preserved, monotonic update, shared readback, no duplicate write and cutoff passed.');
 }
 
+// First-save contention: another scan may publish while the TRACE lookup is pending.
+{
+ const a=src.indexOf('async function saveAxisG2BeforeSnapshot('),b=src.indexOf('function axisG2MorningRows(',a);
+ assert.ok(a>=0&&b>a);
+ const date='20261218',at=Date.parse('2026-12-18T03:00:00Z'),end=at+300000,iso=x=>new Date(x).toISOString();
+ const row={date,venue:1,race:2,capturedAt:iso(at-600000),deadlineAt:iso(end)},before={capturedAt:iso(at-1000)};
+ const key='g2-before-frozen:v1:'+date+':1:2',original=JSON.stringify({original:true});
+ let raw=null,clock=at,mode='contended',writes=0,reads=0;
+ const kv={async get(k){
+  if(k===key){reads++;if(mode==='cutoff'&&reads===2)clock=end;return raw;}
+  if(mode==='contended')raw=original;
+  return null;
+ },async put(k,v){assert.equal(k,key);raw=v;writes++;}};
+ const save=vm.runInNewContext(src.slice(a,b)+'\nsaveAxisG2BeforeSnapshot;',{
+  Date,axisG2MorningRows:()=>[{main:[1],upset:[2]}],axisG2Projection:()=>({referenceRecalculation:true,order:[1,2,3]}),
+  axisNewResearchForecast:()=>null
+ });
+ assert.equal(await save(kv,date,row,before,()=>clock),'exists');
+ assert.equal(raw,original);assert.equal(writes,0);
+ mode='cutoff';raw=null;reads=0;clock=at;
+ assert.equal(await save(kv,date,row,before,()=>clock),'ineligible');assert.equal(writes,0);
+ mode='normal';reads=0;clock=at;
+ assert.equal(await save(kv,date,row,before,()=>clock),'saved');assert.equal(writes,1);
+ console.log('Unified first-save contention: preserve concurrent snapshot, cutoff recheck and ordinary save passed.');
+}
+
 // An individual view must not fetch the same frozen race twice or mix revisions.
 {
  const a=src.indexOf('async function axisG2BeforeTenDisplay('),b=src.indexOf('// Frozen original 12/15 training:',a);
