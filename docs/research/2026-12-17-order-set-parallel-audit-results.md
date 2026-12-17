@@ -1,0 +1,13 @@
+# 2026-12-17 order/set parallel audit results
+Research only; promotionAllowed=false. Commit 440e715019f705660bb2ac21156965bdecd840fc; run 50037780785 jobs 154251768421 and 154251768934 succeeded, isolated validation 50037780586 succeeded. Read actual aggregate job logs. Same 957 complete cases, 541 training <= Dec10, 192 middle Dec11–14, 224 late Dec15–17; previously explored, not fresh. All payouts, ten distinct triples.
+| mode | hits middle/late | covered sets middle/late | order miss first wrong middle/late | order miss first right middle/late | set log loss middle/late | conditional order log loss middle/late |
+|---|---|---|---|---|---|---|
+| base |91/101|124/135|23/24|10/10|2.58177/2.57582|1.60078/1.60131|
+| all |84/97|128/139|33/27|11/15|2.56640/2.57969|1.59798/1.57670|
+| allLayout |89/104|132/143|32/29|11/10|2.52035/2.53234|1.55774/1.53003|
+| allVenue |86/102|130/139|32/28|12/9|2.54192/2.56133|1.57539/1.55803|
+AllLayout 193 hits, 82 covered-set order misses (61 conditional top-order first wrong, 21 first right), 141 missing set. Conditional top order uses actual set solely for diagnosis; not evidence that 61 misses are recoverable or that all selected tickets exclude actual winner. Marginal stage top1 base 225/116/77 vs layout 243/120/86 of 416. Conditional top-order exact count base 157, layout 156; lower probability loss does not guarantee top-rank improvement. Log-loss chain identity asserted. Set top5 base 122/144 vs layout 130/138; set top10 159/186 vs 160/189 (20 possible sets, NOT ten exact-order tickets). Same-model baseline preserved.
+## Nine-method evidence Dec15–17
+480 saved morning records, 30 excluded, 45 pending, 405 read candidates. Baseline parity accepted 317; failed 88 (ST omitted 65, motor omitted 19, both 4). Counts by method: G2 317, G2改 275, G2改風波 275, G2改統合 275, G 279, G＋公式情報版 276 (distinct from original G+), original G+ 0, each TRACE variant 0. All 405 recent provenance source_not_authorized, no verified six-row recent inputs; do not bypass restrictions or impute. Coverage counts are not a common-cohort intersection or performance. Legacy mismatch and timing also remain. No full nine-method comparison yet.
+## Next
+Fixed research-only decomposition q(order)=P(set)*P(order|set), crossed base/layout set and conditional order distributions, same frozen training and existing cohorts, four prespecified variants without tuning or subgroup routing. Separate future untouched dates and official nonfinish corroboration required. No worker, KV, deployment, or existing forecast changes. Boat number proxy for course.
