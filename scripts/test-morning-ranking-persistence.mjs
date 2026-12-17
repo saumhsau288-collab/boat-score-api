@@ -1767,6 +1767,28 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Dead B/F rank branches and retired G+ venue UI removed; active rank and G venue paths retained.');
 }
 
+// Current UI has no stale fixed venue table; manual and automatic historical reads share one pending request.
+{
+ assert.ok(!src.includes('function updateGVenueRates(')&&!src.includes('gVenueValues')&&!src.includes('gVenueSample'));
+ const a=src.indexOf('const yellowHistoricalCache=new Map();'),b=src.indexOf('function formatFixedGVenueSummary(',a);
+ assert.ok(a>=0&&b>a);
+ let calls=0,resolve;
+ const load=vm.runInNewContext(src.slice(a,b)+'\nloadSharedHistoricalSummary;',{
+  AbortSignal,fetch:()=>{calls++;return new Promise(r=>{resolve=r;});}
+ });
+ const p=load('20261217'),q=load('20261217',true);
+ assert.equal(p,q);assert.equal(calls,1);
+ resolve({ok:true,json:async()=>({date:'20261217',status:'ok',modes:[]})});
+ assert.equal((await p).date,'20261217');
+ assert.equal(load('20261217'),p);
+ const x=load('20261217',true);assert.notEqual(x,p);assert.equal(calls,2);
+ resolve({ok:false,status:503});assert.equal(await x,null);
+ const retry=load('20261217');assert.equal(calls,3);
+ resolve({ok:true,json:async()=>({date:'20261217',status:'ok',modes:[]})});await retry;
+ assert.ok(src.includes('const [state,beforeArchive,evidence]=await Promise.all('));
+ console.log('Obsolete fixed venue table deleted, shared historical requests coalesced and independent race inputs parallelized.');
+}
+
 // Old B/F and G+ generation is physically removed from pair persistence; saved history remains readable.
 {
  const a=src.indexOf("if(u.pathname==='/api/morning/race-predictions')"),b=src.indexOf("if(u.pathname==='/api/research/bonus-weather')",a);
