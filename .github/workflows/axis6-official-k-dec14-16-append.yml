@@ -1,0 +1,128 @@
+name: AXIS 6 official K December incremental archive
+on:
+  push:
+    branches: [research/official-k-archive]
+    paths: ['.github/workflows/axis6-official-k-dec14-16-append.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: axis6-official-k-preserve
+  cancel-in-progress: false
+jobs:
+  backfill:
+    if: github.ref == 'refs/heads/research/official-k-archive'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/official-k-archive
+      - uses: actions/checkout@v4
+        with:
+          ref: 3ff9f1786c0f4787be60eade2c7a493a92ca7b40
+          path: audit-code
+          persist-credentials: false
+      - name: Install LZH reader
+        run: sudo apt-get update -qq && sudo apt-get install -y lhasa
+      - name: Collect three missing dates, preserve raw and parsed candidate data
+        env:
+          PARSER_COMMIT: 3ff9f1786c0f4787be60eade2c7a493a92ca7b40
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C, datetime as D, hashlib, importlib.util, json, os, pathlib as P, re, subprocess as S, tempfile, unicodedata as U
+          root=P.Path('research-data/official-k-history/v1')
+          start=D.date(2026,12,14); end=D.date(2026,12,16)
+          assert (end-start).days+1==3
+          code=P.Path('audit-code/scripts')
+          spec=importlib.util.spec_from_file_location('k',code/'axis6-parse-k-archive.py')
+          parser=importlib.util.module_from_spec(spec);spec.loader.exec_module(parser)
+          parser.self_test()
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def encode(x):return json.dumps(x,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()+b'\n'
+          def put(p,b):
+              if p.exists():
+                  if p.read_bytes()!=b:raise ValueError('immutable path conflict: '+str(p))
+              else:p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b)
+          date_header=re.compile(r'\s*第\s*\d+\s*日\s+(20\d{2})/\s*(\d{1,2})/\s*(\d{1,2})\s+ボートレース.+')
+          for example,expected in [('第 3日          2026/ 9/15                             ボートレース福 岡',('2026','9','15')),('第 1日          2026/11/ 1                             ボートレース唐 津',('2026','11','1')),('第 2日          2026/10/10                             ボートレース大 村',('2026','10','10'))]:
+              assert date_header.fullmatch(example).groups()==expected
+          assert date_header.fullmatch('3連単 1-2-3 2026/9/15') is None
+          def validate(raw,day):
+              txt=raw.decode('cp932'); compact=day.strftime('%Y%m%d')
+              venue=None; sections=set(); dates={}
+              for line in txt.splitlines():
+                  line=U.normalize('NFKC',line)
+                  m=re.fullmatch(r'\s*(\d{2})KBGN\s*',line)
+                  if m:
+                      venue=int(m[1]);assert 1<=venue<=24 and venue not in sections;sections.add(venue);continue
+                  m=re.fullmatch(r'\s*(\d{2})KEND\s*',line)
+                  if m:assert venue==int(m[1]);venue=None;continue
+                  if venue is not None:
+                      m=date_header.fullmatch(line)
+                      if m:dates.setdefault(venue,set()).add(f'{int(m[1]):04d}{int(m[2]):02d}{int(m[3]):02d}')
+              assert venue is None and sections and set(dates)==sections and all(v=={compact} for v in dates.values()),'internal date mismatch'
+              rr,bad=parser.parse(txt,compact)
+              keys=[(r['venue'],r['race']) for r in rr+bad]
+              assert len(keys)==len(set(keys)) and all(v in sections and 1<=r<=12 for v,r in keys)
+              for r in rr:
+                  assert len(r['rows'])==6 and len({x[3] for x in r['rows']})==6
+                  assert {m['boat'] for m in r['postRaceMetrics']}==set(range(1,7))
+              return rr,bad,len(sections)
+          def git(*args):S.run(['git',*args],check=True)
+          total=[]; run=os.environ['GITHUB_RUN_ID']; attempt=os.environ['GITHUB_RUN_ATTEMPT']
+          for batch in range(1):
+              first=start;last=end
+              requested=[first+D.timedelta(days=i) for i in range(3)]
+              items=[]; failures=[]
+              with tempfile.TemporaryDirectory() as tmp:
+                  t=P.Path(tmp)
+                  missing=[d for d in requested if not (root/'daily'/d.isoformat()/'candidate.json').exists()]
+                  # Only missing dates are requested; a rerun never overwrites the preserved data.
+                  for d in missing:
+                      S.run(['python3',str(code/'fetch_official_archives.py'),'--start',d.isoformat(),'--end',d.isoformat(),'--kind','K','--max-days','1','--out',str(t)],check=True)
+                  for d in requested:
+                      iso=d.isoformat();name='k'+d.strftime('%y%m%d'); dest=root/'daily'/iso
+                      try:
+                          if dest.exists():
+                              c=(dest/'candidate.json').read_bytes();obj=json.loads(c)
+                              lzh=(dest/(name+'.lzh')).read_bytes();raw=(dest/(name+'.txt')).read_bytes()
+                              assert obj['date']==iso and obj['lzhSha256']==sha(lzh) and obj['decodedSha256']==sha(raw)
+                              rr,bad,sections=validate(raw,d)
+                              assert json.loads(json.dumps(rr))==obj['raceRecords'] and len(bad)==obj['rejected']
+                              state='existing_verified'
+                          else:
+                              f=t/'K'/(name+'.lzh')
+                              lzh=f.read_bytes()
+                              assert 20<=len(lzh)<=8000000 and re.fullmatch(rb'-(?:lh[0-9d]|lz[45s])-',lzh[2:7])
+                              decoded=t/name;decoded.mkdir()
+                              S.run(['lha','x',str(f)],cwd=decoded,check=True,stdout=S.DEVNULL)
+                              paths=[p for p in decoded.iterdir() if p.is_file() and p.name.lower()==name+'.txt']
+                              assert len(paths)==1
+                              raw=paths[0].read_bytes()
+                              rr,bad,sections=validate(raw,d)
+                              obj=dict(date=iso,sourceRun=int(run),parserCommit=os.environ['PARSER_COMMIT'],sourceUrl=f'https://www1.mbrace.or.jp/od2/K/{d:%Y%m}/{name}.lzh',lzhSha256=sha(lzh),decodedSha256=sha(raw),accepted=len(rr),rejected=len(bad),promotionAllowed=False,raceRecords=rr)
+                              c=encode(obj)
+                              # No mutation until all checks pass.
+                              put(dest/(name+'.lzh'),lzh);put(dest/(name+'.txt'),raw);put(dest/'candidate.json',c)
+                              state='new'
+                          items.append(dict(date=iso,status=state,accepted=len(rr),rejected=len(bad),venueSections=sections,lzhSha256=sha(lzh),decodedSha256=sha(raw),candidateSha256=sha(c)))
+                      except (OSError,ValueError,AssertionError,S.CalledProcessError) as e:
+                          if dest.exists():raise
+                          failures.append(dict(date=iso,error=repr(e)[:400]))
+              record=dict(batch=batch+1,start=first.isoformat(),end=last.isoformat(),days=items,failures=failures,sourceRun=int(run),promotionAllowed=False)
+              put(root/'runs'/f'{run}-{attempt}'/f'batch-{batch+1}.json',encode(record))
+              git('add','--',str(root))
+              if S.run(['git','diff','--cached','--quiet']).returncode:
+                  git('-c','user.name=github-actions[bot]','-c','user.email=41898282+github-actions[bot]@users.noreply.github.com','commit','-m',f'Preserve official K backfill {first} through {last}')
+                  git('push','origin','HEAD:refs/heads/research/official-k-archive')
+              git('fetch','origin','research/official-k-archive')
+              assert S.check_output(['git','rev-parse','HEAD'])==S.check_output(['git','rev-parse','FETCH_HEAD'])
+              print('AXIS_K_BATCH',json.dumps(dict(batch=batch+1,dates=len(items),accepted=sum(x['accepted'] for x in items),rejected=sum(x['rejected'] for x in items),failures=failures),ensure_ascii=False),flush=True)
+              total+=items
+          assert len({x['date'] for x in total})==len(total)
+          print('AXIS_K_INCREMENTAL',json.dumps(dict(days=len(total),accepted=sum(x['accepted'] for x in total),rejected=sum(x['rejected'] for x in total),missing=3-len(total))),flush=True)
+          assert len(total)==3,'partial backfill preserved; missing dates require retry'
+          PY
