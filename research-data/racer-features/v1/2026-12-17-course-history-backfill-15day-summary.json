@@ -1,0 +1,117 @@
+{
+  "schema": "axis6_course_history_backfill_probe_v1",
+  "promotionAllowed": false,
+  "dates": [
+    "20260831",
+    "20260901",
+    "20260902",
+    "20260903",
+    "20260904",
+    "20260905",
+    "20260906",
+    "20260907",
+    "20260908",
+    "20260909",
+    "20260910",
+    "20260911",
+    "20260912",
+    "20260913",
+    "20260914"
+  ],
+  "candidateRaces": 2124,
+  "targets": 222,
+  "initialGap": 391,
+  "candidateGapFilled": 187,
+  "remainingGap": 204,
+  "candidatePairsReachingFive": 117,
+  "scope": "K parser candidates only; no independent raw/incident/payout verification; no production merge",
+  "sourceCommit": "118c4238b89df4c95270eeb2ea2c4cce05070014",
+  "sourceRun": 49994876392,
+  "sourceJob": 154107006345,
+  "artifactId": 17087773912,
+  "daily": [
+    {
+      "date": "20260831",
+      "accepted": 136,
+      "rejected": 8
+    },
+    {
+      "date": "20260901",
+      "accepted": 136,
+      "rejected": 8
+    },
+    {
+      "date": "20260902",
+      "accepted": 142,
+      "rejected": 14
+    },
+    {
+      "date": "20260903",
+      "accepted": 159,
+      "rejected": 9
+    },
+    {
+      "date": "20260904",
+      "accepted": 145,
+      "rejected": 11
+    },
+    {
+      "date": "20260905",
+      "accepted": 159,
+      "rejected": 9
+    },
+    {
+      "date": "20260906",
+      "accepted": 132,
+      "rejected": 12
+    },
+    {
+      "date": "20260907",
+      "accepted": 134,
+      "rejected": 10
+    },
+    {
+      "date": "20260908",
+      "accepted": 123,
+      "rejected": 9
+    },
+    {
+      "date": "20260909",
+      "accepted": 123,
+      "rejected": 9
+    },
+    {
+      "date": "20260910",
+      "accepted": 129,
+      "rejected": 3
+    },
+    {
+      "date": "20260911",
+      "accepted": 135,
+      "rejected": 9
+    },
+    {
+      "date": "20260912",
+      "accepted": 146,
+      "rejected": 10
+    },
+    {
+      "date": "20260913",
+      "accepted": 165,
+      "rejected": 15
+    },
+    {
+      "date": "20260914",
+      "accepted": 160,
+      "rejected": 8
+    }
+  ],
+  "acceptedDailySum": 2124,
+  "rejectedDailySum": 144,
+  "remainingPairs": 105,
+  "limits": [
+    "Summary read from completed job logs; artifact individual pair records not independently inspected in this step.",
+    "No permanent merge or application change. Artifact retention 90 days.",
+    "Parser candidates not independently verified; no predictive accuracy claim."
+  ]
+}
