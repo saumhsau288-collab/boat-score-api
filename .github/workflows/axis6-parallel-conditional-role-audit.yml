@@ -1,0 +1,154 @@
+name: AXIS 6 parallel conditional finish research
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-parallel-conditional-role-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        topic: [first, second, third, joint, venue]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: prior
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: axis6-dated-candidates-*
+          run-id: 50024299707
+          github-token: ${{ github.token }}
+          path: data
+      - name: Compare conditional roles and joint distributions
+        env:
+          TOPIC: ${{ matrix.topic }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C, pathlib as P,json,os,math,datetime
+          topic=os.environ['TOPIC']
+          docs=[json.loads(p.read_text()) for p in sorted(P.Path('data').rglob('candidates.json'))]
+          assert len(docs)==3 and all(d['promotionAllowed'] is False for d in docs)
+          dates=sorted(x for d in docs for x in d['dates'])
+          assert dates==[(datetime.date(2026,11,14)+datetime.timedelta(days=i)).strftime('%Y%m%d') for i in range(30)]
+          rows=[r for d in docs for r in d['rows']]
+          assert len(rows)==len({(r['date'],r['venue'],r['race']) for r in rows}) and rows
+          import random
+          assert len(rows)==4143 and all(x.get('status')=='decoded' for d in docs for x in d['manifest'])
+          def record():return [0,0.,0,0,0,0]
+          pc=C.defaultdict(record);course=C.defaultdict(record);halves=C.defaultdict(record);seen=set()
+          for path in sorted(P.Path('prior/research-data/official-k-history/v1/daily').rglob('*.json')):
+              d=json.loads(path.read_text());day=d.get('date','')
+              if not ('20260915'<=day<='20261113') or not isinstance(d.get('races'),list):continue
+              assert day not in seen;seen.add(day)
+              half='recent' if day>='20261015' else 'older'
+              for r in d['races']:
+                  for b in r['racers']:
+                      c=b['actualCourse'];f=b['finish'];st=b.get('actualST')
+                      assert c in range(1,7) and f in range(1,7)
+                      for a in (pc[str(b['racerId']),c],course[c],halves[half,str(b['racerId']),c]):
+                          a[2]+=1
+                          if f<=3:a[2+f]+=1
+                          if type(st) in (int,float) and 0<=st<=1:a[0]+=1;a[1]+=st
+          assert len(seen)==60 and all(course[i][0] and course[i][2] for i in range(1,7))
+          def valid(b):
+              return type(b['national']) in (int,float) and 0<b['national']<=10 and type(b['motor2']) in (int,float) and 0<b['motor2']<=100
+          def rank(v):return [sum(y<x for y in v)/5+(sum(y==x for y in v)-1)/10 for x in v]
+          def blend(a,b,w):return [(1-w)*x+w*y for x,y in zip(a,b)]
+          def order(s):return sorted(range(6),key=lambda i:(-round(s[i],12),i))
+          def statsrow():return dict(n=0,finish=[0]*6)
+          def add(g,f):g['n']+=1;g['finish'][f-1]+=1
+          import itertools
+          # Boat-number conditional distributions from the frozen historical sample.
+          globalCounts=C.defaultdict(C.Counter);venueCounts=C.defaultdict(C.Counter)
+          for path in sorted(P.Path('prior/research-data/official-k-history/v1/daily').rglob('*.json')):
+              d=json.loads(path.read_text());day=d.get('date','')
+              if day not in seen or not isinstance(d.get('races'),list):continue
+              for r in d['races']:
+                  boats=tuple(b['boat']-1 for b in sorted(r['racers'],key=lambda b:b['finish']))
+                  assert sorted(boats)==list(range(6))
+                  for j in range(3):
+                      prefix=boats[:j];v=r['venue']
+                      globalCounts[prefix][boats[j]]+=1
+                      venueCounts[v,prefix][boats[j]]+=1
+          assert sum(globalCounts[()].values())==8488
+          def prior(prefix,v,local=False):
+              remaining=[i for i in range(6) if i not in prefix]
+              g=globalCounts[prefix];n=sum(g.values())
+              q={i:(g[i]+1)/(n+len(remaining)) for i in remaining}
+              if local:
+                  a=venueCounts[v,prefix];m=sum(a.values())
+                  q={i:(a[i]+30*q[i])/(m+30) for i in remaining}
+              return q
+          def weighted(q,score):
+              a={i:x*math.exp(score[i]) for i,x in q.items()};t=sum(a.values())
+              return {i:x/t for i,x in a.items()}
+          def state(i,bs,ps,st):
+              if i==0 or min(ps[i][0],ps[i-1][0])<5:return 0
+              d=[bs[i]['national']-bs[i-1]['national'],bs[i]['motor2']-bs[i-1]['motor2'],st[i-1]-st[i]]
+              signs=[1 if x>=t-1e-10 else -1 if x<=-t+1e-10 else 0 for x,t in zip(d,[.5,5,.02])]
+              return 1 if signs.count(1)>=2 and -1 not in signs else -1 if signs.count(-1)>=2 and 1 not in signs else 0
+          methods=('boatPrior','ability','roleFeatures','venueRole')
+          stats={};coverage=C.Counter()
+          for r in rows:
+              bs=sorted(r['boats'],key=lambda b:b['boat'])
+              assert [b['boat'] for b in bs]==list(range(1,7))
+              coverage['joined']+=1
+              if not all(valid(b) for b in bs):continue
+              coverage['complete']+=1
+              actual=tuple(b['boat']-1 for b in sorted(bs,key=lambda b:b['rank'])[:3])
+              cs=[course[b['boat']] for b in bs];ps=[pc.get((str(b['reg']),b['boat']),record()) for b in bs]
+              cn=[a[1]/a[0] for a in cs];st=[(a[1]+10*m)/(a[0]+10) for a,m in zip(ps,cn)]
+              nr=rank([b['national'] for b in bs]);mr=rank([b['motor2'] for b in bs]);sr=rank([m-x for m,x in zip(cn,st)])
+              fr=rank([(a[5]+20*c[5]/c[2])/(a[2]+20)-c[5]/c[2] for a,c in zip(ps,cs)])
+              adj=[state(i,bs,ps,st) for i in range(6)]
+              common=[.7*a+.3*b for a,b in zip(nr,mr)]
+              role=[[common[i]+.2*adj[i] for i in range(6)],[common[i]+.2*(sr[i]-.5) for i in range(6)],[common[i]+.2*(fr[i]-.5) for i in range(6)]]
+              def distribution(prefix,method):
+                  q=prior(prefix,r['venue'],method=='venueRole')
+                  if method=='boatPrior':return q
+                  return weighted(q,common if method=='ability' else role[len(prefix)])
+              f={'first':0,'second':1,'third':2}.get(topic)
+              for method in methods:
+                  if f is not None:
+                      # Conditional diagnostic: actual earlier finish only for this diagnostic.
+                      dist=distribution(actual[:f],method);truth=actual[f]
+                      ordered=sorted(dist,key=lambda i:(-dist[i],i))
+                      prob=dist[truth];top1=ordered[0]==truth;topk=truth in ordered[:2]
+                  else:
+                      # Integrate all distinct possible orders; never use observed earlier finish as input.
+                      triples={}
+                      for a,x in distribution((),method).items():
+                          for b,y in distribution((a,),method).items():
+                              for c,z in distribution((a,b),method).items():triples[a,b,c]=x*y*z
+                      assert len(triples)==120 and abs(sum(triples.values())-1)<1e-9
+                      ordered=sorted(triples,key=lambda t:(-triples[t],t));prob=triples[actual];top1=ordered[0]==actual;topk=actual in ordered[:10]
+                  cohorts=['all',r['date'][:6]]
+                  if topic=='venue':cohorts.append('venue'+str(r['venue']))
+                  for cohort in cohorts:
+                      q=stats.setdefault(cohort,{}).setdefault(method,dict(n=0,top1=0,topK=0,logLossSum=0.))
+                      q['n']+=1;q['top1']+=top1;q['topK']+=topk;q['logLossSum']-=math.log(prob)
+          assert coverage['complete']==3841
+          for g in stats.values():
+              for q in g.values():q['logLoss']=q.pop('logLossSum')/q['n']
+          out=P.Path('report');out.mkdir()
+          summary=dict(schema='axis6_conditional_role_audit_v1',promotionAllowed=False,topic=topic,coverage=dict(coverage),stats=stats,topK=2 if topic in ('first','second','third') else 10,limits=['Same Nov14-Dec13 cohort; not independent. Prior Sep15-Nov13 frozen; fixed descriptive weights, no fitting. Boat-number proxy, not observed test course.','Conditional second and third use actual earlier finishes solely for diagnostics. Joint and venue evaluate all 120 possibilities without observed finish inputs.','Refund absence and pre-race capture unverified; no live performance or app changes.'])
+          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2,allow_nan=False))
+          print('AXIS_CONDITIONAL_ROLE_AUDIT',json.dumps({**summary,'stats':{k:v for k,v in stats.items() if not k.startswith('venue')}},ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-conditional-role-${{ matrix.topic }}
+          path: report/summary.json
+          retention-days: 90
+          if-no-files-found: error
