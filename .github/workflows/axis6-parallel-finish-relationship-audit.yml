@@ -106,7 +106,7 @@ jobs:
                   st=[(a[1]+10*c[1]/c[0])/(a[0]+10) for a,c in zip(ps,cs)]
                   keys=['all']
                   if topic=='boat1':keys+=[margin]
-                  elif topic=='placement' and not tie:keys+=[side,side+'/'+gap,side+'/'+margin]
+                  elif topic=='placement' and not tie:keys+=[side,side+'/gapStatus/'+gap,side+'/margin/'+margin]
                   elif topic=='venue':keys+=[f'venue{r["venue"]}',f'venue{r["venue"]}/{margin}',margin]
                   for k in keys:
                       g=groups.setdefault(k,group());g['n']+=1;g['boat1Finish'][finish[0]-1]+=1
