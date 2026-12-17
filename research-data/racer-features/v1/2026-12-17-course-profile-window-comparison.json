@@ -1,0 +1,541 @@
+{
+  "schema": "axis6_course_profile_window_comparison_v1",
+  "promotionAllowed": false,
+  "trainingThrough": "20261213",
+  "sourceProfileSha256": "44c8c260630ffbb30c7419775a859e2b7d999d8cdf0298d5d23e61a52fca0011",
+  "sourceBlobs": [
+    [
+      "2026-12-14",
+      "dab0eddcd842cec04625140082ab132882cc04dc",
+      "11d2f6d6b2c357f756dae914d0838bf6caa913e9"
+    ],
+    [
+      "2026-12-15",
+      "57ab380d218e8bfd5b52cbab5330f2d840d3d17f",
+      "3e45634e7503f4b008ed7a1a25eaaadefc9e488a"
+    ],
+    [
+      "2026-12-16",
+      "f56a7b2784524b12a02df2ccdb17addc2930b5c0",
+      "bd2612e3b898e1807ebb4c7404a6b6847acb1f76"
+    ]
+  ],
+  "coverage": {
+    "joined": 405,
+    "evaluated": 405
+  },
+  "cohorts": {
+    "all": {
+      "1": {
+        "n": 405,
+        "methods": {
+          "base": {
+            "top1": 220,
+            "top3": 343,
+            "rankSum": 776,
+            "top3BoundaryTies": 23,
+            "top3GainVsBase": 0,
+            "top3LossVsBase": 0
+          },
+          "30_history": {
+            "top1": 219,
+            "top3": 358,
+            "rankSum": 764,
+            "top3BoundaryTies": 7,
+            "top3GainVsBase": 19,
+            "top3LossVsBase": 4
+          },
+          "30_ST": {
+            "top1": 234,
+            "top3": 352,
+            "rankSum": 749,
+            "top3BoundaryTies": 10,
+            "top3GainVsBase": 15,
+            "top3LossVsBase": 6
+          },
+          "30_both": {
+            "top1": 240,
+            "top3": 353,
+            "rankSum": 749,
+            "top3BoundaryTies": 5,
+            "top3GainVsBase": 19,
+            "top3LossVsBase": 9
+          },
+          "90_history": {
+            "top1": 219,
+            "top3": 355,
+            "rankSum": 766,
+            "top3BoundaryTies": 12,
+            "top3GainVsBase": 16,
+            "top3LossVsBase": 4
+          },
+          "90_ST": {
+            "top1": 225,
+            "top3": 348,
+            "rankSum": 759,
+            "top3BoundaryTies": 14,
+            "top3GainVsBase": 16,
+            "top3LossVsBase": 11
+          },
+          "90_both": {
+            "top1": 229,
+            "top3": 352,
+            "rankSum": 759,
+            "top3BoundaryTies": 2,
+            "top3GainVsBase": 20,
+            "top3LossVsBase": 11
+          },
+          "180_history": {
+            "top1": 227,
+            "top3": 355,
+            "rankSum": 752,
+            "top3BoundaryTies": 7,
+            "top3GainVsBase": 16,
+            "top3LossVsBase": 4
+          },
+          "180_ST": {
+            "top1": 229,
+            "top3": 349,
+            "rankSum": 756,
+            "top3BoundaryTies": 10,
+            "top3GainVsBase": 16,
+            "top3LossVsBase": 10
+          },
+          "180_both": {
+            "top1": 232,
+            "top3": 354,
+            "rankSum": 742,
+            "top3BoundaryTies": 3,
+            "top3GainVsBase": 16,
+            "top3LossVsBase": 5
+          },
+          "365_history": {
+            "top1": 223,
+            "top3": 357,
+            "rankSum": 756,
+            "top3BoundaryTies": 6,
+            "top3GainVsBase": 16,
+            "top3LossVsBase": 2
+          },
+          "365_ST": {
+            "top1": 230,
+            "top3": 354,
+            "rankSum": 745,
+            "top3BoundaryTies": 12,
+            "top3GainVsBase": 16,
+            "top3LossVsBase": 5
+          },
+          "365_both": {
+            "top1": 232,
+            "top3": 362,
+            "rankSum": 731,
+            "top3BoundaryTies": 11,
+            "top3GainVsBase": 22,
+            "top3LossVsBase": 3
+          },
+          "mix_history": {
+            "top1": 225,
+            "top3": 355,
+            "rankSum": 758,
+            "top3BoundaryTies": 7,
+            "top3GainVsBase": 15,
+            "top3LossVsBase": 3
+          },
+          "mix_ST": {
+            "top1": 232,
+            "top3": 355,
+            "rankSum": 737,
+            "top3BoundaryTies": 15,
+            "top3GainVsBase": 16,
+            "top3LossVsBase": 4
+          },
+          "mix_both": {
+            "top1": 233,
+            "top3": 355,
+            "rankSum": 743,
+            "top3BoundaryTies": 2,
+            "top3GainVsBase": 17,
+            "top3LossVsBase": 5
+          }
+        }
+      },
+      "2": {
+        "n": 405,
+        "methods": {
+          "base": {
+            "top1": 96,
+            "top3": 250,
+            "rankSum": 1183,
+            "top3BoundaryTies": 18,
+            "top3GainVsBase": 0,
+            "top3LossVsBase": 0
+          },
+          "30_history": {
+            "top1": 105,
+            "top3": 253,
+            "rankSum": 1185,
+            "top3BoundaryTies": 8,
+            "top3GainVsBase": 17,
+            "top3LossVsBase": 14
+          },
+          "30_ST": {
+            "top1": 80,
+            "top3": 257,
+            "rankSum": 1208,
+            "top3BoundaryTies": 9,
+            "top3GainVsBase": 27,
+            "top3LossVsBase": 20
+          },
+          "30_both": {
+            "top1": 93,
+            "top3": 256,
+            "rankSum": 1214,
+            "top3BoundaryTies": 6,
+            "top3GainVsBase": 26,
+            "top3LossVsBase": 20
+          },
+          "90_history": {
+            "top1": 107,
+            "top3": 258,
+            "rankSum": 1185,
+            "top3BoundaryTies": 12,
+            "top3GainVsBase": 21,
+            "top3LossVsBase": 13
+          },
+          "90_ST": {
+            "top1": 89,
+            "top3": 269,
+            "rankSum": 1174,
+            "top3BoundaryTies": 8,
+            "top3GainVsBase": 39,
+            "top3LossVsBase": 20
+          },
+          "90_both": {
+            "top1": 102,
+            "top3": 255,
+            "rankSum": 1195,
+            "top3BoundaryTies": 3,
+            "top3GainVsBase": 30,
+            "top3LossVsBase": 25
+          },
+          "180_history": {
+            "top1": 101,
+            "top3": 255,
+            "rankSum": 1181,
+            "top3BoundaryTies": 15,
+            "top3GainVsBase": 19,
+            "top3LossVsBase": 14
+          },
+          "180_ST": {
+            "top1": 84,
+            "top3": 263,
+            "rankSum": 1192,
+            "top3BoundaryTies": 8,
+            "top3GainVsBase": 38,
+            "top3LossVsBase": 25
+          },
+          "180_both": {
+            "top1": 97,
+            "top3": 252,
+            "rankSum": 1197,
+            "top3BoundaryTies": 2,
+            "top3GainVsBase": 25,
+            "top3LossVsBase": 23
+          },
+          "365_history": {
+            "top1": 104,
+            "top3": 254,
+            "rankSum": 1178,
+            "top3BoundaryTies": 10,
+            "top3GainVsBase": 22,
+            "top3LossVsBase": 18
+          },
+          "365_ST": {
+            "top1": 84,
+            "top3": 253,
+            "rankSum": 1210,
+            "top3BoundaryTies": 13,
+            "top3GainVsBase": 30,
+            "top3LossVsBase": 27
+          },
+          "365_both": {
+            "top1": 91,
+            "top3": 247,
+            "rankSum": 1214,
+            "top3BoundaryTies": 5,
+            "top3GainVsBase": 28,
+            "top3LossVsBase": 31
+          },
+          "mix_history": {
+            "top1": 106,
+            "top3": 256,
+            "rankSum": 1179,
+            "top3BoundaryTies": 9,
+            "top3GainVsBase": 19,
+            "top3LossVsBase": 13
+          },
+          "mix_ST": {
+            "top1": 83,
+            "top3": 264,
+            "rankSum": 1194,
+            "top3BoundaryTies": 12,
+            "top3GainVsBase": 34,
+            "top3LossVsBase": 20
+          },
+          "mix_both": {
+            "top1": 90,
+            "top3": 251,
+            "rankSum": 1219,
+            "top3BoundaryTies": 1,
+            "top3GainVsBase": 25,
+            "top3LossVsBase": 24
+          }
+        }
+      },
+      "3": {
+        "n": 405,
+        "methods": {
+          "base": {
+            "top1": 91,
+            "top3": 248,
+            "rankSum": 1261,
+            "top3BoundaryTies": 18,
+            "top3GainVsBase": 0,
+            "top3LossVsBase": 0
+          },
+          "30_history": {
+            "top1": 90,
+            "top3": 240,
+            "rankSum": 1273,
+            "top3BoundaryTies": 6,
+            "top3GainVsBase": 14,
+            "top3LossVsBase": 22
+          },
+          "30_ST": {
+            "top1": 94,
+            "top3": 236,
+            "rankSum": 1294,
+            "top3BoundaryTies": 13,
+            "top3GainVsBase": 12,
+            "top3LossVsBase": 24
+          },
+          "30_both": {
+            "top1": 85,
+            "top3": 237,
+            "rankSum": 1294,
+            "top3BoundaryTies": 3,
+            "top3GainVsBase": 22,
+            "top3LossVsBase": 33
+          },
+          "90_history": {
+            "top1": 85,
+            "top3": 234,
+            "rankSum": 1278,
+            "top3BoundaryTies": 12,
+            "top3GainVsBase": 13,
+            "top3LossVsBase": 27
+          },
+          "90_ST": {
+            "top1": 96,
+            "top3": 234,
+            "rankSum": 1292,
+            "top3BoundaryTies": 8,
+            "top3GainVsBase": 13,
+            "top3LossVsBase": 27
+          },
+          "90_both": {
+            "top1": 85,
+            "top3": 240,
+            "rankSum": 1280,
+            "top3BoundaryTies": 6,
+            "top3GainVsBase": 21,
+            "top3LossVsBase": 29
+          },
+          "180_history": {
+            "top1": 96,
+            "top3": 245,
+            "rankSum": 1254,
+            "top3BoundaryTies": 15,
+            "top3GainVsBase": 22,
+            "top3LossVsBase": 25
+          },
+          "180_ST": {
+            "top1": 86,
+            "top3": 228,
+            "rankSum": 1302,
+            "top3BoundaryTies": 12,
+            "top3GainVsBase": 11,
+            "top3LossVsBase": 31
+          },
+          "180_both": {
+            "top1": 85,
+            "top3": 243,
+            "rankSum": 1274,
+            "top3BoundaryTies": 3,
+            "top3GainVsBase": 20,
+            "top3LossVsBase": 25
+          },
+          "365_history": {
+            "top1": 92,
+            "top3": 248,
+            "rankSum": 1255,
+            "top3BoundaryTies": 12,
+            "top3GainVsBase": 26,
+            "top3LossVsBase": 26
+          },
+          "365_ST": {
+            "top1": 92,
+            "top3": 240,
+            "rankSum": 1277,
+            "top3BoundaryTies": 7,
+            "top3GainVsBase": 14,
+            "top3LossVsBase": 22
+          },
+          "365_both": {
+            "top1": 89,
+            "top3": 247,
+            "rankSum": 1252,
+            "top3BoundaryTies": 3,
+            "top3GainVsBase": 25,
+            "top3LossVsBase": 26
+          },
+          "mix_history": {
+            "top1": 94,
+            "top3": 246,
+            "rankSum": 1248,
+            "top3BoundaryTies": 7,
+            "top3GainVsBase": 20,
+            "top3LossVsBase": 22
+          },
+          "mix_ST": {
+            "top1": 93,
+            "top3": 234,
+            "rankSum": 1291,
+            "top3BoundaryTies": 11,
+            "top3GainVsBase": 13,
+            "top3LossVsBase": 27
+          },
+          "mix_both": {
+            "top1": 88,
+            "top3": 238,
+            "rankSum": 1273,
+            "top3BoundaryTies": 4,
+            "top3GainVsBase": 19,
+            "top3LossVsBase": 29
+          }
+        }
+      }
+    }
+  },
+  "limits": [
+    "Retrospective B archive, morning capture not verified; boat number used as course proxy. K actual course only for retrospective strata, not ranking input.",
+    "Fixed common 365-day course baseline, fixed shrinkage 20 finish and 10 ST; mixed variant equally combines non-overlapping older 335 and recent 30 estimates when observed. No tuning or promotion. Same December 14-16 cohort previously analyzed, not independent holdout.",
+    "National and motor positive required; no local imputation. History missing uses course aggregate.",
+    "Top1/top3 rank diagnostics only, not ordered trifecta or betting performance. Refund absence unverified."
+  ],
+  "sourceCommit": "839bba328fc772d7563db5e43fd76002b5a91372",
+  "sourceRun": 50003955574,
+  "sourceJob": 154136713650,
+  "artifactId": 17091439201,
+  "artifactDigest": "sha256:a9a6ddbf669d23b5da1c6ad63d0d1662c3ecf998731c56da0cdc4e96251598f9",
+  "descriptiveBest": {
+    "1": {
+      "top1Best": [
+        {
+          "method": "30_both",
+          "top1": 240,
+          "top3": 353,
+          "rankSum": 749,
+          "top3BoundaryTies": 5,
+          "top3GainVsBase": 19,
+          "top3LossVsBase": 9
+        }
+      ],
+      "top3Best": [
+        {
+          "method": "365_both",
+          "top1": 232,
+          "top3": 362,
+          "rankSum": 731,
+          "top3BoundaryTies": 11,
+          "top3GainVsBase": 22,
+          "top3LossVsBase": 3
+        }
+      ]
+    },
+    "2": {
+      "top1Best": [
+        {
+          "method": "90_history",
+          "top1": 107,
+          "top3": 258,
+          "rankSum": 1185,
+          "top3BoundaryTies": 12,
+          "top3GainVsBase": 21,
+          "top3LossVsBase": 13
+        }
+      ],
+      "top3Best": [
+        {
+          "method": "90_ST",
+          "top1": 89,
+          "top3": 269,
+          "rankSum": 1174,
+          "top3BoundaryTies": 8,
+          "top3GainVsBase": 39,
+          "top3LossVsBase": 20
+        }
+      ]
+    },
+    "3": {
+      "top1Best": [
+        {
+          "method": "90_ST",
+          "top1": 96,
+          "top3": 234,
+          "rankSum": 1292,
+          "top3BoundaryTies": 8,
+          "top3GainVsBase": 13,
+          "top3LossVsBase": 27
+        },
+        {
+          "method": "180_history",
+          "top1": 96,
+          "top3": 245,
+          "rankSum": 1254,
+          "top3BoundaryTies": 15,
+          "top3GainVsBase": 22,
+          "top3LossVsBase": 25
+        }
+      ],
+      "top3Best": [
+        {
+          "method": "base",
+          "top1": 91,
+          "top3": 248,
+          "rankSum": 1261,
+          "top3BoundaryTies": 18,
+          "top3GainVsBase": 0,
+          "top3LossVsBase": 0
+        },
+        {
+          "method": "365_history",
+          "top1": 92,
+          "top3": 248,
+          "rankSum": 1255,
+          "top3BoundaryTies": 12,
+          "top3GainVsBase": 26,
+          "top3LossVsBase": 26
+        }
+      ]
+    }
+  },
+  "interpretation": [
+    "Top3 inclusion and top1 rank objectives differ; do not equate either to ordered trifecta accuracy.",
+    "First: 365 both improved 19 net top3 cases (22 gains, 3 losses), while 30 both had the highest top1.",
+    "Second: 90 ST improved 19 net top3 cases (39 gains, 20 losses), while 90 history had highest top1.",
+    "Third: base and 365 history tied in top3; the latter exchanged 26 gains for 26 losses.",
+    "Same reused 405 race cohort; 16 variants explored; winners are descriptive only, not independently validated. No promotion.",
+    "Log includes all-cohort summary only; detailed strata retained in workflow artifact."
+  ]
+}
