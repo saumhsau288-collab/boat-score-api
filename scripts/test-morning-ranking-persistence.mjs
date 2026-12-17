@@ -1332,9 +1332,11 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.equal(JSON.stringify([fixtureG,fixtureI,fixtureMain,fixtureStats]),beforeSwap);
   assert.equal(swap({},fixtureI,fixtureMain,[],fixtureStats),null);
   // Retire only the unadopted display; computation above is still tested.
-  assert.equal(host.children.length,2,'only G2 and G2 before placeholders when no research data exists');
+  assert.equal(host.children.length,3,'G2 placeholders and explicit integrated forecast unavailable message');
+  assert.ok(read(host).includes('有効な統合着順別10点は未取得'));
   const swapHost=node();cards(swapHost,{positionSwapResearch:trial});
-  assert.equal(swapHost.children.length,2);
+  assert.equal(swapHost.children.length,3);
+  assert.ok(swapHost._axisMethodCards.every(c=>c.open===false),'legacy cards must stay folded');
   assert.ok(!read(swapHost).includes('5種類統合')&&!read(swapHost).includes('着順補正・統合研究'));
   const base={order:fixtureMain[0],main:fixtureMain,upset:trial.baseline,actual:fixtureMain[0].join('-'),status:'excluded',payout:1230,extensionVersion:'g2_order_20_v1'};
   const view=node();cards(view,{g2Comparison:base,g2BeforeReference:{...base,frozenBefore:true},g2WeatherTrial:base,g2IntegratedTrial:{...base,integratedTrial:true},g2Trace:{...base,traceTrial:true},g2BeforeTrace:base,g2IntegratedTrace:base,newResearch:{morning:{order:base.order,orders:base.main,favorite:{orders:base.main},actual:base.order,status:'excluded',saved:true,payout:1230}}});
