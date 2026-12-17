@@ -1,0 +1,132 @@
+{
+  "promotionAllowed": false,
+  "trainingThrough": "20261213",
+  "windows": {
+    "30": {
+      "start": "20261114",
+      "end": "20261213",
+      "days": 30,
+      "races": 3769,
+      "starts": 22614,
+      "racers": 1561,
+      "sourceRaces": {
+        "official_k": 2202,
+        "service": 1567
+      },
+      "courseKnown": 22614,
+      "stKnown": 22580,
+      "courseSampleBins": {
+        "0": 957,
+        "1-4": 7570,
+        "5-9": 806,
+        "10-19": 33
+      }
+    },
+    "90": {
+      "start": "20260915",
+      "end": "20261213",
+      "days": 90,
+      "races": 12257,
+      "starts": 73542,
+      "racers": 1622,
+      "sourceRaces": {
+        "official_k": 10690,
+        "service": 1567
+      },
+      "courseKnown": 73542,
+      "stKnown": 73458,
+      "courseSampleBins": {
+        "0": 442,
+        "1-4": 1323,
+        "5-9": 5400,
+        "10-19": 2501,
+        "20+": 66
+      }
+    },
+    "180": {
+      "start": "20260617",
+      "end": "20261213",
+      "days": 180,
+      "races": 25747,
+      "starts": 154482,
+      "racers": 1641,
+      "sourceRaces": {
+        "backfill_k": 13490,
+        "official_k": 10690,
+        "service": 1567
+      },
+      "courseKnown": 154482,
+      "stKnown": 154319,
+      "courseSampleBins": {
+        "0": 406,
+        "10-19": 6111,
+        "20+": 2355,
+        "1-4": 243,
+        "5-9": 731
+      }
+    },
+    "prior90": {
+      "start": "20260617",
+      "end": "20260914",
+      "days": 90,
+      "races": 13490,
+      "starts": 80940,
+      "racers": 1608,
+      "sourceRaces": {
+        "backfill_k": 13490
+      },
+      "courseKnown": 80940,
+      "stKnown": 80861,
+      "courseSampleBins": {
+        "0": 406,
+        "5-9": 4874,
+        "10-19": 3379,
+        "1-4": 892,
+        "20+": 97
+      }
+    }
+  },
+  "remainingTargetPairs": 22,
+  "remainingTargetStarts": 62,
+  "scope": "Mixed-source normal-finish descriptive profiles only. Historical actual course and ST, no verified refund absence or prediction-time input. Prior90 is nonoverlapping; other windows overlap. Rates conditional on accepted races, not all starts.",
+  "sourceCommit": "2c0a25fe0628cb8f03a0f07814ebfa39229527dd",
+  "sourceRun": 50000227351,
+  "sourceJob": 154124449468,
+  "artifactId": 17091485284,
+  "artifactDigest": "sha256:9fa972a167556e89aeb8db602600d0171a1383a0ab666f2c16ad63bbd62727f7",
+  "derivedCoverage": {
+    "30": {
+      "racerCoursePairs": 9366,
+      "atLeastTen": 33,
+      "atLeastTenRate": 0.003523382447149263,
+      "atLeastFive": 839,
+      "stCoverage": 0.9984965065888388
+    },
+    "90": {
+      "racerCoursePairs": 9732,
+      "atLeastTen": 2567,
+      "atLeastTenRate": 0.2637690094533498,
+      "atLeastFive": 7967,
+      "stCoverage": 0.9988577955454027
+    },
+    "180": {
+      "racerCoursePairs": 9846,
+      "atLeastTen": 8466,
+      "atLeastTenRate": 0.8598415600243754,
+      "atLeastFive": 9197,
+      "stCoverage": 0.9989448608899418
+    },
+    "prior90": {
+      "racerCoursePairs": 9648,
+      "atLeastTen": 3476,
+      "atLeastTenRate": 0.36028192371475953,
+      "atLeastFive": 8350,
+      "stCoverage": 0.9990239683716333
+    }
+  },
+  "limits": [
+    "Different racer populations across windows; descriptive coverage is not paired prediction performance.",
+    "Full profile artifact not independently inspected; aggregate obtained from completed job log.",
+    "Refund absence not verified. No promotion, prediction or deployment."
+  ]
+}
