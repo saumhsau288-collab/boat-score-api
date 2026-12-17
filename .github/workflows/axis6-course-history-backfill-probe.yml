@@ -14,28 +14,31 @@ jobs:
   probe:
     if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Install archive reader
         run: sudo apt-get update -qq && sudo apt-get install -y lhasa
-      - name: Retrieve previous 15-day audit artifact
+      - name: Retrieve previous 30-day audit artifact
         uses: actions/download-artifact@v4
         with:
-          name: axis6-course-history-backfill-20260831-20260914
-          run-id: 49994876392
+          name: axis6-course-history-backfill-20260816-20260914-cumulative
+          run-id: 49995578553
           github-token: ${{ github.token }}
           path: previous-backfill
       - name: Fetch earlier official K archives
         run: |
           set -euo pipefail
-          python3 scripts/fetch_official_archives.py --start 2026-08-16 --end 2026-08-30 --max-days 16 --kind K --out research-backfill
+          python3 scripts/fetch_official_archives.py --start 2026-06-17 --end 2026-07-01 --max-days 16 --kind K --out research-backfill
+          python3 scripts/fetch_official_archives.py --start 2026-07-02 --end 2026-07-16 --max-days 16 --kind K --out research-backfill
+          python3 scripts/fetch_official_archives.py --start 2026-07-17 --end 2026-07-31 --max-days 16 --kind K --out research-backfill
+          python3 scripts/fetch_official_archives.py --start 2026-08-01 --end 2026-08-15 --max-days 16 --kind K --out research-backfill
           python3 - <<'PY'
           import datetime as d, pathlib, hashlib, re, json
           root=pathlib.Path('research-backfill/K')
-          expected={f'k{(d.date(2026,8,16)+d.timedelta(days=i)):%y%m%d}.lzh' for i in range(15)}
+          expected={f'k{(d.date(2026,6,17)+d.timedelta(days=i)):%y%m%d}.lzh' for i in range(60)}
           files={p.name:p for p in root.glob('*.lzh')}
           assert set(files)==expected, (sorted(expected-set(files)),sorted(set(files)-expected))
           manifest=[]
@@ -64,22 +67,22 @@ jobs:
           inventory=json.loads(pathlib.Path('research-data/racer-features/v1/2026-12-17-course-history-missingness-inventory.json').read_text())
           candidates=json.loads((root/'candidates.json').read_text())
           assert inventory['trainingThrough']=='2026-12-13'
-          expected={(dt.date(2026,8,16)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(15)}
-          assert set(candidates['dates'])==expected and len(candidates['dates'])==15
-          assert len(candidates['sources'])==15 and all(s['accepted']>0 for s in candidates['sources'])
+          expected={(dt.date(2026,6,17)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(60)}
+          assert set(candidates['dates'])==expected and len(candidates['dates'])==60
+          assert len(candidates['sources'])==60 and all(s['accepted']>0 for s in candidates['sources'])
           targets={(str(x['racerId']),int(x['course'])):x for x in inventory['missingRacerCourse']}
           assert len(targets)==222 and all(0<=x['priorStarts']<5 for x in targets.values())
           previous=json.loads(pathlib.Path('previous-backfill/gap-audit.json').read_text())
-          prior_expected={(dt.date(2026,8,31)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(15)}
+          prior_expected={(dt.date(2026,8,16)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(30)}
           assert set(previous['dates'])==prior_expected and not expected & prior_expected
-          assert previous['initialGap']==391 and previous['candidateGapFilled']==187 and previous['remainingGap']==204
+          assert previous['initialGap']==391 and previous['candidateGapFilled']==253 and previous['remainingGap']==138 and previous['candidateRaces']==4338
           prior={(str(x['racerId']),int(x['course'])):x for x in previous['pairs']}
           assert len(previous['pairs'])==len(prior)==222 and set(prior)==set(targets)
           for k,x in targets.items():
               p=prior[k]
               assert p['priorStarts']==x['priorStarts'] and isinstance(p['additionalCandidateStarts'],int) and p['additionalCandidateStarts']>=0
               assert p['remainingGap']==max(0,5-x['priorStarts']-p['additionalCandidateStarts'])
-          assert sum(p['remainingGap'] for p in prior.values())==204
+          assert sum(p['remainingGap'] for p in prior.values())==138
           observed=collections.Counter()
           race_keys=set()
           for race in candidates['raceRecords']:
@@ -102,14 +105,14 @@ jobs:
           initial=sum(5-x['priorStarts'] for x in targets.values())
           assert initial==391
           remaining=sum(x['remainingGap'] for x in result)
-          summary=dict(schema='axis6_course_history_backfill_cumulative_v2',promotionAllowed=False,dates=sorted(expected|prior_expected),newDates=sorted(expected),previousRun=49994876392,newCandidateRaces=len(race_keys),candidateRaces=previous['candidateRaces']+len(race_keys),targets=len(targets),initialGap=initial,candidateGapFilled=initial-remaining,newGapFilled=204-remaining,remainingGap=remaining,candidatePairsReachingFive=sum(x['remainingGap']==0 for x in result),scope='K parser candidates only; no independent raw/incident/payout verification; no production merge',pairs=result)
+          summary=dict(schema='axis6_course_history_backfill_cumulative_v3',promotionAllowed=False,dates=sorted(expected|prior_expected),newDates=sorted(expected),previousRun=49995578553,newCandidateRaces=len(race_keys),candidateRaces=previous['candidateRaces']+len(race_keys),targets=len(targets),initialGap=initial,candidateGapFilled=initial-remaining,newGapFilled=138-remaining,remainingGap=remaining,candidatePairsReachingFive=sum(x['remainingGap']==0 for x in result),scope='K parser candidates only; no independent raw/incident/payout verification; no production merge',pairs=result)
           (root/'gap-audit.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
           print('AXIS_BACKFILL_SUMMARY',json.dumps({k:v for k,v in summary.items() if k!='pairs'}))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: axis6-course-history-backfill-20260816-20260914-cumulative
+          name: axis6-course-history-backfill-20260617-20260914-cumulative
           path: research-backfill/
           retention-days: 90
           if-no-files-found: warn
