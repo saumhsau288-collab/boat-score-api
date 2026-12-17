@@ -1,0 +1,154 @@
+name: AXIS 6 isolated historical first role later-window comparison
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-historical-first-role-holdout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: history
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20251214-20260914-cumulative
+          run-id: 49998016983
+          github-token: ${{ github.token }}
+          path: inputs/older
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260831-20260914
+          run-id: 49994876392
+          github-token: ${{ github.token }}
+          path: inputs/first
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260816-20260914-cumulative
+          run-id: 49995578553
+          github-token: ${{ github.token }}
+          path: inputs/second
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260617-20260914-cumulative
+          run-id: 49996245050
+          github-token: ${{ github.token }}
+          path: inputs/third
+      - name: Compare full ordered finish distributions using only boat and racer identities
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C,datetime as dt,hashlib,json,math,pathlib,itertools,runpy
+          P=pathlib.Path
+          spec=[('older','2025-12-14',185,26343),('first','2026-08-31',15,2124),('second','2026-08-16',15,2214),('third','2026-06-17',60,9152)]
+          datasets={};seen=set();days=set();sources=[]
+          for label,start,n_days,n_races in spec:
+              f=P('inputs')/label/'candidates.json';d=json.loads(f.read_text())
+              expected={(dt.date.fromisoformat(start)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(n_days)}
+              assert set(d['dates'])==expected and len(d['raceRecords'])==n_races and not days&expected
+              days|=expected;sources.append(dict(batch=label,sha256=hashlib.sha256(f.read_bytes()).hexdigest(),races=n_races))
+              out=[]
+              for r in d['raceRecords']:
+                  key=(r['date'],r['venue'],r['race'])
+                  assert key[0] in expected and key not in seen and 1<=key[1]<=24 and 1<=key[2]<=12;seen.add(key)
+                  rows=sorted(r['rows'])
+                  assert [x[0] for x in rows]==list(range(1,7)) and sorted(x[1] for x in rows)==list(range(1,7)) and sorted(x[2] for x in rows)==list(range(1,7))
+                  assert all(len(x)==4 and str(x[3]).isdigit() for x in rows) and len({str(x[3]) for x in rows})==6
+                  out.append((key,[(int(f),int(b),str(r)) for f,b,c,r in rows]))
+              datasets[label]=out
+          train=datasets['older'];test=sum((datasets[k] for k in ('first','second','third')),[])
+          assert len(train)==26343 and len(test)==13490 and max(x[0][0] for x in train)<min(x[0][0] for x in test)
+          train=train+test
+          lib=runpy.run_path('scripts/axis6-racer-combined-profiles-90d.py')
+          later,later_sources=lib['load'](P('history/research-data'))
+          assert len(later)==12257 and len(train)==39833
+          assert max(k[0] for k,_ in train)<min(k[0] for k in later)
+          test=[(key,sorted((x['finish'],x['boat'],str(x['racerId'])) for x in g['rows'])) for key,g in sorted(later.items())]
+          source_by_key={key:g['source'] for key,g in later.items()}
+          boats=tuple(range(1,7));orders=list(itertools.permutations(boats,3))
+          m1=C.Counter();m2=C.Counter();m3=C.Counter();s2=C.defaultdict(C.Counter);s3=C.defaultdict(C.Counter);bn=C.Counter();bt=C.Counter()
+          for key,rows in train:
+              a,b,c=[x[1] for x in rows[:3]]
+              m1[a]+=1;m2[b]+=1;m3[c]+=1;s2[a][b]+=1;s3[a,b][c]+=1
+              for f,i,r in rows:bn[i]+=1;bt[i]+=f<=3
+          def norm(d):
+              z=sum(d.values());assert z>0
+              return {k:v/z for k,v in d.items()}
+          def prior(m,exclude):return norm({i:m[i]+1 for i in boats if i not in exclude})
+          p1=prior(m1,())
+          def cond(m,counts,exclude):
+              p=prior(m,exclude)
+              return norm({i:counts[i]+20*p[i] for i in p})
+          p2={a:cond(m2,s2[a],(a,)) for a in boats}
+          p3={(a,b):cond(m3,s3[a,b],(a,b)) for a,b in itertools.permutations(boats,2)}
+          ability=C.defaultdict(lambda:[0,0.,0]);r1=C.defaultdict(lambda:[0,0.,0]);r2=C.defaultdict(lambda:[0,0.,0]);rb1=C.defaultdict(lambda:[0,0.,0]);rb2=C.defaultdict(lambda:[0,0.,0]);r3=C.defaultdict(lambda:[0,0.,0]);rb3=C.defaultdict(lambda:[0,0.,0])
+          def add(store,k,hit,expected):
+              x=store[k];x[0]+=hit;x[1]+=expected;x[2]+=1
+          for key,rows in train:
+              a,b,c=[x[1] for x in rows[:3]]
+              for f,i,r in rows:
+                  add(ability,r,f<=3,bt[i]/bn[i]);add(r1,r,f==1,p1[i]);add(rb1,(r,i),f==1,p1[i])
+                  if f>=2:add(r2,r,f==2,p2[a][i]);add(rb2,(r,i),f==2,p2[a][i])
+                  if f>=3:add(r3,r,f==3,p3[a,b][i]);add(rb3,(r,i),f==3,p3[a,b][i])
+          def ratio(store,k,prior=1.,pseudo=10.):
+              h,e,n=store.get(k,(0,0.,0));return (h+pseudo*prior)/(e+pseudo)
+          def reweight(p,w):return norm({i:p[i]*w[i] for i in p})
+          def predict(roster):
+              assert set(roster)==set(boats)
+              w1={i:ratio(r1,roster[i]) for i in boats};w2={i:ratio(r2,roster[i]) for i in boats}
+              wa={i:ratio(ability,roster[i],1.,15.) for i in boats}
+              wr={i:ratio(r3,roster[i]) for i in boats}
+              wb={i:ratio(rb3,(roster[i],i),wr[i],5.) for i in boats}
+              u1=reweight(p1,w1);u2={a:reweight(p,w2) for a,p in p2.items()}
+              v1={i:ratio(rb1,(roster[i],i),w1[i],5.) for i in boats}
+              v2={i:ratio(rb2,(roster[i],i),w2[i],5.) for i in boats}
+              z1=reweight(p1,v1);z2={a:reweight(p,v2) for a,p in p2.items()}
+              variants={'boatOnly':(p1,p2,None),'previousRacerBoatThird':(u1,u2,wb),
+                  'firstBoatProfile':(z1,u2,wb),'firstSecondBoatProfile':(z1,z2,wb),
+                  'firstBoatProfileThirdAbility':(z1,u2,wa)}
+              out={}
+              for name,(q1,q2,w) in variants.items():
+                  q3=p3 if w is None else {k:reweight(p,w) for k,p in p3.items()}
+                  out[name]={(a,b,c):q1[a]*q2[a][b]*q3[a,b][c] for a,b,c in orders}
+              return out
+          groups={};coverage=C.Counter()
+          for key,rows in test:
+              # Roster has identities only; never pass actual finish or actual course to predict().
+              roster={i:r for f,i,r in rows};truth=tuple(i for f,i,r in rows[:3])
+              ps=predict(roster);assert all(abs(sum(p.values())-1)<1e-9 and len(p)==120 and min(p.values())>0 for p in ps.values())
+              for i,r in roster.items():coverage['entrants']+=1;coverage['knownRacer']+=r in ability
+              for label in ['all',key[0][:6],f'venue{key[1]}',source_by_key[key],'actualInnerFirst' if truth[0]<=3 else 'actualOuterFirst']:
+                  g=groups.setdefault(label,{'n':0,'methods':{}});g['n']+=1
+                  for name,p in ps.items():
+                      q=g['methods'].setdefault(name,dict(logLoss=0.,top1=0,top10=0,firstTop1=0,pairTop1=0,outerFirstTop1=0,outerFirstInTop10=0,distinctFirstSum=0))
+                      rank=sorted(p,key=lambda x:(-p[x],x));q['logLoss']-=math.log(p[truth]);q['top1']+=truth==rank[0];q['top10']+=truth in rank[:10]
+                      first=C.Counter();pair=C.Counter()
+                      for (a,b,c),v in p.items():first[a]+=v;pair[a,b]+=v
+                      chosen=min(first,key=lambda i:(-first[i],i))
+                      q['firstTop1']+=truth[0]==chosen;q['outerFirstTop1']+=chosen>=4
+                      q['outerFirstInTop10']+=any(x[0]>=4 for x in rank[:10]);q['distinctFirstSum']+=len({x[0] for x in rank[:10]})
+                      q['pairTop1']+=truth[:2]==min(pair,key=lambda i:(-pair[i],i))
+          assert groups['all']['n']==12257 and coverage['entrants']==73542 and groups['official_k']['n']==10690 and groups['service']['n']==1567
+          for g in groups.values():
+              for q in g['methods'].values():q['logLoss']/=g['n']
+          report=dict(schema='axis6_historical_first_role_holdout_v1',promotionAllowed=False,trainRaces=len(train),testRaces=len(test),trainingThrough='20260914',testStart='20260915',testEnd='20261213',sources=sources,laterSources=later_sources,archiveCommit=lib['ARCHIVE'],coverage=dict(coverage),groups=groups,limits=['Later dates disjoint from all training and earlier sequential experiment; already used in descriptive research, not globally untouched. Fixed smoothing and no tuning in this run.','Retrospective roster identities taken from pinned mixed official K and service records; pre-race roster timestamp not independently verified. Actual finish/course are not inputs to predict.','No contemporary official ability, motor, exhibition, payouts or independent refund proof. Actual inner/outer winner groups are retrospective diagnostics only.','Top10 refers to exact ordered triples on normal-finish archive candidates; not live app performance. No production changes.'])
+          out=P('sequential-report');out.mkdir();(out/'summary.json').write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
+          print('AXIS_HISTORICAL_FIRST_ROLE_HOLDOUT',json.dumps({**{k:v for k,v in report.items() if k!='laterSources'},'groups':{k:v for k,v in groups.items() if not k.startswith('venue')}},ensure_ascii=False,allow_nan=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-historical-first-role-holdout
+          path: sequential-report/
+          retention-days: 90
+          if-no-files-found: error
