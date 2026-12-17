@@ -1,0 +1,22 @@
+{
+  "promotionAllowed": false,
+  "dates": 90,
+  "candidateRaces": 13490,
+  "counts": {
+    "payout_matched": 13490,
+    "unverified_no_detected_marker": 13490,
+    "markers_outside_accepted": 231,
+    "rejected_parser_races": 858
+  },
+  "scope": "Stored official K text payout table and explicit incident/refund marker audit only. Absence of detected marker is NOT verified no refund. No live official reconciliation, prediction, or production merge.",
+  "sourceCommit": "3a37af22a6efd57d53ba49d8bd0fb3051096e453",
+  "sourceRun": 49999494350,
+  "sourceJob": 154122057402,
+  "artifactId": 17090029310,
+  "artifactDigest": "sha256:ed166296597e5b82c6a604044f2364e7dfa0c233ec8df1269a575c971ec383bb",
+  "limits": [
+    "Payout match is a same-archive table versus finish comparison, not independent official website verification.",
+    "231 is the count of marked race identities outside accepted candidates, not a fully classified rejected-race or accident rate.",
+    "No verified refund absence, no promotion or accuracy claim."
+  ]
+}
