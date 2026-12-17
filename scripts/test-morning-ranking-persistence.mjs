@@ -1754,7 +1754,26 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Legacy access client transient recovery, role change, malformed response and expiry passed.');
 }
 
- // Retired G+ cannot initiate extra live/reference or historical comparison requests on the current date.
+ // Retired B/F variants neither calculate nor force repeated writes on current dates.
+{
+ const a=src.indexOf('function yellowLegacyComparisonVariants('),b=src.indexOf('function savedFamilyPrediction(',a);
+ assert.ok(a>=0&&b>a);
+ let calls=0;
+ const {variants,needs}=vm.runInNewContext(src.slice(a,b)+'\n({variants:yellowLegacyComparisonVariants,needs:yellowLegacyComparisonNeedsUpdate});',{
+  rankServerYellowTrifectaCandidates:()=>{calls++;return {ready:true,main:[[1,2,3]],upset:[[2,1,3]]};}
+ });
+ const source={rankedScores:[],firstPlaceBonus:18};
+ const current=variants('20261218',source,null);
+ assert.equal(calls,0);assert.equal(current.comparisonB,null);assert.equal(current.comparisonF,null);
+ assert.equal(needs('20261218',[current,current],[current,current]),false);
+ const historical=variants('20261217',source,null);
+ assert.equal(calls,2);assert.equal(historical.comparisonB.version,'boat_penalty8_v1');assert.equal(historical.comparisonF.version,'boat_penalty8_rank4_gap3_boost2_v1');
+ assert.equal(needs('20261217',[current,current],[historical,historical]),true);
+ assert.equal(needs('20261217',[historical,historical],[historical,historical]),false);
+ console.log('Retired B/F calculation and write guard: current zero calls, historical variants retained.');
+}
+
+// Retired G+ cannot initiate extra live/reference or historical comparison requests on the current date.
 {
  const a=src.indexOf('async function loadLegacyInteractiveG2('),b=src.indexOf('let legacyG2RefreshBusy=',a);
  const c=src.indexOf('async function renderLegacyIndividualFit('),d=src.indexOf('async function renderSavedMorningBlueOnce(',c);
