@@ -1754,7 +1754,27 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Legacy access client transient recovery, role change, malformed response and expiry passed.');
 }
 
- // Legacy G2 fallback: verify real client guard; never turn a reference into a saved result.
+ // Retired G+ cannot initiate extra live/reference or historical comparison requests on the current date.
+{
+ const a=src.indexOf('async function loadLegacyInteractiveG2('),b=src.indexOf('let legacyG2RefreshBusy=',a);
+ const c=src.indexOf('async function renderLegacyIndividualFit('),d=src.indexOf('async function renderSavedMorningBlueOnce(',c);
+ assert.ok(a>=0&&b>a&&c>=0&&d>c);
+ let date='20261218',requests=0;
+ const current={deadlineAt:'2026-12-18T04:00:00Z'};
+ const {load,fit}=vm.runInNewContext(src.slice(a,b)+src.slice(c,d)+'\n({load:loadLegacyInteractiveG2,fit:renderLegacyIndividualFit});',{
+  Date,dateCode:()=>date,venue:{value:'1'},race:{value:'2'},morningBlueGeneration:1,selectedSavedRace:current,
+  fetch:async()=>{requests++;return {ok:false};},
+  loadSharedHistoricalSummary:async()=>{requests++;return null;}
+ });
+ await load(1,'20261218:1:2',{aborted:false},{g2Comparison:{},whiteG:{},newResearch:{morning:{}}},current);
+ await fit({},1,'20261218:1:2');
+ assert.equal(requests,0);
+ assert.ok(!src.includes('memberG2Left')&&!src.includes('memberG2Right'));
+ assert.ok(src.includes('aria-label="統合着順予想"'));
+ console.log('Current-date UI cleanup: removed dead controls and retired G+ request guard passed.');
+}
+
+// Legacy G2 fallback: verify real client guard; never turn a reference into a saved result.
 {
  const a=src.indexOf('function legacyInteractiveG2('),b=src.indexOf('async function loadLegacyInteractiveG2(',a);
  assert.ok(a>=0&&b>a);
