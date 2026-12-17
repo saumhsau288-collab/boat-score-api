@@ -1,0 +1,196 @@
+name: AXIS 6 separate racer ability and motor evidence
+on:
+  push:
+    branches: [research/official-k-archive]
+    paths: ['.github/workflows/axis6-racer-motor-dec14-16-join.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: axis6-official-k-preserve
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/research/official-k-archive'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/official-k-archive
+      - name: Match archived official program to verified result candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v 7z
+          python3 - <<'PY'
+          import collections, datetime, hashlib, json, pathlib, re, subprocess, tempfile, unicodedata, urllib.request
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def dump(o):return (json.dumps(o,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)+'\n').encode()
+          def put(p,b):
+              if p.exists():assert p.read_bytes()==b,'immutable conflict'
+              else:p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b)
+          root=pathlib.Path('research-data/official-k-history/v1/daily')
+          dest=pathlib.Path('research-data/racer-features/v1/motor-join-2026-12-14_16')
+          total=collections.Counter(); perday=[]
+          for iso in ['2026-12-14','2026-12-15','2026-12-16']:
+              date=iso.replace('-',''); day=root/iso; name='k'+date[2:]
+              cb=(day/'candidate.json').read_bytes(); cand=json.loads(cb)
+              kraw=(day/(name+'.txt')).read_bytes()
+              assert cand['date']==iso and cand['promotionAllowed'] is False and sha(kraw)==cand['decodedSha256']
+              assert sha((day/(name+'.lzh')).read_bytes())==cand['lzhSha256']
+              url=f'https://www1.mbrace.or.jp/od2/B/{date[:6]}/b{date[2:]}.lzh'
+              with urllib.request.urlopen(url,timeout=30) as response:
+                  assert response.status==200 and response.geturl()==url
+                  braw=response.read(8000001)
+              assert 20<=len(braw)<=8000000
+              with tempfile.TemporaryDirectory() as tmp:
+                  p=pathlib.Path(tmp)/'program.lzh';p.write_bytes(braw)
+                  decoded=subprocess.run(['7z','e','-so',str(p)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30,check=True).stdout
+              assert 0<len(decoded)<=10000000
+              originals={'B':decoded.decode('cp932').splitlines(),'K':kraw.decode('cp932').splitlines()}
+              def norm(x):
+                  return unicodedata.normalize("NFKC", x)
+              def emit(tag, value):
+                  print(tag+" "+json.dumps(value, ensure_ascii=False))
+              def blocks(lines, kind):
+                  venue = race = None
+                  for raw in lines:
+                      line = norm(raw)
+                      m = re.fullmatch(r"\s*(\d{2})"+kind+r"BGN\s*",line)
+                      if m:
+                          venue, race = int(m[1]), None
+                      elif re.fullmatch(r"\s*\d{2}"+kind+r"END\s*",line):
+                          venue = race = None
+                      if venue is not None:
+                          yield venue, line, raw
+              program = collections.defaultdict(list)
+              program_deadline = {}
+              header_candidates = collections.defaultdict(set)
+              bad_b = []
+              def token_shape(line):
+                  q=re.search(r'(?<![A-Z0-9])[AB][12](?![A-Z0-9])',line)
+                  if not q: return 'class_missing_or_adjacent'
+                  tokens=line[q.end():].split()[:12]
+                  def typ(t):
+                      if re.fullmatch(r'\d+\.\d+',t): return 'decimal_'+str(len(t.split('.')[0]))+'_'+str(len(t.split('.')[1]))
+                      if re.fullmatch(r'\d+',t): return 'integer_'+str(len(t))
+                      if re.fullmatch(r'[-.*]+',t): return 'placeholder'
+                      if re.fullmatch(r'[\d.]+',t): return 'numeric_joined'
+                      return 'other'
+                  return '|'.join(map(typ,tokens))
+              # Narrow fallback: official motor rate and three-digit boat number share a token.
+              # Keep all original six-boat, result motor identity, and settlement checks.
+              fused=re.compile(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d{1,3}\.\d{2})(\d{3})\s+(\d+\.\d{2})(?=\s|$)")
+              def fused_program(line):
+                  matches=list(fused.finditer(line))
+                  if len(matches)!=1:return None
+                  q=matches[0]
+                  if not (0<=float(q[2])<=10 and 0<=float(q[4])<=10 and all(0<=float(q[i])<=100 for i in (3,5,7,9)) and 1<=int(q[6])<=999 and 1<=int(q[8])<=999):return None
+                  return q
+              test=fused_program("1234 NAME 30A1 6.25 45.00 5.60 33.33 45 32.50123 41.25")
+              assert test and test[7]=="32.50" and test[8]=="123"
+              assert fused_program("1234 NAME 30A1 6.25 45.00 5.60 33.33 45 32.5012 41.25") is None
+              assert fused_program("1234 NAME 30A1 6.25 45.00 5.60 33.33 45 132.50123 41.25") is None
+              # Residual audit found exactly three layouts, each with a literal 100.00 rate.
+              # Keep the same nine capture groups as the standard parser.
+              hundred_layouts={
+                  7:re.compile(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})(100\.00)\s+(\d{1,3})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})(?=\s|$)"),
+                  18:re.compile(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})\s+(\d{1,3})(100\.00)(?=\s|$)"),
+                  20:re.compile(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})(100\.00)\s+(\d{1,3})\s+(\d+\.\d{2})(?=\s|$)")
+              }
+              def hundred_program(venue,line):
+                  matches=list(hundred_layouts[venue].finditer(line))
+                  if len(matches)!=1:return None
+                  q=matches[0]
+                  if not (0<=float(q[2])<=10 and 0<=float(q[4])<=10 and all(0<=float(q[i])<=100 for i in (3,5,7,9)) and 1<=int(q[6])<=999 and 1<=int(q[8])<=999):return None
+                  return q
+              q=hundred_program(7,"A1 7.09 49.48 9.86100.00 12 25.00 77 30.30")
+              assert q and q[4]=="9.86" and q[5]=="100.00" and q[7]=="25.00"
+              q=hundred_program(18,"A1 7.26 49.55 7.08 52.63 61 37.60 33100.00")
+              assert q and q[8]=="33" and q[9]=="100.00" and q[7]=="37.60"
+              q=hundred_program(20,"A1 4.64 27.55 4.79 27.91 8100.00 33 30.00")
+              assert q and q[6]=="8" and q[7]=="100.00"
+              assert hundred_program(20,"A1 4.64 27.55 4.79 27.91 81101.00 33 30.00") is None
+              recovered_shapes=collections.Counter()
+              recovered_hundred=collections.Counter()
+              race = None
+              old_v = None
+              for v,line,raw in blocks(originals.get("B", []),"B"):
+                  if v != old_v:
+                      race = None
+                      old_v = v
+                  if race is None and not re.match(r"^\s*[1-6]\s+\d{4}",line):
+                      for token in re.findall(r"(?<![A-Z0-9])(?:SG|G[123]|PG1)(?![A-Z0-9])|一般戦|一般競走|グレード",line):
+                          header_candidates[v].add(token)
+                  h = re.match(r"^\s*(\d{1,2})R\b.*?電話投票締切予定\s*(\d{2}:\d{2})",line)
+                  if h:
+                      race=int(h[1])
+                      program_deadline[v,race]=h[2]
+                      continue
+                  if race is None: continue
+                  m = re.match(r"^\s*([1-6])\s+(\d{4})(?=\D)",line)
+                  if not m: continue
+                  # Eight numeric fields follow the explicitly printed class, not the name.
+                  q = re.search(r"([AB][12])\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})\s+(\d{1,3})\s+(\d+\.\d{2})(?=\s|$)",line)
+                  if not q and v in (21,22):
+                      q=fused_program(line)
+                      if q: recovered_shapes[str(v)]+=1
+                  if not q and v in hundred_layouts:
+                      q=hundred_program(v,line)
+                      if q: recovered_hundred[str(v)]+=1
+                  if not q:
+                      bad_b.append({"venue":v,"race":race,"boat":int(m[1]),"shape":token_shape(line)})
+                      continue
+                  rate = float(q[7])
+                  if not (0 <= rate <= 100): continue
+                  program[v,race].append({"boat":int(m[1]),"reg":int(m[2]),"class":q[1],"national":float(q[2]),"local":float(q[4]),"motorNo":int(q[6]),"motor2":rate if rate>0 else None})
+              emit("AXIS_FUSED_PROGRAM_ROWS",{"date":date,"candidateRowsByVenue":dict(recovered_shapes),"hundredRateRowsByVenue":dict(recovered_hundred)})
+              valid_b={k:rows for k,rows in program.items() if len(rows)==6 and {r["boat"] for r in rows}==set(range(1,7)) and len({r["reg"] for r in rows})==6}
+          
+              detail=collections.defaultdict(list);race=None;old_v=None
+              for v,line,raw in blocks(originals['K'],'K'):
+                  if old_v!=v:race=None;old_v=v
+                  h=re.match(r'^\s*(\d{1,2})R\s+.*?H\s*\d+m\s+.*?風\s*(.*?)\s*(\d+)m\s+波\s*(\d+)cm',line)
+                  if h:race=int(h[1]);continue
+                  if race is not None and re.match(r'^\s*(?:[0-9]{1,2}|[FL]|欠|転|落|失|妨|不)\s+[1-6]\s+\d{4}',line):
+                      detail[v,race].append(line)
+              result_re=re.compile(r'^\s*0?([1-6])\s+([1-6])\s+(\d{4})\s+(.+?)\s+(\d{1,3})\s+(\d{1,3})\s+(\d\.\d{2})\s+([1-6])\s+(\d\.\d{2})(?:\s|$)')
+              counts=collections.Counter(); rows=[]; seen=set()
+              assert cand['accepted']==len(cand['raceRecords'])
+              for r in cand['raceRecords']:
+                  k=(r['venue'],r['race']);assert k not in seen;seen.add(k);counts['acceptedK']+=1
+                  if k not in valid_b:counts['programMissingOrInvalid']+=1;continue
+                  parsed=[result_re.match(x) for x in detail[k]]
+                  if len(parsed)!=6 or not all(parsed):counts['resultMotorLayoutMissing']+=1;continue
+                  rr={int(m[2]):(int(m[1]),int(m[3]),int(m[5]),int(m[8])) for m in parsed}
+                  if len(rr)!=6:counts['identityMismatch']+=1;continue
+                  expected={int(boat):(int(finish),int(rid),int(course)) for finish,boat,course,rid in r['rows']}
+                  bb={b['boat']:b for b in valid_b[k]}
+                  if set(rr)!=set(bb) or any((rr[b][0],rr[b][1],rr[b][3])!=expected[b] or (rr[b][1],rr[b][2])!=(bb[b]['reg'],bb[b]['motorNo']) for b in rr):
+                      counts['identityMismatch']+=1;continue
+                  if any(not(0<bb[b]['national']<=10 and 0<=bb[b]['local']<=10 and 1<=bb[b]['motorNo']<=999 and bb[b]['motor2'] is not None and 0<bb[b]['motor2']<=100) for b in bb):
+                      counts['abilityOrMotorMissing']+=1;continue
+                  counts['joinedComplete']+=1
+                  rows.append({'date':date,'venue':k[0],'race':k[1],'boats':[dict(bb[b],racerId=str(bb[b]['reg']),finish=expected[b][0]) for b in sorted(bb)]})
+              assert counts['acceptedK']==sum(v for k,v in counts.items() if k!='acceptedK')
+              assert len(rows)==counts['joinedComplete']
+              assert sum(x['finish']==1 for r in rows for x in r['boats'])==len(rows)
+              report={'date':iso,'counts':dict(counts),'programURL':url,'programLzhSHA256':sha(braw),'programTextSHA256':sha(decoded),'resultCandidateSHA256':sha(cb),'sourceTiming':'retrospective official program archive; original morning capture not verified','promotionAllowed':False,'rows':rows}
+              put(dest/(iso+'.json'),dump(report));total.update(counts)
+              perday.append({'date':iso,'counts':dict(counts),'sha256':sha(dump(report))})
+              print('AXIS_MOTOR_JOIN_DAY',json.dumps(perday[-1],ensure_ascii=False))
+          assert total['acceptedK']==455 and total['joinedComplete']>0
+          manifest={'schema':'axis6_motor_ability_join_v1','days':perday,'totals':dict(total),'promotionAllowed':False,'limits':['Normal historical K candidates, not independently certified original morning data.','Motor 2-place rate and national/local win rate separate; no motor-independent causal ability claim.','Zero motor rates not imputed; missing races excluded from complete-case study.','Actual course excluded from explanatory columns; finish outcome only.','No prediction coefficients or application updates.']}
+          put(dest/'manifest.json',dump(manifest))
+          for day in perday:assert sha((dest/(day['date']+'.json')).read_bytes())==day['sha256']
+          print('AXIS_MOTOR_JOIN_TOTAL',json.dumps(dict(total),ensure_ascii=False))
+          
+          PY
+          git add -- research-data/racer-features/v1/motor-join-2026-12-14_16
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Preserve separate official ability and motor evidence Dec 14-16'
+            git push origin HEAD:refs/heads/research/official-k-archive
+          fi
+          git fetch origin research/official-k-archive
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
