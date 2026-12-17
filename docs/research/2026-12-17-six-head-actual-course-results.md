@@ -9,5 +9,5 @@ Research only, promotionAllowed=false. Commit 9c6220d52392e1551ed3a7a13b77181de6
 |5|19|2|4|3|2|3,2,6,6,0,2|2,2,6,3,0,6|
 |6|5|0|0|0|0|0,1,1,1,2,0|3,0,1,0,1,0|
 |all|417|192|189|199|193|||
-Any entry change 63/417; winner course different from boat 14/417 (diagonal 403). No-change base165/354, crossed173/354; change base27/63, crossed26/63. No causal claim; small outer-course counts and exploratory reuse.
+Any entry change 63/417; winner course different from boat 13/417 (diagonal 404). No-change base165/354, crossed173/354; change base27/63, crossed26/63. No causal claim; small outer-course counts and exploratory reuse.
 Next: compare pooled vs six head-specific conditional second/third distributions with fixed shrinkage, same historical training split, and no outcome-dependent routing. Actual head conditioned metrics remain diagnostic; global exact-order metrics use only predeadline inputs and ten distinct orders. Course proxy remains boat number unless timing-verified predeadline course available. No worker, KV or deployment changes.
