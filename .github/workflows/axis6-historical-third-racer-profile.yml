@@ -1,0 +1,130 @@
+name: AXIS 6 isolated historical third racer profile comparison
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-historical-third-racer-profile.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20251214-20260914-cumulative
+          run-id: 49998016983
+          github-token: ${{ github.token }}
+          path: inputs/older
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260831-20260914
+          run-id: 49994876392
+          github-token: ${{ github.token }}
+          path: inputs/first
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260816-20260914-cumulative
+          run-id: 49995578553
+          github-token: ${{ github.token }}
+          path: inputs/second
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260617-20260914-cumulative
+          run-id: 49996245050
+          github-token: ${{ github.token }}
+          path: inputs/third
+      - name: Evaluate historical racer profiles on fixed later dates
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C,datetime as dt,hashlib,json,math,pathlib
+          P=pathlib.Path
+          spec=[('older','2025-12-14',185,26343),('first','2026-08-31',15,2124),('second','2026-08-16',15,2214),('third','2026-06-17',60,9152)]
+          datasets={};seen=set();days=set();sources=[]
+          for label,start,n_days,n_races in spec:
+              f=P('inputs')/label/'candidates.json';d=json.loads(f.read_text())
+              expected={(dt.date.fromisoformat(start)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(n_days)}
+              assert set(d['dates'])==expected and len(d['raceRecords'])==n_races and not days&expected
+              days|=expected;sources.append(dict(batch=label,sha256=hashlib.sha256(f.read_bytes()).hexdigest(),races=n_races))
+              out=[]
+              for r in d['raceRecords']:
+                  key=(r['date'],r['venue'],r['race'])
+                  assert key[0] in expected and key not in seen and 1<=key[1]<=24 and 1<=key[2]<=12;seen.add(key)
+                  rows=sorted(r['rows'])
+                  assert [x[0] for x in rows]==list(range(1,7)) and sorted(x[1] for x in rows)==list(range(1,7)) and sorted(x[2] for x in rows)==list(range(1,7))
+                  assert all(len(x)==4 and str(x[3]).isdigit() for x in rows) and len({str(x[3]) for x in rows})==6
+                  out.append((key,[(int(f),int(b),str(r)) for f,b,c,r in rows]))
+              datasets[label]=out
+          train=datasets['older'];test=sum((datasets[k] for k in ('first','second','third')),[])
+          assert len(train)==26343 and len(test)==13490 and max(x[0][0] for x in train)<min(x[0][0] for x in test)
+          marginal=C.Counter();pair=C.defaultdict(C.Counter);boatTop=C.Counter();boatN=C.Counter()
+          for key,rows in train:
+              a,b,c=[x[1] for x in rows[:3]]
+              marginal[c]+=1;pair[a,b][c]+=1
+              for f,boat,r in rows:
+                  boatN[boat]+=1;boatTop[boat]+=f<=3
+          def normalize(d):
+              z=sum(d.values());assert z>0
+              return {k:v/z for k,v in d.items()}
+          def baseline(a,b):
+              left=[i for i in range(1,7) if i not in (a,b)]
+              base=normalize({i:marginal[i]+1 for i in left})
+              return normalize({i:pair[a,b][i]+20*base[i] for i in left})
+          # Residual counts relative to boat or ordered-pair priors, not duplicate raw course rates.
+          ability=C.defaultdict(lambda:[0,0.,0]);overall=C.defaultdict(lambda:[0,0.,0]);byboat=C.defaultdict(lambda:[0,0.,0])
+          def add(store,k,hit,expected):
+              x=store[k];x[0]+=hit;x[1]+=expected;x[2]+=1
+          for key,rows in train:
+              a,b,c=[x[1] for x in rows[:3]];p=baseline(a,b)
+              for f,boat,r in rows:
+                  add(ability,r,f<=3,boatTop[boat]/boatN[boat])
+                  if f>=3:
+                      add(overall,r,f==3,p[boat]);add(byboat,(r,boat),f==3,p[boat])
+          def ratio(store,k,prior,pseudo):
+              h,e,n=store.get(k,(0,0.,0))
+              return (h+pseudo*prior)/(e+pseudo)
+          def predict(rows):
+              a,b,c=[x[1] for x in rows[:3]];p=baseline(a,b)
+              # All shrinkage fixed before evaluating; zero observations imply neutral correction.
+              rs={boat:r for f,boat,r in rows if f>=3}
+              ab={i:ratio(ability,rs[i],1.,15.) for i in p}
+              rr={i:ratio(overall,rs[i],1.,10.) for i in p}
+              rb={i:ratio(byboat,(rs[i],i),rr[i],5.) for i in p}
+              return {'orderedPair':p,'historicalAbility':normalize({i:p[i]*ab[i] for i in p}),
+                  'racerThird':normalize({i:p[i]*rr[i] for i in p}),
+                  'racerBoatThird':normalize({i:p[i]*rb[i] for i in p})}
+          groups={};coverage=C.Counter()
+          for key,rows in test:
+              a,b,c=[x[1] for x in rows[:3]];ps=predict(rows)
+              for f,boat,r in rows[2:]:
+                  coverage['candidates']+=1
+                  coverage['racerKnown']+=r in overall
+                  coverage['racerBoatKnown']+=(r,boat) in byboat
+                  coverage['racerBoatAtLeast5']+=byboat.get((r,boat),(0,0.,0))[2]>=5
+              for label in ['all',key[0][:6], 'innerFirst' if a<=3 else 'outerFirst',f'venue{key[1]}']:
+                  g=groups.setdefault(label,{'n':0,'methods':{}});g['n']+=1
+                  for name,p in ps.items():
+                      assert len(p)==4 and c in p and all(x>0 for x in p.values()) and abs(sum(p.values())-1)<1e-9
+                      q=g['methods'].setdefault(name,dict(logLoss=0.,brier=0.,top1=0,top2=0))
+                      ranks=sorted(p,key=lambda i:(-p[i],i))
+                      q['logLoss']-=math.log(p[c]);q['brier']+=sum((x-(i==c))**2 for i,x in p.items())
+                      q['top1']+=c==ranks[0];q['top2']+=c in ranks[:2]
+          assert groups['all']['n']==13490 and coverage['candidates']==53960
+          assert groups['all']['methods']['orderedPair']['top1']==4606 and groups['all']['methods']['orderedPair']['top2']==8254
+          for g in groups.values():
+              for q in g['methods'].values():
+                  q['logLoss']/=g['n'];q['brier']/=g['n']
+          report=dict(schema='axis6_historical_third_racer_profile_v1',promotionAllowed=False,trainRaces=len(train),testRaces=len(test),trainingThrough='20260616',testStart='20260617',testEnd='20260914',sources=sources,coverage=dict(coverage),groups=groups,limits=['Same later period as prior ordered-pair audit; not a newly untouched holdout.','Observed first and second are retrospective anchors, not prerace forecasts. Boat number is not actual course.','Historical ability is a proxy from prior top-three finishes, not contemporaneous official win rate. Motor and exhibition information are unavailable in candidates.','Normal-finish K archive candidates only; independent refund exclusion not verified.','No fitting or adjustment to later-period outcomes; shrinkage pseudo expected counts fixed at 15,10,5. No production changes.'])
+          out=P('racer-third-report');out.mkdir();(out/'summary.json').write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
+          print('AXIS_THIRD_RACER_PROFILE',json.dumps({**report,'groups':{k:v for k,v in groups.items() if not k.startswith('venue')}},ensure_ascii=False,allow_nan=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-historical-third-racer-profile
+          path: racer-third-report/
+          retention-days: 90
+          if-no-files-found: error
