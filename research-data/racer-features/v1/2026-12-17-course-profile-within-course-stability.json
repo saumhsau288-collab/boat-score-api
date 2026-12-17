@@ -1,0 +1,810 @@
+{
+  "schema": "axis6_within_course_stability_v1",
+  "promotionAllowed": false,
+  "sourceProfileSha256": "de02877ae3ff2c35a31307c650c6bdd8dd6e4990397be04ac62d1cb061477635",
+  "sourceRun": 50001635813,
+  "earlier": {
+    "start": "20260617",
+    "end": "20260914",
+    "days": 90,
+    "races": 13490,
+    "starts": 80940,
+    "racers": 1608,
+    "sourceRaces": {
+      "backfill_k": 13490
+    },
+    "courseKnown": 80940,
+    "stKnown": 80861,
+    "courseSampleBins": {
+      "0": 406,
+      "5-9": 4874,
+      "10-19": 3379,
+      "1-4": 892,
+      "20+": 97
+    }
+  },
+  "later": {
+    "start": "20260915",
+    "end": "20261213",
+    "days": 90,
+    "races": 12257,
+    "starts": 73542,
+    "racers": 1622,
+    "sourceRaces": {
+      "official_k": 10690,
+      "service": 1567
+    },
+    "courseKnown": 73542,
+    "stKnown": 73458,
+    "courseSampleBins": {
+      "0": 442,
+      "1-4": 1323,
+      "5-9": 5400,
+      "10-19": 2501,
+      "20+": 66
+    }
+  },
+  "results": {
+    "5": {
+      "1": {
+        "pooled": {
+          "pairs": 7336,
+          "pearson": 0.7482693569936022,
+          "meanAbsChange": 0.10419931152915284
+        },
+        "withinCourseCenteredPearson": 0.34827782503456234,
+        "withinCourseCenteredMeanAbsChange": 0.1051846723612831,
+        "byCourse": {
+          "1": {
+            "pairs": 1140,
+            "pearson": 0.49693141281982817,
+            "meanAbsChange": 0.1782723925843041
+          },
+          "2": {
+            "pairs": 1273,
+            "pearson": 0.22274531244394,
+            "meanAbsChange": 0.11836991297700976
+          },
+          "3": {
+            "pairs": 1270,
+            "pearson": 0.2569323728421873,
+            "meanAbsChange": 0.11930228530262658
+          },
+          "4": {
+            "pairs": 1248,
+            "pearson": 0.2750955117015782,
+            "meanAbsChange": 0.10068970519496315
+          },
+          "5": {
+            "pairs": 1280,
+            "pearson": 0.1475444398994858,
+            "meanAbsChange": 0.07577887670948333
+          },
+          "6": {
+            "pairs": 1125,
+            "pearson": 0.09151277799823304,
+            "meanAbsChange": 0.0322836497833215
+          }
+        },
+        "matchedGroupMeans": {
+          "1": {
+            "earlier": 0.5387251766211842,
+            "later": 0.5552538533606237
+          },
+          "2": {
+            "earlier": 0.1316746964017875,
+            "later": 0.13284573061284508
+          },
+          "3": {
+            "earlier": 0.13008302342746894,
+            "later": 0.13079609444130055
+          },
+          "4": {
+            "earlier": 0.10307285934769785,
+            "later": 0.09538800720015742
+          },
+          "5": {
+            "earlier": 0.06287093287380512,
+            "later": 0.05745609316898379
+          },
+          "6": {
+            "earlier": 0.020319675329590458,
+            "later": 0.018806406096162687
+          }
+        }
+      },
+      "2": {
+        "pooled": {
+          "pairs": 7336,
+          "pearson": 0.2685746283839418,
+          "meanAbsChange": 0.13863209847044466
+        },
+        "withinCourseCenteredPearson": 0.13711354748673277,
+        "withinCourseCenteredMeanAbsChange": 0.13915428963050364,
+        "byCourse": {
+          "1": {
+            "pairs": 1140,
+            "pearson": 0.053912601673076724,
+            "meanAbsChange": 0.1511147141945365
+          },
+          "2": {
+            "pairs": 1273,
+            "pearson": 0.11260056832579005,
+            "meanAbsChange": 0.16805871632393612
+          },
+          "3": {
+            "pairs": 1270,
+            "pearson": 0.1601849882423909,
+            "meanAbsChange": 0.1574254741179609
+          },
+          "4": {
+            "pairs": 1248,
+            "pearson": 0.16776473116003804,
+            "meanAbsChange": 0.143127442724445
+          },
+          "5": {
+            "pairs": 1280,
+            "pearson": 0.1568855870392437,
+            "meanAbsChange": 0.12484034934632361
+          },
+          "6": {
+            "pairs": 1125,
+            "pearson": 0.20570328753193284,
+            "meanAbsChange": 0.08217467244784704
+          }
+        },
+        "matchedGroupMeans": {
+          "1": {
+            "earlier": 0.1859496010584074,
+            "later": 0.17928345065229945
+          },
+          "2": {
+            "earlier": 0.24822975670454656,
+            "later": 0.2497385292073841
+          },
+          "3": {
+            "earlier": 0.21773818986460072,
+            "later": 0.22380988794027237
+          },
+          "4": {
+            "earlier": 0.1660203436832731,
+            "later": 0.1733325607522775
+          },
+          "5": {
+            "earlier": 0.1300422886320175,
+            "later": 0.12777803251436065
+          },
+          "6": {
+            "earlier": 0.0677864425901985,
+            "later": 0.06451075970539279
+          }
+        }
+      },
+      "3": {
+        "pooled": {
+          "pairs": 7336,
+          "pearson": 0.1667150985509078,
+          "meanAbsChange": 0.14260431621821282
+        },
+        "withinCourseCenteredPearson": 0.10406711053952947,
+        "withinCourseCenteredMeanAbsChange": 0.1428078284835981,
+        "byCourse": {
+          "1": {
+            "pairs": 1140,
+            "pearson": 0.10289111238786212,
+            "meanAbsChange": 0.10292229727877544
+          },
+          "2": {
+            "pairs": 1273,
+            "pearson": 0.06761799387656243,
+            "meanAbsChange": 0.14713916061549748
+          },
+          "3": {
+            "pairs": 1270,
+            "pearson": 0.058473994096871644,
+            "meanAbsChange": 0.15501144519354704
+          },
+          "4": {
+            "pairs": 1248,
+            "pearson": 0.05500156446445738,
+            "meanAbsChange": 0.16220443034491022
+          },
+          "5": {
+            "pairs": 1280,
+            "pearson": 0.1138006424755058,
+            "meanAbsChange": 0.15127356775679385
+          },
+          "6": {
+            "pairs": 1125,
+            "pearson": 0.23940643511818813,
+            "meanAbsChange": 0.1320709886404694
+          }
+        },
+        "matchedGroupMeans": {
+          "1": {
+            "earlier": 0.09245117900152225,
+            "later": 0.09194319172912134
+          },
+          "2": {
+            "earlier": 0.19707355320530065,
+            "later": 0.1916388513339902
+          },
+          "3": {
+            "earlier": 0.19627803486449058,
+            "later": 0.19970529419116728
+          },
+          "4": {
+            "earlier": 0.20107355581677966,
+            "later": 0.2065622151729893
+          },
+          "5": {
+            "earlier": 0.18678615304476978,
+            "later": 0.18896316682449496
+          },
+          "6": {
+            "earlier": 0.15308306533781063,
+            "later": 0.15309983804769958
+          }
+        }
+      },
+      "ST": {
+        "pooled": {
+          "pairs": 7327,
+          "pearson": 0.5066636532392469,
+          "meanAbsChange": 0.0253547329904116
+        },
+        "withinCourseCenteredPearson": 0.4763469263354376,
+        "withinCourseCenteredMeanAbsChange": 0.02528935977973152,
+        "byCourse": {
+          "1": {
+            "pairs": 1139,
+            "pearson": 0.45175871639621407,
+            "meanAbsChange": 0.024045640563213903
+          },
+          "2": {
+            "pairs": 1271,
+            "pearson": 0.44536135425044293,
+            "meanAbsChange": 0.024260044344554844
+          },
+          "3": {
+            "pairs": 1270,
+            "pearson": 0.41013847460739766,
+            "meanAbsChange": 0.02468546470387509
+          },
+          "4": {
+            "pairs": 1246,
+            "pearson": 0.541350296134241,
+            "meanAbsChange": 0.024358099177041154
+          },
+          "5": {
+            "pairs": 1280,
+            "pearson": 0.47480464377459936,
+            "meanAbsChange": 0.02607647103840808
+          },
+          "6": {
+            "pairs": 1121,
+            "pearson": 0.508702998526241,
+            "meanAbsChange": 0.028967897394860824
+          }
+        },
+        "matchedGroupMeans": {
+          "1": {
+            "earlier": 0.15068532001766324,
+            "later": 0.14753767253583167
+          },
+          "2": {
+            "earlier": 0.16089959455869843,
+            "later": 0.1596434638214365
+          },
+          "3": {
+            "earlier": 0.15430644767382629,
+            "later": 0.15361441236057957
+          },
+          "4": {
+            "earlier": 0.15719945152037537,
+            "later": 0.15859224460065882
+          },
+          "5": {
+            "earlier": 0.16030092191305426,
+            "later": 0.16313481251821096
+          },
+          "6": {
+            "earlier": 0.1741310047087985,
+            "later": 0.17775222703557886
+          }
+        }
+      }
+    },
+    "10": {
+      "1": {
+        "pooled": {
+          "pairs": 1357,
+          "pearson": 0.8785113323971343,
+          "meanAbsChange": 0.10141025466828252
+        },
+        "withinCourseCenteredPearson": 0.32192411135597543,
+        "withinCourseCenteredMeanAbsChange": 0.1021873789436611,
+        "byCourse": {
+          "1": {
+            "pairs": 364,
+            "pearson": 0.40270985601080717,
+            "meanAbsChange": 0.13678575802376167
+          },
+          "2": {
+            "pairs": 210,
+            "pearson": 0.1531155431679015,
+            "meanAbsChange": 0.1215574028531668
+          },
+          "3": {
+            "pairs": 235,
+            "pearson": 0.28546182819388477,
+            "meanAbsChange": 0.10927908023586833
+          },
+          "4": {
+            "pairs": 213,
+            "pearson": 0.29216893335416366,
+            "meanAbsChange": 0.0957710446067835
+          },
+          "5": {
+            "pairs": 190,
+            "pearson": 0.3006604259072245,
+            "meanAbsChange": 0.06536219628324892
+          },
+          "6": {
+            "pairs": 145,
+            "pearson": 0.29977183516064904,
+            "meanAbsChange": 0.026193182169337012
+          }
+        },
+        "matchedGroupMeans": {
+          "1": {
+            "earlier": 0.6769927221286213,
+            "later": 0.6744750141050918
+          },
+          "2": {
+            "earlier": 0.17041883007820782,
+            "later": 0.16104351635495048
+          },
+          "3": {
+            "earlier": 0.14349934280637133,
+            "later": 0.1384932033617891
+          },
+          "4": {
+            "earlier": 0.10831979434975118,
+            "later": 0.09989436270014476
+          },
+          "5": {
+            "earlier": 0.06236748631485474,
+            "later": 0.061815158525684845
+          },
+          "6": {
+            "earlier": 0.02131391271436986,
+            "later": 0.01680757103844115
+          }
+        }
+      },
+      "2": {
+        "pooled": {
+          "pairs": 1357,
+          "pearson": 0.3386007466758395,
+          "meanAbsChange": 0.11954347627874842
+        },
+        "withinCourseCenteredPearson": 0.157280247000395,
+        "withinCourseCenteredMeanAbsChange": 0.11994333206344929,
+        "byCourse": {
+          "1": {
+            "pairs": 364,
+            "pearson": 0.025846301278081657,
+            "meanAbsChange": 0.12131646983175981
+          },
+          "2": {
+            "pairs": 210,
+            "pearson": 0.13814979320338833,
+            "meanAbsChange": 0.14580628295340634
+          },
+          "3": {
+            "pairs": 235,
+            "pearson": 0.15519496600175903,
+            "meanAbsChange": 0.13103354564325514
+          },
+          "4": {
+            "pairs": 213,
+            "pearson": 0.2590735711801625,
+            "meanAbsChange": 0.12411085446721866
+          },
+          "5": {
+            "pairs": 190,
+            "pearson": 0.11663195129107036,
+            "meanAbsChange": 0.12532498203550835
+          },
+          "6": {
+            "pairs": 145,
+            "pearson": 0.5854319343530854,
+            "meanAbsChange": 0.044149938323148896
+          }
+        },
+        "matchedGroupMeans": {
+          "1": {
+            "earlier": 0.15915673972462302,
+            "later": 0.15999390995085122
+          },
+          "2": {
+            "earlier": 0.2781171173231194,
+            "later": 0.27174973103275063
+          },
+          "3": {
+            "earlier": 0.2366692459331284,
+            "later": 0.23304493170575774
+          },
+          "4": {
+            "earlier": 0.19234709352334609,
+            "later": 0.193549934527456
+          },
+          "5": {
+            "earlier": 0.14756077986341143,
+            "later": 0.1553028769476138
+          },
+          "6": {
+            "earlier": 0.053478862686502426,
+            "later": 0.04635673505241769
+          }
+        }
+      },
+      "3": {
+        "pooled": {
+          "pairs": 1357,
+          "pearson": 0.3680458739827663,
+          "meanAbsChange": 0.10654734093977489
+        },
+        "withinCourseCenteredPearson": 0.17789273922845875,
+        "withinCourseCenteredMeanAbsChange": 0.10734839341295027,
+        "byCourse": {
+          "1": {
+            "pairs": 364,
+            "pearson": 0.1349027418346389,
+            "meanAbsChange": 0.06969957532351122
+          },
+          "2": {
+            "pairs": 210,
+            "pearson": 0.05577007105391748,
+            "meanAbsChange": 0.12104098257005746
+          },
+          "3": {
+            "pairs": 235,
+            "pearson": 0.10595336849898901,
+            "meanAbsChange": 0.13227390123362062
+          },
+          "4": {
+            "pairs": 213,
+            "pearson": 0.12386781075352868,
+            "meanAbsChange": 0.12845811630096285
+          },
+          "5": {
+            "pairs": 190,
+            "pearson": 0.11870954212790354,
+            "meanAbsChange": 0.13694137432914522
+          },
+          "6": {
+            "pairs": 145,
+            "pearson": 0.6444605927657548,
+            "meanAbsChange": 0.06434953940179887
+          }
+        },
+        "matchedGroupMeans": {
+          "1": {
+            "earlier": 0.06028230216678479,
+            "later": 0.06708801335243005
+          },
+          "2": {
+            "earlier": 0.2076378349514614,
+            "later": 0.18973984546600547
+          },
+          "3": {
+            "earlier": 0.21518990019780482,
+            "later": 0.22068430005538892
+          },
+          "4": {
+            "earlier": 0.2005012272983101,
+            "later": 0.20376041439192794
+          },
+          "5": {
+            "earlier": 0.19739425478202569,
+            "later": 0.17130343340869658
+          },
+          "6": {
+            "earlier": 0.10520561720082998,
+            "later": 0.11412118909192001
+          }
+        }
+      },
+      "ST": {
+        "pooled": {
+          "pairs": 1353,
+          "pearson": 0.6007740172596217,
+          "meanAbsChange": 0.020634624544615832
+        },
+        "withinCourseCenteredPearson": 0.5369637651653569,
+        "withinCourseCenteredMeanAbsChange": 0.020418038540076913,
+        "byCourse": {
+          "1": {
+            "pairs": 363,
+            "pearson": 0.5262240308488534,
+            "meanAbsChange": 0.01912033971732075
+          },
+          "2": {
+            "pairs": 209,
+            "pearson": 0.5277119276977564,
+            "meanAbsChange": 0.019129268780505606
+          },
+          "3": {
+            "pairs": 235,
+            "pearson": 0.4781111512013001,
+            "meanAbsChange": 0.02050301165269382
+          },
+          "4": {
+            "pairs": 213,
+            "pearson": 0.5302976107326085,
+            "meanAbsChange": 0.022257690516095434
+          },
+          "5": {
+            "pairs": 188,
+            "pearson": 0.5929885745820047,
+            "meanAbsChange": 0.021181419813498976
+          },
+          "6": {
+            "pairs": 145,
+            "pearson": 0.5714443682135367,
+            "meanAbsChange": 0.023715474297261604
+          }
+        },
+        "matchedGroupMeans": {
+          "1": {
+            "earlier": 0.14271553300389533,
+            "later": 0.13786805328139476
+          },
+          "2": {
+            "earlier": 0.1530799033666349,
+            "later": 0.15067555237884017
+          },
+          "3": {
+            "earlier": 0.15166172536887904,
+            "later": 0.14751422011099732
+          },
+          "4": {
+            "earlier": 0.1531569589614492,
+            "later": 0.15324351324133842
+          },
+          "5": {
+            "earlier": 0.15736918683371282,
+            "later": 0.1597804062072679
+          },
+          "6": {
+            "earlier": 0.1783313296820102,
+            "later": 0.17951747861756404
+          }
+        }
+      }
+    },
+    "20": {
+      "1": {
+        "pooled": {
+          "pairs": 51,
+          "pearson": 0.856769931811405,
+          "meanAbsChange": 0.023944359737829556
+        },
+        "withinCourseCenteredPearson": 0.5831775469166456,
+        "withinCourseCenteredMeanAbsChange": 0.02517749004503415,
+        "byCourse": {
+          "1": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "2": {
+            "pairs": 9,
+            "pearson": 0.7037446697641087,
+            "meanAbsChange": 0.07710515528856358
+          },
+          "3": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "4": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "5": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "6": {
+            "pairs": 42,
+            "pearson": 0.07698200239350658,
+            "meanAbsChange": 0.012552760691243692
+          }
+        },
+        "matchedGroupMeans": {
+          "2": {
+            "earlier": 0.1929595055611886,
+            "later": 0.14873290489031005
+          },
+          "6": {
+            "earlier": 0.0038713021791201545,
+            "later": 0.01004200272981061
+          }
+        }
+      },
+      "2": {
+        "pooled": {
+          "pairs": 51,
+          "pearson": 0.7650274321462261,
+          "meanAbsChange": 0.03298797290055155
+        },
+        "withinCourseCenteredPearson": 0.25036262928068026,
+        "withinCourseCenteredMeanAbsChange": 0.035563724253692926,
+        "byCourse": {
+          "1": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "2": {
+            "pairs": 9,
+            "pearson": 0.07070838039257112,
+            "meanAbsChange": 0.12031195130674961
+          },
+          "3": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "4": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "5": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "6": {
+            "pairs": 42,
+            "pearson": 0.5938747302984025,
+            "meanAbsChange": 0.014275691813509104
+          }
+        },
+        "matchedGroupMeans": {
+          "2": {
+            "earlier": 0.21944482222883344,
+            "later": 0.20623662063452922
+          },
+          "6": {
+            "earlier": 0.009151717119764431,
+            "later": 0.017926677219195008
+          }
+        }
+      },
+      "3": {
+        "pooled": {
+          "pairs": 51,
+          "pearson": 0.829703816308297,
+          "meanAbsChange": 0.029356739701396184
+        },
+        "withinCourseCenteredPearson": 0.6124006233689815,
+        "withinCourseCenteredMeanAbsChange": 0.03153851003846424,
+        "byCourse": {
+          "1": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "2": {
+            "pairs": 9,
+            "pearson": 0.3131969949231072,
+            "meanAbsChange": 0.05911753339243895
+          },
+          "3": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "4": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "5": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "6": {
+            "pairs": 42,
+            "pearson": 0.7203983580456849,
+            "meanAbsChange": 0.022979426767601303
+          }
+        },
+        "matchedGroupMeans": {
+          "2": {
+            "earlier": 0.18027796161035994,
+            "later": 0.18708928269658656
+          },
+          "6": {
+            "earlier": 0.025204878530608682,
+            "later": 0.03512092858339291
+          }
+        }
+      },
+      "ST": {
+        "pooled": {
+          "pairs": 51,
+          "pearson": 0.6570634662796221,
+          "meanAbsChange": 0.021058265704894257
+        },
+        "withinCourseCenteredPearson": 0.5731202961349267,
+        "withinCourseCenteredMeanAbsChange": 0.02067435263638153,
+        "byCourse": {
+          "1": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "2": {
+            "pairs": 9,
+            "pearson": 0.3610021786561836,
+            "meanAbsChange": 0.014881468501624813
+          },
+          "3": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "4": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "5": {
+            "pairs": 0,
+            "pearson": null,
+            "meanAbsChange": null
+          },
+          "6": {
+            "pairs": 42,
+            "pearson": 0.5885730074166842,
+            "meanAbsChange": 0.022381865105594853
+          }
+        },
+        "matchedGroupMeans": {
+          "2": {
+            "earlier": 0.15688514089671174,
+            "later": 0.15536842997140538
+          },
+          "6": {
+            "earlier": 0.19443439144867192,
+            "later": 0.18856460073069434
+          }
+        }
+      }
+    }
+  },
+  "limits": [
+    "Descriptive paired retrospective comparison; later-period means used only to remove between-course differences, not to generate predictions.",
+    "Unweighted player-course pairs; repeated players and races may create dependence. No significance or causal claim.",
+    "Thresholds apply to both periods, including ST valid counts for ST; selected complete-history groups are not representative of all starts.",
+    "Normal-finish mixed-source sample, refund absence unverified. No pre-race, ticket-level or deployment evaluation."
+  ],
+  "sourceCommit": "133feb526804caef47fcdb0ae08559549facf517",
+  "sourceJob": 154129103550,
+  "artifactId": 17091761272,
+  "artifactDigest": "sha256:511534523aaade9c9eae88c850ca661dd162e3fa5d59a5e25df2b2af9b9c598c",
+  "interpretation": {
+    "main": "Within-course centered stability is considerably weaker for finish rates than pooled stability; mean ST retains more stability.",
+    "sixthCourse": "At 10+ per window, 145 pairs show second and third correlations 0.5854 and 0.6445. At 20+ per window, 42 of 51 total pairs are course six and 9 course two. This is selected coverage, not proof of general prediction utility.",
+    "next": "Independent dates and pre-race evidence needed; separate baseline ability, course, venue and motor effects. No promotion."
+  }
+}
