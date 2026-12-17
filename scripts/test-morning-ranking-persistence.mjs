@@ -1450,7 +1450,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const document={createElement:node},timers=[];
   const read=n=>[n.textContent,...n.children.flatMap(x=>[read(x)])].join(' ');
   const extract=name=>{const start=src.indexOf('function '+name+'('),end=src.indexOf('\n}',start)+2;assert.ok(start>=0&&end>start,name);return src.slice(start,end);};
-  const helpers=['axisCopyOrderText','axisCopyControls','axisSharedG2VenueReference','axisIndividualG2Reference','axisG2VenueCompare','axisApplyG2VenueComparison'].map(extract).join('\n')+'\n'+src.split('\n').find(l=>l.startsWith('function axisSharedMorningPayout('));
+  const helpers=['axisCopyOrderText','axisCompactBatchTickets','axisCopyControls','axisSharedG2VenueReference','axisIndividualG2Reference','axisG2VenueCompare','axisApplyG2VenueComparison'].map(extract).join('\n')+'\n'+src.split('\n').find(l=>l.startsWith('function axisSharedMorningPayout('));
   const {rates,cards,fit}=vm.runInNewContext(src.slice(a,b)+'\n'+helpers+'\n'+src.slice(c,d)+'\n({rates:axisRenderSharedVenueRates,cards:axisSharedG2Cards,fit:axisIndividualG2Reference})',{document,setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;}});
   const row={matched:10,morningEitherHits:6,eitherHits:7},nation={matched:20,morningEitherHits:11,eitherHits:12};
   const box=node();rates(box,{g2Frozen:{selectedDay:{venues:{7:row},nation}}},'7');
@@ -1520,6 +1520,28 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const manualView=node();
   cards(manualView,{date:'20261218',venue:24,race:1,manualEntry:{},newResearch:{individualManual:{...finish,favorite:{...finish,predictedOrder:[1,2,3,6,5,4]}}},batchAssignment:{date:'20261218',venue:24,race:1,version:'axis_individual_batch_read_v1',groups:[{category:'main',morning:finish,before:finish}]}});
   oneRow(manualView,['1 2 3 4 6 5','1 2 3 6 5 4','1 2 3 4 6 5','1 2 3 4 6 5']);
+  const tickets=base.main.map(x=>x.join('-'));
+  assert.ok(read(manualView.children[0]).includes(tickets.join('\n')),'individual tickets stay vertical');
+  const inline=base.main.map(x=>x.join('\u2011')).join('、');
+  const batchPanel=read(manualView.children[1]);
+  assert.equal(batchPanel.split(inline).length-1,2,'saved morning and before lists wrap between tickets');
+  assert.ok(!batchPanel.includes(tickets.join('\n')));
+  const start=src.indexOf('function axisCopyOrderText('),end=src.indexOf('function axisSharedG2MorningSelection(',start);
+  assert.ok(start>=0&&end>start);
+  const copied=[];
+  const renderMorning=vm.runInNewContext(src.slice(start,end)+'\naxisSharedG2PayoutTrialSection;',{document,navigator:{clipboard:{writeText:async value=>copied.push(value)}}});
+  const race={venue:24,race:1,main:base.main,referenceTickets:base.main,status:'upcoming',deadlineAt:'2026-12-18T01:00:00Z'};
+  const assignment={...race,morning:finish,before:finish};
+  const batch=renderMorning({g2PayoutTrialStatus:'verified',g2SelectionSavedAt:race.deadlineAt,g2Categories:{main:[race]},
+    g2PayoutTrial:{groups:{single:[race],combined:[race]}},
+    g2ResearchAssignments:{version:'axis_batch_assignment_v1',main:[assignment],single:[assignment],combined:[assignment]}},[],()=>{});
+  const compact=read(batch).replaceAll('\u00a0',' ');
+  assert.equal(compact.split(inline).length-1,9,'three compact lists per category, including comparison');
+  assert.equal(compact.split('\n1 2 3 4 6 5\n').length-1,6,'one row of boat numbers per morning and before forecast');
+  assert.ok(!compact.includes(tickets.join('\n')));
+  const nodes=n=>[n,...n.children.flatMap(nodes)];
+  await nodes(batch).find(n=>n.textContent==='本命 朝コピー').onclick();
+  assert.deepEqual(copied,[tickets.join('\n')],'clipboard keeps plain hyphens and one ticket per line');
   const partialView=node();cards(partialView,{date:'20261218',newResearch:{before:{...finish,predictedOrder:[1,2,3,4,4,5]}}});
   oneRow(partialView,['1 2 3']);assert.ok(read(partialView).includes('4〜6着未確認'));
   assert.ok(read(currentView).includes(base.main.map(x=>x.join('-')).join('\n')),'ten orders must be vertical');
