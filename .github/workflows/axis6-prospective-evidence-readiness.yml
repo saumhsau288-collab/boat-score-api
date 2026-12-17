@@ -27,6 +27,9 @@ jobs:
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
           AUDIT_DATE: ${{ inputs.date || '20261217' }}
         run: |
           set -euo pipefail
@@ -63,7 +66,20 @@ jobs:
           requested=datetime.datetime.strptime(date,'%Y%m%d').date()
           now=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9)))
           assert datetime.date(2026,12,17)<=requested<=now.date()
-          m=read('/api/research/morning-records',date)
+          # The service endpoint intentionally projects away ready/verification flags and raw raceCard.
+          # Read the original morning KV using the existing scoped read-only audit credential.
+          node_kv=r"""
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          if(!/^[a-f0-9]{32}$/i.test(ACCOUNT||'')||!/^[a-f0-9]{32}$/i.test(KV||'')||!TOKEN)throw Error('missing read-only credentials');
+          const date=process.argv[1];
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const r=await fetch(root+encodeURIComponent('morning:'+date),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});
+          if(!r.ok)throw Error('original archive HTTP '+r.status);
+          const t=await r.text();if(t.length>16000000)throw Error('archive size limit');
+          process.stdout.write(t);
+          """
+          m=json.loads(subprocess.run(['node','--input-type=module','-e',node_kv,date],stdout=subprocess.PIPE,timeout=45,check=True).stdout)
+          assert m.get('date')==date
           result=read('/api/research/result-archive',date)
           rows=m.get('records',[])
           assert isinstance(rows,list) and isinstance(result.get('records',{}),dict)
@@ -86,7 +102,12 @@ jobs:
                   assert perm(order) and perm([y['boat'] for y in scores]) and all(type(y['score']) in (int,float) and math.isfinite(y['score']) for y in scores)
                   assert [y['boat'] for y in sorted(scores,key=lambda y:(-y['score'],y['boat']))]==order
               except (AssertionError,KeyError,TypeError,ValueError):
-                  cov['notStrictMorning']+=1;continue
+                  cov['notStrictMorning']+=1
+                  if x.get('collectionPhase')!='morning_08':cov['phaseNotMorning08']+=1
+                  if any(x.get(k) is not True for k in ('ready','officialVerified','statsVerified')):cov['verificationFlagMissing']+=1
+                  if not x.get('capturedAt') or not x.get('deadlineAt'):cov['timestampMissing']+=1
+                  if counts[v,n]!=1:cov['duplicateKey']+=1
+                  continue
               cov['strictMorning']+=1
               stats=(x.get('raceCard') or {}).get('statsByBoat')
               if not isinstance(stats,list) or not perm([y.get('boat') for y in stats]):
