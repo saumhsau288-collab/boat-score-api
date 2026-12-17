@@ -1,0 +1,62 @@
+name: AXIS profile seed for unified forecast
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-unified-profile-seed.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  seed:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: history
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c3e09a6f2fefde0ded85c8ff9105fe49ef39d309
+          path: tools
+          persist-credentials: false
+      - name: Build compact verified historical input (no target results)
+        run: |
+          python3 - <<'PY'
+          import pathlib,runpy,json,collections,datetime,hashlib
+          lib=runpy.run_path('tools/scripts/axis6-racer-combined-profiles-90d.py')
+          races,sources=lib['load'](pathlib.Path('history/research-data'))
+          assert len(races)==12257
+          base=datetime.date(2026,9,15)
+          alphabet='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+          methods=['逃げ','差し','まくり','まくり差し','抜き','恵まれ']
+          out=collections.defaultdict(list)
+          for (date,venue,race),g in sorted(races.items()):
+              d=(datetime.date.fromisoformat(date[:4]+'-'+date[4:6]+'-'+date[6:])-base).days
+              for r in g['rows']:
+                  course=r.get('actualCourse')
+                  st=r.get('actualST')
+                  st=round(float(st)*100) if type(st) in (int,float) and 0<=st<=.5 else 61
+                  method=r.get('kimarite')
+                  fields=[d//62,d%62,venue,r['boat'],course if type(course) is int and 1<=course<=6 else 0,r['finish'],st,methods.index(method)+1 if method in methods else 0]
+                  assert all(0<=x<62 for x in fields)
+                  out[str(r['racerId'])].append(''.join(alphabet[x] for x in fields))
+          payload={k:''.join(v) for k,v in sorted(out.items())}
+          meta=dict(schema='axis6_profile_seed_v1',start='20260915',through='20261213',races=len(races),starts=sum(len(v)//8 for v in payload.values()),racers=len(payload),source='202d7adb41188e39a8c29d65e09f17c3442e1213')
+          assert meta['starts']==len(races)*6
+          text=json.dumps(dict(meta=meta,profiles=payload),separators=(',',':'),ensure_ascii=True)
+          pathlib.Path('axis6-profile-seed.json').write_text(text)
+          print('AXIS_PROFILE_SEED_META '+json.dumps(meta))
+          # Chunk by racer, only already archived race facts, no credentials or live data.
+          for i,(k,v) in enumerate(payload.items()):
+              print('AXIS_PROFILE_SEED_ROW '+k+' '+v)
+          print('AXIS_PROFILE_SEED_SHA '+hashlib.sha256(text.encode()).hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-profile-seed
+          path: axis6-profile-seed.json
+          retention-days: 90
+          if-no-files-found: error
