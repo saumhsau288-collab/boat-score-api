@@ -1286,6 +1286,30 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Unified latest snapshot: first forecast preserved, monotonic update, shared readback, no duplicate write and cutoff passed.');
 }
 
+// An individual view must not fetch the same frozen race twice or mix revisions.
+{
+ const a=src.indexOf('async function axisG2BeforeTenDisplay('),b=src.indexOf('// Frozen original 12/15 training:',a);
+ assert.ok(a>=0&&b>a);
+ const date='20261218',now=Date.parse('2026-12-18T03:00:00Z');
+ const row={venue:1,race:2,capturedAt:'2026-12-18T00:00:00Z',deadlineAt:'2026-12-18T03:05:00Z'};
+ const snap={version:1,date,venue:1,race:2,morningCapturedAt:row.capturedAt,deadlineAt:row.deadlineAt,revision:'first'};
+ const candidate={venue:1,race:2,extensionVersion:'g2_order_20_v1',status:'upcoming'};
+ const read=vm.runInNewContext(src.slice(a,b)+'\naxisG2BeforeTenDisplay;',{
+  Map,Date,axisG2FrozenBefore:()=>null,axisPairBatchBeforeRead:()=>null,axisUnifiedSavedBefore:s=>({revision:s.revision})
+ });
+ let reads=0;const kv={async get(keys){reads++;return new Map(keys.map(k=>[k,JSON.stringify({...snap,revision:'newer'})]));}};
+ const reused=await read(kv,date,[row],[candidate],now,snap);
+ assert.equal(reads,0);assert.equal(reused.g2NewResearchBeforeRows[0].revision,'first');
+ const missing=await read(kv,date,[row],[candidate],now,null);
+ assert.equal(reads,0);assert.equal(missing.g2BeforeTenCoverage.missing,1);
+ const normal=await read(kv,date,[row],[candidate],now);
+ assert.equal(reads,1);assert.equal(normal.g2NewResearchBeforeRows[0].revision,'newer');
+ const otherRow={...row,race:3},otherCandidate={...candidate,race:3};
+ await read(kv,date,[row,otherRow],[candidate,otherCandidate],now,snap);
+ assert.equal(reads,2,'multi-race view must use ordinary bulk read');
+ console.log('Unified individual snapshot reuse: zero duplicate reads, missing observation and multi-race fallback passed.');
+}
+
 // Approved six-boat card fallback: never count recovery as morning G2, never leak scores to unapproved users.
 {
  const a=src.indexOf('async function axisMemberApprovedCard('),b=src.indexOf('async function axisMemberSaved(',a);

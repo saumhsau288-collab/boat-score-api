@@ -3388,7 +3388,7 @@ async function axisMemberRecoveryRead(date,env){
  }catch{return {status:'unavailable',records:[]};}
 }
 // Read only. Never create or recompute a missing before-deadline snapshot.
-async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now()){
+async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now(),snapshotOverride=undefined){
  const view={g2BeforeTenRows:[],g2BeforeTenTraceRows:[],g2BeforeTenCoverage:{status:'ok',eligible:0,missing:0,invalid:0,saved:0,traceSaved:0}};
  const c=view.g2BeforeTenCoverage;if(date>='20261214')c.unifiedSaved=0;if(date>='20261216'){view.g2NewResearchBeforeRows=[];view.g2PairBatchBeforeRows=[];}
  if(date<'20261212'){c.status='not_applicable';return view;}
@@ -3398,12 +3398,14 @@ async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now()){
  try{
   for(let i=0;i<candidates.length;i+=100){
    const group=candidates.slice(i,i+100),keys=group.map(p=>'g2-before-frozen:v1:'+date+':'+p.venue+':'+p.race);
-   const values=await kv.get(keys,'text');if(!values||typeof values.get!=='function')throw Error('bulk_read_unavailable');
+   // An individual request already read this exact race. Reuse its snapshot (including a missing value) so both views use one observation.
+   const reuse=candidates.length===1&&snapshotOverride!==undefined;
+   const values=reuse?null:await kv.get(keys,'text');if(!reuse&&(!values||typeof values.get!=='function'))throw Error('bulk_read_unavailable');
    for(const [j,p] of group.entries()){
-    const raw=values.get(keys[j]);if(raw==null){c.missing++;continue;}
+    const raw=reuse?snapshotOverride:values.get(keys[j]);if(raw==null){c.missing++;continue;}
     const row=rows.get(p.venue+':'+p.race);
     try{
-     const snapshot=JSON.parse(raw),b=axisG2FrozenBefore(snapshot,row,date,p,now);
+     const snapshot=reuse?raw:JSON.parse(raw),b=axisG2FrozenBefore(snapshot,row,date,p,now);
      if(date>='20261216'){const pair=axisPairBatchBeforeRead(snapshot,row,date,now);if(pair)view.g2PairBatchBeforeRows.push(pair);}
      if(date>='20261216'&&snapshot.version===1&&snapshot.date===date&&snapshot.venue===row.venue&&snapshot.race===row.race&&snapshot.morningCapturedAt===row.capturedAt&&snapshot.deadlineAt===row.deadlineAt){const n=axisUnifiedSavedBefore(snapshot,row,date,now);if(n)view.g2NewResearchBeforeRows.push(n);}
      // A rejected baseline does not invalidate independently verified TRACE evidence.
@@ -3567,7 +3569,7 @@ function axisPairBatchOverlay(saved,records,archive,beforeRows,now=Date.now(),ro
 // Read-only assignment from existing immutable morning selection and prediction
 // records. The same date/race may occur in single and combined, not in main.
 // Individual readback uses the exact same frozen selection and assignment as the morning list.
-async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=null){
+async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=null,snapshotOverride=undefined){
  if(date<'20261216'||!env?.MORNING_KV)return null;
  try{
   const kv=env.MORNING_KV,now=Date.now();
@@ -3584,7 +3586,7 @@ async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=nu
   if(!inMain&&!isSelected('single')&&!isSelected('combined'))return null;
   // Read only the selected race's frozen before snapshot; same eligibility as the batch.
   const target=morning.filter(p=>p.venue===venue&&p.race===race);
-  const before=await axisG2BeforeTenDisplay(kv,date,matched,target,now);
+  const before=await axisG2BeforeTenDisplay(kv,date,matched,target,now,snapshotOverride);
   Object.assign(view,before);
   const assignments=axisNewResearchAssignments(date,records,archive,view,now);
   const groups=[];
@@ -4171,7 +4173,7 @@ async function axisMemberSaved(request,env){
    const kv=env.MORNING_KV,[m,a,b,f,rr]=await Promise.all([kv.get('morning:'+date),kv.get('result-archive:v1:'+date),kv.get('before-archive:v1:'+date),readAxisG2FrozenBefore(kv,date,venue,race),date>='20261218'?kv.get('recent50-evidence:v1:'+date+':'+venue+':'+race).catch(()=>null):null]);
    const state=JSON.parse(m||'null'),before=await axisLatestBeforeView(env,state,date,venue,race,JSON.parse(b||'null'));
    const data=axisSharedG2Data(state,date,venue,race,JSON.parse(a||'null'),before,null,f,JSON.parse(rr||'null'));
-   const batchAssignment=date>='20261218'?await axisIndividualBatchRead(env,date,venue,race,JSON.parse(m||'null'),JSON.parse(a||'null')):null;
+   const batchAssignment=date>='20261218'?await axisIndividualBatchRead(env,date,venue,race,state,JSON.parse(a||'null'),f):null;
    return reply(request,{ready:!!data.g2Comparison,date,venue,race,...data,...(batchAssignment?{batchAssignment}:{})});
   }catch{return reply(request,{ready:false,date,venue,race,reason:'g2_saved_unavailable'});}
  }
@@ -4255,7 +4257,7 @@ async function axisMemberSaved(request,env){
    const g2Data=axisSharedG2Data(state,date,venue,race,archive,beforeArchive,null,frozen,recent);
   const savedRacers=axisMemberSavedRacers(m,env,savedBefore);
  const replay=rankFrozenResearchG(m.rankedScores,f.prediction.version),verifiedOrder=replay&&JSON.stringify([replay.main,replay.upset])===JSON.stringify([f.prediction.main,f.prediction.upset])?replay.predictedOrder:null;
-  const batchAssignment=typeof axisIndividualBatchRead==='function'?await axisIndividualBatchRead(env,date,venue,race,state,archive):null;
+  const batchAssignment=typeof axisIndividualBatchRead==='function'?await axisIndividualBatchRead(env,date,venue,race,state,archive,date>='20261218'?frozen:undefined):null;
   return reply(request,{ready:true,date,venue,race,...g2Data,batchAssignment,racers:savedRacers,weatherValues:savedRacers.length===6?axisMemberSavedWeather(m,env,savedBefore):null,racerScoreSource:'morning_saved',deadlineAt:f.deadlineAt,main:f.prediction.main,upset:f.prediction.upset,closed,excluded,morning:{main:f.prediction.main,upset:f.prediction.upset,predictedOrder:verifiedOrder,hit:actual&&!excluded?{main:f.prediction.main.some(x=>x.join('-')===actual),upset:f.prediction.upset.some(x=>x.join('-')===actual)}:null},normal,plus,localBase,actual,outcome,payout,exclusionReason:excluded?(settlement.refundStatus==='yes'?'返還':(settlement.boats||[]).map(x=>x.status).join('、')||'集計対象外'):null,refundStatus:settlement?.refundStatus||'unknown'});
  }catch(error){console.warn('member_saved_read_failed',date,venue,race,String(error?.name||'Error'));return fallback();}
 }
@@ -4806,7 +4808,7 @@ if(u.pathname==='/api/morning/race-predictions'){
    const kv=env.MORNING_KV,[m,a,b,f,rr]=await Promise.all([kv.get('morning:'+date),kv.get('result-archive:v1:'+date),kv.get('before-archive:v1:'+date),readAxisG2FrozenBefore(kv,date,venue,race),date>='20261218'?kv.get('recent50-evidence:v1:'+date+':'+venue+':'+race).catch(()=>null):null]);
    const state=JSON.parse(m||'null'),before=await axisLatestBeforeView(env,state,date,venue,race,JSON.parse(b||'null'));
    const g2=axisSharedG2Data(state,date,venue,race,JSON.parse(a||'null'),before,null,f,JSON.parse(rr||'null'));
-   const batchAssignment=date>='20261218'?await axisIndividualBatchRead(env,date,venue,race,JSON.parse(m||'null'),JSON.parse(a||'null')):null;
+   const batchAssignment=date>='20261218'?await axisIndividualBatchRead(env,date,venue,race,state,JSON.parse(a||'null'),f):null;
    return reply(request,{date,venue,race,ready:!!g2.g2Comparison,...g2,...(batchAssignment?{batchAssignment}:{})});
   }catch{return reply(request,{date,venue,race,ready:false,reason:'g2_saved_unavailable'},503);}
  }
@@ -4964,7 +4966,7 @@ if(u.pathname==='/api/morning/race-predictions'){
  // Legacy administrator must prefer the same independently frozen G2 revised record as the shared page.
  const g2Frozen=date>='20261210'&&row?.morningG2?await readAxisG2FrozenBefore(env.MORNING_KV,date,venue,race):null;
  const g2Data=axisSharedG2Data(state,date,venue,race,resultArchive,await axisLatestBeforeView(env,state,date,venue,race,beforeArchive),date>='20261218'&&manual?manualYellowFormation(manual.boats,manual.styles):null,g2Frozen,evidence);
- const batchAssignment=typeof axisIndividualBatchRead==='function'?await axisIndividualBatchRead(env,date,venue,race,state,resultArchive):null;
+ const batchAssignment=typeof axisIndividualBatchRead==='function'?await axisIndividualBatchRead(env,date,venue,race,state,resultArchive,date>='20261218'?g2Frozen:undefined):null;
  return reply(request,{date,venue,race,officialReadOnly,...g2Data,batchAssignment,localRates,deadlineAt:yellowDeadline,morningDeadlineAt:row?.deadlineAt??null,morningHits,average:row?.averageMorning||null,morningNew:useNewMorning?row.morningNew:null,local:row?.localMorning||null,beforeAverage,beforeLocal,finalStatus,yellowSnapshots,yellowDrafts,yellowSaveStatuses,yellowResearchG,whiteG,yellowGPlus,yellowFamily,yellowBaseCapturedAt:yellowRow?.capturedAt??null,yellowBaseSource:yellowRow?.baseSource??(yellowRow?'morning_saved':null),manualEntry:manual,yellowActual:actual,yellowStart:yellowEvidence?.before?.start??(validBefore&&before.start?.verified===true?before.start:null)});
 }
 if(u.pathname==='/api/research/bonus-weather'){
