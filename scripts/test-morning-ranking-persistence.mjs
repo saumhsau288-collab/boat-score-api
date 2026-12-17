@@ -1836,7 +1836,23 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(requests,0);
  assert.ok(!src.includes('memberG2Left')&&!src.includes('memberG2Right'));
  assert.ok(src.includes('aria-label="統合着順予想"'));
+ await load(1,'20261218:1:2',{aborted:false},{g2Comparison:{},newResearch:{morning:{}}},current);
+ assert.equal(requests,0,'Retired white G is not required for a current-date unified forecast');
  console.log('Current-date UI cleanup: removed dead controls and retired G+ request guard passed.');
+}
+
+// TRACE verification must identify the same archive observation, not just any prior TRACE.
+{
+ const matches=vm.runInNewContext(scenarioSource+'\naxisTraceArchiveMatches;');
+ const at='2026-12-18T03:00:00Z',data={recentArchiveStatus:'saved',recentArchiveCapturedAt:at},p={coverage:{trace:true},lateTraceCapturedAt:at};
+ assert.equal(matches(data,p),true);
+ assert.equal(matches({...data,recentArchiveStatus:'already_saved'},p),true);
+ assert.equal(matches(data,{...p,lateTraceCapturedAt:'2026-12-18T02:59:00Z'}),false);
+ assert.equal(matches(data,{...p,coverage:{trace:false}}),false);
+ assert.equal(matches({...data,recentArchiveStatus:'display_only'},p),false);
+ assert.equal(matches({...data,recentArchiveCapturedAt:null},p),false);
+ assert.ok(src.includes('makulaboSearchController?.abort()')&&src.includes('recentArchiveStatus,recentArchiveCapturedAt,'));
+ console.log('TRACE exact observation confirmation and race-change cancellation wired.');
 }
 
 // Unified selected-race rendering must not merge another race's research.

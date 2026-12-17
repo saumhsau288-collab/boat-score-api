@@ -3029,6 +3029,10 @@ function axisUnifiedScenarioRanking(data){
  const valid=p=>Array.isArray(p?.scenarioOrders)&&p.scenarioOrders.length===120&&p.scenarioOrders.every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6))&&new Set(p.scenarioOrders.map(x=>x.join('-'))).size===120;
  return (manual?[role?.manual,role?.individualManual]:[role?.review,role?.liveBefore,role?.before,role?.individualBefore,role?.morning,role?.individual]).find(valid)||null;
 }
+function axisTraceArchiveMatches(data,p){
+ const at=Date.parse(data?.recentArchiveCapturedAt||'');
+ return ['saved','updated','already_saved'].includes(data?.recentArchiveStatus)&&Number.isFinite(at)&&p?.coverage?.trace===true&&Date.parse(p?.lateTraceCapturedAt||'')===at;
+}
 function rankScenarioCombinations(rows,fixed){
  const six=Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score));
  if(!six)return {ready:false,reason:'scores'};
@@ -5894,7 +5898,7 @@ for(const el of [day,venue,race])el.addEventListener('change',syncMakulaboLink);
 syncMakulaboLink();
 // Keep screenshot input and selected race intact when switching panels. Reload only on explicit action.
 (function(){const frame=document.getElementById("makulaboFrame"),status=document.getElementById("makulaboFrameStatus"),button=document.getElementById("loadMakulaboFrame");let loadedKey="";const key=()=>day.value&&venue.value&&race.value?dateCode()+":"+venue.value+":"+race.value:"";function openFrame(){const next=key();if(!next){status.textContent="開催日・競艇場・レースを選択してください。";return;}if(loadedKey!==next){frame.src=makulaboLink.href;loadedKey=next;}frame.hidden=false;status.textContent="選択レース："+next+"。画像取り込み結果はこの画面内で確認してください。公式選手番号の照合後、手入力集計を比較表へ参考表示します。";}button.addEventListener("click",openFrame);makulaboLink.addEventListener("click",event=>{event.preventDefault();document.querySelector("#previewTabs button[data-panel=makulaboPanel]").click();openFrame();});for(const el of [day,venue,race])el.addEventListener("change",()=>{if(loadedKey!==key()){loadedKey='';frame.removeAttribute('src');frame.hidden=true;status.textContent="レースが変わりました。取り込み画面を開き直してください。";}});})();
-let makulaboSearchToken=0,verifiedMakulabo=null,manualMakulabo=null;
+let makulaboSearchToken=0,makulaboSearchController=null,verifiedMakulabo=null,manualMakulabo=null;
 window.addEventListener('message',event=>{const frame=document.getElementById('makulaboFrame'),m=event.data;if(event.origin!==location.origin||event.source!==frame.contentWindow||m?.type!=='boat-score-manual-review'||m.key!==dateCode()+':'+venue.value+':'+race.value)return;const rows=m.rows;if(!Array.isArray(rows)||rows.length!==6||rows.some(x=>!x)||new Set(rows.map(x=>x.boat)).size!==6||!rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isInteger(x.sampleSize)&&x.sampleSize>=1&&x.sampleSize<=50&&Array.isArray(x.finishCounts)&&x.finishCounts.length===6&&x.finishCounts.every(n=>Number.isInteger(n)&&n>=0)&&x.finishCounts.reduce((a,b)=>a+b,0)===x.sampleSize))return;manualMakulabo={key:m.key,rows};const n=syncVerifiedMakulaboComparison();document.getElementById('makulaboFrameStatus').textContent='公式選手番号照合済み・手入力集計を受信。比較表 '+n+'/6艇（自動取得優先、予想には未反映）。';});
 let lastComparisonPrediction=null;
 var morningBlueGeneration=0;
@@ -6075,7 +6079,7 @@ function legacyInteractiveG2(data,expected,now){
 async function loadLegacyInteractiveG2(generation,key,signal,saved,current){
  const date=dateCode(),v=venue.value,r=race.value,cutoff=Date.parse(current.deadlineAt||'');
  const same=()=>!signal.aborted&&generation===morningBlueGeneration&&selectedSavedRace===current&&key===dateCode()+':'+venue.value+':'+race.value;
- if((saved.g2Comparison&&saved.whiteG&&(date>='20261218'||saved.yellowGPlus)&&saved.newResearch?.morning)||saved.manualEntry||date>new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','')||!same())return;
+ if((date>='20261218'?saved.g2Comparison&&saved.newResearch?.morning:saved.g2Comparison&&saved.whiteG&&saved.yellowGPlus&&saved.newResearch?.morning)||saved.manualEntry||date>new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','')||!same())return;
  try{
   const res=await fetch('/api/member/saved?'+new URLSearchParams({date,venue:v,race:r}),{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(40000)])});
   if(!res.ok||!same())return;
@@ -6170,7 +6174,7 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  appendRankRange(gEl,data.whiteG);
  if(dateCode()<'20261218')appendRankRange(blueResearchEl,data.yellowGPlus);
  if(lastComparisonPrediction?.key===key)renderLegacySelectedReference(lastComparisonPrediction.data,key,data);
- if(!data.g2Comparison||!data.whiteG||(dateCode()<'20261218'&&!data.yellowGPlus)||!data.newResearch?.morning){const pending=loadLegacyInteractiveG2(generation,key,signal,data,selectedSavedRace);if(dateCode()>='20261218')await pending;}
+ if(!data.g2Comparison||!data.newResearch?.morning||(dateCode()<'20261218'&&(!data.whiteG||!data.yellowGPlus))){const pending=loadLegacyInteractiveG2(generation,key,signal,data,selectedSavedRace);if(dateCode()>='20261218')await pending;}
  }catch(e){if(generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value){for(const el of [gEl,blueResearchEl])if(el)el.textContent='保存予想取得失敗／公式情報による参考予想を確認';selectedSavedRace={key,generation,manualEntry:false,deadlineAt:null,g2DeadlineAt:null,g2Frozen:false};if(lastComparisonPrediction?.key===key)renderLegacySelectedReference(lastComparisonPrediction.data,key,{});const pending=loadLegacyInteractiveG2(generation,key,signal,{},selectedSavedRace);if(dateCode()>='20261218')await pending;}}
 }
 // Independent constrained ranking. The existing four prediction panels are not modified.
@@ -6550,9 +6554,9 @@ document.getElementById('searchMakulaboInBoatScore').onclick=async function(){
  const date=dateCode(),v=venue.value,r=race.value;
  const status=document.getElementById('makulaboSearchStatus'),result=document.getElementById('makulaboSearchResult');
  if(!/^20[0-9]{6}$/.test(date)||!v||!r){status.textContent='日付・競艇場・レースを選択してください。';return;}
- const token=++makulaboSearchToken;this.disabled=true;result.replaceChildren();status.textContent='直近50走データを取得中…（近況データ取得後、公式6艇の照合に時間がかかる場合があります）';
+ const token=++makulaboSearchToken;makulaboSearchController?.abort();const controller=new AbortController();makulaboSearchController=controller;this.disabled=true;result.replaceChildren();status.textContent='直近50走データを取得中…（近況データ取得後、公式6艇の照合に時間がかかる場合があります）';
  try{
-  const response=await fetch('/api/makulabo/heatmap?'+new URLSearchParams({date,venue:v,race:r}),{signal:AbortSignal.timeout(65000)});
+  const response=await fetch('/api/makulabo/heatmap?'+new URLSearchParams({date,venue:v,race:r}),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(65000)])});
   const data=await response.json();
   if(token!==makulaboSearchToken||date!==dateCode()||v!==venue.value||r!==race.value)return;
   if(!response.ok||data.last50Verified!==true||!Array.isArray(data.last50ByBoat)||data.last50ByBoat.length!==6){
@@ -6609,15 +6613,15 @@ document.getElementById('searchMakulaboInBoatScore').onclick=async function(){
     const current=document.getElementById('axisG2ComparisonOutput')?._axisG2Data;
     const p=current?.date===date&&Number(current.venue)===Number(v)&&Number(current.race)===Number(r)?axisUnifiedScenarioRanking(current):null;
     const archive=data.recentArchiveStatus,stored=['saved','updated','already_saved'].includes(archive);
-    status.textContent='TRACE6艇取得・照合成功／比較表 '+updated+'/6艇／保存 '+(stored?'確認済み':archive==='display_only'?'表示のみ':'未確認')+'／統合予想 '+(stored&&p?.lateTraceCapturedAt&&p?.coverage?.trace===true?'追加TRACE利用確認済み（取得時刻は反映情報で確認）':'今回の反映は未確認');
+    status.textContent='TRACE6艇取得・照合成功／比較表 '+updated+'/6艇／保存 '+(stored?'確認済み':archive==='display_only'?'表示のみ':'未確認')+'／統合予想 '+(axisTraceArchiveMatches(data,p)?'今回の追加TRACE反映確認済み':'今回の反映は未確認');
     document.getElementById('recent50CompareOutput').textContent=status.textContent;
     return;
    }
    status.textContent='近況データ6艇の取得・照合成功。選手比較表への反映：'+updated+'/6艇。'+(lastComparisonPrediction?.key===date+':'+v+':'+r?'右側の「公式直前情報＋近況データ（取得時）の予想」を再計算しました。公式直前情報が不足する場合は保留を表示します。':'続けて「このレースを予想」を押すと、取得済みの公式直前情報と組み合わせて右側に試算します。')+(updated===0?'比較表の行数：'+document.getElementById('comparisonBody').querySelectorAll('tr').length+'。表示中の艇番と取得データの照合を確認してください。':'');
  }catch(e){if(token===makulaboSearchToken)status.textContent='自動検索に失敗しました：'+(e.name==='TimeoutError'?'65秒以内に取得・公式照合が完了しませんでした':'通信エラー（'+String(e.message||e).slice(0,80)+'）');}
- finally{if(token===makulaboSearchToken)this.disabled=false;}
+ finally{if(token===makulaboSearchToken){this.disabled=false;if(makulaboSearchController===controller)makulaboSearchController=null;}}
 };
-for(const el of [day,venue,race])el.addEventListener('change',()=>{makulaboSearchToken++;verifiedMakulabo=null;manualMakulabo=null;document.getElementById('makulaboSearchResult').replaceChildren();document.getElementById('makulaboSearchStatus').textContent='';document.getElementById('searchMakulaboInBoatScore').disabled=false;void renderSavedMorningBlue();});
+for(const el of [day,venue,race])el.addEventListener('change',()=>{makulaboSearchToken++;makulaboSearchController?.abort();makulaboSearchController=null;verifiedMakulabo=null;manualMakulabo=null;document.getElementById('makulaboSearchResult').replaceChildren();document.getElementById('makulaboSearchStatus').textContent='';document.getElementById('searchMakulaboInBoatScore').disabled=false;void renderSavedMorningBlue();});
 
 let scheduleRequest=0,scheduleController=null;
 async function refreshRunningVenues(){
@@ -8665,7 +8669,7 @@ const htmlLength = html.length;
        new Set(verifiedRows.map(row => row.boat)).size === 6;
 // Official host TRACE acquisition is display-only until a separate storage path is approved.
 const traceDisplayOnly=env?.AXIS_PUBLIC_HOST_ONLY==='1';
-let recentArchiveStatus=traceDisplayOnly?'display_only':'not_verified';
+let recentArchiveStatus=traceDisplayOnly?'display_only':'not_verified',recentArchiveCapturedAt=null;
 if(date<'20261218'&&!traceDisplayOnly&&officialRacers.verified===true&&env?.YELLOW_RACE_LOCK){
  const verifiedPartial=parsedLast50.rows.filter(x=>parsedLast50.rows.filter(y=>y.boat===x.boat).length===1&&officialRacers.racers.some(y=>y.boat===x.boat&&last50RacerNamesMatch(y.name,x.name)));
  if(verifiedPartial.length)await sendYellowEvidence(env,date,venue,race,'recent',{capturedAt:new Date().toISOString(),rows:verifiedPartial});
@@ -8687,15 +8691,16 @@ if(!traceDisplayOnly&&last50MatchesOfficial&&allSixVerified&&env?.MORNING_KV){
  const changed=!sameBase||JSON.stringify(normalized)!==JSON.stringify(prior);
  if((!old||(date>='20261218'&&sameBase&&changed&&Date.parse(old.capturedAt)<Date.parse(capturedAt)))&&normalized.length===6&&Date.parse(base.deadlineAt)===deadline&&Date.parse(capturedAt)<deadline){
  await env.MORNING_KV.put(key,JSON.stringify({date,venue:v,race:rr,capturedAt,deadlineAt:new Date(deadline).toISOString(),morningCapturedAt:base.capturedAt,rows:normalized,source}),{expirationTtl:31536000});
- recentArchiveStatus=old?'updated':'saved';
- }else recentArchiveStatus=old?'already_saved':'closed';
+ recentArchiveStatus=old?'updated':'saved';recentArchiveCapturedAt=capturedAt;
+ }else if(sameBase&&!changed&&normalized.length===6&&Number.isFinite(Date.parse(old.capturedAt))&&Date.parse(old.capturedAt)>=Date.parse(base.capturedAt)&&Date.parse(old.capturedAt)<deadline&&Date.parse(old.capturedAt)<=Date.now()){recentArchiveStatus='already_saved';recentArchiveCapturedAt=old.capturedAt;}
+ else recentArchiveStatus=old?'archive_mismatch':'closed';
  }else recentArchiveStatus='missing_base_or_closed';
  }catch(e){recentArchiveStatus='save_failed';}
 }
 return reply(request,{
   status:'fetched',
   source,
-  recentArchiveStatus,
+  recentArchiveStatus,recentArchiveCapturedAt,
   
 ...inspectBoatData(html),
 boatLinks: extractBoatLinks(html),
