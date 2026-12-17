@@ -1,0 +1,545 @@
+{
+  "schema": "axis6_paired_finish_role_rank_audit_v1",
+  "promotionAllowed": false,
+  "trainingThrough": "2026-12-13",
+  "testDates": [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16"
+  ],
+  "sourceCommit": "7b9a25896c33f8eccbe26dbc439e62b219d18cec",
+  "sourceBlobs": [
+    "1b734bb5ae1e182a65b2553d96797ec584e0db74",
+    "dab0eddcd842cec04625140082ab132882cc04dc",
+    "57ab380d218e8bfd5b52cbab5330f2d840d3d17f",
+    "f56a7b2784524b12a02df2ccdb17addc2930b5c0"
+  ],
+  "coverage": {
+    "joined": 405,
+    "allSix90DayST10": 396,
+    "positiveLocal": 250,
+    "common": 243
+  },
+  "method": {
+    "national": "10*national",
+    "average": "5*(national+local)",
+    "blend": "3.5*(national+local)+0.3*motor2",
+    "motor": "motor2",
+    "historicST": "negative 90-day historical actual ST mean, not race-day ST",
+    "rank": "round 6 decimals, descending, boat number ascending tie break; common cohort excludes national/average/blend top1 and top3 boundary ties; additional motor/ST ties retained and counted",
+    "conditional": "oracle diagnostic only: remove observed earlier finishers; never use in pre-race forecasts"
+  },
+  "results": {
+    "national": {
+      "matrix": [
+        [
+          77,
+          55,
+          49,
+          24,
+          20,
+          18
+        ],
+        [
+          54,
+          54,
+          50,
+          47,
+          22,
+          16
+        ],
+        [
+          41,
+          49,
+          38,
+          35,
+          41,
+          39
+        ]
+      ],
+      "conditional": [
+        [
+          77,
+          55,
+          49,
+          24,
+          20,
+          18
+        ],
+        [
+          76,
+          65,
+          53,
+          33,
+          16,
+          0
+        ],
+        [
+          94,
+          54,
+          44,
+          51,
+          0,
+          0
+        ]
+      ],
+      "byDate": {
+        "20261214": {
+          "n": 70,
+          "top1ByFinish": [
+            21,
+            16,
+            9
+          ],
+          "top3ByFinish": [
+            55,
+            48,
+            34
+          ]
+        },
+        "20261215": {
+          "n": 73,
+          "top1ByFinish": [
+            26,
+            16,
+            14
+          ],
+          "top3ByFinish": [
+            57,
+            52,
+            38
+          ]
+        },
+        "20261216": {
+          "n": 100,
+          "top1ByFinish": [
+            30,
+            22,
+            18
+          ],
+          "top3ByFinish": [
+            69,
+            58,
+            56
+          ]
+        }
+      },
+      "boundaryTieRaces": 0
+    },
+    "average": {
+      "matrix": [
+        [
+          72,
+          50,
+          47,
+          33,
+          21,
+          20
+        ],
+        [
+          54,
+          56,
+          51,
+          37,
+          23,
+          22
+        ],
+        [
+          49,
+          38,
+          44,
+          37,
+          42,
+          33
+        ]
+      ],
+      "conditional": [
+        [
+          72,
+          50,
+          47,
+          33,
+          21,
+          20
+        ],
+        [
+          78,
+          65,
+          48,
+          27,
+          25,
+          0
+        ],
+        [
+          85,
+          65,
+          51,
+          42,
+          0,
+          0
+        ]
+      ],
+      "byDate": {
+        "20261214": {
+          "n": 70,
+          "top1ByFinish": [
+            20,
+            15,
+            12
+          ],
+          "top3ByFinish": [
+            52,
+            47,
+            38
+          ]
+        },
+        "20261215": {
+          "n": 73,
+          "top1ByFinish": [
+            24,
+            17,
+            17
+          ],
+          "top3ByFinish": [
+            51,
+            52,
+            38
+          ]
+        },
+        "20261216": {
+          "n": 100,
+          "top1ByFinish": [
+            28,
+            22,
+            20
+          ],
+          "top3ByFinish": [
+            66,
+            62,
+            55
+          ]
+        }
+      },
+      "boundaryTieRaces": 0
+    },
+    "blend": {
+      "matrix": [
+        [
+          65,
+          56,
+          52,
+          29,
+          24,
+          17
+        ],
+        [
+          64,
+          55,
+          41,
+          40,
+          21,
+          22
+        ],
+        [
+          41,
+          48,
+          50,
+          37,
+          33,
+          34
+        ]
+      ],
+      "conditional": [
+        [
+          65,
+          56,
+          52,
+          29,
+          24,
+          17
+        ],
+        [
+          87,
+          59,
+          46,
+          28,
+          23,
+          0
+        ],
+        [
+          94,
+          63,
+          47,
+          39,
+          0,
+          0
+        ]
+      ],
+      "byDate": {
+        "20261214": {
+          "n": 70,
+          "top1ByFinish": [
+            19,
+            19,
+            8
+          ],
+          "top3ByFinish": [
+            49,
+            51,
+            40
+          ]
+        },
+        "20261215": {
+          "n": 73,
+          "top1ByFinish": [
+            24,
+            19,
+            14
+          ],
+          "top3ByFinish": [
+            54,
+            53,
+            41
+          ]
+        },
+        "20261216": {
+          "n": 100,
+          "top1ByFinish": [
+            22,
+            26,
+            19
+          ],
+          "top3ByFinish": [
+            70,
+            56,
+            58
+          ]
+        }
+      },
+      "boundaryTieRaces": 0
+    },
+    "motor": {
+      "matrix": [
+        [
+          38,
+          53,
+          39,
+          38,
+          34,
+          41
+        ],
+        [
+          44,
+          35,
+          38,
+          39,
+          48,
+          39
+        ],
+        [
+          43,
+          47,
+          36,
+          49,
+          39,
+          29
+        ]
+      ],
+      "conditional": [
+        [
+          38,
+          53,
+          39,
+          38,
+          34,
+          41
+        ],
+        [
+          50,
+          46,
+          49,
+          45,
+          53,
+          0
+        ],
+        [
+          68,
+          65,
+          59,
+          51,
+          0,
+          0
+        ]
+      ],
+      "byDate": {
+        "20261214": {
+          "n": 70,
+          "top1ByFinish": [
+            11,
+            15,
+            10
+          ],
+          "top3ByFinish": [
+            38,
+            38,
+            38
+          ]
+        },
+        "20261215": {
+          "n": 73,
+          "top1ByFinish": [
+            11,
+            16,
+            13
+          ],
+          "top3ByFinish": [
+            38,
+            38,
+            38
+          ]
+        },
+        "20261216": {
+          "n": 100,
+          "top1ByFinish": [
+            16,
+            13,
+            20
+          ],
+          "top3ByFinish": [
+            54,
+            41,
+            50
+          ]
+        }
+      },
+      "boundaryTieRaces": 3
+    },
+    "historicST": {
+      "matrix": [
+        [
+          63,
+          41,
+          58,
+          25,
+          37,
+          19
+        ],
+        [
+          43,
+          54,
+          39,
+          52,
+          31,
+          24
+        ],
+        [
+          46,
+          43,
+          34,
+          41,
+          39,
+          40
+        ]
+      ],
+      "conditional": [
+        [
+          63,
+          41,
+          58,
+          25,
+          37,
+          19
+        ],
+        [
+          58,
+          63,
+          52,
+          42,
+          28,
+          0
+        ],
+        [
+          81,
+          61,
+          52,
+          49,
+          0,
+          0
+        ]
+      ],
+      "byDate": {
+        "20261214": {
+          "n": 70,
+          "top1ByFinish": [
+            12,
+            20,
+            15
+          ],
+          "top3ByFinish": [
+            42,
+            44,
+            38
+          ]
+        },
+        "20261215": {
+          "n": 73,
+          "top1ByFinish": [
+            20,
+            6,
+            13
+          ],
+          "top3ByFinish": [
+            50,
+            40,
+            31
+          ]
+        },
+        "20261216": {
+          "n": 100,
+          "top1ByFinish": [
+            31,
+            17,
+            18
+          ],
+          "top3ByFinish": [
+            70,
+            52,
+            54
+          ]
+        }
+      },
+      "boundaryTieRaces": 0
+    }
+  },
+  "profileCoverage": {
+    "30": {
+      "boats": 1458,
+      "known": 1447,
+      "st10": 1140,
+      "boatProxyCourse5": 132,
+      "all6st10": 60,
+      "all6boatProxyCourse5": 0
+    },
+    "90": {
+      "boats": 1458,
+      "known": 1458,
+      "st10": 1458,
+      "boatProxyCourse5": 1301,
+      "all6st10": 243,
+      "all6boatProxyCourse5": 124
+    },
+    "prior60": {
+      "boats": 1458,
+      "known": 1457,
+      "st10": 1446,
+      "boatProxyCourse5": 1014,
+      "all6st10": 232,
+      "all6boatProxyCourse5": 31
+    }
+  },
+  "limits": [
+    "Same reused dates, retrospective programs, no original pre-race timestamps or payout, no actual course in test rows.",
+    "Historical byCourse coverage evaluated against boat number proxy only.",
+    "Observed individual finish rank distributions, not trifecta accuracy. No application changes."
+  ]
+}
