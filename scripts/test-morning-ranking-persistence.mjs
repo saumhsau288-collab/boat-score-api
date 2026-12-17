@@ -1841,6 +1841,25 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Current-date UI cleanup: removed dead controls and retired G+ request guard passed.');
 }
 
+// Manual refresh cannot replace another formation or downgrade the observations.
+{
+ const candidate=vm.runInNewContext(scenarioSource+'\naxisManualRefreshCandidate;');
+ const now=Date.parse('2026-12-18T03:00:00Z'),cutoff=now+600000,date='20261218',venue=1,race=2;
+ const orders=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)orders.push([a,b,c]);
+ const formation={boats:[1,2,4,3,5,6],styles:['S','S','S','D','D','D']};
+ const p={date,venue,race,manual:true,saved:false,status:'reference',coverage:{course:true},manualFormation:formation,capturedAt:new Date(now-3600000).toISOString(),beforeCapturedAt:new Date(now-60000).toISOString(),deadlineAt:new Date(cutoff).toISOString(),scenarioOrders:orders,orders:orders.slice(0,10)};
+ const data={date,venue,race,newResearch:{manual:p}};
+ assert.ok(candidate(data,null,formation,cutoff,now));
+ assert.equal(candidate(data,p,formation,cutoff,now),null);
+ assert.equal(candidate(data,null,{...formation,boats:[1,2,3,4,5,6]},cutoff,now),null);
+ assert.equal(candidate(data,null,{...formation,styles:Array(6).fill(null)},cutoff,now),null);
+ assert.equal(candidate(data,null,formation,cutoff,cutoff),null);
+ assert.equal(candidate(data,{...p,beforeCapturedAt:new Date(now).toISOString()},formation,cutoff,now),null);
+ assert.equal(candidate({...data,race:3},null,formation,cutoff,now),null);
+ assert.ok(src.includes('manual_revision_conflict_or_closed')&&src.includes('memberManual!==manualParams'));
+ console.log('Manual refresh: formation identity, monotonic evidence and cutoff guards passed.');
+}
+
 // TRACE verification must identify the same archive observation, not just any prior TRACE.
 {
  const matches=vm.runInNewContext(scenarioSource+'\naxisTraceArchiveMatches;');
