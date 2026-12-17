@@ -1793,6 +1793,28 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Current-date UI cleanup: removed dead controls and retired G+ request guard passed.');
 }
 
+// Unified selected-race rendering must not merge another race's research.
+{
+ const a=src.indexOf('function renderLegacySelectedReference('),b=src.indexOf('// Legacy screen uses the same authorized',a);
+ assert.ok(a>=0&&b>a);
+ let rendered=null;
+ const host={_axisG2Data:{date:'20261218',venue:1,race:1,newResearch:{before:{race:1},morning:{race:1}}}};
+ const render=vm.runInNewContext(src.slice(a,b)+'\nrenderLegacySelectedReference;',{
+  dateCode:()=> '20261218',venue:{value:'1'},race:{value:'2'},
+  document:{getElementById:id=>id==='axisG2ComparisonOutput'?host:null},
+  renderAxisG2Comparison:x=>{rendered=x;}
+ });
+ const q={date:'20261218',venue:1,race:2,newResearch:{morning:{race:2}}};
+ assert.equal(render(q,'20261218:1:2'),true);
+ assert.equal(rendered.newResearch.before,undefined);
+ assert.equal(rendered.newResearch.morning.race,2);
+ host._axisG2Data={...q,newResearch:{before:{race:2},morning:{race:2}}};
+ assert.equal(render(q,'20261218:1:2'),true);
+ assert.equal(rendered.newResearch.before.race,2);
+ assert.ok(src.includes('着順・10通りは統合予想の枠で確認'));
+ console.log('Unified selected-race research: isolate prior race, retain matching evidence and current display label passed.');
+}
+
 // Legacy G2 fallback: verify real client guard; never turn a reference into a saved result.
 {
  const a=src.indexOf('function legacyInteractiveG2('),b=src.indexOf('async function loadLegacyInteractiveG2(',a);

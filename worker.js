@@ -3281,7 +3281,7 @@ async function refreshMemberG2(){
   const host=document.getElementById('memberG2Methods');host.replaceChildren();axisSharedG2Cards(host,memberScenarioData);
   scenarioResult.replaceChildren();scenarioStatus.textContent=date>='20261218'?(memberScenarioData.newResearch?.liveBefore?.scenarioOrders?.length===120||memberScenarioData.newResearch?.before?.scenarioOrders?.length===120?'統合予想更新済み・着順を指定してください':'統合予想の展開評価未取得'):(p.scenarioOrders?.length===120?'G2改更新済み・着順を指定してください':'G2改の展開評価未取得');
   const unsaved=referenceOk||archiveReference,nl=String.fromCharCode(10);
-  out.textContent=(unsaved?'G2改・直前情報を反映（未保存）':'G2改・締切前独立保存へ自動更新')+nl+'締切 '+new Date(cutoff).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'})+nl+'着順・10通りはG2改の枠で確認'+nl+'公式着順：照合前';
+  out.textContent=(date>='20261218'?'統合予想・最新情報を反映（保存・参考は予想欄で確認）':unsaved?'G2改・直前情報を反映（未保存）':'G2改・締切前独立保存へ自動更新')+nl+'締切 '+new Date(cutoff).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'})+nl+(date>='20261218'?'着順・10通りは統合予想の枠で確認':'着順・10通りはG2改の枠で確認')+nl+'公式着順：照合前';
   status.textContent=date>='20261218'?'統合予想の最新情報を反映しました（保存・参考は予想欄で確認）':unsaved?'G2改の直前参考予想を自動反映しました（未保存）':'G2改の締切前保存を自動反映しました';
  }catch{}finally{memberG2RefreshBusy=false;}
 }
@@ -6193,7 +6193,7 @@ function renderLegacySelectedReference(d,key,saved={}){
   const merged={...(matching?existing:{}),...saved,date:q.date,venue:Number(q.venue),race:Number(q.race),deadlineAt:saved.deadlineAt||q.deadlineAt};
   let added=false;
   for(const k of ['g2Comparison','g2BeforeReference'])if(!merged[k]&&q[k]){merged[k]=q[k];added=true;}
-  if(q.newResearch){merged.newResearch={...(q.newResearch||{}),...(existing.newResearch||{}),...(saved.newResearch||{})};added=true;}
+  if(q.newResearch){merged.newResearch={...(q.newResearch||{}),...((matching?existing.newResearch:null)||{}),...(saved.newResearch||{})};added=true;}
   if(q.batchAssignment){merged.batchAssignment=q.batchAssignment;added=true;}
   if(added){renderAxisG2Comparison(merged);shown=true;}
  }
