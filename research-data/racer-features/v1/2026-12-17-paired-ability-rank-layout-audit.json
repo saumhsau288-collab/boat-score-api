@@ -1,0 +1,924 @@
+{
+  "schema": "axis6_paired_ability_rank_layout_audit_v1",
+  "promotionAllowed": false,
+  "trainingThrough": "2026-12-13",
+  "sourceBlobs": [
+    "1b734bb5ae1e182a65b2553d96797ec584e0db74",
+    "dab0eddcd842cec04625140082ab132882cc04dc",
+    "57ab380d218e8bfd5b52cbab5330f2d840d3d17f",
+    "f56a7b2784524b12a02df2ccdb17addc2930b5c0"
+  ],
+  "testDates": [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16"
+  ],
+  "coverage": {
+    "joined": 405,
+    "complete": 396,
+    "positiveLocalAllSix": 250,
+    "commonNoTop1OrTop3BoundaryTies": 243,
+    "excludedLocalZero": 146,
+    "excludedBoundaryTies": 7
+  },
+  "method": {
+    "national": "national win rate x10",
+    "average": "(national+local)/2 x10",
+    "blend": "0.7*average +0.3*motor2; reconstructed research proxy, not verified identical to frozen app score",
+    "gap": "rank3 minus rank4 on 0-100 scale, wide >=5; thresholds descriptive, not calibrated",
+    "ties": "round score to 6 decimals, exclude races with tied ranks1/2 or3/4 in any method; remaining ties boat number ascending",
+    "comparison": "same races across methods; one observation per race; no use of result fields for rank; local zero excluded rather than imputed",
+    "outcomes": "observed finish set overlap, not ordered trifecta hit; venue counts descriptive"
+  },
+  "results": {
+    "national": {
+      "overall": {
+        "all": {
+          "n": 243,
+          "rank1Win": 77,
+          "rank4to6Win": 62,
+          "exactTop3Set": 45,
+          "atLeast2": 182,
+          "rank1Top3": 172
+        }
+      },
+      "outer": {
+        "0": {
+          "n": 23,
+          "rank1Win": 11,
+          "rank4to6Win": 0,
+          "exactTop3Set": 11,
+          "atLeast2": 22,
+          "rank1Top3": 21
+        },
+        "1": {
+          "n": 125,
+          "rank1Win": 42,
+          "rank4to6Win": 23,
+          "exactTop3Set": 23,
+          "atLeast2": 100,
+          "rank1Top3": 90
+        },
+        "2": {
+          "n": 90,
+          "rank1Win": 23,
+          "rank4to6Win": 35,
+          "exactTop3Set": 11,
+          "atLeast2": 59,
+          "rank1Top3": 60
+        },
+        "3": {
+          "n": 5,
+          "rank1Win": 1,
+          "rank4to6Win": 4,
+          "exactTop3Set": 0,
+          "atLeast2": 1,
+          "rank1Top3": 1
+        }
+      },
+      "gap": {
+        "wide": {
+          "n": 86,
+          "rank1Win": 26,
+          "rank4to6Win": 19,
+          "exactTop3Set": 19,
+          "atLeast2": 66,
+          "rank1Top3": 56
+        },
+        "narrow": {
+          "n": 157,
+          "rank1Win": 51,
+          "rank4to6Win": 43,
+          "exactTop3Set": 26,
+          "atLeast2": 116,
+          "rank1Top3": 116
+        }
+      },
+      "venue": {
+        "2": {
+          "n": 4,
+          "rank1Win": 2,
+          "rank4to6Win": 0,
+          "exactTop3Set": 1,
+          "atLeast2": 3,
+          "rank1Top3": 3
+        },
+        "3": {
+          "n": 31,
+          "rank1Win": 6,
+          "rank4to6Win": 6,
+          "exactTop3Set": 6,
+          "atLeast2": 22,
+          "rank1Top3": 18
+        },
+        "5": {
+          "n": 8,
+          "rank1Win": 3,
+          "rank4to6Win": 2,
+          "exactTop3Set": 2,
+          "atLeast2": 6,
+          "rank1Top3": 5
+        },
+        "6": {
+          "n": 18,
+          "rank1Win": 10,
+          "rank4to6Win": 3,
+          "exactTop3Set": 3,
+          "atLeast2": 13,
+          "rank1Top3": 16
+        },
+        "8": {
+          "n": 16,
+          "rank1Win": 4,
+          "rank4to6Win": 3,
+          "exactTop3Set": 4,
+          "atLeast2": 13,
+          "rank1Top3": 13
+        },
+        "10": {
+          "n": 7,
+          "rank1Win": 1,
+          "rank4to6Win": 2,
+          "exactTop3Set": 1,
+          "atLeast2": 4,
+          "rank1Top3": 5
+        },
+        "11": {
+          "n": 20,
+          "rank1Win": 6,
+          "rank4to6Win": 5,
+          "exactTop3Set": 7,
+          "atLeast2": 16,
+          "rank1Top3": 16
+        },
+        "12": {
+          "n": 23,
+          "rank1Win": 8,
+          "rank4to6Win": 4,
+          "exactTop3Set": 4,
+          "atLeast2": 18,
+          "rank1Top3": 20
+        },
+        "13": {
+          "n": 8,
+          "rank1Win": 3,
+          "rank4to6Win": 3,
+          "exactTop3Set": 1,
+          "atLeast2": 6,
+          "rank1Top3": 6
+        },
+        "14": {
+          "n": 11,
+          "rank1Win": 5,
+          "rank4to6Win": 1,
+          "exactTop3Set": 2,
+          "atLeast2": 9,
+          "rank1Top3": 8
+        },
+        "15": {
+          "n": 22,
+          "rank1Win": 7,
+          "rank4to6Win": 7,
+          "exactTop3Set": 3,
+          "atLeast2": 15,
+          "rank1Top3": 14
+        },
+        "17": {
+          "n": 5,
+          "rank1Win": 3,
+          "rank4to6Win": 2,
+          "exactTop3Set": 1,
+          "atLeast2": 2,
+          "rank1Top3": 4
+        },
+        "18": {
+          "n": 15,
+          "rank1Win": 6,
+          "rank4to6Win": 5,
+          "exactTop3Set": 2,
+          "atLeast2": 14,
+          "rank1Top3": 13
+        },
+        "20": {
+          "n": 5,
+          "rank1Win": 1,
+          "rank4to6Win": 2,
+          "exactTop3Set": 0,
+          "atLeast2": 3,
+          "rank1Top3": 2
+        },
+        "21": {
+          "n": 5,
+          "rank1Win": 1,
+          "rank4to6Win": 1,
+          "exactTop3Set": 1,
+          "atLeast2": 3,
+          "rank1Top3": 2
+        },
+        "22": {
+          "n": 22,
+          "rank1Win": 8,
+          "rank4to6Win": 8,
+          "exactTop3Set": 4,
+          "atLeast2": 17,
+          "rank1Top3": 12
+        },
+        "23": {
+          "n": 7,
+          "rank1Win": 2,
+          "rank4to6Win": 1,
+          "exactTop3Set": 1,
+          "atLeast2": 6,
+          "rank1Top3": 5
+        },
+        "24": {
+          "n": 16,
+          "rank1Win": 1,
+          "rank4to6Win": 7,
+          "exactTop3Set": 2,
+          "atLeast2": 12,
+          "rank1Top3": 10
+        }
+      },
+      "day": {
+        "20261214": {
+          "n": 70,
+          "rank1Win": 21,
+          "rank4to6Win": 15,
+          "exactTop3Set": 17,
+          "atLeast2": 50,
+          "rank1Top3": 46
+        },
+        "20261215": {
+          "n": 73,
+          "rank1Win": 26,
+          "rank4to6Win": 16,
+          "exactTop3Set": 13,
+          "atLeast2": 62,
+          "rank1Top3": 56
+        },
+        "20261216": {
+          "n": 100,
+          "rank1Win": 30,
+          "rank4to6Win": 31,
+          "exactTop3Set": 15,
+          "atLeast2": 70,
+          "rank1Top3": 70
+        }
+      },
+      "oneAndOuter": {
+        "out:2": {
+          "n": 53,
+          "rank1Win": 11,
+          "rank4to6Win": 28,
+          "exactTop3Set": 5,
+          "atLeast2": 32,
+          "rank1Top3": 34
+        },
+        "in:1": {
+          "n": 90,
+          "rank1Win": 31,
+          "rank4to6Win": 9,
+          "exactTop3Set": 20,
+          "atLeast2": 77,
+          "rank1Top3": 64
+        },
+        "in:0": {
+          "n": 23,
+          "rank1Win": 11,
+          "rank4to6Win": 0,
+          "exactTop3Set": 11,
+          "atLeast2": 22,
+          "rank1Top3": 21
+        },
+        "out:3": {
+          "n": 5,
+          "rank1Win": 1,
+          "rank4to6Win": 4,
+          "exactTop3Set": 0,
+          "atLeast2": 1,
+          "rank1Top3": 1
+        },
+        "in:2": {
+          "n": 37,
+          "rank1Win": 12,
+          "rank4to6Win": 7,
+          "exactTop3Set": 6,
+          "atLeast2": 27,
+          "rank1Top3": 26
+        },
+        "out:1": {
+          "n": 35,
+          "rank1Win": 11,
+          "rank4to6Win": 14,
+          "exactTop3Set": 3,
+          "atLeast2": 23,
+          "rank1Top3": 26
+        }
+      }
+    },
+    "average": {
+      "overall": {
+        "all": {
+          "n": 243,
+          "rank1Win": 72,
+          "rank4to6Win": 74,
+          "exactTop3Set": 39,
+          "atLeast2": 181,
+          "rank1Top3": 175
+        }
+      },
+      "outer": {
+        "0": {
+          "n": 17,
+          "rank1Win": 10,
+          "rank4to6Win": 0,
+          "exactTop3Set": 4,
+          "atLeast2": 14,
+          "rank1Top3": 13
+        },
+        "1": {
+          "n": 132,
+          "rank1Win": 44,
+          "rank4to6Win": 27,
+          "exactTop3Set": 25,
+          "atLeast2": 108,
+          "rank1Top3": 99
+        },
+        "2": {
+          "n": 89,
+          "rank1Win": 17,
+          "rank4to6Win": 44,
+          "exactTop3Set": 10,
+          "atLeast2": 57,
+          "rank1Top3": 60
+        },
+        "3": {
+          "n": 5,
+          "rank1Win": 1,
+          "rank4to6Win": 3,
+          "exactTop3Set": 0,
+          "atLeast2": 2,
+          "rank1Top3": 3
+        }
+      },
+      "gap": {
+        "narrow": {
+          "n": 141,
+          "rank1Win": 43,
+          "rank4to6Win": 47,
+          "exactTop3Set": 17,
+          "atLeast2": 101,
+          "rank1Top3": 102
+        },
+        "wide": {
+          "n": 102,
+          "rank1Win": 29,
+          "rank4to6Win": 27,
+          "exactTop3Set": 22,
+          "atLeast2": 80,
+          "rank1Top3": 73
+        }
+      },
+      "venue": {
+        "2": {
+          "n": 4,
+          "rank1Win": 2,
+          "rank4to6Win": 1,
+          "exactTop3Set": 0,
+          "atLeast2": 3,
+          "rank1Top3": 3
+        },
+        "3": {
+          "n": 31,
+          "rank1Win": 8,
+          "rank4to6Win": 7,
+          "exactTop3Set": 5,
+          "atLeast2": 22,
+          "rank1Top3": 20
+        },
+        "5": {
+          "n": 8,
+          "rank1Win": 0,
+          "rank4to6Win": 3,
+          "exactTop3Set": 1,
+          "atLeast2": 6,
+          "rank1Top3": 5
+        },
+        "6": {
+          "n": 18,
+          "rank1Win": 8,
+          "rank4to6Win": 3,
+          "exactTop3Set": 4,
+          "atLeast2": 13,
+          "rank1Top3": 15
+        },
+        "8": {
+          "n": 16,
+          "rank1Win": 3,
+          "rank4to6Win": 4,
+          "exactTop3Set": 2,
+          "atLeast2": 15,
+          "rank1Top3": 11
+        },
+        "10": {
+          "n": 7,
+          "rank1Win": 1,
+          "rank4to6Win": 3,
+          "exactTop3Set": 3,
+          "atLeast2": 4,
+          "rank1Top3": 6
+        },
+        "11": {
+          "n": 20,
+          "rank1Win": 7,
+          "rank4to6Win": 4,
+          "exactTop3Set": 5,
+          "atLeast2": 16,
+          "rank1Top3": 17
+        },
+        "12": {
+          "n": 23,
+          "rank1Win": 4,
+          "rank4to6Win": 8,
+          "exactTop3Set": 3,
+          "atLeast2": 16,
+          "rank1Top3": 17
+        },
+        "13": {
+          "n": 8,
+          "rank1Win": 1,
+          "rank4to6Win": 2,
+          "exactTop3Set": 1,
+          "atLeast2": 8,
+          "rank1Top3": 6
+        },
+        "14": {
+          "n": 11,
+          "rank1Win": 6,
+          "rank4to6Win": 2,
+          "exactTop3Set": 3,
+          "atLeast2": 8,
+          "rank1Top3": 10
+        },
+        "15": {
+          "n": 22,
+          "rank1Win": 7,
+          "rank4to6Win": 7,
+          "exactTop3Set": 2,
+          "atLeast2": 15,
+          "rank1Top3": 13
+        },
+        "17": {
+          "n": 5,
+          "rank1Win": 3,
+          "rank4to6Win": 2,
+          "exactTop3Set": 0,
+          "atLeast2": 4,
+          "rank1Top3": 4
+        },
+        "18": {
+          "n": 15,
+          "rank1Win": 7,
+          "rank4to6Win": 4,
+          "exactTop3Set": 3,
+          "atLeast2": 13,
+          "rank1Top3": 13
+        },
+        "20": {
+          "n": 5,
+          "rank1Win": 2,
+          "rank4to6Win": 2,
+          "exactTop3Set": 0,
+          "atLeast2": 4,
+          "rank1Top3": 4
+        },
+        "21": {
+          "n": 5,
+          "rank1Win": 1,
+          "rank4to6Win": 2,
+          "exactTop3Set": 1,
+          "atLeast2": 2,
+          "rank1Top3": 3
+        },
+        "22": {
+          "n": 22,
+          "rank1Win": 8,
+          "rank4to6Win": 7,
+          "exactTop3Set": 5,
+          "atLeast2": 18,
+          "rank1Top3": 12
+        },
+        "23": {
+          "n": 7,
+          "rank1Win": 3,
+          "rank4to6Win": 2,
+          "exactTop3Set": 0,
+          "atLeast2": 5,
+          "rank1Top3": 6
+        },
+        "24": {
+          "n": 16,
+          "rank1Win": 1,
+          "rank4to6Win": 11,
+          "exactTop3Set": 1,
+          "atLeast2": 9,
+          "rank1Top3": 10
+        }
+      },
+      "day": {
+        "20261214": {
+          "n": 70,
+          "rank1Win": 20,
+          "rank4to6Win": 18,
+          "exactTop3Set": 15,
+          "atLeast2": 52,
+          "rank1Top3": 47
+        },
+        "20261215": {
+          "n": 73,
+          "rank1Win": 24,
+          "rank4to6Win": 22,
+          "exactTop3Set": 13,
+          "atLeast2": 55,
+          "rank1Top3": 58
+        },
+        "20261216": {
+          "n": 100,
+          "rank1Win": 28,
+          "rank4to6Win": 34,
+          "exactTop3Set": 11,
+          "atLeast2": 74,
+          "rank1Top3": 70
+        }
+      },
+      "oneAndOuter": {
+        "out:2": {
+          "n": 60,
+          "rank1Win": 11,
+          "rank4to6Win": 37,
+          "exactTop3Set": 4,
+          "atLeast2": 34,
+          "rank1Top3": 39
+        },
+        "in:1": {
+          "n": 102,
+          "rank1Win": 38,
+          "rank4to6Win": 13,
+          "exactTop3Set": 23,
+          "atLeast2": 86,
+          "rank1Top3": 79
+        },
+        "in:0": {
+          "n": 17,
+          "rank1Win": 10,
+          "rank4to6Win": 0,
+          "exactTop3Set": 4,
+          "atLeast2": 14,
+          "rank1Top3": 13
+        },
+        "out:3": {
+          "n": 5,
+          "rank1Win": 1,
+          "rank4to6Win": 3,
+          "exactTop3Set": 0,
+          "atLeast2": 2,
+          "rank1Top3": 3
+        },
+        "out:1": {
+          "n": 30,
+          "rank1Win": 6,
+          "rank4to6Win": 14,
+          "exactTop3Set": 2,
+          "atLeast2": 22,
+          "rank1Top3": 20
+        },
+        "in:2": {
+          "n": 29,
+          "rank1Win": 6,
+          "rank4to6Win": 7,
+          "exactTop3Set": 6,
+          "atLeast2": 23,
+          "rank1Top3": 21
+        }
+      }
+    },
+    "blend": {
+      "overall": {
+        "all": {
+          "n": 243,
+          "rank1Win": 65,
+          "rank4to6Win": 70,
+          "exactTop3Set": 48,
+          "atLeast2": 182,
+          "rank1Top3": 170
+        }
+      },
+      "outer": {
+        "0": {
+          "n": 17,
+          "rank1Win": 7,
+          "rank4to6Win": 0,
+          "exactTop3Set": 6,
+          "atLeast2": 14,
+          "rank1Top3": 13
+        },
+        "1": {
+          "n": 128,
+          "rank1Win": 38,
+          "rank4to6Win": 20,
+          "exactTop3Set": 33,
+          "atLeast2": 110,
+          "rank1Top3": 93
+        },
+        "2": {
+          "n": 91,
+          "rank1Win": 19,
+          "rank4to6Win": 46,
+          "exactTop3Set": 8,
+          "atLeast2": 55,
+          "rank1Top3": 60
+        },
+        "3": {
+          "n": 7,
+          "rank1Win": 1,
+          "rank4to6Win": 4,
+          "exactTop3Set": 1,
+          "atLeast2": 3,
+          "rank1Top3": 4
+        }
+      },
+      "gap": {
+        "narrow": {
+          "n": 178,
+          "rank1Win": 52,
+          "rank4to6Win": 58,
+          "exactTop3Set": 30,
+          "atLeast2": 128,
+          "rank1Top3": 126
+        },
+        "wide": {
+          "n": 65,
+          "rank1Win": 13,
+          "rank4to6Win": 12,
+          "exactTop3Set": 18,
+          "atLeast2": 54,
+          "rank1Top3": 44
+        }
+      },
+      "venue": {
+        "2": {
+          "n": 4,
+          "rank1Win": 1,
+          "rank4to6Win": 2,
+          "exactTop3Set": 0,
+          "atLeast2": 3,
+          "rank1Top3": 3
+        },
+        "3": {
+          "n": 31,
+          "rank1Win": 9,
+          "rank4to6Win": 7,
+          "exactTop3Set": 5,
+          "atLeast2": 21,
+          "rank1Top3": 20
+        },
+        "5": {
+          "n": 8,
+          "rank1Win": 0,
+          "rank4to6Win": 3,
+          "exactTop3Set": 1,
+          "atLeast2": 5,
+          "rank1Top3": 5
+        },
+        "6": {
+          "n": 18,
+          "rank1Win": 5,
+          "rank4to6Win": 4,
+          "exactTop3Set": 5,
+          "atLeast2": 14,
+          "rank1Top3": 14
+        },
+        "8": {
+          "n": 16,
+          "rank1Win": 3,
+          "rank4to6Win": 5,
+          "exactTop3Set": 4,
+          "atLeast2": 12,
+          "rank1Top3": 12
+        },
+        "10": {
+          "n": 7,
+          "rank1Win": 2,
+          "rank4to6Win": 2,
+          "exactTop3Set": 3,
+          "atLeast2": 5,
+          "rank1Top3": 6
+        },
+        "11": {
+          "n": 20,
+          "rank1Win": 8,
+          "rank4to6Win": 4,
+          "exactTop3Set": 5,
+          "atLeast2": 16,
+          "rank1Top3": 17
+        },
+        "12": {
+          "n": 23,
+          "rank1Win": 3,
+          "rank4to6Win": 6,
+          "exactTop3Set": 2,
+          "atLeast2": 18,
+          "rank1Top3": 17
+        },
+        "13": {
+          "n": 8,
+          "rank1Win": 2,
+          "rank4to6Win": 2,
+          "exactTop3Set": 1,
+          "atLeast2": 8,
+          "rank1Top3": 5
+        },
+        "14": {
+          "n": 11,
+          "rank1Win": 3,
+          "rank4to6Win": 2,
+          "exactTop3Set": 3,
+          "atLeast2": 9,
+          "rank1Top3": 8
+        },
+        "15": {
+          "n": 22,
+          "rank1Win": 8,
+          "rank4to6Win": 5,
+          "exactTop3Set": 3,
+          "atLeast2": 15,
+          "rank1Top3": 13
+        },
+        "17": {
+          "n": 5,
+          "rank1Win": 2,
+          "rank4to6Win": 2,
+          "exactTop3Set": 1,
+          "atLeast2": 4,
+          "rank1Top3": 4
+        },
+        "18": {
+          "n": 15,
+          "rank1Win": 5,
+          "rank4to6Win": 3,
+          "exactTop3Set": 3,
+          "atLeast2": 14,
+          "rank1Top3": 11
+        },
+        "20": {
+          "n": 5,
+          "rank1Win": 2,
+          "rank4to6Win": 2,
+          "exactTop3Set": 3,
+          "atLeast2": 4,
+          "rank1Top3": 4
+        },
+        "21": {
+          "n": 5,
+          "rank1Win": 1,
+          "rank4to6Win": 2,
+          "exactTop3Set": 1,
+          "atLeast2": 3,
+          "rank1Top3": 3
+        },
+        "22": {
+          "n": 22,
+          "rank1Win": 7,
+          "rank4to6Win": 7,
+          "exactTop3Set": 6,
+          "atLeast2": 17,
+          "rank1Top3": 12
+        },
+        "23": {
+          "n": 7,
+          "rank1Win": 3,
+          "rank4to6Win": 1,
+          "exactTop3Set": 2,
+          "atLeast2": 6,
+          "rank1Top3": 6
+        },
+        "24": {
+          "n": 16,
+          "rank1Win": 1,
+          "rank4to6Win": 11,
+          "exactTop3Set": 0,
+          "atLeast2": 8,
+          "rank1Top3": 10
+        }
+      },
+      "day": {
+        "20261214": {
+          "n": 70,
+          "rank1Win": 19,
+          "rank4to6Win": 21,
+          "exactTop3Set": 18,
+          "atLeast2": 52,
+          "rank1Top3": 46
+        },
+        "20261215": {
+          "n": 73,
+          "rank1Win": 24,
+          "rank4to6Win": 19,
+          "exactTop3Set": 16,
+          "atLeast2": 59,
+          "rank1Top3": 57
+        },
+        "20261216": {
+          "n": 100,
+          "rank1Win": 22,
+          "rank4to6Win": 30,
+          "exactTop3Set": 14,
+          "atLeast2": 71,
+          "rank1Top3": 67
+        }
+      },
+      "oneAndOuter": {
+        "out:3": {
+          "n": 7,
+          "rank1Win": 1,
+          "rank4to6Win": 4,
+          "exactTop3Set": 1,
+          "atLeast2": 3,
+          "rank1Top3": 4
+        },
+        "in:1": {
+          "n": 104,
+          "rank1Win": 30,
+          "rank4to6Win": 11,
+          "exactTop3Set": 30,
+          "atLeast2": 90,
+          "rank1Top3": 73
+        },
+        "in:0": {
+          "n": 17,
+          "rank1Win": 7,
+          "rank4to6Win": 0,
+          "exactTop3Set": 6,
+          "atLeast2": 14,
+          "rank1Top3": 13
+        },
+        "out:2": {
+          "n": 62,
+          "rank1Win": 11,
+          "rank4to6Win": 38,
+          "exactTop3Set": 3,
+          "atLeast2": 32,
+          "rank1Top3": 39
+        },
+        "in:2": {
+          "n": 29,
+          "rank1Win": 8,
+          "rank4to6Win": 8,
+          "exactTop3Set": 5,
+          "atLeast2": 23,
+          "rank1Top3": 21
+        },
+        "out:1": {
+          "n": 24,
+          "rank1Win": 8,
+          "rank4to6Win": 9,
+          "exactTop3Set": 3,
+          "atLeast2": 20,
+          "rank1Top3": 20
+        }
+      }
+    }
+  },
+  "diff": {
+    "changedTop3": 113,
+    "changedTop1": 97,
+    "changedOuterCount": 71,
+    "onlyNationalSet": 18,
+    "onlyBlendSet": 21,
+    "bothSet": 27,
+    "neitherSet": 177
+  },
+  "cross": {
+    "2:3": 3,
+    "1:1": 95,
+    "0:0": 7,
+    "3:3": 3,
+    "2:2": 67,
+    "1:2": 21,
+    "0:1": 15,
+    "2:1": 18,
+    "2:0": 2,
+    "1:3": 1,
+    "1:0": 8,
+    "0:2": 1,
+    "3:2": 2
+  },
+  "limits": [
+    "Reused dates; not independent validation.",
+    "Complete positive local subset excludes potentially systematically different racers/venues.",
+    "Retrospective official programs, no original pre-race timestamp confirmation.",
+    "Proxy formula not actual saved score or proof of equivalence.",
+    "No payout or actual course; no model or app changes."
+  ]
+}
