@@ -1,0 +1,431 @@
+{
+  "schema": "axis6_paired_actual_course_reconciliation_v1",
+  "promotionAllowed": false,
+  "sourceCommit": "4b438e5fea804f88b54a1192aa4fdf6f9704c706",
+  "sourceBlobs": [
+    "1b734bb5ae1e182a65b2553d96797ec584e0db74",
+    "dab0eddcd842cec04625140082ab132882cc04dc",
+    "57ab380d218e8bfd5b52cbab5330f2d840d3d17f",
+    "f56a7b2784524b12a02df2ccdb17addc2930b5c0",
+    "11d2f6d6b2c357f756dae914d0838bf6caa913e9",
+    "3e45634e7503f4b008ed7a1a25eaaadefc9e488a",
+    "bd2612e3b898e1807ebb4c7404a6b6847acb1f76"
+  ],
+  "trainingThrough": "2026-12-13",
+  "testDates": [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16"
+  ],
+  "coverage": {
+    "n": 243,
+    "joined": 243,
+    "rejects": {},
+    "swapRaces": 35,
+    "changedBoats": 118,
+    "byBoat": [
+      2,
+      15,
+      17,
+      23,
+      33,
+      28
+    ],
+    "byDate": {
+      "20261214": {
+        "n": 70,
+        "swap": 10
+      },
+      "20261215": {
+        "n": 73,
+        "swap": 11
+      },
+      "20261216": {
+        "n": 100,
+        "swap": 14
+      }
+    },
+    "entryMatrix": [
+      [
+        241,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        228,
+        12,
+        2,
+        1,
+        0
+      ],
+      [
+        1,
+        1,
+        226,
+        10,
+        5,
+        0
+      ],
+      [
+        1,
+        2,
+        2,
+        220,
+        12,
+        6
+      ],
+      [
+        0,
+        5,
+        1,
+        5,
+        210,
+        22
+      ],
+      [
+        0,
+        5,
+        2,
+        6,
+        15,
+        215
+      ]
+    ]
+  },
+  "method": {
+    "identity": "unique date/venue/race; six permutations finish, boat, course; all six racer IDs and finishes match saved official B/K joined rows; course from stored K candidate rows, not independently re-parsed raw text",
+    "profileComparison": "same subset with at least five historical starts for both proxy and actual course for all six; historical course raw rates, top3 tie broken by boat number; simple inner3 baseline",
+    "adjacency": "anchor positions 3-5 with historical ST vs inner adjacent; compare boat vs actual course; same thresholds 0.02s and national win rate 0.5"
+  },
+  "matchedProfile": {
+    "n": 122,
+    "swap": 8,
+    "features": {
+      "inner3": {
+        "boatProxy": [
+          107,
+          73,
+          54
+        ],
+        "actual": [
+          107,
+          72,
+          53
+        ],
+        "both": [
+          107,
+          72,
+          53
+        ],
+        "onlyProxy": [
+          0,
+          1,
+          1
+        ],
+        "onlyActual": [
+          0,
+          0,
+          0
+        ],
+        "top3Changed": 3,
+        "tieProxy": 0,
+        "tieActual": 0
+      },
+      "courseTop3": {
+        "boatProxy": [
+          110,
+          76,
+          59
+        ],
+        "actual": [
+          110,
+          75,
+          61
+        ],
+        "both": [
+          110,
+          74,
+          59
+        ],
+        "onlyProxy": [
+          0,
+          2,
+          0
+        ],
+        "onlyActual": [
+          0,
+          1,
+          2
+        ],
+        "top3Changed": 4,
+        "tieProxy": 22,
+        "tieActual": 24
+      },
+      "courseWin": {
+        "boatProxy": [
+          105,
+          71,
+          55
+        ],
+        "actual": [
+          105,
+          71,
+          55
+        ],
+        "both": [
+          105,
+          69,
+          54
+        ],
+        "onlyProxy": [
+          0,
+          2,
+          1
+        ],
+        "onlyActual": [
+          0,
+          2,
+          1
+        ],
+        "top3Changed": 7,
+        "tieProxy": 36,
+        "tieActual": 35
+      }
+    }
+  },
+  "matchedProfileSwapped": {
+    "n": 8,
+    "swap": 8,
+    "features": {
+      "inner3": {
+        "boatProxy": [
+          8,
+          3,
+          5
+        ],
+        "actual": [
+          8,
+          2,
+          4
+        ],
+        "both": [
+          8,
+          2,
+          4
+        ],
+        "onlyProxy": [
+          0,
+          1,
+          1
+        ],
+        "onlyActual": [
+          0,
+          0,
+          0
+        ],
+        "top3Changed": 3,
+        "tieProxy": 0,
+        "tieActual": 0
+      },
+      "courseTop3": {
+        "boatProxy": [
+          8,
+          4,
+          3
+        ],
+        "actual": [
+          8,
+          3,
+          5
+        ],
+        "both": [
+          8,
+          2,
+          3
+        ],
+        "onlyProxy": [
+          0,
+          2,
+          0
+        ],
+        "onlyActual": [
+          0,
+          1,
+          2
+        ],
+        "top3Changed": 4,
+        "tieProxy": 1,
+        "tieActual": 3
+      },
+      "courseWin": {
+        "boatProxy": [
+          8,
+          3,
+          3
+        ],
+        "actual": [
+          8,
+          3,
+          3
+        ],
+        "both": [
+          8,
+          1,
+          2
+        ],
+        "onlyProxy": [
+          0,
+          2,
+          1
+        ],
+        "onlyActual": [
+          0,
+          2,
+          1
+        ],
+        "top3Changed": 7,
+        "tieProxy": 4,
+        "tieActual": 3
+      }
+    }
+  },
+  "adjacency": {
+    "boat": {
+      "st:close": {
+        "n": 342,
+        "first": 22,
+        "second": 53,
+        "third": 69
+      },
+      "both:no": {
+        "n": 612,
+        "first": 35,
+        "second": 90,
+        "third": 115
+      },
+      "st:behind": {
+        "n": 196,
+        "first": 9,
+        "second": 28,
+        "third": 32
+      },
+      "st:ahead": {
+        "n": 191,
+        "first": 26,
+        "second": 37,
+        "third": 35
+      },
+      "both:yes": {
+        "n": 117,
+        "first": 22,
+        "second": 28,
+        "third": 21
+      }
+    },
+    "actual": {
+      "st:close": {
+        "n": 338,
+        "first": 24,
+        "second": 52,
+        "third": 68
+      },
+      "both:no": {
+        "n": 607,
+        "first": 37,
+        "second": 89,
+        "third": 115
+      },
+      "st:behind": {
+        "n": 194,
+        "first": 9,
+        "second": 27,
+        "third": 33
+      },
+      "st:ahead": {
+        "n": 197,
+        "first": 25,
+        "second": 41,
+        "third": 35
+      },
+      "both:yes": {
+        "n": 122,
+        "first": 21,
+        "second": 31,
+        "third": 21
+      }
+    },
+    "swappedBoat": {
+      "st:behind": {
+        "n": 29,
+        "first": 1,
+        "second": 5,
+        "third": 4
+      },
+      "both:no": {
+        "n": 90,
+        "first": 6,
+        "second": 13,
+        "third": 16
+      },
+      "st:ahead": {
+        "n": 25,
+        "first": 3,
+        "second": 3,
+        "third": 6
+      },
+      "st:close": {
+        "n": 51,
+        "first": 4,
+        "second": 8,
+        "third": 9
+      },
+      "both:yes": {
+        "n": 15,
+        "first": 2,
+        "second": 3,
+        "third": 3
+      }
+    },
+    "swappedActual": {
+      "st:behind": {
+        "n": 27,
+        "first": 1,
+        "second": 4,
+        "third": 5
+      },
+      "both:no": {
+        "n": 85,
+        "first": 8,
+        "second": 12,
+        "third": 16
+      },
+      "st:ahead": {
+        "n": 31,
+        "first": 2,
+        "second": 7,
+        "third": 6
+      },
+      "both:yes": {
+        "n": 20,
+        "first": 1,
+        "second": 6,
+        "third": 3
+      },
+      "st:close": {
+        "n": 47,
+        "first": 6,
+        "second": 7,
+        "third": 8
+      }
+    }
+  },
+  "limits": [
+    "Actual course observed after race; retrospective diagnostic, not pre-race evidence or forecast accuracy.",
+    "Candidate records not independently reparsed in this step; payout and incident flags absent; accepted normal finish sample not full exclusion audit.",
+    "Reused dates and small swapped subgroup; no deployment or model change."
+  ]
+}
