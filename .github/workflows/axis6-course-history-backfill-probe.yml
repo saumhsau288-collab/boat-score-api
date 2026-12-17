@@ -1,0 +1,95 @@
+name: AXIS 6 isolated course history backfill probe
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-course-history-backfill-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: axis6-isolated-course-history-backfill-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install archive reader
+        run: sudo apt-get update -qq && sudo apt-get install -y lhasa
+      - name: Fetch earlier official K archives
+        run: |
+          set -euo pipefail
+          python3 scripts/fetch_official_archives.py --start 2026-08-31 --end 2026-09-14 --max-days 16 --kind K --out research-backfill
+          python3 - <<'PY'
+          import datetime as d, pathlib, hashlib, re, json
+          root=pathlib.Path('research-backfill/K')
+          expected={f'k{(d.date(2026,8,31)+d.timedelta(days=i)):%y%m%d}.lzh' for i in range(15)}
+          files={p.name:p for p in root.glob('*.lzh')}
+          assert set(files)==expected, (sorted(expected-set(files)),sorted(set(files)-expected))
+          manifest=[]
+          for name,p in sorted(files.items()):
+              b=p.read_bytes()
+              assert 20<=len(b)<=8000000 and re.fullmatch(rb'-(?:lh[0-9d]|lz[45s])-',b[2:7]),name
+              manifest.append({'file':name,'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()})
+          pathlib.Path('research-backfill/raw-manifest.json').write_text(json.dumps(manifest,indent=2))
+          PY
+      - name: Decode and validate normal-finish candidate rows
+        run: |
+          set -euo pipefail
+          for f in research-backfill/K/*.lzh; do
+            name=$(basename "$f" .lzh)
+            mkdir -p "research-backfill/decoded/$name"
+            (cd "research-backfill/decoded/$name" && lha x "../../K/$name.lzh")
+          done
+          python3 scripts/axis6-parse-k-archive.py --self-test
+          python3 scripts/axis6-parse-k-archive.py --root research-backfill/decoded --out research-backfill/candidates.json
+      - name: Audit targeted history gaps without merging
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,datetime as dt,json,pathlib
+          root=pathlib.Path('research-backfill')
+          inventory=json.loads(pathlib.Path('research-data/racer-features/v1/2026-12-17-course-history-missingness-inventory.json').read_text())
+          candidates=json.loads((root/'candidates.json').read_text())
+          assert inventory['trainingThrough']=='2026-12-13'
+          expected={(dt.date(2026,8,31)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(15)}
+          assert set(candidates['dates'])==expected and len(candidates['dates'])==15
+          assert len(candidates['sources'])==15 and all(s['accepted']>0 for s in candidates['sources'])
+          targets={(str(x['racerId']),int(x['course'])):x for x in inventory['missingRacerCourse']}
+          assert len(targets)==222 and all(0<=x['priorStarts']<5 for x in targets.values())
+          observed=collections.Counter()
+          race_keys=set()
+          for race in candidates['raceRecords']:
+              day,venue,rn=race['date'],race['venue'],race['race']
+              assert day in expected and 1<=venue<=24 and 1<=rn<=12
+              rk=(day,venue,rn)
+              assert rk not in race_keys
+              race_keys.add(rk)
+              rows=race['rows']
+              assert len(rows)==6 and all(sorted(x[i] for x in rows)==list(range(1,7)) for i in range(3))
+              assert len({str(x[3]) for x in rows})==6
+              for finish,boat,course,racer in rows:
+                  if (str(racer),course) in targets:
+                      observed[(str(racer),course)]+=1
+          result=[]
+          for k,x in sorted(targets.items()):
+              n=observed[k]
+              result.append(dict(x,additionalCandidateStarts=n,remainingGap=max(0,5-x['priorStarts']-n)))
+          initial=sum(5-x['priorStarts'] for x in targets.values())
+          assert initial==391
+          remaining=sum(x['remainingGap'] for x in result)
+          summary=dict(schema='axis6_course_history_backfill_probe_v1',promotionAllowed=False,dates=sorted(expected),candidateRaces=len(race_keys),targets=len(targets),initialGap=initial,candidateGapFilled=initial-remaining,remainingGap=remaining,candidatePairsReachingFive=sum(x['remainingGap']==0 for x in result),scope='K parser candidates only; no independent raw/incident/payout verification; no production merge',pairs=result)
+          (root/'gap-audit.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
+          print('AXIS_BACKFILL_SUMMARY',json.dumps({k:v for k,v in summary.items() if k!='pairs'}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis6-course-history-backfill-20260831-20260914
+          path: research-backfill/
+          retention-days: 90
+          if-no-files-found: warn
