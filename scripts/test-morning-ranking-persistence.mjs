@@ -800,7 +800,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 {
  const a=src.indexOf('const d2=memberScenarioData,source='),b=src.indexOf(" scenarioStatus.textContent='条件内",a);
  assert.ok(a>=0&&b>a);
- const run=vm.runInNewContext('(function(memberScenarioData,fixed,scenarioStatus){'+src.slice(a,b)+'\nreturn picks;})');
+ const run=vm.runInNewContext(scenarioSource+'\n(function(memberScenarioData,fixed,scenarioStatus){'+src.slice(a,b)+'\nreturn picks;})');
  const orders=[];
  for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)orders.push([a,b,c]);
  const data={g2Comparison:{scenarioOrders:orders}};
@@ -817,6 +817,11 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  for(const bad of [orders.slice(0,119),[...orders.slice(0,-1),orders[0]],[...orders.slice(0,-1),[1,1,2]]]){
   assert.equal(run({g2Comparison:{scenarioOrders:bad}},[[1],[],[]],{}),undefined);
  }
+ const unified={date:'20261218',g2Comparison:{scenarioOrders:orders},newResearch:{morning:{scenarioOrders:orders.slice().reverse()}}};
+ assert.equal(run(unified,[[1],[],[]],{}).main[0].join('-'),'1-6-5');
+ assert.equal(run({...unified,newResearch:{}},[[1],[],[]],{}),undefined,'Current-date fixed scenario must not fall back to retired ranking');
+ assert.equal(run({...unified,manualEntry:{revision:'a'}},[[1],[],[]],{}),undefined,'Unconfirmed manual must not use nonmanual ranking');
+ assert.equal(run({...unified,manualEntry:{revision:'a'},newResearch:{...unified.newResearch,manual:{scenarioOrders:orders}}},[[1],[],[]],{}).main[0].join('-'),'1-2-3');
  console.log('G2 scenario: fixed positions, revised precedence, malformed and duplicate orders passed.');
 }
 
