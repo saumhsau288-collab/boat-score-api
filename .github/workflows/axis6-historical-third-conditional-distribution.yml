@@ -1,0 +1,111 @@
+name: AXIS 6 isolated historical third conditional distribution
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-historical-third-conditional-distribution.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20251214-20260914-cumulative
+          run-id: 49998016983
+          github-token: ${{ github.token }}
+          path: inputs/older
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260831-20260914
+          run-id: 49994876392
+          github-token: ${{ github.token }}
+          path: inputs/first
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260816-20260914-cumulative
+          run-id: 49995578553
+          github-token: ${{ github.token }}
+          path: inputs/second
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260617-20260914-cumulative
+          run-id: 49996245050
+          github-token: ${{ github.token }}
+          path: inputs/third
+      - name: Compare historical third-position distributions on disjoint dates
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C,datetime as dt,hashlib,json,math,pathlib
+          P=pathlib.Path
+          spec=[('older','2025-12-14',185,26343),('first','2026-08-31',15,2124),('second','2026-08-16',15,2214),('third','2026-06-17',60,9152)]
+          datasets={};seen=set();days=set();sources=[]
+          for label,start,n_days,n_races in spec:
+              f=P('inputs')/label/'candidates.json';d=json.loads(f.read_text())
+              expected={(dt.date.fromisoformat(start)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(n_days)}
+              assert set(d['dates'])==expected and len(d['raceRecords'])==n_races and not days&expected
+              days|=expected;sources.append(dict(batch=label,sha256=hashlib.sha256(f.read_bytes()).hexdigest(),races=n_races))
+              out=[]
+              for r in d['raceRecords']:
+                  key=(r['date'],r['venue'],r['race'])
+                  assert key[0] in expected and key not in seen and 1<=key[1]<=24 and 1<=key[2]<=12;seen.add(key)
+                  rows=sorted(r['rows'])
+                  assert [x[0] for x in rows]==list(range(1,7)) and sorted(x[1] for x in rows)==list(range(1,7)) and sorted(x[2] for x in rows)==list(range(1,7))
+                  boats=tuple(x[1] for x in rows[:3]);courses=tuple(x[2] for x in rows[:3])
+                  out.append((key,boats,courses))
+              datasets[label]=out
+          train=datasets['older'];test=sum((datasets[k] for k in ('first','second','third')),[])
+          assert len(train)==26343 and len(test)==13490 and max(x[0][0] for x in train)<min(x[0][0] for x in test)
+          def audit(idx):
+              marginal=C.Counter();pair=C.defaultdict(C.Counter);venue=C.defaultdict(C.Counter);venuepair=C.defaultdict(C.Counter)
+              for key,*r in train:
+                  a,b,c=r[idx];v=key[1]
+                  marginal[c]+=1;pair[a,b][c]+=1;venue[v][c]+=1;venuepair[v,a,b][c]+=1
+              def probs(v,a,b):
+                  left=[i for i in range(1,7) if i not in (a,b)]
+                  def norm(d):
+                      z=sum(d.values());assert z>0
+                      return {i:d[i]/z for i in left}
+                  def blend(d,prior,k):
+                      return norm({i:d[i]+k*prior[i] for i in left})
+                  base=norm({i:marginal[i]+1 for i in left})
+                  vb=blend(venue[v],base,100)
+                  pp=blend(pair[a,b],base,20)
+                  vp=blend(venuepair[v,a,b],pp,50)
+                  return {'marginal':base,'venueMarginal':vb,'orderedPair':pp,'venueOrderedPair':vp}
+              result={};pairs={}
+              def update(g,truth,ps):
+                  g['n']=g.get('n',0)+1
+                  m=g.setdefault('methods',{})
+                  for name,p in ps.items():
+                      assert len(p)==4 and abs(sum(p.values())-1)<1e-9 and truth in p
+                      q=m.setdefault(name,dict(logLossSum=0.,brierSum=0.,top1=0,top2=0))
+                      q['logLossSum']-=math.log(p[truth])
+                      q['brierSum']+=sum((x-(i==truth))**2 for i,x in p.items())
+                      ranks=sorted(p,key=lambda i:(-p[i],i))
+                      q['top1']+=truth==ranks[0];q['top2']+=truth in ranks[:2]
+              for key,*r in test:
+                  a,b,c=r[idx];v=key[1];ps=probs(v,a,b)
+                  for group in ('all',key[0][:6],f'venue{v}', 'innerFirst' if a<=3 else 'outerFirst'):
+                      update(result.setdefault(group,{}),c,ps)
+                  update(pairs.setdefault(f'{a}-{b}',{}),c,ps)
+              assert result['all']['n']==13490 and sum(x['n'] for x in pairs.values())==13490
+              for g in [*result.values(),*pairs.values()]:
+                  for q in g['methods'].values():
+                      q['logLoss']=q.pop('logLossSum')/g['n'];q['brier']=q.pop('brierSum')/g['n']
+              return dict(groups=result,orderedPairs=pairs)
+          report=dict(schema='axis6_historical_third_conditional_distribution_v1',promotionAllowed=False,train=dict(start='20251214',end='20260616',races=len(train)),test=dict(start='20260617',end='20260914',races=len(test)),sources=sources,boat=audit(0),actualCourse=audit(1),limits=['Normal-finish K archive candidates, same-archive settlement matched; refund absence not independently verified.','Observed first and second used only for retrospective conditional distribution, not pre-race forecast. Actual course is separately reported as post-race diagnostic.','Fixed smoothing strengths 20, 50 and 100; no tuning on test. Brier sums over four remaining categories; lower log loss/Brier is better.','No player or motor features in this audit. No ordered race prediction or app promotion.'])
+          out=P('conditional-report');out.mkdir();(out/'summary.json').write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
+          print('AXIS_HISTORICAL_THIRD_CONDITIONAL',json.dumps({**report,**{k:{'groups':{g:v for g,v in report[k]['groups'].items() if g=='all' or g.startswith(('2026','inner','outer'))}} for k in ('boat','actualCourse')}},ensure_ascii=False,allow_nan=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-historical-third-conditional-distribution
+          path: conditional-report/
+          retention-days: 90
+          if-no-files-found: error
