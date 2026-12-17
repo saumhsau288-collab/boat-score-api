@@ -1,0 +1,143 @@
+name: AXIS 6 parallel pre-race group replication
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-parallel-pre-race-group-replication.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        topic: [placement, challenger, adjacency, venue]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: prior
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 7b9a25896c33f8eccbe26dbc439e62b219d18cec
+          path: later
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: axis6-dated-candidates-*
+          run-id: 50024299707
+          github-token: ${{ github.token }}
+          path: data
+      - name: Compare fixed pre-race groups across dated cohorts
+        env:
+          TOPIC: ${{ matrix.topic }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections as C, pathlib as P,json,os,math,datetime
+          topic=os.environ['TOPIC']
+          docs=[json.loads(p.read_text()) for p in sorted(P.Path('data').rglob('candidates.json'))]
+          assert len(docs)==3 and all(d['promotionAllowed'] is False for d in docs)
+          dates=sorted(x for d in docs for x in d['dates'])
+          assert dates==[(datetime.date(2026,11,14)+datetime.timedelta(days=i)).strftime('%Y%m%d') for i in range(30)]
+          rows=[r for d in docs for r in d['rows']]
+          assert len(rows)==len({(r['date'],r['venue'],r['race']) for r in rows}) and rows
+          import random
+          assert len(rows)==4143 and all(x.get('status')=='decoded' for d in docs for x in d['manifest'])
+          def record():return [0,0.,0,0,0,0]
+          pc=C.defaultdict(record);course=C.defaultdict(record);halves=C.defaultdict(record);seen=set()
+          for path in sorted(P.Path('prior/research-data/official-k-history/v1/daily').rglob('*.json')):
+              d=json.loads(path.read_text());day=d.get('date','')
+              if not ('20260915'<=day<='20261113') or not isinstance(d.get('races'),list):continue
+              assert day not in seen;seen.add(day)
+              half='recent' if day>='20261015' else 'older'
+              for r in d['races']:
+                  for b in r['racers']:
+                      c=b['actualCourse'];f=b['finish'];st=b.get('actualST')
+                      assert c in range(1,7) and f in range(1,7)
+                      for a in (pc[str(b['racerId']),c],course[c],halves[half,str(b['racerId']),c]):
+                          a[2]+=1
+                          if f<=3:a[2+f]+=1
+                          if type(st) in (int,float) and 0<=st<=1:a[0]+=1;a[1]+=st
+          assert len(seen)==60 and all(course[i][0] and course[i][2] for i in range(1,7))
+          def valid(b):
+              return type(b['national']) in (int,float) and 0<b['national']<=10 and type(b['motor2']) in (int,float) and 0<b['motor2']<=100
+          def rank(v):return [sum(y<x for y in v)/5+(sum(y==x for y in v)-1)/10 for x in v]
+          def blend(a,b,w):return [(1-w)*x+w*y for x,y in zip(a,b)]
+          def order(s):return sorted(range(6),key=lambda i:(-round(s[i],12),i))
+          def statsrow():return dict(n=0,finish=[0]*6)
+          def add(g,f):g['n']+=1;g['finish'][f-1]+=1
+          # Separate already-studied later cohort. Do not label either cohort an untouched holdout.
+          later_docs=[json.loads(p.read_text()) for p in sorted(P.Path('later/research-data/racer-features/v1/motor-join-2026-12-14_16').glob('2026-12-*.json')) if p.stem in ('2026-12-14','2026-12-15','2026-12-16')]
+          assert len(later_docs)==3 and all(d['promotionAllowed'] is False for d in later_docs)
+          later=[dict(r,boats=[dict(b,rank=b['finish']) for b in r['boats']]) for d in later_docs for r in d['rows']]
+          assert len(later)==405 and len({(r['date'],r['venue'],r['race']) for r in later})==405
+          assert sorted(set(r['date'] for r in later))==['20261214','20261215','20261216']
+          def relative(i,j,bs,ps,st):
+              if min(ps[i][0],ps[j][0])<5:return 'unknown'
+              d=[bs[i]['national']-bs[j]['national'],bs[i]['motor2']-bs[j]['motor2'],st[j]-st[i]]
+              signs=[1 if x>=t-1e-10 else -1 if x<=-t+1e-10 else 0 for x,t in zip(d,[.5,5,.02])]
+              return 'plus' if signs.count(1)>=2 and -1 not in signs else 'minus' if signs.count(-1)>=2 and 1 not in signs else 'mixed'
+          def band(i):return 'boat1' if i==0 else 'boat2to3' if i<=2 else 'boat4to6'
+          def rowstat():return dict(n=0,winner=[0]*6,topTwoWinner=0,bothTopTwoPodium=0,boat1Podium=0)
+          stats={};coverage={}
+          for cohort,source in [('nov14_dec13',rows),('dec14_dec16',later)]:
+              cov=C.Counter();groups=stats.setdefault(cohort,{})
+              for r in source:
+                  cov['joined']+=1
+                  bs=sorted(r['boats'],key=lambda b:b['boat'])
+                  assert [b['boat'] for b in bs]==list(range(1,7)) and sorted(b['rank'] for b in bs)==list(range(1,7))
+                  if not all(valid(b) for b in bs):cov['missingNationalOrMotor']+=1;continue
+                  cov['complete']+=1
+                  ns=[b['national'] for b in bs];order=sorted(range(6),key=lambda i:(-ns[i],i))
+                  actual=next(i for i,b in enumerate(bs) if b['rank']==1)
+                  cs=[course[i+1] for i in range(6)];ps=[pc.get((str(b['reg']),b['boat']),record()) for b in bs]
+                  st=[(a[1]+10*c[1]/c[0])/(a[0]+10) for a,c in zip(ps,cs)]
+                  keys=['all']
+                  tie=ns[order[1]]==ns[order[2]]
+                  if tie:cov['topTwoBoundaryTie']+=1
+                  if topic=='placement':
+                      if not tie:
+                          side='inner' if all(i<3 for i in order[:2]) else 'outer' if all(i>=3 for i in order[:2]) else 'split'
+                          gap='gap' if ns[order[1]]-ns[order[2]]>=.5-1e-9 else 'near'
+                          keys.extend([side,side+'/'+gap])
+                  elif topic in ('challenger','venue'):
+                      mx=max(ns[1:]);challengers=[i for i in range(1,6) if ns[i]==mx]
+                      delta=ns[0]-mx
+                      margin='oneAhead' if delta>=.5-1e-9 else 'oneBehind' if delta<=-.5+1e-9 else 'near'
+                      side=band(challengers[0]) if len(challengers)==1 else 'tiedChallenger'
+                      if topic=='challenger':keys.extend([margin,side,margin+'/'+side])
+                      else:keys.extend([f'venue{r["venue"]}',f'venue{r["venue"]}/{margin}',margin])
+                  else:
+                      states=[relative(i,i-1,bs,ps,st) for i in range(1,6)]
+                      known=sum(x!='unknown' for x in states)
+                      if known!=5:cov['partialAdjacency']+=1
+                      else:
+                          cov['allAdjacencyKnown']+=1
+                          inner=sum(x=='plus' for x in states[:2]);outer=sum(x=='plus' for x in states[2:])
+                          keys.extend(['allKnown',f'innerPlus{inner}',f'outerPlus{outer}',f'innerPlus{inner}/outerPlus{outer}'])
+                  for key in keys:
+                      g=groups.setdefault(key,rowstat());g['n']+=1;g['winner'][actual]+=1
+                      g['boat1Podium']+=bs[0]['rank']<=3
+                      if not tie:
+                          g['topTwoWinner']+=actual in order[:2];g['bothTopTwoPodium']+=all(bs[i]['rank']<=3 for i in order[:2])
+                      g['topTwoEligible']=g.get('topTwoEligible',0)+(not tie)
+              coverage[cohort]=dict(cov)
+          assert coverage['nov14_dec13']['complete']==3841
+          out=P.Path('report');out.mkdir()
+          report=dict(schema='axis6_pre_race_group_replication_v1',promotionAllowed=False,topic=topic,coverage=coverage,stats=stats,limits=['Both cohorts previously studied, later dates disjoint from 30-day cohort but not untouched. Same frozen history through Nov13 for both. Fixed group cutoffs inherited; no tuning or candidate selection.','Groups based on national win rate, motor and prior ST only, no observed finish inputs. Boat proxy for course. No causal or predictive performance claim.','Archived program capture and independent refund absence unverified; no runtime changes.'])
+          (out/'summary.json').write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
+          print('AXIS_PRE_RACE_GROUP',json.dumps({**report,'stats':{k:{a:b for a,b in v.items() if not a.startswith('venue')} for k,v in stats.items()}},ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-pre-race-group-${{ matrix.topic }}
+          path: report/summary.json
+          retention-days: 90
+          if-no-files-found: error
