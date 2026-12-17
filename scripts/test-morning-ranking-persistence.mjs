@@ -781,7 +781,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const page=vm.runInNewContext(src.slice(begin,end)+'\naxisMemberPage;',{Response,axisLegacyRaceSelect:()=>'<select></select>',axisSharedRacerCell:()=>{}});
  for(const admin of [false,true]){
   const response=page(false,admin),html=await response.text();
-  for(const id of ['memberRoleNotice','memberG2Methods','memberRacers','memberTableScroll','memberTableLeft','memberTableRight','memberScenario','memberMorningRows','memberFormation','load']){
+  for(const id of ['axisVenueConfidence','memberRoleVenueRates','memberRoleNotice','memberG2Methods','memberRacers','memberTableScroll','memberTableLeft','memberTableRight','memberScenario','memberMorningRows','memberFormation','load']){
    assert.ok(html.includes('id="'+id+'"'),'Missing shared element '+id);
   }
   for(const id of ['memberComparisons','memberMethods','gVenueRates','memberVenueRates'])assert.ok(!html.includes('id="'+id+'"'),'Obsolete panel remains '+id);
@@ -1831,18 +1831,28 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const a=src.indexOf('async function loadLegacyInteractiveG2('),b=src.indexOf('let legacyG2RefreshBusy=',a);
  assert.ok(a>=0&&b>a);
  let date='20261218',requests=0;
+ const urls=[],signal=new AbortController().signal;
  const current={deadlineAt:'2026-12-18T04:00:00Z'};
- const load=vm.runInNewContext(src.slice(a,b)+'\nloadLegacyInteractiveG2;',{
-  Date,dateCode:()=>date,venue:{value:'1'},race:{value:'2'},morningBlueGeneration:1,selectedSavedRace:current,
-  fetch:async()=>{requests++;return {ok:false};},
+ const orders=enumerate([[],[],[]]);
+ const morning={scenarioOrders:orders};
+ const load=vm.runInNewContext(scenarioSource+'\n'+src.slice(a,b)+'\nloadLegacyInteractiveG2;',{
+  Date,URLSearchParams,AbortSignal,dateCode:()=>date,venue:{value:'1'},race:{value:'2'},morningBlueGeneration:1,selectedSavedRace:current,
+  fetch:async(url)=>{requests++;urls.push(url);return {ok:false};},
   loadSharedHistoricalSummary:async()=>{requests++;return null;}
  });
- await load(1,'20261218:1:2',{aborted:false},{g2Comparison:{},whiteG:{},newResearch:{morning:{}}},current);
+ await load(1,'20261218:1:2',signal,{g2Comparison:{},whiteG:{},newResearch:{morning}},current);
  assert.equal(requests,0);
  assert.ok(!src.includes('memberG2Left')&&!src.includes('memberG2Right'));
  assert.ok(src.includes('aria-label="統合着順予想"'));
- await load(1,'20261218:1:2',{aborted:false},{g2Comparison:{},newResearch:{morning:{}}},current);
+ await load(1,'20261218:1:2',signal,{g2Comparison:{},newResearch:{morning}},current);
  assert.equal(requests,0,'Retired white G is not required for a current-date unified forecast');
+ await load(1,'20261218:1:2',signal,{g2Comparison:{},newResearch:{morning:{}}},current);
+ assert.equal(requests,1,'An empty unified forecast must trigger one official fallback');
+ const manualEntry={boats:[1,2,4,3,5,6],styles:['S','S','S','D','D','D']};
+ await load(1,'20261218:1:2',signal,{manualEntry,newResearch:{morning}},current);
+ assert.equal(requests,2,'Saved manual formation without a valid forecast must trigger recalculation');
+ const query=new URL(urls[1],'https://test.invalid').searchParams;
+ assert.equal(query.get('boats'),'1-2-4-3-5-6');assert.equal(query.get('styles'),'SSSDDD');
  console.log('Current-date UI cleanup: removed dead controls and retired G+ request guard passed.');
 }
 
