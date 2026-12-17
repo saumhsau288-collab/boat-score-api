@@ -1,0 +1,253 @@
+{
+  "schema": "axis6_finish_feature_association_audit_v1",
+  "promotionAllowed": false,
+  "trainingThrough": "2026-12-13",
+  "testDates": [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16"
+  ],
+  "sourceBlobs": {
+    "history": "1b734bb5ae1e182a65b2553d96797ec584e0db74",
+    "heatmap": "8ced2cfb017e6719a6952c383a15e6aa93960727",
+    "joined": [
+      "dab0eddcd842cec04625140082ab132882cc04dc",
+      "57ab380d218e8bfd5b52cbab5330f2d840d3d17f",
+      "f56a7b2784524b12a02df2ccdb17addc2930b5c0"
+    ]
+  },
+  "coverage": {
+    "joinedRaces": 405,
+    "completeRaces": 396,
+    "completeBoats": 2376,
+    "minHistoricalRuns": 10,
+    "minActualSTKnown": 10,
+    "minRelativeSTKnown": 10
+  },
+  "method": {
+    "ties": "equal fractional credit among tied top values",
+    "rankCountsOrder": "finish positions 1 through 6",
+    "boatShrink": "(individual historical boat-position count + 10 * pooled boat-position probability)/(individual boat starts+10)",
+    "stAdjustment": "individual 90-day ST + pooled course ST for current boat number - pooled overall ST; no actual test course used"
+  },
+  "topRankFinishCounts": {
+    "national": [
+      129.5,
+      83.5,
+      71,
+      48,
+      35,
+      29
+    ],
+    "local": [
+      105,
+      86,
+      71.5,
+      46,
+      53,
+      34.5
+    ],
+    "motor": [
+      67,
+      75,
+      71,
+      65.5,
+      66.5,
+      51
+    ],
+    "historicalWin": [
+      131,
+      82,
+      69,
+      49.5,
+      36.5,
+      28
+    ],
+    "historicalSecond": [
+      107,
+      73,
+      66.5,
+      62.5,
+      49,
+      38
+    ],
+    "historicalThird": [
+      87,
+      71,
+      69.5,
+      61.5,
+      58,
+      49
+    ],
+    "historicalTop3": [
+      122.5,
+      81,
+      76.5,
+      47.5,
+      44,
+      24.5
+    ],
+    "st90": [
+      102,
+      71,
+      75,
+      66,
+      44,
+      38
+    ],
+    "stAdjusted": [
+      166,
+      62,
+      57,
+      51,
+      32,
+      28
+    ],
+    "lateRate": [
+      110,
+      73.5,
+      70,
+      60.5,
+      46,
+      36
+    ],
+    "boatPrior": [
+      226,
+      65,
+      32,
+      23,
+      27,
+      23
+    ],
+    "boatHistoricalWin": [
+      225,
+      65,
+      32,
+      24,
+      27,
+      23
+    ],
+    "boatHistoricalSecond": [
+      79,
+      100,
+      73,
+      49,
+      58,
+      37
+    ],
+    "boatHistoricalThird": [
+      37,
+      88,
+      73,
+      70,
+      65,
+      63
+    ],
+    "boatHistoricalTop3": [
+      230,
+      66,
+      33,
+      24,
+      21,
+      22
+    ]
+  },
+  "brierByFinish": {
+    "boatPrior": [
+      0.10426440861436785,
+      0.13652085698525854,
+      0.13755851720610865
+    ],
+    "historicalOverall": [
+      0.13390138387007733,
+      0.14025968492250399,
+      0.14157316484750113
+    ],
+    "historicalBoatShrink": [
+      0.10090498499543699,
+      0.13825634746298687,
+      0.14016847281263956
+    ]
+  },
+  "withinBoatExamples": {
+    "national1": {
+      "top2": {
+        "n": 159,
+        "f": [
+          118,
+          20,
+          7,
+          6,
+          5,
+          3
+        ]
+      },
+      "other": {
+        "n": 228,
+        "f": [
+          105,
+          43,
+          23,
+          17,
+          20,
+          20
+        ]
+      }
+    },
+    "national4": {
+      "top2": {
+        "n": 121,
+        "f": [
+          14,
+          35,
+          32,
+          21,
+          9,
+          10
+        ]
+      },
+      "other": {
+        "n": 273,
+        "f": [
+          7,
+          41,
+          44,
+          67,
+          37,
+          77
+        ]
+      }
+    },
+    "motor6": {
+      "top2": {
+        "n": 120,
+        "f": [
+          2,
+          15,
+          30,
+          21,
+          29,
+          23
+        ]
+      },
+      "other": {
+        "n": 266,
+        "f": [
+          7,
+          21,
+          41,
+          55,
+          62,
+          80
+        ]
+      }
+    }
+  },
+  "limits": [
+    "Exploratory reused three-day test period; no new independent validation.",
+    "Official program archives are retrospective, not original morning snapshots.",
+    "Historical probability comparisons are marginal position estimates, not joint trifecta forecasts.",
+    "No causal inference; boat number, course, racer ability and motor are confounded.",
+    "No app changes."
+  ]
+}
