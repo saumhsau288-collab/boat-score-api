@@ -1,0 +1,52 @@
+{
+  "schema": "axis6_long_history_st_audit_v1",
+  "promotionAllowed": false,
+  "trainingThrough": "2026-12-13",
+  "testDates": [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16"
+  ],
+  "sourceBlob": "1b734bb5ae1e182a65b2553d96797ec584e0db74",
+  "testBlobs": [
+    "11d2f6d6b2c357f756dae914d0838bf6caa913e9",
+    "3e45634e7503f4b008ed7a1a25eaaadefc9e488a",
+    "bd2612e3b898e1807ebb4c7404a6b6847acb1f76"
+  ],
+  "trend": {
+    "priorMinRuns": 20,
+    "recentMinRuns": 10,
+    "stDeltaThreshold": 0.02,
+    "top3DeltaThreshold": 0.15,
+    "n": 1098,
+    "fast": 155,
+    "slow": 225,
+    "stable": 718,
+    "top3up": 181,
+    "top3down": 176,
+    "bothup": 37,
+    "bothdown": 42
+  },
+  "validation": {
+    "minSTKnownEachWindow": 10,
+    "commonN": 2076,
+    "coverage": {
+      "long": 2717,
+      "recent": 2116,
+      "prior": 2661
+    },
+    "mae": {
+      "long": 0.05081210848628558,
+      "recent": 0.052069460363329156,
+      "prior": 0.05106206499042558,
+      "base": 0.05276695172594416
+    },
+    "baseMean": 0.1606564295243541
+  },
+  "limits": [
+    "Retrospective archived normal-finisher observations, not verified original morning captures.",
+    "Mixed official and service archive; fixed entry unknown for part of training data.",
+    "Thresholds descriptive, not tuned or validated on independent additional periods.",
+    "No finish prediction or app changes."
+  ]
+}
