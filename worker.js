@@ -657,7 +657,23 @@ async function saveAxisG2BeforeSnapshot(kv,date,row,before,now=()=>Date.now()){
  const morning=axisG2MorningRows([row],date,null,now())[0];
  if(!morning?.main||!morning?.upset)return 'ineligible';
  const key='g2-before-frozen:v1:'+date+':'+row.venue+':'+row.race;
- if(await kv.get(key))return 'exists';
+ const existingRaw=await kv.get(key);
+ if(existingRaw){
+  if(date<'20261218')return 'exists';
+  try{
+   const existing=JSON.parse(existingRaw),prior=axisUnifiedSavedBefore(existing,row,date,now());
+   if(existing?.version!==1||existing.date!==date||existing.venue!==row.venue||existing.race!==row.race||existing.morningCapturedAt!==row.capturedAt||existing.deadlineAt!==row.deadlineAt||!axisG2FrozenBefore(existing,row,date,morning,now()))return 'exists';
+   let recent=null;try{recent=JSON.parse(await kv.get('recent50-evidence:v1:'+date+':'+row.venue+':'+row.race)||'null');}catch{}
+   const p=axisNewResearchForecast(row,date,before,null,recent),savedAt=new Date(now()).toISOString();
+   const next=axisNewResearchSaved(p,row,date,'before',before.capturedAt,savedAt,now());
+   if(!next||!axisUnifiedEvidenceNewer(next,prior)||now()>=cutoff)return 'exists';
+   // Preserve original frozen tickets and save times. Only the separate latest reference
+   // may advance, and only while the race is open and observations are newer.
+   if(await kv.get(key)!==existingRaw||now()>=cutoff)return 'exists';
+   await kv.put(key,JSON.stringify({...existing,latestResearch:{prediction:p,beforeCapturedAt:before.capturedAt,savedAt}}),{expirationTtl:31536000});
+   return 'updated';
+  }catch{return 'exists';}
+ }
  const prediction=axisG2Projection(row,date,before);
  if(!prediction||prediction.referenceRecalculation!==true)return 'ineligible';
  const trial=date<'20261218'&&date>='20261211'&&before?.weather?.verified===true?axisG2Projection(row,date,before,null,false,true):null;
@@ -1002,6 +1018,24 @@ function axisNewResearchSaved(p,row,date,phase,beforeAt=null,savedAt=null,now=Da
  else {const b=Date.parse(beforeAt),s=Date.parse(savedAt);if(p.beforeCapturedAt!==beforeAt||![b,s,d].every(Number.isFinite)||!(t<=b&&b<=s&&s<d&&s<=now&&d-b<=900000))return null;}
  return {...p,saved:true,...(phase==='before'?{savedAt}:{})};
 }
+// A common snapshot reader for batch and individual views; the first frozen
+// forecast remains untouched for audits. Never regress timestamps or coverage.
+function axisUnifiedEvidenceNewer(next,prior){
+ if(!next)return false;
+ if(!prior)return true;
+ const time=x=>Number.isFinite(Date.parse(x||''))?Date.parse(x):-Infinity;
+ const a=time(next.beforeCapturedAt),b=time(next.lateTraceCapturedAt),c=time(prior.beforeCapturedAt),d=time(prior.lateTraceCapturedAt);
+ if(a<c||b<d||!(a>c||b>d))return false;
+ return !['trace','weather','exhibition','course','styles'].some(k=>prior.coverage?.[k]===true&&next.coverage?.[k]!==true)&&['exhibitionST','tilt'].every(k=>(next.coverage?.[k]||0)>=(prior.coverage?.[k]||0));
+}
+function axisUnifiedSavedBefore(snapshot,row,date,now=Date.now()){
+ if(snapshot?.version!==1||snapshot.date!==date||snapshot.venue!==row?.venue||snapshot.race!==row?.race||snapshot.morningCapturedAt!==row?.capturedAt||snapshot.deadlineAt!==row?.deadlineAt)return null;
+ const initial=axisNewResearchSaved(snapshot.newResearchPrediction,row,date,'before',snapshot.beforeCapturedAt,snapshot.savedAt,now);
+ if(date<'20261218')return initial;
+ const x=snapshot.latestResearch,latest=x?axisNewResearchSaved(x.prediction,row,date,'before',x.beforeCapturedAt,x.savedAt,now):null;
+ if(latest&&Date.parse(x.savedAt)>=Date.parse(snapshot.savedAt)&&axisUnifiedEvidenceNewer(latest,initial))return latest;
+ return initial;
+}
 function axisNewResearchSettlement(p,row,archive,date,now=Date.now()){
  if(!p)return null;
  const key=row.venue+':'+row.race,f=archive?.date===date?archive.records?.[key]:null,e=archive?.date===date?archive.exclusions?.[key]:null,same=x=>x?.date===date&&x.venue===row.venue&&x.race===row.race;
@@ -1015,10 +1049,9 @@ function axisNewResearchSettlement(p,row,archive,date,now=Date.now()){
 }
 function axisNewResearchIndividual(row,date,archive,before,manual,frozen,recent=null){
  const morning=axisNewResearchSettlement(axisNewResearchSaved(row.morningNewResearch,row,date,'morning'),row,archive,date);
- let revised=null,reference=null;
- if(frozen?.version===1&&frozen.date===date&&frozen.venue===row.venue&&frozen.race===row.race&&frozen.morningCapturedAt===row.capturedAt&&frozen.deadlineAt===row.deadlineAt)revised=axisNewResearchSettlement(axisNewResearchSaved(frozen.newResearchPrediction,row,date,'before',frozen.beforeCapturedAt,frozen.savedAt),row,archive,date);
+ let revised=axisNewResearchSettlement(axisUnifiedSavedBefore(frozen,row,date),row,archive,date),reference=null;
  if(manual&&before){const p=axisNewResearchForecast(row,date,before,manual,recent);if(p)reference={...p,saved:false,status:'reference'};}
- let live=null;if(date>='20261218'&&!manual&&(before||recent)&&Date.now()<Date.parse(row.deadlineAt)){const p=(before&&axisNewResearchForecast(row,date,before,null,recent))||axisNewResearchForecast(row,date,null,null,recent);if(p&&(p.lateTraceCapturedAt||p.beforeCapturedAt)&&(!revised||p.lateTraceCapturedAt&&p.lateTraceCapturedAt!==revised.lateTraceCapturedAt||p.beforeCapturedAt!==revised.beforeCapturedAt))live={...p,saved:false,status:'reference'};}
+ let live=null;if(date>='20261218'&&!manual&&(before||recent)&&Date.now()<Date.parse(row.deadlineAt)){const p=(before&&axisNewResearchForecast(row,date,before,null,recent))||axisNewResearchForecast(row,date,null,null,recent);if(p&&(p.lateTraceCapturedAt||p.beforeCapturedAt)&&axisUnifiedEvidenceNewer(p,revised))live={...p,saved:false,status:'reference'};}
  let review=null;if(!manual&&Date.now()>=Date.parse(row.deadlineAt)){const q=axisNewResearchSettlement({order:[1,2,3]},row,archive,date);review=axisRoleReview(row,date,before,recent,q.actual,q.payout,q.status==='excluded');}
  return {morning:axisResearchForecastView(morning,row),before:axisResearchForecastView(revised,row),manual:axisResearchForecastView(reference,row),...(live?{liveBefore:axisResearchForecastView(live,row)}:{}),...(review?{review}:{})};
 }
@@ -1912,7 +1945,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
    if(exhibition.verified!==true||start.verified!==true||exhibition.rows?.length!==6||start.rows?.length!==6)return {id,reason:'exhibition_or_start_unverified',details:{exhibition:exhibition.verified===true,start:start.verified===true,weather:weather.verified===true,exhibitionRows:exhibition.candidateCount??0,startRows:start.candidateCount??0},partial:observation};
    const savedBase=morningByRace.get(id);
    const base=savedBase&&Date.parse(savedBase.capturedAt)<Date.parse(capturedAt)&&Date.parse(savedBase.deadlineAt)===deadline?savedBase:null;
-   if(base){
+   if(base&&date<'20261218'){
     const recalculate=(scores,method)=>{
      const ex=applyVerifiedExhibitionAdjustment(scores,exhibition);
      const st=applyVerifiedStartAdjustment(ex.rankedScores,start,base.raceCard?.statsByBoat||[]);
@@ -1944,7 +1977,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  // G2 revised snapshots are separate from historical reference recalculations.
  const g2Counts=new Map();
  for(const row of (morning?.date===date&&Array.isArray(morning.records)?morning.records:[])){const id=row.venue+':'+row.race;g2Counts.set(id,(g2Counts.get(id)||0)+1);}
- const g2SnapshotStats={saved:0,exists:0,ineligible:0,failed:0};
+ const g2SnapshotStats={saved:0,updated:0,exists:0,ineligible:0,failed:0};
  const g2Candidates=Object.values(state.records).filter(b=>Date.parse(b.deadlineAt)>Date.now()&&g2Counts.get(b.venue+':'+b.race)===1&&morningByRace.get(b.venue+':'+b.race)?.morningG2);
  // From Dec18, reuse the common official archive; do not request the old
  // four/yellow final forecasting endpoints again just to save unused comparisons.
@@ -1962,7 +1995,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
     }
    }catch{traceCollection.unavailable++;}
   }
-  try{const status=await saveAxisG2BeforeSnapshot(env.MORNING_KV,date,base,b);g2SnapshotStats[status]++;}catch(e){g2SnapshotStats.failed++;console.warn('g2_before_snapshot_failed',id,String(e?.name||'Error'));}
+  try{const latest=date>='20261218'?await axisLatestBeforeView(env,{date,records:[base]},date,b.venue,b.race,state):state;const status=await saveAxisG2BeforeSnapshot(env.MORNING_KV,date,base,latest?.records?.[id]||b);g2SnapshotStats[status]++;}catch(e){g2SnapshotStats.failed++;console.warn('g2_before_snapshot_failed',id,String(e?.name||'Error'));}
  });
  if(date>='20261218'){
   if(shared){shared.date=date;shared.morning=morning;shared.before=state;}
@@ -3372,7 +3405,7 @@ async function axisG2BeforeTenDisplay(kv,date,records,morningG2,now=Date.now()){
     try{
      const snapshot=JSON.parse(raw),b=axisG2FrozenBefore(snapshot,row,date,p,now);
      if(date>='20261216'){const pair=axisPairBatchBeforeRead(snapshot,row,date,now);if(pair)view.g2PairBatchBeforeRows.push(pair);}
-     if(date>='20261216'&&snapshot.version===1&&snapshot.date===date&&snapshot.venue===row.venue&&snapshot.race===row.race&&snapshot.morningCapturedAt===row.capturedAt&&snapshot.deadlineAt===row.deadlineAt){const n=axisNewResearchSaved(snapshot.newResearchPrediction,row,date,'before',snapshot.beforeCapturedAt,snapshot.savedAt,now);if(n)view.g2NewResearchBeforeRows.push(n);}
+     if(date>='20261216'&&snapshot.version===1&&snapshot.date===date&&snapshot.venue===row.venue&&snapshot.race===row.race&&snapshot.morningCapturedAt===row.capturedAt&&snapshot.deadlineAt===row.deadlineAt){const n=axisUnifiedSavedBefore(snapshot,row,date,now);if(n)view.g2NewResearchBeforeRows.push(n);}
      // A rejected baseline does not invalidate independently verified TRACE evidence.
      if(!b)c.invalid++;
      if(b?.tenTrial){c.saved++;if(date>='20261214'&&axisG2UnifiedOrdersValid(b.tenTrial,b))c.unifiedSaved++;view.g2BeforeTenRows.push({...b,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt,morningCategory:p.tenTrial?.category||null});}
@@ -5570,8 +5603,8 @@ if (u.pathname === '/api/morning/snapshot') {
   const boatOneAudit=summarizeMorningBoatOne(date,state,resultArchive);
   const boatOneDisplay=refreshRequested?[]:await boatOneSavedDisplay(date,boatOneAudit,resultArchive,env.MORNING_KV);
   const g2MorningView=refreshRequested?null:await axisG2MorningDisplaySelection(env.MORNING_KV,date,morningG2,{...verifiedCategories,...(researchSelection?{chaos:researchSelection.rows}: {})},boatOneDisplay);
-  if(g2MorningView){const memberCompact=context===axisAccessInternal&&u.searchParams.get('memberCompact')==='1';const approved=!memberCompact||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1');Object.assign(g2MorningView,approved?await axisG2BeforeTenDisplay(env.MORNING_KV,date,verifiedSourceRecords,morningG2):{g2BeforeTenCoverage:{status:'approval_pending'}});if(approved)g2MorningView.g2Supplement=await axisG2SupplementView(env.MORNING_KV,date,g2MorningView);if(date>='20261216'){g2MorningView.g2ResearchAssignments=axisNewResearchAssignments(date,records,resultArchive,g2MorningView);let pair=null;try{pair=axisPairBatchRead(JSON.parse(await env.MORNING_KV.get('axis-pair-batch:v1:'+date)||'null'),records,date);}catch{}const mainRows=axisPairBatchOverlay(pair,records,resultArchive,g2MorningView.g2PairBatchBeforeRows,Date.now(),g2MorningView.g2NewResearchBeforeRows||[]);g2MorningView.g2PairMain={savedAt:pair?.savedAt??null,rows:mainRows??[],status:pair?'verified':'not_verified',...(date>='20261218'?{assignmentVersion:'axis_role_rank_hypothesis_v2'}:{})};g2MorningView.g2ResearchAssignments.main=mainRows;const excluded=new Set((mainRows||[]).map(p=>p.venue+':'+p.race));for(const k of ['single','combined'])if(g2MorningView.g2ResearchAssignments[k])g2MorningView.g2ResearchAssignments[k]=g2MorningView.g2ResearchAssignments[k].filter(p=>!excluded.has(p.venue+':'+p.race));delete g2MorningView.g2NewResearchBeforeRows;delete g2MorningView.g2PairBatchBeforeRows;}}
-  if(g2MorningView&&date>='20261217')g2MorningView.g2StrictMain=await axisStrictMainView(env.MORNING_KV,date,records,resultArchive);
+  if(g2MorningView){const memberCompact=context===axisAccessInternal&&u.searchParams.get('memberCompact')==='1';const approved=!memberCompact||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1');Object.assign(g2MorningView,approved?await axisG2BeforeTenDisplay(env.MORNING_KV,date,verifiedSourceRecords,morningG2):{g2BeforeTenCoverage:{status:'approval_pending'}});if(approved&&date<'20261218')g2MorningView.g2Supplement=await axisG2SupplementView(env.MORNING_KV,date,g2MorningView);if(date>='20261216'){g2MorningView.g2ResearchAssignments=axisNewResearchAssignments(date,records,resultArchive,g2MorningView);let pair=null;try{pair=axisPairBatchRead(JSON.parse(await env.MORNING_KV.get('axis-pair-batch:v1:'+date)||'null'),records,date);}catch{}const mainRows=axisPairBatchOverlay(pair,records,resultArchive,g2MorningView.g2PairBatchBeforeRows,Date.now(),g2MorningView.g2NewResearchBeforeRows||[]);g2MorningView.g2PairMain={savedAt:pair?.savedAt??null,rows:mainRows??[],status:pair?'verified':'not_verified',...(date>='20261218'?{assignmentVersion:'axis_role_rank_hypothesis_v2'}:{})};g2MorningView.g2ResearchAssignments.main=mainRows;const excluded=new Set((mainRows||[]).map(p=>p.venue+':'+p.race));for(const k of ['single','combined'])if(g2MorningView.g2ResearchAssignments[k])g2MorningView.g2ResearchAssignments[k]=g2MorningView.g2ResearchAssignments[k].filter(p=>!excluded.has(p.venue+':'+p.race));delete g2MorningView.g2NewResearchBeforeRows;delete g2MorningView.g2PairBatchBeforeRows;}}
+  if(g2MorningView&&date>='20261217'&&date<'20261218')g2MorningView.g2StrictMain=await axisStrictMainView(env.MORNING_KV,date,records,resultArchive);
   if(g2MorningView){const audit=axisIndependentMorningAudit(date,records,resultArchive,g2MorningView);if(audit)g2MorningView.g2ResearchAudit=audit;}
   return reply(request,{date,status:completion.status,completionAudit:completion,unifiedCoverage,collectionGaps:summarizeMorningCollectionGaps(state,date),evidence:{verifiedRecords:verifiedEvidence,unverifiedRecords:records.length-verifiedEvidence,quarantinedRecords:Array.isArray(state.invalidMorningRecords)?state.invalidMorningRecords.length:0,verifiedCandidates:validCandidateCount,unverifiedCandidates:rankedCandidates.length-validCandidateCount,candidateEvidenceIssues,diagnosticCounts,categoryEvidenceVersion:state.categoryEvidenceVersion||null,categoryViewSource:legacyNeedsVerification?'read_only_verified_archived_records':'saved_categories',legacyCandidateCount:legacyCandidates.length,categoryCandidateCounts:classifyDailyRaceCandidates(morningRankingRows(verifiedSourceRecords)).categoryCandidateCounts},updatedAt:state.updatedAt||null,venues:state.venues||[],
     completedVenues:completion.completedVenues,failedVenues:state.failedVenues||[],exhaustedVenues:state.exhaustedVenues||[],
