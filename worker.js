@@ -3148,7 +3148,7 @@ async function axisOfficialReview(date,venue,race,manual=null,env=null){
  let liveG2={};
  if(closed&&!manual&&Number.isFinite(cutoff)&&Date.now()>=cutoff){
   const capturedAt=new Date().toISOString(),reviewRow={...row,capturedAt,collectionPhase:'review_reference',predictedOrder:row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat)};
-  const q=axisRoleReview(reviewRow,date,{date,venue,race,capturedAt,deadlineAt:row.deadlineAt,exhibition,start,weather,reviewReference:true},null,actual,payout,excluded);
+  const q=typeof axisRoleReview==='function'?axisRoleReview(reviewRow,date,{date,venue,race,capturedAt,deadlineAt:row.deadlineAt,exhibition,start,weather,reviewReference:true},null,actual,payout,excluded):null;
   if(q)liveG2.newResearch={review:q};
  }
  if(!closed&&date===jstDateFromUtc(new Date())&&Number.isFinite(cutoff)&&Date.now()<cutoff&&(!archivedOfficial||(!manual&&Number.isFinite(Date.parse(archivedCardCapturedAt||''))&&Date.parse(archivedCardCapturedAt)<cutoff&&Date.parse(archivedCardCapturedAt)<=Date.now()))){
