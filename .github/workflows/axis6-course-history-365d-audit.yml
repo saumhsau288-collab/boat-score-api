@@ -1,0 +1,382 @@
+name: AXIS 6 isolated 365-day course history audit and profiles
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-course-history-365d-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install archive reader
+        run: sudo apt-get update -qq && sudo apt-get install -y lhasa
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260831-20260914
+          run-id: 49994876392
+          github-token: ${{ github.token }}
+          path: inputs/first
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260816-20260914-cumulative
+          run-id: 49995578553
+          github-token: ${{ github.token }}
+          path: inputs/second
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260617-20260914-cumulative
+          run-id: 49996245050
+          github-token: ${{ github.token }}
+          path: inputs/third
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20251214-20260914-cumulative
+          run-id: 49998016983
+          github-token: ${{ github.token }}
+          path: inputs/fourth
+      - name: Re-extract and audit candidate identities
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,datetime as dt,hashlib,json,pathlib,re,subprocess,unicodedata
+          P=pathlib.Path
+          specs=[('first','2026-08-31',15,2124),('second','2026-08-16',15,2214),('third','2026-06-17',60,9152),('fourth','2025-12-14',185,26343)]
+          def read(p): return json.loads(p.read_text(encoding='utf8'))
+          def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          def extract_identity(txt):
+              # Independent token-based identity scan; not a full settlement parser.
+              venue=race=None; rows=collections.defaultdict(list)
+              for raw in txt.splitlines():
+                  tok=unicodedata.normalize('NFKC',raw).split()
+                  if not tok: continue
+                  if re.fullmatch(r'\d{2}KBGN',tok[0]):
+                      venue=int(tok[0][:2]);race=None;continue
+                  if re.fullmatch(r'\d{2}KEND',tok[0]):
+                      venue=race=None;continue
+                  if re.fullmatch(r'\d{1,2}R',tok[0]) and any(re.fullmatch(r'H\d{3,4}m',x) for x in tok):
+                      race=int(tok[0][:-1]);continue
+                  if venue is None or race is None or len(tok)<9:continue
+                  if not (re.fullmatch(r'0[1-6]',tok[0]) and re.fullmatch(r'[1-6]',tok[1]) and re.fullmatch(r'\d{4}',tok[2])):continue
+                  # Time is either one token or two dot placeholders.
+                  tail=2 if tok[-2:]==['.','.'] else 1
+                  course=tok[-tail-2]
+                  if not re.fullmatch(r'[1-6]',course):continue
+                  rows[venue,race].append((int(tok[0]),int(tok[1]),int(course),tok[2]))
+              return rows
+          fixture='21KBGN\n1R 予選 H1800m 晴\n01 1 5061 選 手 16 137 6.75 4 0.10 1.47.0\n02 2 5062 選 手 16 137 6.75 3 0.10 . .\n21KEND'
+          assert extract_identity(fixture)[21,1]==[(1,1,4,'5061'),(2,2,3,'5062')]
+          inventory=read(P('research-data/racer-features/v1/2026-12-17-course-history-missingness-inventory.json'))
+          assert inventory['trainingThrough']=='2026-12-13'
+          targets={(str(x['racerId']),int(x['course'])):int(x['priorStarts']) for x in inventory['missingRacerCourse']}
+          assert len(targets)==222 and sum(5-n for n in targets.values())==391
+          counts=collections.Counter();keys=set();dates=set();batches=[];issues=[]
+          out=P('integrity-report');out.mkdir()
+          for name,start,days,expected_races in specs:
+              root=P('inputs')/name
+              expected={(dt.date.fromisoformat(start)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(days)}
+              assert not dates&expected;dates|=expected
+              cand=read(root/'candidates.json')
+              assert set(cand['dates'])==expected and len(cand['raceRecords'])==expected_races
+              manifest=read(root/'raw-manifest.json')
+              assert len(manifest)==days
+              source={s['date']:s for s in cand['sources']}
+              assert set(source)==expected
+              raw={m['file']:m for m in manifest}
+              assert len(raw)==days and set(raw)=={'k'+day[2:]+'.lzh' for day in expected}
+              per_day={}
+              for day in sorted(expected):
+                  fn='k'+day[2:]+'.lzh';archive=root/'K'/fn;m=raw[fn]
+                  assert sha(archive)==m['sha256'] and archive.stat().st_size==m['bytes']
+                  dest=(out/'fresh'/day).resolve();dest.mkdir(parents=True)
+                  subprocess.run(['lha','x',str(archive.resolve())],cwd=dest,check=True,stdout=subprocess.DEVNULL)
+                  found=[p for p in dest.rglob('*') if p.is_file() and p.name.lower()=='k'+day[2:]+'.txt']
+                  assert len(found)==1,(day,found)
+                  assert sha(found[0])==source[day]['sha256'],day
+                  per_day[day]=extract_identity(found[0].read_bytes().decode('cp932'))
+              matched=0;daily=collections.Counter()
+              for race in cand['raceRecords']:
+                  day,venue,rn=race['date'],race['venue'],race['race'];rk=(day,venue,rn)
+                  assert day in expected and 1<=venue<=24 and 1<=rn<=12 and rk not in keys
+                  keys.add(rk);daily[day]+=1
+                  rows=[(int(a),int(b),int(c),str(d)) for a,b,c,d in race['rows']]
+                  assert len(rows)==6 and all(sorted(row[i] for row in rows)==list(range(1,7)) for i in range(3)) and len({row[3] for row in rows})==6
+                  observed=per_day[day].get((venue,rn),[])
+                  if sorted(rows)!=sorted(observed):
+                      issues.append(dict(date=day,venue=venue,race=rn,candidate=rows,rawIdentity=observed))
+                      continue
+                  matched+=1
+                  for _,_,course,racer in observed:
+                      if (racer,course) in targets:counts[racer,course]+=1
+              assert all(daily[d]==source[d]['accepted'] for d in expected)
+              batches.append(dict(batch=name,days=days,races=expected_races,matched=matched,rejected=sum(s['rejected'] for s in source.values())))
+          assert len(keys)==39833 and len(dates)==275
+          pairs=[dict(racerId=r,course=c,priorStarts=n,additionalCandidateStarts=counts[r,c],remainingGap=max(0,5-n-counts[r,c])) for (r,c),n in sorted(targets.items())]
+          prior=read(P('inputs/fourth/gap-audit.json'))
+          prior_map={(str(x['racerId']),int(x['course'])):x for x in prior['pairs']}
+          assert len(prior_map)==222 and set(prior_map)==set(targets)
+          discrepancies=[x for x in pairs if any(x[k]!=prior_map[x['racerId'],x['course']][k] for k in ['priorStarts','additionalCandidateStarts','remainingGap'])]
+          remaining=[x for x in pairs if x['remainingGap']>0]
+          summary=dict(promotionAllowed=False,scope='Stored K bytes/hash and independent token-based candidate identity check; no payout, incident absence, completeness or prediction verification',batches=batches,dates=len(dates),candidateRaces=len(keys),rawIdentityMismatches=len(issues),pairDiscrepancies=len(discrepancies),remainingGap=sum(x['remainingGap'] for x in pairs),remainingPairs=len(remaining),remainingByCourse={str(c):dict(pairs=sum(x['course']==c for x in remaining),starts=sum(x['remainingGap'] for x in remaining if x['course']==c)) for c in range(1,7)})
+          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
+          (out/'details.json').write_text(json.dumps(dict(pairs=pairs,mismatches=issues,pairDiscrepancies=discrepancies),ensure_ascii=False,indent=2))
+          print('AXIS_INTEGRITY_SUMMARY',json.dumps(summary,ensure_ascii=False))
+          assert not issues and not discrepancies and summary['remainingGap']==52 and summary['remainingPairs']==16
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis6-course-backfill-integrity-275day
+          path: |
+            integrity-report/summary.json
+            integrity-report/details.json
+          retention-days: 90
+          if-no-files-found: warn
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260831-20260914
+          run-id: 49994876392
+          github-token: ${{ github.token }}
+          path: inputs/first
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260816-20260914-cumulative
+          run-id: 49995578553
+          github-token: ${{ github.token }}
+          path: inputs/second
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260617-20260914-cumulative
+          run-id: 49996245050
+          github-token: ${{ github.token }}
+          path: inputs/third
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20251214-20260914-cumulative
+          run-id: 49998016983
+          github-token: ${{ github.token }}
+          path: inputs/fourth
+      - name: Inspect archived settlement evidence without promotion
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,hashlib,json,pathlib,re,runpy,unicodedata
+          P=pathlib.Path
+          markers=runpy.run_path('scripts/axis6-k-accident-text-audit.py')['markers']
+          def scan(text):
+              venue=None;detail=False;payout=collections.defaultdict(list);headers=collections.Counter()
+              for raw in text.splitlines():
+                  line=unicodedata.normalize('NFKC',raw)
+                  m=re.fullmatch(r'\s*(\d{2})KBGN\s*',line)
+                  if m:venue=int(m[1]);detail=False;continue
+                  if re.fullmatch(r'\s*\d{2}KEND\s*',line):venue=None;detail=False;continue
+                  if venue is None:continue
+                  h=re.match(r'^\s*(\d{1,2})R\s+.*?H\s*\d+m',line)
+                  if h:detail=True;headers[venue,int(h[1])]+=1;continue
+                  if detail:continue
+                  p=re.match(r'^\s*(\d{1,2})R\s+([1-6]-[1-6]-[1-6])\s+([0-9,]+)\s+([1-6]-[1-6]-[1-6])\s+',line)
+                  if p:payout[venue,int(p[1])].append((p[2],int(p[3].replace(',',''))))
+              return payout,headers
+          fixture='21KBGN\n 1R 1-2-3 1,200 1-2-3 900\n 1R 予選 H1800m 晴\n F 6 5066 選手\n21KEND'
+          p,h=scan(fixture)
+          assert p[21,1]==[('1-2-3',1200)] and h[21,1]==1 and markers(fixture)[21,1]
+          counts=collections.Counter();daily={};details=[];keys=set();dates=set();rejected=0
+          for batch in ['first','second','third','fourth']:
+              root=P('inputs')/batch;c=json.loads((root/'candidates.json').read_text())
+              sources={s['date']:s for s in c['sources']}; assert set(sources)==set(c['dates']) and not dates&set(sources);dates.update(sources)
+              by_day=collections.defaultdict(list)
+              for r in c['raceRecords']:by_day[r['date']].append(r)
+              files={}
+              for f in (root/'decoded').rglob('*'):
+                  m=re.fullmatch(r'k(\d{6})\.txt',f.name,re.I)
+                  if f.is_file() and m:
+                      day='20'+m[1];assert day not in files;files[day]=f
+              assert set(files)==set(sources)
+              for day,f in sorted(files.items()):
+                  raw=f.read_bytes();s=sources[day]
+                  assert hashlib.sha256(raw).hexdigest()==s['sha256']
+                  txt=raw.decode('cp932');p,h=scan(txt);marks=markers(txt)
+                  dc=collections.Counter();known=set()
+                  assert len(by_day[day])==s['accepted']
+                  for r in by_day[day]:
+                      k=(r['venue'],r['race']);rk=(day,*k);assert rk not in keys;keys.add(rk);known.add(k)
+                      order=sorted(r['rows']);combo='-'.join(str(x[1]) for x in order[:3])
+                      ps=p.get(k,[]);ms=marks.get(k,[])
+                      payout_status='matched' if len(ps)==1 and ps[0][0]==combo and ps[0][1]>0 else 'missing' if not ps else 'ambiguous' if len(ps)>1 else 'mismatch'
+                      status='explicit_marker' if ms else 'unverified_no_detected_marker'
+                      dc['payout_'+payout_status]+=1;dc[status]+=1
+                      if h[k]!=1:dc['header_not_unique']+=1
+                      if payout_status!='matched' or ms or h[k]!=1:details.append(dict(date=day,venue=k[0],race=k[1],combo=combo,payoutCandidates=ps,markers=ms,headerCount=h[k]))
+                  dc['markers_outside_accepted']=sum(k not in known for k in marks)
+                  dc['rejected_parser_races']=s['rejected'];rejected+=s['rejected']
+                  daily[day]=dict(dc);counts.update(dc)
+          assert len(keys)==39833 and len(dates)==275 and rejected>=858
+          assert sum(counts['payout_'+x] for x in ['matched','missing','ambiguous','mismatch'])==len(keys)
+          assert counts['explicit_marker']+counts['unverified_no_detected_marker']==len(keys)
+          summary=dict(promotionAllowed=False,dates=len(dates),candidateRaces=len(keys),counts=dict(counts),scope='Stored official K text payout table and explicit incident/refund marker audit only. Absence of detected marker is NOT verified no refund. No live official reconciliation, prediction, or production merge.')
+          out=P('settlement-report');out.mkdir();(out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2));(out/'details.json').write_text(json.dumps(dict(daily=daily,exceptions=details),ensure_ascii=False,indent=2))
+          print('AXIS_BACKFILL_SETTLEMENT',json.dumps(summary,ensure_ascii=False))
+          assert counts['payout_matched']==len(keys) and counts['explicit_marker']==0 and counts['header_not_unique']==0, 'candidate settlement evidence requires review'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis6-course-backfill-settlement-275day
+          path: settlement-report/
+          retention-days: 90
+          if-no-files-found: warn
+  profile:
+    needs: [verify, audit]
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: history
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260831-20260914
+          run-id: 49994876392
+          github-token: ${{ github.token }}
+          path: inputs/first
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260816-20260914-cumulative
+          run-id: 49995578553
+          github-token: ${{ github.token }}
+          path: inputs/second
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260617-20260914-cumulative
+          run-id: 49996245050
+          github-token: ${{ github.token }}
+          path: inputs/third
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20251214-20260914-cumulative
+          run-id: 49998016983
+          github-token: ${{ github.token }}
+          path: inputs/fourth
+      - name: Aggregate dated descriptive profiles only
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,datetime as dt,hashlib,json,math,pathlib,runpy,re
+          P=pathlib.Path
+          lib=runpy.run_path('scripts/axis6-racer-combined-profiles-90d.py')
+          archive_root=P('history/research-data')
+          assert (archive_root/'racer-history/v1').is_dir() and (archive_root/'official-k-history/v1').is_dir(), 'pinned archive directories missing'
+          races,sources=lib['load'](archive_root)
+          assert len(races)==12257
+          assert set(k[0] for k in races)=={(dt.date(2026,9,15)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(90)}
+          methods={'逃げ','差し','まくり','まくり差し','抜き','恵まれ'}
+          sources_back=[]
+          for batch,days,n in [('first',15,2124),('second',15,2214),('third',60,9152),('fourth',185,26343)]:
+              p=P('inputs')/batch/'candidates.json'
+              c=json.loads(p.read_text());assert len(c['dates'])==days and len(c['raceRecords'])==n
+              sources_back.append(dict(batch=batch,sha256=hashlib.sha256(p.read_bytes()).hexdigest(),dates=c['dates'],races=n))
+              for r in c['raceRecords']:
+                  key=(r['date'],r['venue'],r['race'])
+                  assert '20251214'<=key[0]<='20260914' and key not in races
+                  assert len(r['rows'])==6 and type(r['entryFixed']) is bool
+                  assert r['method'] in methods
+                  met={x['boat']:x for x in r['postRaceMetrics']}
+                  assert set(met)==set(range(1,7))
+                  rows=[dict(boat=b,finish=f,racerId=str(i),actualCourse=ac,actualST=met[b]['actualST'],kimarite=r['method'] if f==1 else None) for f,b,ac,i in r['rows']]
+                  lib['group_ok'](rows)
+                  assert {x['actualCourse'] for x in rows}==set(range(1,7))
+                  races[key]=dict(rows=rows,source='backfill_k',fixed=r['entryFixed'])
+          assert len(races)==52090
+          assert set(k[0] for k in races)=={(dt.date(2025,12,14)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(365)}
+          def blank():
+              return dict(runs=0,finishCounts=[0]*6,stN=0,stSumCs=0,stSquaredSumCs=0,winMethodN=0,winMethods={})
+          def add(p,r):
+              p['runs']+=1;p['finishCounts'][r['finish']-1]+=1
+              st=r.get('actualST')
+              if type(st) in (int,float) and math.isfinite(st) and 0<=st<=.5:
+                  cs=round(st*100);p['stN']+=1;p['stSumCs']+=cs;p['stSquaredSumCs']+=cs*cs
+              m=r.get('kimarite')
+              if r['finish']==1 and m in methods:
+                  p['winMethodN']+=1;p['winMethods'][m]=p['winMethods'].get(m,0)+1
+          def finalize(p):
+              n=p['runs'];s=p['stN'];assert sum(p['finishCounts'])==n and sum(p['winMethods'].values())==p['winMethodN']<=p['finishCounts'][0] and s<=n
+              p['placeRates']=[x/n for x in p['finishCounts'][:3]] if n else None
+              p['stMean']=p['stSumCs']/s/100 if s else None
+              p['stStdPopulation']=math.sqrt(max(0,p['stSquaredSumCs']/s-(p['stSumCs']/s)**2))/100 if s>=2 else None
+          def collect(start,end):
+              profiles={};rs=collections.Counter();days=set()
+              for (date,v,n),g in sorted(races.items()):
+                  if not start<=date<=end:continue
+                  days.add(date);rs[g['source']]+=1
+                  fixed='unknown' if g['fixed'] is None else 'fixed' if g['fixed'] else 'free'
+                  for r in g['rows']:
+                      p=profiles.setdefault(r['racerId'],dict(overall=blank(),byCourse={},entryByStatus={}))
+                      add(p['overall'],r)
+                      ac=r.get('actualCourse')
+                      if type(ac) is int and 1<=ac<=6:
+                          add(p['byCourse'].setdefault(str(ac),blank()),r)
+                          e=p['entryByStatus'].setdefault(fixed,dict(n=0,matrix={},inward=0,outward=0))
+                          e['n']+=1;k=f"{r['boat']}:{ac}";e['matrix'][k]=e['matrix'].get(k,0)+1
+                          e['inward']+=int(ac<r['boat']);e['outward']+=int(ac>r['boat'])
+              count=sum(rs.values());starts=sum(p['overall']['runs'] for p in profiles.values())
+              assert starts==6*count and all(sum(p['overall']['finishCounts'][i] for p in profiles.values())==count for i in range(6))
+              bins=collections.Counter();st_n=0;course_n=0
+              for p in profiles.values():
+                  finalize(p['overall']);st_n+=p['overall']['stN']
+                  for c in range(1,7):
+                      b=p['byCourse'].get(str(c))
+                      n=b['runs'] if b else 0
+                      bins['0' if not n else '1-4' if n<5 else '5-9' if n<10 else '10-19' if n<20 else '20+']+=1
+                      if b:finalize(b);course_n+=n
+                  assert sum(x['n'] for x in p['entryByStatus'].values())==sum(x['runs'] for x in p['byCourse'].values())
+                  assert all(sum(x['matrix'].values())==x['n'] for x in p['entryByStatus'].values())
+              assert sum(bins.values())==6*len(profiles)
+              return dict(summary=dict(start=start,end=end,days=len(days),races=count,starts=starts,racers=len(profiles),sourceRaces=dict(rs),courseKnown=course_n,stKnown=st_n,courseSampleBins=dict(bins)),profiles=profiles)
+          fixture=blank()
+          add(fixture,dict(finish=2,actualST=.10));add(fixture,dict(finish=1,actualST=.20,kimarite='差し'))
+          finalize(fixture);assert fixture['placeRates']==[.5,.5,0] and abs(fixture['stMean']-.15)<1e-12 and abs(fixture['stStdPopulation']-.05)<1e-12
+          windows={k:collect(a,b) for k,a,b in [('30','20261114','20261213'),('90','20260915','20261213'),('prior90','20260617','20260914'),('180','20260617','20261213'),('older185','20251214','20260616'),('365','20251214','20261213')]}
+          assert windows['30']['summary']['races']==3769
+          assert windows['90']['summary']['races']==12257 and windows['prior90']['summary']['races']==13490
+          assert windows['180']['summary']['races']==25747 and windows['older185']['summary']['races']==26343 and windows['365']['summary']['races']==52090
+          inventory=json.loads(P('research-data/racer-features/v1/2026-12-17-course-history-missingness-inventory.json').read_text())
+          target_counts=[]
+          for t in inventory['missingRacerCourse']:
+              i,c=str(t['racerId']),str(t['course'])
+              ns={k:w['profiles'].get(i,{}).get('byCourse',{}).get(c,{}).get('runs',0) for k,w in windows.items()}
+              assert ns['90']==t['priorStarts'] and ns['180']==ns['90']+ns['prior90'] and ns['365']==ns['180']+ns['older185']
+              target_counts.append(dict(racerId=i,course=int(c),counts=ns,remaining=max(0,5-ns['365'])))
+          assert len(target_counts)==222 and sum(t['remaining'] for t in target_counts)==52 and sum(t['remaining']>0 for t in target_counts)==16
+          summary=dict(promotionAllowed=False,trainingThrough='20261213',windows={k:w['summary'] for k,w in windows.items()},remainingTargetPairs=sum(t['remaining']>0 for t in target_counts),remainingTargetStarts=sum(t['remaining'] for t in target_counts),scope='Mixed-source normal-finish descriptive profiles only. Historical actual course and ST, no verified refund absence or prediction-time input. Prior90 is nonoverlapping; other windows overlap. Rates conditional on accepted races, not all starts.')
+          out=P('profile-report');out.mkdir()
+          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
+          (out/'profiles.json').write_text(json.dumps(dict(summary=summary,archiveCommit=lib['ARCHIVE'],sources=sources,backfillSources=sources_back,windows=windows,targets=target_counts),ensure_ascii=False,separators=(',',':'),allow_nan=False))
+          print('AXIS_COURSE_PROFILES_365',json.dumps(summary,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-course-profiles-365day
+          path: profile-report/
+          retention-days: 90
+          if-no-files-found: error
