@@ -1,0 +1,5185 @@
+{
+  "schema": "axis6_paired_adjacent_venue_consistency_audit_v1",
+  "promotionAllowed": false,
+  "sourceCommit": "84d358e3b26503e266b65dbbf2ae8cd8ecf37545",
+  "sourceBlobs": [
+    "1b734bb5ae1e182a65b2553d96797ec584e0db74",
+    "dab0eddcd842cec04625140082ab132882cc04dc",
+    "57ab380d218e8bfd5b52cbab5330f2d840d3d17f",
+    "f56a7b2784524b12a02df2ccdb17addc2930b5c0"
+  ],
+  "trainingThrough": "2026-12-13",
+  "testDates": [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16"
+  ],
+  "raceN": 243,
+  "anchorN": 729,
+  "method": {
+    "unit": "3-5 boat anchors, overlapping; same 243 retrospective races",
+    "thresholds": "historical ST advantage >=0.02s; national win rate advantage >=0.5, same as previous audit",
+    "contrasts": "ST ahead vs behind within venue, then within venue and national gap group; weighted by smaller count, min 3/5/10 per cell; descriptive sensitivity, not inferential",
+    "joint": "both ST and national ability ahead vs remaining observations, descriptive not causal"
+  },
+  "byVenue": [
+    {
+      "venue": 2,
+      "races": 4,
+      "days": 1,
+      "groups": {
+        "ahead": {
+          "n": 3,
+          "first": 1,
+          "second": 0,
+          "third": 0
+        },
+        "close": {
+          "n": 6,
+          "first": 1,
+          "second": 0,
+          "third": 1
+        },
+        "behind": {
+          "n": 3,
+          "first": 0,
+          "second": 1,
+          "third": 0
+        }
+      },
+      "joint": {
+        "n": 2,
+        "first": 1,
+        "second": 0,
+        "third": 0
+      },
+      "rest": {
+        "n": 10,
+        "first": 1,
+        "second": 1,
+        "third": 1
+      }
+    },
+    {
+      "venue": 3,
+      "races": 31,
+      "days": 3,
+      "groups": {
+        "ahead": {
+          "n": 27,
+          "first": 6,
+          "second": 6,
+          "third": 2
+        },
+        "close": {
+          "n": 37,
+          "first": 3,
+          "second": 4,
+          "third": 10
+        },
+        "behind": {
+          "n": 29,
+          "first": 1,
+          "second": 2,
+          "third": 6
+        }
+      },
+      "joint": {
+        "n": 19,
+        "first": 4,
+        "second": 5,
+        "third": 2
+      },
+      "rest": {
+        "n": 74,
+        "first": 6,
+        "second": 7,
+        "third": 16
+      }
+    },
+    {
+      "venue": 5,
+      "races": 8,
+      "days": 1,
+      "groups": {
+        "ahead": {
+          "n": 7,
+          "first": 1,
+          "second": 2,
+          "third": 1
+        },
+        "close": {
+          "n": 12,
+          "first": 2,
+          "second": 1,
+          "third": 4
+        },
+        "behind": {
+          "n": 5,
+          "first": 0,
+          "second": 0,
+          "third": 0
+        }
+      },
+      "joint": {
+        "n": 4,
+        "first": 1,
+        "second": 1,
+        "third": 0
+      },
+      "rest": {
+        "n": 20,
+        "first": 2,
+        "second": 2,
+        "third": 5
+      }
+    },
+    {
+      "venue": 6,
+      "races": 18,
+      "days": 3,
+      "groups": {
+        "ahead": {
+          "n": 15,
+          "first": 2,
+          "second": 4,
+          "third": 1
+        },
+        "close": {
+          "n": 23,
+          "first": 2,
+          "second": 3,
+          "third": 5
+        },
+        "behind": {
+          "n": 16,
+          "first": 0,
+          "second": 2,
+          "third": 2
+        }
+      },
+      "joint": {
+        "n": 11,
+        "first": 2,
+        "second": 4,
+        "third": 1
+      },
+      "rest": {
+        "n": 43,
+        "first": 2,
+        "second": 5,
+        "third": 7
+      }
+    },
+    {
+      "venue": 8,
+      "races": 16,
+      "days": 3,
+      "groups": {
+        "ahead": {
+          "n": 15,
+          "first": 0,
+          "second": 2,
+          "third": 4
+        },
+        "close": {
+          "n": 22,
+          "first": 1,
+          "second": 5,
+          "third": 4
+        },
+        "behind": {
+          "n": 11,
+          "first": 0,
+          "second": 2,
+          "third": 3
+        }
+      },
+      "joint": {
+        "n": 8,
+        "first": 0,
+        "second": 2,
+        "third": 2
+      },
+      "rest": {
+        "n": 40,
+        "first": 1,
+        "second": 7,
+        "third": 9
+      }
+    },
+    {
+      "venue": 10,
+      "races": 7,
+      "days": 1,
+      "groups": {
+        "ahead": {
+          "n": 5,
+          "first": 0,
+          "second": 1,
+          "third": 2
+        },
+        "close": {
+          "n": 8,
+          "first": 0,
+          "second": 2,
+          "third": 3
+        },
+        "behind": {
+          "n": 8,
+          "first": 0,
+          "second": 1,
+          "third": 2
+        }
+      },
+      "joint": {
+        "n": 2,
+        "first": 0,
+        "second": 1,
+        "third": 1
+      },
+      "rest": {
+        "n": 19,
+        "first": 0,
+        "second": 3,
+        "third": 6
+      }
+    },
+    {
+      "venue": 11,
+      "races": 20,
+      "days": 3,
+      "groups": {
+        "ahead": {
+          "n": 19,
+          "first": 1,
+          "second": 7,
+          "third": 2
+        },
+        "close": {
+          "n": 20,
+          "first": 1,
+          "second": 1,
+          "third": 4
+        },
+        "behind": {
+          "n": 21,
+          "first": 2,
+          "second": 1,
+          "third": 7
+        }
+      },
+      "joint": {
+        "n": 14,
+        "first": 1,
+        "second": 5,
+        "third": 2
+      },
+      "rest": {
+        "n": 46,
+        "first": 3,
+        "second": 4,
+        "third": 11
+      }
+    },
+    {
+      "venue": 12,
+      "races": 23,
+      "days": 3,
+      "groups": {
+        "ahead": {
+          "n": 15,
+          "first": 4,
+          "second": 1,
+          "third": 4
+        },
+        "close": {
+          "n": 39,
+          "first": 1,
+          "second": 6,
+          "third": 7
+        },
+        "behind": {
+          "n": 15,
+          "first": 0,
+          "second": 3,
+          "third": 2
+        }
+      },
+      "joint": {
+        "n": 13,
+        "first": 4,
+        "second": 1,
+        "third": 3
+      },
+      "rest": {
+        "n": 56,
+        "first": 1,
+        "second": 9,
+        "third": 10
+      }
+    },
+    {
+      "venue": 13,
+      "races": 8,
+      "days": 1,
+      "groups": {
+        "ahead": {
+          "n": 7,
+          "first": 0,
+          "second": 0,
+          "third": 4
+        },
+        "close": {
+          "n": 12,
+          "first": 1,
+          "second": 3,
+          "third": 1
+        },
+        "behind": {
+          "n": 5,
+          "first": 0,
+          "second": 1,
+          "third": 0
+        }
+      },
+      "joint": {
+        "n": 5,
+        "first": 0,
+        "second": 0,
+        "third": 3
+      },
+      "rest": {
+        "n": 19,
+        "first": 1,
+        "second": 4,
+        "third": 2
+      }
+    },
+    {
+      "venue": 14,
+      "races": 11,
+      "days": 2,
+      "groups": {
+        "ahead": {
+          "n": 8,
+          "first": 2,
+          "second": 0,
+          "third": 3
+        },
+        "close": {
+          "n": 17,
+          "first": 1,
+          "second": 3,
+          "third": 2
+        },
+        "behind": {
+          "n": 8,
+          "first": 0,
+          "second": 1,
+          "third": 1
+        }
+      },
+      "joint": {
+        "n": 6,
+        "first": 2,
+        "second": 0,
+        "third": 2
+      },
+      "rest": {
+        "n": 27,
+        "first": 1,
+        "second": 4,
+        "third": 4
+      }
+    },
+    {
+      "venue": 15,
+      "races": 22,
+      "days": 3,
+      "groups": {
+        "ahead": {
+          "n": 21,
+          "first": 6,
+          "second": 4,
+          "third": 3
+        },
+        "close": {
+          "n": 28,
+          "first": 0,
+          "second": 7,
+          "third": 3
+        },
+        "behind": {
+          "n": 17,
+          "first": 1,
+          "second": 6,
+          "third": 2
+        }
+      },
+      "joint": {
+        "n": 12,
+        "first": 5,
+        "second": 2,
+        "third": 2
+      },
+      "rest": {
+        "n": 54,
+        "first": 2,
+        "second": 15,
+        "third": 6
+      }
+    },
+    {
+      "venue": 17,
+      "races": 5,
+      "days": 1,
+      "groups": {
+        "ahead": {
+          "n": 6,
+          "first": 2,
+          "second": 1,
+          "third": 1
+        },
+        "close": {
+          "n": 4,
+          "first": 0,
+          "second": 0,
+          "third": 1
+        },
+        "behind": {
+          "n": 5,
+          "first": 0,
+          "second": 2,
+          "third": 0
+        }
+      },
+      "joint": {
+        "n": 2,
+        "first": 1,
+        "second": 1,
+        "third": 0
+      },
+      "rest": {
+        "n": 13,
+        "first": 1,
+        "second": 2,
+        "third": 2
+      }
+    },
+    {
+      "venue": 18,
+      "races": 15,
+      "days": 3,
+      "groups": {
+        "ahead": {
+          "n": 9,
+          "first": 1,
+          "second": 4,
+          "third": 1
+        },
+        "close": {
+          "n": 23,
+          "first": 2,
+          "second": 2,
+          "third": 3
+        },
+        "behind": {
+          "n": 13,
+          "first": 2,
+          "second": 1,
+          "third": 3
+        }
+      },
+      "joint": {
+        "n": 7,
+        "first": 1,
+        "second": 4,
+        "third": 0
+      },
+      "rest": {
+        "n": 38,
+        "first": 4,
+        "second": 3,
+        "third": 7
+      }
+    },
+    {
+      "venue": 20,
+      "races": 5,
+      "days": 1,
+      "groups": {
+        "ahead": {
+          "n": 6,
+          "first": 0,
+          "second": 1,
+          "third": 1
+        },
+        "close": {
+          "n": 3,
+          "first": 0,
+          "second": 1,
+          "third": 0
+        },
+        "behind": {
+          "n": 6,
+          "first": 0,
+          "second": 2,
+          "third": 1
+        }
+      },
+      "joint": {
+        "n": 3,
+        "first": 0,
+        "second": 0,
+        "third": 1
+      },
+      "rest": {
+        "n": 12,
+        "first": 0,
+        "second": 4,
+        "third": 1
+      }
+    },
+    {
+      "venue": 21,
+      "races": 5,
+      "days": 1,
+      "groups": {
+        "ahead": {
+          "n": 3,
+          "first": 0,
+          "second": 0,
+          "third": 1
+        },
+        "close": {
+          "n": 7,
+          "first": 0,
+          "second": 3,
+          "third": 1
+        },
+        "behind": {
+          "n": 5,
+          "first": 1,
+          "second": 0,
+          "third": 0
+        }
+      },
+      "joint": {
+        "n": 1,
+        "first": 0,
+        "second": 0,
+        "third": 0
+      },
+      "rest": {
+        "n": 14,
+        "first": 1,
+        "second": 3,
+        "third": 2
+      }
+    },
+    {
+      "venue": 22,
+      "races": 22,
+      "days": 3,
+      "groups": {
+        "ahead": {
+          "n": 16,
+          "first": 0,
+          "second": 3,
+          "third": 2
+        },
+        "close": {
+          "n": 32,
+          "first": 4,
+          "second": 5,
+          "third": 8
+        },
+        "behind": {
+          "n": 18,
+          "first": 1,
+          "second": 2,
+          "third": 2
+        }
+      },
+      "joint": {
+        "n": 6,
+        "first": 0,
+        "second": 2,
+        "third": 1
+      },
+      "rest": {
+        "n": 60,
+        "first": 5,
+        "second": 8,
+        "third": 11
+      }
+    },
+    {
+      "venue": 23,
+      "races": 7,
+      "days": 2,
+      "groups": {
+        "ahead": {
+          "n": 4,
+          "first": 0,
+          "second": 0,
+          "third": 2
+        },
+        "close": {
+          "n": 13,
+          "first": 2,
+          "second": 2,
+          "third": 2
+        },
+        "behind": {
+          "n": 4,
+          "first": 1,
+          "second": 1,
+          "third": 0
+        }
+      },
+      "joint": {
+        "n": 1,
+        "first": 0,
+        "second": 0,
+        "third": 0
+      },
+      "rest": {
+        "n": 20,
+        "first": 3,
+        "second": 3,
+        "third": 4
+      }
+    },
+    {
+      "venue": 24,
+      "races": 16,
+      "days": 2,
+      "groups": {
+        "ahead": {
+          "n": 5,
+          "first": 0,
+          "second": 1,
+          "third": 1
+        },
+        "close": {
+          "n": 36,
+          "first": 1,
+          "second": 5,
+          "third": 10
+        },
+        "behind": {
+          "n": 7,
+          "first": 0,
+          "second": 0,
+          "third": 1
+        }
+      },
+      "joint": {
+        "n": 1,
+        "first": 0,
+        "second": 0,
+        "third": 1
+      },
+      "rest": {
+        "n": 47,
+        "first": 1,
+        "second": 6,
+        "third": 11
+      }
+    }
+  ],
+  "byDate": [
+    {
+      "day": "20261214",
+      "joint": {
+        "n": 37,
+        "first": 5,
+        "second": 10,
+        "third": 6
+      },
+      "rest": {
+        "n": 173,
+        "first": 13,
+        "second": 25,
+        "third": 31
+      }
+    },
+    {
+      "day": "20261215",
+      "joint": {
+        "n": 37,
+        "first": 12,
+        "second": 8,
+        "third": 7
+      },
+      "rest": {
+        "n": 182,
+        "first": 9,
+        "second": 23,
+        "third": 36
+      }
+    },
+    {
+      "day": "20261216",
+      "joint": {
+        "n": 43,
+        "first": 5,
+        "second": 10,
+        "third": 8
+      },
+      "rest": {
+        "n": 257,
+        "first": 13,
+        "second": 42,
+        "third": 48
+      }
+    }
+  ],
+  "byVenueSTAbility": {
+    "23:close:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "23:close:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "23:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "23:behind:behind": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "23:ahead:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "22:behind:ahead": {
+      "n": 4,
+      "first": 1,
+      "second": 1,
+      "third": 1
+    },
+    "22:ahead:close": {
+      "n": 7,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "22:close:behind": {
+      "n": 12,
+      "first": 0,
+      "second": 2,
+      "third": 4
+    },
+    "22:behind:behind": {
+      "n": 10,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "22:close:ahead": {
+      "n": 16,
+      "first": 2,
+      "second": 3,
+      "third": 2
+    },
+    "22:close:close": {
+      "n": 4,
+      "first": 2,
+      "second": 0,
+      "third": 2
+    },
+    "22:behind:close": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:ahead:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:ahead:ahead": {
+      "n": 6,
+      "first": 0,
+      "second": 2,
+      "third": 1
+    },
+    "21:behind:behind": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "21:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "21:close:close": {
+      "n": 6,
+      "first": 0,
+      "second": 3,
+      "third": 1
+    },
+    "21:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "21:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "21:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "21:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:behind:close": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "20:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "20:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "20:ahead:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "20:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "20:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:behind:ahead": {
+      "n": 4,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "18:ahead:ahead": {
+      "n": 7,
+      "first": 1,
+      "second": 4,
+      "third": 0
+    },
+    "18:close:behind": {
+      "n": 12,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "18:close:ahead": {
+      "n": 8,
+      "first": 1,
+      "second": 2,
+      "third": 2
+    },
+    "15:close:ahead": {
+      "n": 11,
+      "first": 0,
+      "second": 5,
+      "third": 1
+    },
+    "15:behind:close": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "15:ahead:behind": {
+      "n": 7,
+      "first": 1,
+      "second": 1,
+      "third": 1
+    },
+    "15:ahead:ahead": {
+      "n": 12,
+      "first": 5,
+      "second": 2,
+      "third": 2
+    },
+    "15:behind:behind": {
+      "n": 13,
+      "first": 1,
+      "second": 5,
+      "third": 0
+    },
+    "15:close:behind": {
+      "n": 11,
+      "first": 0,
+      "second": 2,
+      "third": 1
+    },
+    "15:close:close": {
+      "n": 6,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "12:close:behind": {
+      "n": 11,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "12:close:ahead": {
+      "n": 15,
+      "first": 0,
+      "second": 3,
+      "third": 4
+    },
+    "12:ahead:ahead": {
+      "n": 13,
+      "first": 4,
+      "second": 1,
+      "third": 3
+    },
+    "12:close:close": {
+      "n": 13,
+      "first": 1,
+      "second": 3,
+      "third": 1
+    },
+    "12:behind:behind": {
+      "n": 14,
+      "first": 0,
+      "second": 3,
+      "third": 2
+    },
+    "12:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "12:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:behind:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "11:ahead:close": {
+      "n": 5,
+      "first": 0,
+      "second": 2,
+      "third": 0
+    },
+    "11:behind:behind": {
+      "n": 11,
+      "first": 0,
+      "second": 1,
+      "third": 4
+    },
+    "11:ahead:ahead": {
+      "n": 14,
+      "first": 1,
+      "second": 5,
+      "third": 2
+    },
+    "11:close:behind": {
+      "n": 9,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:behind:close": {
+      "n": 7,
+      "first": 1,
+      "second": 0,
+      "third": 3
+    },
+    "11:close:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "8:ahead:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "8:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:ahead:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:behind:behind": {
+      "n": 6,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "8:ahead:ahead": {
+      "n": 8,
+      "first": 0,
+      "second": 2,
+      "third": 2
+    },
+    "8:close:behind": {
+      "n": 10,
+      "first": 0,
+      "second": 0,
+      "third": 3
+    },
+    "8:behind:ahead": {
+      "n": 4,
+      "first": 0,
+      "second": 2,
+      "third": 1
+    },
+    "8:close:ahead": {
+      "n": 6,
+      "first": 1,
+      "second": 4,
+      "third": 0
+    },
+    "6:ahead:ahead": {
+      "n": 11,
+      "first": 2,
+      "second": 4,
+      "third": 1
+    },
+    "6:behind:behind": {
+      "n": 14,
+      "first": 0,
+      "second": 2,
+      "third": 2
+    },
+    "6:close:behind": {
+      "n": 7,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "6:close:close": {
+      "n": 6,
+      "first": 0,
+      "second": 1,
+      "third": 2
+    },
+    "6:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:close:ahead": {
+      "n": 10,
+      "first": 1,
+      "second": 2,
+      "third": 2
+    },
+    "3:behind:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "3:ahead:close": {
+      "n": 5,
+      "first": 2,
+      "second": 1,
+      "third": 0
+    },
+    "3:close:close": {
+      "n": 9,
+      "first": 0,
+      "second": 2,
+      "third": 3
+    },
+    "3:ahead:ahead": {
+      "n": 19,
+      "first": 4,
+      "second": 5,
+      "third": 2
+    },
+    "3:behind:behind": {
+      "n": 14,
+      "first": 1,
+      "second": 0,
+      "third": 2
+    },
+    "3:behind:close": {
+      "n": 10,
+      "first": 0,
+      "second": 2,
+      "third": 2
+    },
+    "3:close:ahead": {
+      "n": 13,
+      "first": 3,
+      "second": 1,
+      "third": 2
+    },
+    "3:close:behind": {
+      "n": 15,
+      "first": 0,
+      "second": 1,
+      "third": 5
+    },
+    "3:ahead:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:close:close": {
+      "n": 4,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "2:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:ahead:ahead": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "2:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "2:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:close:close": {
+      "n": 20,
+      "first": 0,
+      "second": 3,
+      "third": 6
+    },
+    "24:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "24:close:ahead": {
+      "n": 7,
+      "first": 0,
+      "second": 1,
+      "third": 2
+    },
+    "24:close:behind": {
+      "n": 9,
+      "first": 1,
+      "second": 1,
+      "third": 2
+    },
+    "24:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:ahead:close": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "24:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:behind:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:close:close": {
+      "n": 5,
+      "first": 1,
+      "second": 1,
+      "third": 1
+    },
+    "23:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:behind:behind": {
+      "n": 7,
+      "first": 1,
+      "second": 0,
+      "third": 2
+    },
+    "18:close:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "14:ahead:ahead": {
+      "n": 6,
+      "first": 2,
+      "second": 0,
+      "third": 2
+    },
+    "14:close:behind": {
+      "n": 11,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "14:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "12:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:close:close": {
+      "n": 6,
+      "first": 1,
+      "second": 1,
+      "third": 2
+    },
+    "8:close:close": {
+      "n": 6,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "6:ahead:close": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "17:ahead:close": {
+      "n": 4,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "17:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "17:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "17:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "17:ahead:ahead": {
+      "n": 2,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "17:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "17:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "17:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "15:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "14:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "14:close:ahead": {
+      "n": 4,
+      "first": 1,
+      "second": 2,
+      "third": 1
+    },
+    "14:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "13:ahead:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 3
+    },
+    "13:close:behind": {
+      "n": 7,
+      "first": 1,
+      "second": 2,
+      "third": 0
+    },
+    "13:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "13:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "13:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "13:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "13:close:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "13:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "13:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "10:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "10:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 2,
+      "third": 1
+    },
+    "10:behind:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "10:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "10:behind:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "10:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "10:ahead:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "10:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:ahead:ahead": {
+      "n": 4,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "5:close:ahead": {
+      "n": 5,
+      "first": 1,
+      "second": 1,
+      "third": 2
+    },
+    "5:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:close:behind": {
+      "n": 6,
+      "first": 1,
+      "second": 0,
+      "third": 2
+    },
+    "5:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    }
+  },
+  "byVenueBoatSTAbility": {
+    "23:3:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:4:close:ahead": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "23:5:close:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "23:3:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "23:4:behind:behind": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "23:5:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "22:3:behind:ahead": {
+      "n": 2,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "22:4:ahead:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "22:5:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:4:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:5:ahead:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:3:close:behind": {
+      "n": 6,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "22:4:close:ahead": {
+      "n": 4,
+      "first": 0,
+      "second": 2,
+      "third": 0
+    },
+    "22:5:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "22:5:behind:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:5:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:4:close:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 2,
+      "third": 2
+    },
+    "22:5:close:ahead": {
+      "n": 7,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "22:3:close:close": {
+      "n": 1,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "22:4:ahead:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:5:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "22:3:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:4:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "21:3:behind:behind": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "21:4:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "21:5:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "21:3:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "21:4:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "21:5:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "21:4:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "21:5:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "21:3:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "21:4:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "21:5:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:3:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "20:4:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:5:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:3:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "20:4:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "20:5:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:4:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "20:5:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:3:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "20:4:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:5:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:4:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:3:behind:ahead": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "18:4:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "18:5:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "18:3:close:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:4:close:behind": {
+      "n": 5,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "18:5:ahead:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 2,
+      "third": 0
+    },
+    "18:4:close:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "18:3:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "18:5:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "15:3:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "15:4:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:5:ahead:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "15:3:ahead:ahead": {
+      "n": 5,
+      "first": 1,
+      "second": 1,
+      "third": 1
+    },
+    "15:4:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 3,
+      "third": 0
+    },
+    "15:5:ahead:ahead": {
+      "n": 2,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "15:3:close:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:4:close:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 3,
+      "third": 0
+    },
+    "15:5:behind:behind": {
+      "n": 4,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "15:3:behind:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:4:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "15:5:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:4:ahead:ahead": {
+      "n": 5,
+      "first": 3,
+      "second": 0,
+      "third": 1
+    },
+    "15:3:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "15:4:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "15:5:close:close": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "12:3:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "12:4:close:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 3
+    },
+    "12:5:close:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "12:3:ahead:ahead": {
+      "n": 4,
+      "first": 2,
+      "second": 0,
+      "third": 0
+    },
+    "12:4:close:close": {
+      "n": 6,
+      "first": 0,
+      "second": 2,
+      "third": 1
+    },
+    "12:3:close:close": {
+      "n": 5,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "12:4:ahead:ahead": {
+      "n": 4,
+      "first": 1,
+      "second": 1,
+      "third": 2
+    },
+    "12:5:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "12:3:behind:behind": {
+      "n": 7,
+      "first": 0,
+      "second": 2,
+      "third": 1
+    },
+    "12:5:ahead:ahead": {
+      "n": 5,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "12:4:close:behind": {
+      "n": 6,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "12:3:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "12:5:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:3:behind:ahead": {
+      "n": 1,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "11:4:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:5:behind:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "11:3:ahead:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 3,
+      "third": 1
+    },
+    "11:4:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "11:5:ahead:ahead": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "11:3:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:4:ahead:ahead": {
+      "n": 5,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "11:5:behind:close": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "11:3:behind:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "11:4:close:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:5:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:4:behind:close": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "11:5:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:3:ahead:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "8:4:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:5:ahead:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:3:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "8:4:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "8:5:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "8:3:close:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "8:4:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:5:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "8:3:ahead:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "8:4:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "8:5:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:3:ahead:ahead": {
+      "n": 6,
+      "first": 2,
+      "second": 3,
+      "third": 0
+    },
+    "6:4:behind:behind": {
+      "n": 7,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "6:5:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "6:5:ahead:ahead": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "6:4:close:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "6:5:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:3:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:5:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:3:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:4:ahead:close": {
+      "n": 2,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "3:5:close:close": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "3:3:ahead:ahead": {
+      "n": 8,
+      "first": 3,
+      "second": 3,
+      "third": 0
+    },
+    "3:5:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "3:3:behind:behind": {
+      "n": 4,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "3:4:behind:close": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "3:3:close:ahead": {
+      "n": 6,
+      "first": 2,
+      "second": 0,
+      "third": 1
+    },
+    "3:4:ahead:ahead": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:4:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:5:close:ahead": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:5:ahead:ahead": {
+      "n": 7,
+      "first": 1,
+      "second": 2,
+      "third": 1
+    },
+    "3:3:close:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:4:close:close": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "3:5:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "3:3:behind:close": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "3:4:close:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "3:5:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "3:4:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:3:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:4:close:close": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "2:5:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:3:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:4:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:5:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:3:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:4:ahead:ahead": {
+      "n": 1,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "2:5:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:3:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "2:5:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "24:3:close:close": {
+      "n": 7,
+      "first": 0,
+      "second": 2,
+      "third": 0
+    },
+    "24:4:close:close": {
+      "n": 7,
+      "first": 0,
+      "second": 1,
+      "third": 3
+    },
+    "24:5:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "24:3:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "24:5:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "24:3:close:behind": {
+      "n": 5,
+      "first": 1,
+      "second": 1,
+      "third": 1
+    },
+    "24:4:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:5:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:5:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "24:4:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:5:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "24:3:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "24:4:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "24:5:close:close": {
+      "n": 6,
+      "first": 0,
+      "second": 0,
+      "third": 3
+    },
+    "24:4:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:3:close:close": {
+      "n": 3,
+      "first": 1,
+      "second": 1,
+      "third": 1
+    },
+    "23:5:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:3:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "23:4:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:5:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "23:4:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:4:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:5:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:3:close:ahead": {
+      "n": 5,
+      "first": 2,
+      "second": 0,
+      "third": 1
+    },
+    "22:5:ahead:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "22:3:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:3:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "22:3:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "22:3:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "18:3:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:4:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "18:3:behind:behind": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "18:4:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:5:behind:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "18:5:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "18:3:ahead:ahead": {
+      "n": 2,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "18:4:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:3:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "15:3:ahead:behind": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "15:5:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 2,
+      "third": 0
+    },
+    "15:3:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "15:5:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:3:ahead:ahead": {
+      "n": 2,
+      "first": 2,
+      "second": 0,
+      "third": 0
+    },
+    "14:4:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:5:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:3:close:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "14:4:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:5:ahead:ahead": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "14:3:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:5:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "12:3:close:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "12:5:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "12:5:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:3:close:close": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 2
+    },
+    "11:3:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "11:3:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "11:4:close:close": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "11:5:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:4:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "8:5:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "8:3:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 2,
+      "third": 0
+    },
+    "8:5:ahead:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "8:3:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:4:close:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 2,
+      "third": 0
+    },
+    "8:5:close:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:3:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "6:3:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "6:4:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 2,
+      "third": 0
+    },
+    "6:3:close:close": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "6:3:close:ahead": {
+      "n": 4,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "6:4:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "6:5:ahead:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "3:4:close:behind": {
+      "n": 7,
+      "first": 0,
+      "second": 1,
+      "third": 2
+    },
+    "3:5:close:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "3:3:ahead:close": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "3:3:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "3:4:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:5:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "24:5:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "24:4:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:4:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:4:close:close": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "18:5:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:3:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "18:4:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "17:3:ahead:close": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "17:4:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "17:5:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "17:4:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "17:5:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "17:3:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "17:4:ahead:ahead": {
+      "n": 1,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "17:5:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "17:3:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "17:5:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "17:4:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "15:3:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:5:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "15:3:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "15:4:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "14:5:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "14:4:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 2,
+      "third": 1
+    },
+    "14:3:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "14:4:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:5:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "14:3:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:4:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "14:3:close:ahead": {
+      "n": 1,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "13:3:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "13:4:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "13:5:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "13:3:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "13:5:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "13:3:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "13:4:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "13:5:close:behind": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "13:3:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "13:4:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "13:5:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "13:3:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "13:4:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "13:3:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "13:3:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "13:4:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "13:5:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "12:4:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "12:5:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:3:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "11:5:ahead:close": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "11:4:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "10:3:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "10:4:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "10:5:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "10:3:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "10:4:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "10:5:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "10:3:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "10:4:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "10:5:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "10:5:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "10:3:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "10:4:ahead:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "10:5:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "10:3:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "10:4:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "8:3:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:4:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:4:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "6:3:close:behind": {
+      "n": 1,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "6:4:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:4:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "6:5:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:3:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:4:close:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "5:5:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:3:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "5:5:ahead:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "5:3:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "5:4:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:5:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:4:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:5:close:behind": {
+      "n": 1,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "5:4:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:4:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:5:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:3:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "5:4:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:5:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "3:3:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "3:5:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    }
+  },
+  "byVenueDateSTAbility": {
+    "23:20261214:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "23:20261214:close:ahead": {
+      "n": 1,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "23:20261214:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:20261214:behind:behind": {
+      "n": 1,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "23:20261214:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "22:20261214:behind:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "22:20261214:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "22:20261214:close:behind": {
+      "n": 6,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "22:20261214:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:20261214:close:ahead": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "22:20261214:close:close": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "22:20261214:behind:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:20261214:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:20261214:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "21:20261214:behind:behind": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "21:20261214:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "21:20261214:close:close": {
+      "n": 6,
+      "first": 0,
+      "second": 3,
+      "third": 1
+    },
+    "21:20261214:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "21:20261214:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "21:20261214:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "21:20261214:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:20261214:behind:close": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "20:20261214:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "20:20261214:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "20:20261214:ahead:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "20:20261214:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "20:20261214:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:20261214:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "20:20261214:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:20261214:behind:ahead": {
+      "n": 1,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "18:20261214:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "18:20261214:close:behind": {
+      "n": 7,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "18:20261214:close:ahead": {
+      "n": 5,
+      "first": 1,
+      "second": 2,
+      "third": 1
+    },
+    "15:20261214:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:20261214:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "15:20261214:ahead:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "15:20261214:ahead:ahead": {
+      "n": 4,
+      "first": 2,
+      "second": 0,
+      "third": 0
+    },
+    "15:20261214:behind:behind": {
+      "n": 6,
+      "first": 1,
+      "second": 3,
+      "third": 0
+    },
+    "15:20261214:close:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "15:20261214:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "12:20261214:close:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "12:20261214:close:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "12:20261214:ahead:ahead": {
+      "n": 5,
+      "first": 1,
+      "second": 1,
+      "third": 1
+    },
+    "12:20261214:close:close": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "12:20261214:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "12:20261214:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "12:20261214:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:20261214:behind:ahead": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "11:20261214:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:20261214:behind:behind": {
+      "n": 7,
+      "first": 0,
+      "second": 1,
+      "third": 3
+    },
+    "11:20261214:ahead:ahead": {
+      "n": 6,
+      "first": 0,
+      "second": 3,
+      "third": 2
+    },
+    "11:20261214:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:20261214:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "11:20261214:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:20261214:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "8:20261214:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:20261214:ahead:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:20261214:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "8:20261214:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "8:20261214:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "8:20261214:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:20261214:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:20261214:ahead:ahead": {
+      "n": 6,
+      "first": 1,
+      "second": 2,
+      "third": 1
+    },
+    "6:20261214:behind:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "6:20261214:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:20261214:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:20261214:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:20261214:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "3:20261214:behind:ahead": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:20261214:ahead:close": {
+      "n": 2,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "3:20261214:close:close": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "3:20261214:ahead:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "3:20261214:behind:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:20261214:behind:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:20261214:close:ahead": {
+      "n": 4,
+      "first": 2,
+      "second": 0,
+      "third": 0
+    },
+    "3:20261214:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:20261214:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:20261214:close:close": {
+      "n": 4,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "2:20261214:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:20261214:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:20261214:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "2:20261214:ahead:ahead": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "2:20261214:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "2:20261214:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:20261215:close:close": {
+      "n": 10,
+      "first": 0,
+      "second": 1,
+      "third": 3
+    },
+    "24:20261215:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "24:20261215:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:20261215:close:behind": {
+      "n": 4,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "24:20261215:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:20261215:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "24:20261215:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:20261215:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:20261215:close:close": {
+      "n": 5,
+      "first": 1,
+      "second": 1,
+      "third": 1
+    },
+    "23:20261215:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:20261215:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:20261215:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "23:20261215:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "23:20261215:close:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "23:20261215:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "22:20261215:close:ahead": {
+      "n": 5,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "22:20261215:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "22:20261215:ahead:close": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "22:20261215:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "22:20261215:ahead:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "22:20261215:ahead:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:20261215:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "18:20261215:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:20261215:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "18:20261215:close:behind": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "18:20261215:behind:behind": {
+      "n": 6,
+      "first": 1,
+      "second": 0,
+      "third": 2
+    },
+    "18:20261215:close:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:20261215:ahead:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "18:20261215:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "18:20261215:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "15:20261215:ahead:behind": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "15:20261215:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:20261215:close:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 3,
+      "third": 1
+    },
+    "15:20261215:behind:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:20261215:close:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "15:20261215:ahead:ahead": {
+      "n": 4,
+      "first": 3,
+      "second": 1,
+      "third": 0
+    },
+    "15:20261215:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:20261215:ahead:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 2
+    },
+    "14:20261215:close:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:20261215:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:20261215:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:20261215:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:20261215:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "12:20261215:close:close": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "12:20261215:ahead:ahead": {
+      "n": 4,
+      "first": 2,
+      "second": 0,
+      "third": 1
+    },
+    "12:20261215:close:ahead": {
+      "n": 7,
+      "first": 0,
+      "second": 2,
+      "third": 2
+    },
+    "12:20261215:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "12:20261215:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "12:20261215:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:20261215:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "11:20261215:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:20261215:ahead:ahead": {
+      "n": 4,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "11:20261215:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "11:20261215:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:20261215:behind:close": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 2
+    },
+    "8:20261215:ahead:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "8:20261215:close:close": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "8:20261215:close:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 2,
+      "third": 0
+    },
+    "8:20261215:close:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:20261215:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "8:20261215:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "6:20261215:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:20261215:close:ahead": {
+      "n": 6,
+      "first": 1,
+      "second": 1,
+      "third": 2
+    },
+    "6:20261215:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "6:20261215:ahead:ahead": {
+      "n": 4,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "6:20261215:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "6:20261215:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:20261215:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "3:20261215:ahead:ahead": {
+      "n": 7,
+      "first": 3,
+      "second": 3,
+      "third": 0
+    },
+    "3:20261215:close:behind": {
+      "n": 8,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:20261215:behind:close": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "3:20261215:close:close": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 2
+    },
+    "3:20261215:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "3:20261215:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "3:20261215:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "3:20261215:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "24:20261216:close:close": {
+      "n": 10,
+      "first": 0,
+      "second": 2,
+      "third": 3
+    },
+    "24:20261216:close:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "24:20261216:close:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "24:20261216:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "24:20261216:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "24:20261216:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:20261216:close:ahead": {
+      "n": 7,
+      "first": 1,
+      "second": 2,
+      "third": 1
+    },
+    "22:20261216:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 2,
+      "third": 0
+    },
+    "22:20261216:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:20261216:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "22:20261216:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "22:20261216:close:close": {
+      "n": 2,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "22:20261216:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:20261216:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:20261216:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:20261216:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 2,
+      "third": 0
+    },
+    "18:20261216:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "18:20261216:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "18:20261216:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "17:20261216:ahead:close": {
+      "n": 4,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "17:20261216:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "17:20261216:close:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "17:20261216:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "17:20261216:ahead:ahead": {
+      "n": 2,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "17:20261216:behind:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "17:20261216:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "17:20261216:close:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "15:20261216:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:20261216:close:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "15:20261216:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "15:20261216:ahead:ahead": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 2
+    },
+    "15:20261216:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:20261216:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "15:20261216:ahead:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "15:20261216:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "14:20261216:close:behind": {
+      "n": 6,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "14:20261216:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "14:20261216:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "14:20261216:close:ahead": {
+      "n": 4,
+      "first": 1,
+      "second": 2,
+      "third": 1
+    },
+    "14:20261216:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "14:20261216:ahead:ahead": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "14:20261216:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "13:20261216:ahead:ahead": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 3
+    },
+    "13:20261216:close:behind": {
+      "n": 7,
+      "first": 1,
+      "second": 2,
+      "third": 0
+    },
+    "13:20261216:ahead:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "13:20261216:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "13:20261216:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "13:20261216:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "13:20261216:close:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "13:20261216:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "13:20261216:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "12:20261216:close:close": {
+      "n": 5,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "12:20261216:behind:behind": {
+      "n": 8,
+      "first": 0,
+      "second": 2,
+      "third": 1
+    },
+    "12:20261216:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "12:20261216:ahead:ahead": {
+      "n": 4,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "12:20261216:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "11:20261216:ahead:ahead": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "11:20261216:behind:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:20261216:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "11:20261216:ahead:close": {
+      "n": 4,
+      "first": 0,
+      "second": 2,
+      "third": 0
+    },
+    "11:20261216:close:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "11:20261216:close:close": {
+      "n": 4,
+      "first": 1,
+      "second": 1,
+      "third": 1
+    },
+    "11:20261216:behind:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "11:20261216:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "10:20261216:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "10:20261216:close:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 2,
+      "third": 1
+    },
+    "10:20261216:behind:behind": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "10:20261216:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "10:20261216:behind:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "10:20261216:ahead:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "10:20261216:ahead:behind": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "10:20261216:behind:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:20261216:ahead:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:20261216:close:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 2,
+      "third": 0
+    },
+    "8:20261216:close:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 0,
+      "third": 2
+    },
+    "8:20261216:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 1
+    },
+    "8:20261216:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:20261216:ahead:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "8:20261216:close:close": {
+      "n": 3,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "8:20261216:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "6:20261216:close:behind": {
+      "n": 3,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "6:20261216:close:ahead": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "6:20261216:behind:behind": {
+      "n": 5,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "6:20261216:ahead:ahead": {
+      "n": 1,
+      "first": 0,
+      "second": 1,
+      "third": 0
+    },
+    "6:20261216:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "6:20261216:close:close": {
+      "n": 4,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "5:20261216:ahead:ahead": {
+      "n": 4,
+      "first": 1,
+      "second": 1,
+      "third": 0
+    },
+    "5:20261216:close:ahead": {
+      "n": 5,
+      "first": 1,
+      "second": 1,
+      "third": 2
+    },
+    "5:20261216:behind:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:20261216:close:behind": {
+      "n": 6,
+      "first": 1,
+      "second": 0,
+      "third": 2
+    },
+    "5:20261216:ahead:behind": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:20261216:behind:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:20261216:close:close": {
+      "n": 1,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:20261216:behind:ahead": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "5:20261216:ahead:close": {
+      "n": 2,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "3:20261216:behind:close": {
+      "n": 3,
+      "first": 0,
+      "second": 1,
+      "third": 1
+    },
+    "3:20261216:close:behind": {
+      "n": 6,
+      "first": 0,
+      "second": 1,
+      "third": 3
+    },
+    "3:20261216:close:ahead": {
+      "n": 6,
+      "first": 1,
+      "second": 1,
+      "third": 1
+    },
+    "3:20261216:behind:behind": {
+      "n": 9,
+      "first": 1,
+      "second": 0,
+      "third": 1
+    },
+    "3:20261216:ahead:ahead": {
+      "n": 7,
+      "first": 1,
+      "second": 1,
+      "third": 1
+    },
+    "3:20261216:ahead:behind": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    },
+    "3:20261216:ahead:close": {
+      "n": 1,
+      "first": 1,
+      "second": 0,
+      "third": 0
+    },
+    "3:20261216:close:close": {
+      "n": 2,
+      "first": 0,
+      "second": 0,
+      "third": 0
+    }
+  },
+  "sensitivity": {
+    "venue": [
+      {
+        "minimum": 3,
+        "used": 18,
+        "weight": 178,
+        "difference": 0.09339344197926143,
+        "positive": 8,
+        "zero": 5,
+        "negative": 5
+      },
+      {
+        "minimum": 5,
+        "used": 15,
+        "weight": 168,
+        "difference": 0.10252400400183652,
+        "positive": 7,
+        "zero": 5,
+        "negative": 3
+      },
+      {
+        "minimum": 10,
+        "used": 7,
+        "weight": 120,
+        "difference": 0.11023079729976283,
+        "positive": 4,
+        "zero": 1,
+        "negative": 2
+      }
+    ],
+    "venueAbility": [
+      {
+        "minimum": 3,
+        "used": 14,
+        "weight": 57,
+        "difference": 0.006514261361906786,
+        "positive": 3,
+        "zero": 6,
+        "negative": 5
+      },
+      {
+        "minimum": 5,
+        "used": 4,
+        "weight": 22,
+        "difference": 0.1272674693727325,
+        "positive": 3,
+        "zero": 0,
+        "negative": 1
+      },
+      {
+        "minimum": 10,
+        "used": 0,
+        "weight": 0,
+        "difference": null,
+        "positive": 0,
+        "zero": 0,
+        "negative": 0
+      }
+    ]
+  },
+  "limits": [
+    "Only 3 days and same reused dates; venue mix and repeat racers; no independent validation.",
+    "Actual course and payout not in source, boat number proxy; no app changes.",
+    "Thresholds not calibrated; small groups cannot establish venue-specific rules."
+  ]
+}
