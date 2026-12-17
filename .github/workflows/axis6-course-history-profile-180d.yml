@@ -1,0 +1,141 @@
+name: AXIS 6 isolated 180-day course profiles
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-course-history-profile-180d.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  profile:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: history
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260831-20260914
+          run-id: 49994876392
+          github-token: ${{ github.token }}
+          path: inputs/first
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260816-20260914-cumulative
+          run-id: 49995578553
+          github-token: ${{ github.token }}
+          path: inputs/second
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-history-backfill-20260617-20260914-cumulative
+          run-id: 49996245050
+          github-token: ${{ github.token }}
+          path: inputs/third
+      - name: Aggregate dated descriptive profiles only
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,datetime as dt,hashlib,json,math,pathlib,runpy,re
+          P=pathlib.Path
+          lib=runpy.run_path('scripts/axis6-racer-combined-profiles-90d.py')
+          races,sources=lib['load'](P('history'))
+          assert len(races)==12257
+          assert set(k[0] for k in races)=={(dt.date(2026,9,15)+dt.timedelta(days=i)).strftime('%Y%m%d') for i in range(90)}
+          methods={'逃げ','差し','まくり','まくり差し','抜き','恵まれ'}
+          sources_back=[]
+          for batch,days,n in [('first',15,2124),('second',15,2214),('third',60,9152)]:
+              p=P('inputs')/batch/'candidates.json'
+              c=json.loads(p.read_text());assert len(c['dates'])==days and len(c['raceRecords'])==n
+              sources_back.append(dict(batch=batch,sha256=hashlib.sha256(p.read_bytes()).hexdigest(),dates=c['dates'],races=n))
+              for r in c['raceRecords']:
+                  key=(r['date'],r['venue'],r['race'])
+                  assert '20260617'<=key[0]<='20260914' and key not in races
+                  assert len(r['rows'])==6 and type(r['entryFixed']) is bool
+                  assert r['method'] in methods
+                  met={x['boat']:x for x in r['postRaceMetrics']}
+                  assert set(met)==set(range(1,7))
+                  rows=[dict(boat=b,finish=f,racerId=str(i),actualCourse=ac,actualST=met[b]['actualST'],kimarite=r['method'] if f==1 else None) for f,b,ac,i in r['rows']]
+                  lib['group_ok'](rows)
+                  assert {x['actualCourse'] for x in rows}==set(range(1,7))
+                  races[key]=dict(rows=rows,source='backfill_k',fixed=r['entryFixed'])
+          assert len(races)==25747
+          assert len({k[0] for k in races})==180
+          def blank():
+              return dict(runs=0,finishCounts=[0]*6,stN=0,stSumCs=0,stSquaredSumCs=0,winMethodN=0,winMethods={})
+          def add(p,r):
+              p['runs']+=1;p['finishCounts'][r['finish']-1]+=1
+              st=r.get('actualST')
+              if type(st) in (int,float) and math.isfinite(st) and 0<=st<=.5:
+                  cs=round(st*100);p['stN']+=1;p['stSumCs']+=cs;p['stSquaredSumCs']+=cs*cs
+              m=r.get('kimarite')
+              if r['finish']==1 and m in methods:
+                  p['winMethodN']+=1;p['winMethods'][m]=p['winMethods'].get(m,0)+1
+          def finalize(p):
+              n=p['runs'];s=p['stN'];assert sum(p['finishCounts'])==n and sum(p['winMethods'].values())==p['winMethodN']<=p['finishCounts'][0] and s<=n
+              p['placeRates']=[x/n for x in p['finishCounts'][:3]] if n else None
+              p['stMean']=p['stSumCs']/s/100 if s else None
+              p['stStdPopulation']=math.sqrt(max(0,p['stSquaredSumCs']/s-(p['stSumCs']/s)**2))/100 if s>=2 else None
+          def collect(start,end):
+              profiles={};rs=collections.Counter();days=set()
+              for (date,v,n),g in sorted(races.items()):
+                  if not start<=date<=end:continue
+                  days.add(date);rs[g['source']]+=1
+                  fixed='unknown' if g['fixed'] is None else 'fixed' if g['fixed'] else 'free'
+                  for r in g['rows']:
+                      p=profiles.setdefault(r['racerId'],dict(overall=blank(),byCourse={},entryByStatus={}))
+                      add(p['overall'],r)
+                      ac=r.get('actualCourse')
+                      if type(ac) is int and 1<=ac<=6:
+                          add(p['byCourse'].setdefault(str(ac),blank()),r)
+                          e=p['entryByStatus'].setdefault(fixed,dict(n=0,matrix={},inward=0,outward=0))
+                          e['n']+=1;k=f"{r['boat']}:{ac}";e['matrix'][k]=e['matrix'].get(k,0)+1
+                          e['inward']+=int(ac<r['boat']);e['outward']+=int(ac>r['boat'])
+              count=sum(rs.values());starts=sum(p['overall']['runs'] for p in profiles.values())
+              assert starts==6*count and all(sum(p['overall']['finishCounts'][i] for p in profiles.values())==count for i in range(6))
+              bins=collections.Counter();st_n=0;course_n=0
+              for p in profiles.values():
+                  finalize(p['overall']);st_n+=p['overall']['stN']
+                  for c in range(1,7):
+                      b=p['byCourse'].get(str(c))
+                      n=b['runs'] if b else 0
+                      bins['0' if not n else '1-4' if n<5 else '5-9' if n<10 else '10-19' if n<20 else '20+']+=1
+                      if b:finalize(b);course_n+=n
+                  assert sum(x['n'] for x in p['entryByStatus'].values())==sum(x['runs'] for x in p['byCourse'].values())
+                  assert all(sum(x['matrix'].values())==x['n'] for x in p['entryByStatus'].values())
+              assert sum(bins.values())==6*len(profiles)
+              return dict(summary=dict(start=start,end=end,days=len(days),races=count,starts=starts,racers=len(profiles),sourceRaces=dict(rs),courseKnown=course_n,stKnown=st_n,courseSampleBins=dict(bins)),profiles=profiles)
+          fixture=blank()
+          add(fixture,dict(finish=2,actualST=.10));add(fixture,dict(finish=1,actualST=.20,kimarite='差し'))
+          finalize(fixture);assert fixture['placeRates']==[.5,.5,0] and abs(fixture['stMean']-.15)<1e-12 and abs(fixture['stStdPopulation']-.05)<1e-12
+          windows={k:collect(a,b) for k,a,b in [('30','20261114','20261213'),('90','20260915','20261213'),('prior90','20260617','20260914'),('180','20260617','20261213')]}
+          assert windows['30']['summary']['races']==3769
+          assert windows['90']['summary']['races']==12257 and windows['prior90']['summary']['races']==13490
+          assert windows['180']['summary']['races']==25747
+          inventory=json.loads(P('research-data/racer-features/v1/2026-12-17-course-history-missingness-inventory.json').read_text())
+          target_counts=[]
+          for t in inventory['missingRacerCourse']:
+              i,c=str(t['racerId']),str(t['course'])
+              ns={k:w['profiles'].get(i,{}).get('byCourse',{}).get(c,{}).get('runs',0) for k,w in windows.items()}
+              assert ns['90']==t['priorStarts'] and ns['180']==ns['90']+ns['prior90']
+              target_counts.append(dict(racerId=i,course=int(c),counts=ns,remaining=max(0,5-ns['180'])))
+          assert len(target_counts)==222 and sum(t['remaining'] for t in target_counts)==62
+          summary=dict(promotionAllowed=False,trainingThrough='20261213',windows={k:w['summary'] for k,w in windows.items()},remainingTargetPairs=sum(t['remaining']>0 for t in target_counts),remainingTargetStarts=sum(t['remaining'] for t in target_counts),scope='Mixed-source normal-finish descriptive profiles only. Historical actual course and ST, no verified refund absence or prediction-time input. Prior90 is nonoverlapping; other windows overlap. Rates conditional on accepted races, not all starts.')
+          out=P('profile-report');out.mkdir()
+          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
+          (out/'profiles.json').write_text(json.dumps(dict(summary=summary,archiveCommit=lib['ARCHIVE'],sources=sources,backfillSources=sources_back,windows=windows,targets=target_counts),ensure_ascii=False,separators=(',',':'),allow_nan=False))
+          print('AXIS_COURSE_PROFILES_180',json.dumps(summary,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-course-profiles-180day
+          path: profile-report/
+          retention-days: 90
+          if-no-files-found: error
