@@ -2410,16 +2410,6 @@ function accumulateFamilyOverlap(bucket,methods,actual,venue){
  }
  return true;
 }
-// B/F are historical comparison variants, not inputs to the current unified forecast.
-function yellowLegacyComparisonVariants(date,source,formation){
- if(date>='20261218')return {comparisonB:null,comparisonF:null};
- const b=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation,8);
- const f=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation,8,2);
- return {comparisonB:b.ready?{main:b.main,upset:b.upset,version:'boat_penalty8_v1'}:null,comparisonF:f.ready?{main:f.main,upset:f.upset,version:'boat_penalty8_rank4_gap3_boost2_v1'}:null};
-}
-function yellowLegacyComparisonNeedsUpdate(date,snapshots,next){
- return date<'20261218'&&snapshots.some(p=>p?.comparisonB?.version!=='boat_penalty8_v1'||(next.every(x=>x?.comparisonF)&&p?.comparisonF?.version!=='boat_penalty8_rank4_gap3_boost2_v1'));
-}
 function savedFamilyPrediction(snapshots,date,venue,race,deadlineAt,actual,now=Date.now()){
  if(!Array.isArray(snapshots)||snapshots.length!==2)return null;
  const [l,r]=snapshots;
@@ -4956,20 +4946,16 @@ if(u.pathname==='/api/morning/race-predictions'){
   const startInfo={source:manual?'manual':yellowStartValid(observed)?'official':'provisional_frame_order',boats:ordered.map(x=>x.boat),styles:ordered.map(x=>x.startStyleVerified===true?x.startStyle:null),styleComplete:yellowStylesComplete(formation)};
   const models=yellowModels(yellowRow,yellowEvidence,formation),savedAt=new Date().toISOString();
   const researchCandidate=date>='20261202'&&row&&row.capturedAt===yellowRow.capturedAt&&Date.parse(row.deadlineAt)===yellowCutoff&&Date.parse(savedAt)<yellowCutoff?rankFrozenResearchG(row.rankedScores,date>='20261204'?'fixed_20261204_boat1_15_adj5_v2':undefined):null;
-  const gPlusCandidate=researchCandidate?rankResearchGPlus(row,yellowEvidence,manual?formation:null):null;
-  // Preserve an independently scored official-only predeadline comparison in the same atomic pair.
-  const gOfficialCandidate=researchCandidate?rankResearchGPlus(row,{...yellowEvidence,recent:null},manual?formation:null):null;
   const next=[0,1].map(mode=>{
    let source=models[mode];if(!source)return null;
    const old=snapshots[mode],oldCount=old?.recentCount??(old?.recent?6:0);
    if(old&&(old.manualRevision??null)===(manual?.revision??null)&&yellowScoresValid(old.rows)&&((old.before&&!source.before)||oldCount>source.recentCount||(old.beforeComplete&&!source.beforeComplete)))source={...source,rankedScores:old.rows,before:old.before===true,recent:old.recent===true,recentCount:oldCount,beforeComplete:false,exhibitionApplied:old.exhibitionApplied===true,startApplied:old.startApplied===true,startBasis:old.startBasis??null,scoringVersion:old.scoringVersion??'legacy',weatherAvailable:old.weatherAvailable===true,localFallback:old.localFallback===true,nationalFallbackBoats:old.nationalFallbackBoats||[],legacyScoreRetained:true};
    const picks=rankServerYellowTrifectaCandidates(source.rankedScores,source.firstPlaceBonus,formation);
-   const variants=yellowLegacyComparisonVariants(date,source,formation);
    const flags={sharedBaseVersion:yellowRow.morningNew?.sharedBaseVersion??null,beforeComplete:source.beforeComplete===true,exhibitionApplied:source.exhibitionApplied===true,startApplied:source.startApplied===true,startBasis:source.startBasis??null,scoringVersion:source.scoringVersion??'legacy',weatherAvailable:source.weatherAvailable===true,recentCount:source.recentCount,localFallback:source.localFallback===true,nationalFallbackBoats:source.nationalFallbackBoats||[],legacyScoreRetained:source.legacyScoreRetained===true};
    const signature=JSON.stringify({rows:source.rankedScores,bonus:source.firstPlaceBonus,before:source.before,recent:source.recent,flags,startInfo,manualRevision:manual?.revision??null});
-   return picks.ready?{date,venue,race,mode,deadlineAt:yellowDeadline,morningCapturedAt:yellowRow.capturedAt,savedAt,picks,...variants,researchG:mode===0?researchCandidate:null,researchGPlus:mode===1&&validResearchGPlus(gPlusCandidate)?gPlusCandidate:null,researchGOfficial:mode===1&&validResearchGPlus(gOfficialCandidate)&&gOfficialCandidate.recentCount===0?{...gOfficialCandidate,comparisonVersion:'official_only_gplus_v1',externalRecentUsed:false}:null,rows:source.rankedScores,before:source.before===true,recent:source.recent===true,...flags,startInfo,signature,baseSource:yellowRow.baseSource||'morning_saved',manualRevision:manual?.revision??null,manualInput:manual?{boats:manual.boats,styles:manual.styles,savedAt:manual.savedAt}:null}:null;
+   return picks.ready?{date,venue,race,mode,deadlineAt:yellowDeadline,morningCapturedAt:yellowRow.capturedAt,savedAt,picks,researchG:mode===0?researchCandidate:null,rows:source.rankedScores,before:source.before===true,recent:source.recent===true,...flags,startInfo,signature,baseSource:yellowRow.baseSource||'morning_saved',manualRevision:manual?.revision??null,manualInput:manual?{boats:manual.boats,styles:manual.styles,savedAt:manual.savedAt}:null}:null;
   });
-  const needsUpdate=request.method==='POST'||!pairValid||(researchCandidate&&!validFrozenResearchG(snapshots[0]?.researchG))||(validResearchGPlus(gPlusCandidate)&&JSON.stringify(gPlusCandidate)!==JSON.stringify(snapshots[1]?.researchGPlus))||(validResearchGPlus(gOfficialCandidate)&&JSON.stringify(next[1]?.researchGOfficial)!==JSON.stringify(snapshots[1]?.researchGOfficial))||next.some((p,i)=>p&&p.signature!==snapshots[i]?.signature)||snapshots.some(p=>p?.picks?.predictionVersion!=='yellow_10_4_kado_follow_v9')||yellowLegacyComparisonNeedsUpdate(date,snapshots,next);
+  const needsUpdate=request.method==='POST'||!pairValid||(researchCandidate&&!validFrozenResearchG(snapshots[0]?.researchG))||next.some((p,i)=>p&&p.signature!==snapshots[i]?.signature)||snapshots.some(p=>p?.picks?.predictionVersion!=='yellow_10_4_kado_follow_v9');
   if(needsUpdate){
    if(next.every(Boolean)&&Date.parse(savedAt)>=Date.parse(yellowRow.capturedAt)&&Date.now()<yellowCutoff){
     try{await env.MORNING_KV.put(pairKey,JSON.stringify({date,venue,race,manual,snapshots:next,evidence:yellowEvidence,base:yellowRow.baseSource==='official_fallback'?yellowRow:null}),{expirationTtl:31536000});snapshots=next;}
@@ -6260,27 +6246,8 @@ async function refreshLegacyG2(){
 }
 let legacyRefreshTick=0;setInterval(()=>{const t=Date.parse(selectedSavedRace?.g2DeadlineAt||'')-Date.now();if(++legacyRefreshTick%2===0||(t>0&&t<=300000))void refreshLegacyG2();},30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshLegacyG2();});
-function resetLegacyIndividualFit(){
- for(const id of ['fixedResearchGPanel','individualGPlusPanel'])axisIndividualFitFrame(document.getElementById(id),null,0);
-}
-async function renderLegacyIndividualFit(data,generation,key){
- const cutoff=Date.parse(data.deadlineAt||data.morningDeadlineAt||''),g=data.whiteG,p=data.yellowGPlus,dayCode=dateCode(),selected=Number(venue.value);
- const active=()=>generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value&&Date.now()<cutoff;
- if(dayCode>='20261218'||!Number.isFinite(cutoff)||!active()||data.manualEntry||g?.version!=='fixed_20261204_boat1_15_adj5_v2'||p?.version!=='research_g_plus_v1'||p.replay||p.entrySource==='manual'||g.main?.length!==10||g.upset?.length!==4||p.main?.length!==10||p.upset?.length!==4||![g.savedAt,p.savedAt].every(t=>Number.isFinite(Date.parse(t))&&Date.parse(t)<cutoff&&Date.parse(t)<=Date.now()))return;
- const condition=p.exhibitionComplete&&p.stComplete&&p.course&&p.recentCount===6?'complete':p.exhibition||p.st||p.course||p.recentCount?'partial':'none';
- if(condition==='none')return;
- const base=Date.parse(dayCode.slice(0,4)+'-'+dayCode.slice(4,6)+'-'+dayCode.slice(6,8)+'T00:00:00Z');
- if(!Number.isFinite(base))return;
- const dates=[1,2,3].map(n=>new Date(base-n*86400000).toISOString().slice(0,10).replaceAll('-',''));
- const rows=await Promise.all(dates.map(d=>loadSharedHistoricalSummary(d)));
- if(!active())return;
- let n=0,gh=0,ph=0;for(const row of rows){const q=row?.researchG?.plusAudit?.savedVenueConditions?.[selected]?.[condition];if(!q||!['matched','gHits','plusHits'].every(k=>Number.isSafeInteger(q[k])&&q[k]>=0&&q[k]<=q.matched))continue;n+=q.matched;gh+=q.gHits;ph+=q.plusHits;}
- if(n<8||gh===ph)return;
- const panel=document.getElementById(gh>ph?'fixedResearchGPanel':'individualGPlusPanel');
- axisIndividualFitFrame(panel,'開催場・取得条件の参考適合（'+(condition==='complete'?'直前・近況完備':'一部反映')+'）：前3日・同一'+n+'R G '+gh+'／G＋ '+ph+' 的中（少数参考）',cutoff);
-}
 async function renderSavedMorningBlueOnce(generation,key,signal){
- resetLegacyIndividualFit();renderAxisG2Comparison();
+ renderAxisG2Comparison();
  const gEl=document.getElementById('fixedResearchGOutput');if(gEl){gEl.style.color='#facc15';gEl.textContent='新研究方式の保存予想を確認中…';}
  const blueResearchEl=document.getElementById('blueResearchGPlus');if(blueResearchEl){blueResearchEl.style.color='#facc15';blueResearchEl.textContent='新研究G＋の保存予想を確認中…';}
  try{
@@ -6333,7 +6300,6 @@ async function renderSavedMorningBlueOnce(generation,key,signal){
  if(gEl)showG(gEl,data.whiteG,false);
  appendRankRange(gEl,data.whiteG);
  if(dateCode()<'20261218')appendRankRange(blueResearchEl,data.yellowGPlus);
- void renderLegacyIndividualFit(data,generation,key).catch(()=>{});
  if(lastComparisonPrediction?.key===key)renderLegacySelectedReference(lastComparisonPrediction.data,key,data);
  if(!data.g2Comparison||!data.whiteG||(dateCode()<'20261218'&&!data.yellowGPlus)||!data.newResearch?.morning)void loadLegacyInteractiveG2(generation,key,signal,data,selectedSavedRace);
  }catch(e){if(generation===morningBlueGeneration&&key===dateCode()+':'+venue.value+':'+race.value){for(const el of [gEl,blueResearchEl])if(el)el.textContent='保存予想取得失敗／公式情報による参考予想を確認';selectedSavedRace={key,generation,manualEntry:false,deadlineAt:null,g2DeadlineAt:null,g2Frozen:false};if(lastComparisonPrediction?.key===key)renderLegacySelectedReference(lastComparisonPrediction.data,key,{});void loadLegacyInteractiveG2(generation,key,signal,{},selectedSavedRace);}}
@@ -6858,7 +6824,7 @@ let previewCardPending=null;
 function cancelPreviewCard(){if(previewCardPending){previewCardPending.controller.abort();previewCardPending=null;}}
 function requestPreviewCard(key,urlBase){const cached=getPreviewRaceCard(key);if(cached)return Promise.resolve({data:cached.data,cached:true});if(previewCardPending?.key===key)return previewCardPending.promise;cancelPreviewCard();const controller=new AbortController();const entry={key,controller,promise:null};entry.promise=(async()=>{try{const response=await fetch('/api/official/racers-only'+urlBase,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(26000)])});if(!response.ok)throw Error('公式出走表 HTTP '+response.status);const data=await response.json();if(!controller.signal.aborted)savePreviewRaceCard(key,data);return {data,cached:false};}catch(error){return {error};}finally{if(previewCardPending===entry)previewCardPending=null;}})();previewCardPending=entry;return entry.promise;}
 function prefetchSelectedCard(){if(!day.value||!venue.value||!race.value||venue.disabled||race.disabled)return;const key=dateCode()+':'+venue.value+':'+race.value;const params='?'+new URLSearchParams({date:dateCode(),venue:venue.value,race:race.value});void requestPreviewCard(key,params);}
-function clearRaceDisplay(){resetLegacyIndividualFit();morningBlueGeneration++;if(morningBluePending){morningBluePending.controller.abort();morningBluePending=null;}for(const id of ['blueResearchGPlus']){const el=document.getElementById(id);if(el){el.textContent='選択レースの保存予想を確認してください';el.style.color='';}}cancelPreviewCard();document.getElementById('beforeinfoStatus').textContent='直前情報：未取得。選択レースの公式情報を確認してください。';raceDataRequest++;if(raceDataController){raceDataController.abort();raceDataController=null;}document.getElementById('load').disabled=false;document.getElementById('comparisonBody').replaceChildren();document.getElementById('finishRateSummary').textContent='選択中のレースの公式データは未確認です';document.getElementById('racerPoints').textContent='レースを選んで公式データを確認してください';document.getElementById('output').textContent='';document.getElementById('status').textContent='';}
+function clearRaceDisplay(){morningBlueGeneration++;if(morningBluePending){morningBluePending.controller.abort();morningBluePending=null;}for(const id of ['blueResearchGPlus']){const el=document.getElementById(id);if(el){el.textContent='選択レースの保存予想を確認してください';el.style.color='';}}cancelPreviewCard();document.getElementById('beforeinfoStatus').textContent='直前情報：未取得。選択レースの公式情報を確認してください。';raceDataRequest++;if(raceDataController){raceDataController.abort();raceDataController=null;}document.getElementById('load').disabled=false;document.getElementById('comparisonBody').replaceChildren();document.getElementById('finishRateSummary').textContent='選択中のレースの公式データは未確認です';document.getElementById('racerPoints').textContent='レースを選んで公式データを確認してください';document.getElementById('output').textContent='';document.getElementById('status').textContent='';}
 day.addEventListener('change',()=>{scheduleRequest++;if(scheduleController){scheduleController.abort();scheduleController=null;}document.getElementById('scheduleOutput').textContent='';if(venue.value)refreshVerifiedRaces();else resetRaceChoices();document.getElementById('scheduleStatus').textContent='日付を変更しました。選択日の公式レース一覧を再確認します。';});
 race.addEventListener('change',()=>{clearRaceDisplay();prefetchSelectedCard();void renderSavedMorningBlue();});
 
@@ -6965,7 +6931,7 @@ function resetPredictionPanels(){
  updateCombinedPredictionPanel();
 }
 function clearSelectedPrediction(){
- resetLegacyIndividualFit();renderAxisG2Comparison();
+ renderAxisG2Comparison();
  resetTrialConditions();
  resetPredictionPanels();
  if(selectedPredictionController){selectedPredictionController.abort();selectedPredictionController=null;}

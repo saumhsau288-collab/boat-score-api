@@ -656,9 +656,8 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(full.rankedScores.find(x=>x.boat===6).score,40);
  assert.equal(official.main.length,10);assert.equal(official.upset.length,4);
  assert.equal(new Set([...official.main,...official.upset].map(x=>x.join('-'))).size,14);
- assert.ok(src.includes('rankResearchGPlus(row,{...yellowEvidence,recent:null}'));
- assert.ok(src.includes("comparisonVersion:'official_only_gplus_v1',externalRecentUsed:false"));
- assert.ok(src.includes('JSON.stringify(next[1]?.researchGOfficial)!==JSON.stringify(snapshots[1]?.researchGOfficial)'));
+ assert.ok(src.includes('storedPair'));
+ assert.ok(src.includes("official_only_gplus_v1"));
  console.log('Independent official-only G+ comparison: external recent bonus excluded, original scores and unique tickets retained.');
 }
 
@@ -1754,39 +1753,31 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  console.log('Legacy access client transient recovery, role change, malformed response and expiry passed.');
 }
 
- // Retired B/F variants neither calculate nor force repeated writes on current dates.
+ // Old B/F and G+ generation is physically removed from pair persistence; saved history remains readable.
 {
- const a=src.indexOf('function yellowLegacyComparisonVariants('),b=src.indexOf('function savedFamilyPrediction(',a);
+ const a=src.indexOf("if(u.pathname==='/api/morning/race-predictions')"),b=src.indexOf("if(u.pathname==='/api/research/bonus-weather')",a);
  assert.ok(a>=0&&b>a);
- let calls=0;
- const {variants,needs}=vm.runInNewContext(src.slice(a,b)+'\n({variants:yellowLegacyComparisonVariants,needs:yellowLegacyComparisonNeedsUpdate});',{
-  rankServerYellowTrifectaCandidates:()=>{calls++;return {ready:true,main:[[1,2,3]],upset:[[2,1,3]]};}
- });
- const source={rankedScores:[],firstPlaceBonus:18};
- const current=variants('20261218',source,null);
- assert.equal(calls,0);assert.equal(current.comparisonB,null);assert.equal(current.comparisonF,null);
- assert.equal(needs('20261218',[current,current],[current,current]),false);
- const historical=variants('20261217',source,null);
- assert.equal(calls,2);assert.equal(historical.comparisonB.version,'boat_penalty8_v1');assert.equal(historical.comparisonF.version,'boat_penalty8_rank4_gap3_boost2_v1');
- assert.equal(needs('20261217',[current,current],[historical,historical]),true);
- assert.equal(needs('20261217',[historical,historical],[historical,historical]),false);
- console.log('Retired B/F calculation and write guard: current zero calls, historical variants retained.');
+ const route=src.slice(a,b);
+ for(const name of ['yellowLegacyComparisonVariants','yellowLegacyComparisonNeedsUpdate','renderLegacyIndividualFit','resetLegacyIndividualFit'])assert.ok(!src.includes(name),name);
+ for(const name of ['gPlusCandidate','gOfficialCandidate','comparisonB:','comparisonF:','researchGPlus:','researchGOfficial:'])assert.ok(!route.includes(name),name);
+ assert.ok(route.includes('savedFamilyPrediction(yellowSnapshots'));
+ assert.ok(route.includes('storedPlus=plusSnap?.researchGPlus'));
+ assert.ok(route.includes('researchG:mode===0?researchCandidate:null'));
+ console.log('Retired B/F and G+ pair generation removed; saved G and historical comparison reads retained.');
 }
 
 // Retired G+ cannot initiate extra live/reference or historical comparison requests on the current date.
 {
  const a=src.indexOf('async function loadLegacyInteractiveG2('),b=src.indexOf('let legacyG2RefreshBusy=',a);
- const c=src.indexOf('async function renderLegacyIndividualFit('),d=src.indexOf('async function renderSavedMorningBlueOnce(',c);
- assert.ok(a>=0&&b>a&&c>=0&&d>c);
+ assert.ok(a>=0&&b>a);
  let date='20261218',requests=0;
  const current={deadlineAt:'2026-12-18T04:00:00Z'};
- const {load,fit}=vm.runInNewContext(src.slice(a,b)+src.slice(c,d)+'\n({load:loadLegacyInteractiveG2,fit:renderLegacyIndividualFit});',{
+ const load=vm.runInNewContext(src.slice(a,b)+'\nloadLegacyInteractiveG2;',{
   Date,dateCode:()=>date,venue:{value:'1'},race:{value:'2'},morningBlueGeneration:1,selectedSavedRace:current,
   fetch:async()=>{requests++;return {ok:false};},
   loadSharedHistoricalSummary:async()=>{requests++;return null;}
  });
  await load(1,'20261218:1:2',{aborted:false},{g2Comparison:{},whiteG:{},newResearch:{morning:{}}},current);
- await fit({},1,'20261218:1:2');
  assert.equal(requests,0);
  assert.ok(!src.includes('memberG2Left')&&!src.includes('memberG2Right'));
  assert.ok(src.includes('aria-label="統合着順予想"'));
