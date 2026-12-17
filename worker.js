@@ -3156,7 +3156,7 @@ async function refreshMemberG2(){
    }
    return;
   }
-  if(archiveReference&&current.g2BeforeReference?.beforeCapturedAt===p.beforeCapturedAt&&date<'20261218')return;
+  if(archiveReference&&current.g2BeforeReference?.beforeCapturedAt===p.beforeCapturedAt&&(date<'20261218'||JSON.stringify([current.newResearch,current.batchAssignment])===JSON.stringify([data.newResearch||current.newResearch,data.batchAssignment||current.batchAssignment])))return;
   if(date>='20261218'&&p?.frozenBefore===true&&current.g2BeforeReference?.frozenBefore===true&&JSON.stringify([current.newResearch,current.batchAssignment])===JSON.stringify([data.newResearch||current.newResearch,data.batchAssignment||current.batchAssignment]))return;
   const valid=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
   if(p.main?.length!==10||p.upset?.length!==10||![...p.main,...p.upset].every(valid)||new Set([...p.main,...p.upset].map(x=>x.join('-'))).size!==20)return;
@@ -4142,11 +4142,12 @@ async function axisMemberSaved(request,env){
   if(f?.date!==date||f.venue!==venue||f.race!==race||f.morningCapturedAt!==m.capturedAt||f.deadlineAt!==m.deadlineAt||!(Date.parse(f.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(f.savedAt)<Date.parse(m.deadlineAt)&&Date.parse(f.savedAt)<=Date.now())||!validFrozenResearchG(f.prediction))return fallback();
   const id=venue+':'+race;
   // Independent reads after frozen morning validation; optional read failures remain isolated.
-  const [resultRead,pairRead,beforeRead,frozenRead]=await Promise.allSettled([
+  const [resultRead,pairRead,beforeRead,frozenRead,recentRead]=await Promise.allSettled([
    env.MORNING_KV.get('result-archive:v1:'+date),
    env.MORNING_KV.get('yellow-final:v2:'+date+':'+id+':pair'),
    env.MORNING_KV.get('before-archive:v1:'+date),
-    readAxisG2FrozenBefore(env.MORNING_KV,date,venue,race)
+    readAxisG2FrozenBefore(env.MORNING_KV,date,venue,race),
+    date>='20261218'?env.MORNING_KV.get('recent50-evidence:v1:'+date+':'+id):null
    ]);
   if(resultRead.status!=='fulfilled')throw resultRead.reason;
   const archive=JSON.parse(resultRead.value||'null'),r=archive?.date===date?archive.records?.[id]:null;
@@ -4172,8 +4173,11 @@ async function axisMemberSaved(request,env){
    }
   }catch{}
   const frozen=frozenRead.status==='fulfilled'?frozenRead.value:null;
-   let g2Data=axisSharedG2Data(state,date,venue,race,archive,null,null,frozen),savedBefore=null;
-  try{if(beforeRead.status!=='fulfilled')throw beforeRead.reason;const beforeArchive=JSON.parse(beforeRead.value||'null');savedBefore=beforeArchive?.date===date?beforeArchive.records?.[id]:null;let recent=null;if(date>='20261218')try{recent=JSON.parse(await env.MORNING_KV.get('recent50-evidence:v1:'+date+':'+id)||'null');}catch{}g2Data=axisSharedG2Data(state,date,venue,race,archive,beforeArchive,null,frozen,recent);}catch{/* keep valid saved morning data */}
+   let beforeArchive=null,recent=null;
+   try{if(beforeRead.status==='fulfilled')beforeArchive=JSON.parse(beforeRead.value||'null');}catch{}
+   try{if(recentRead.status==='fulfilled')recent=JSON.parse(recentRead.value||'null');}catch{}
+   const savedBefore=beforeArchive?.date===date?beforeArchive.records?.[id]:null;
+   const g2Data=axisSharedG2Data(state,date,venue,race,archive,beforeArchive,null,frozen,recent);
   const savedRacers=axisMemberSavedRacers(m,env,savedBefore);
  const replay=rankFrozenResearchG(m.rankedScores,f.prediction.version),verifiedOrder=replay&&JSON.stringify([replay.main,replay.upset])===JSON.stringify([f.prediction.main,f.prediction.upset])?replay.predictedOrder:null;
   const batchAssignment=typeof axisIndividualBatchRead==='function'?await axisIndividualBatchRead(env,date,venue,race,state,archive):null;
@@ -6145,16 +6149,15 @@ async function refreshLegacyG2(){
   if(generation!==morningBlueGeneration||!eligible()||data.date!==date||Number(data.venue)!==Number(v)||Number(data.race)!==Number(r)||data.g2Comparison?.deadlineAt!==current.g2DeadlineAt )return;
   if(p?.frozenBefore===true){const old=document.getElementById('axisG2ComparisonOutput')?._axisG2Data;if(!current.g2Frozen||JSON.stringify([old?.newResearch,old?.batchAssignment])!==JSON.stringify([data.newResearch,data.batchAssignment]))renderAxisG2Comparison(data);current.g2Frozen=true;return;}
   const old=document.getElementById('axisG2ComparisonOutput')?._axisG2Data;
-  if(date>='20261218'&&old&&axisLiveResearchRefresh(data,old,cutoff)){
-   renderAxisG2Comparison({...old,newResearch:{...(old.newResearch||{}),...data.newResearch},batchAssignment:data.batchAssignment||old.batchAssignment||null});
-  }
+  const liveChanged=date>='20261218'&&old&&axisLiveResearchRefresh(data,old,cutoff);
+  const renderLive=()=>{if(liveChanged)renderAxisG2Comparison({...old,newResearch:{...(old.newResearch||{}),...data.newResearch},batchAssignment:data.batchAssignment||old.batchAssignment||null});};
   if(!reference){
    const bt=Date.parse(p?.beforeCapturedAt||''),mt=Date.parse(data.g2Comparison?.capturedAt||''),valid=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
-   if(data.closed!==true&&p?.referenceRecalculation===true&&!p.interactiveReference&&!p.manualCourseApplied&&p.method==='axis_g2_before_m5_reference_v1'&&Number.isFinite(bt)&&Number.isFinite(mt)&&mt<=bt&&bt<=Date.now()&&bt<cutoff&&cutoff-bt<=900000&&p.actual===null&&p.hit===null&&p.payout===null&&valid(p.order)&&p.main?.length===10&&p.upset?.length===10&&[...p.main,...p.upset].every(valid)&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===20&&current.lastBeforeAt!==p.beforeCapturedAt){current.lastBeforeAt=p.beforeCapturedAt;renderAxisG2Comparison(data);}
-   return;
+   if(data.closed!==true&&p?.referenceRecalculation===true&&!p.interactiveReference&&!p.manualCourseApplied&&p.method==='axis_g2_before_m5_reference_v1'&&Number.isFinite(bt)&&Number.isFinite(mt)&&mt<=bt&&bt<=Date.now()&&bt<cutoff&&cutoff-bt<=900000&&p.actual===null&&p.hit===null&&p.payout===null&&valid(p.order)&&p.main?.length===10&&p.upset?.length===10&&[...p.main,...p.upset].every(valid)&&new Set([...p.main,...p.upset].map(x=>x.join('-'))).size===20&&current.lastBeforeAt!==p.beforeCapturedAt){current.lastBeforeAt=p.beforeCapturedAt;renderAxisG2Comparison(data);return;}
+   renderLive();return;
   }
   const checked=legacyInteractiveG2(data,{date,venue:v,race:r},Date.now());
-  if(!checked?.g2BeforeReference)return;
+  if(!checked?.g2BeforeReference){renderLive();return;}
   current.g2ReferenceData={...current.g2ReferenceData,...checked};renderAxisG2Comparison(current.g2ReferenceData);
  }catch{}finally{legacyG2RefreshBusy=false;}
 }

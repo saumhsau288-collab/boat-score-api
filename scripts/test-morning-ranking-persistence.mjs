@@ -1623,7 +1623,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 
 // Legacy selected-race refresh also supports an unsaved, predeadline reference.
 {
- const a=src.indexOf('function legacyInteractiveG2('),b=src.indexOf('setInterval(refreshLegacyG2,60000);',a);
+ const a=src.indexOf('function legacyInteractiveG2('),b=src.indexOf('let legacyRefreshTick=',a);
  assert.ok(a>=0&&b>a);
  let clock=Date.parse('2026-12-12T03:07:00Z'),cutoff=clock+900000;
  const date='20261212',deadlineAt=new Date(cutoff).toISOString(),orders=[];
@@ -1653,6 +1653,30 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  response={...response,race:4,g2BeforeReference:{...live,frozenBefore:true}};await refresh();assert.equal(renders.length,3);assert.equal(current.g2Frozen,true);
  const requestsAtFreeze=requests.length;await refresh();assert.equal(requests.length,requestsAtFreeze,'frozen reference must stop refresh');
  console.log('Legacy admin G2 reference auto-refresh: bounded requests, manual isolation, generation and deadline guards, verified before refresh and frozen stop passed.');
+}
+
+
+// Independent live TRACE evidence must not redraw identical data, accept stale evidence,
+// or overwrite a saved/manual/closed race. Exercise the actual browser helper.
+{
+ const a=src.indexOf('function axisLiveResearchRefresh('),b=src.indexOf('function axisResearchForecastView(',a);
+ assert.ok(a>=0&&b>a);
+ const refresh=vm.runInNewContext(src.slice(a,b)+'\naxisLiveResearchRefresh;');
+ const now=Date.parse('2026-12-18T03:00:00Z'),cutoff=now+60000,iso=x=>new Date(x).toISOString(),orders=[];
+ for(let i=1;i<=6;i++)for(let j=1;j<=6;j++)for(let k=1;k<=6;k++)if(new Set([i,j,k]).size===3)orders.push([i,j,k]);
+ const p={date:'20261218',venue:1,race:1,capturedAt:iso(now-600000),deadlineAt:iso(cutoff),lateTraceCapturedAt:iso(now-1000),beforeCapturedAt:null,saved:false,status:'reference',manual:false,order:orders[0],orders:orders.slice(0,10)};
+ const data={date:p.date,venue:p.venue,race:p.race,newResearch:{liveBefore:p}},change=x=>({...data,newResearch:{liveBefore:{...p,...x}}});
+ assert.equal(refresh(data,null,cutoff,now),true,'TRACE alone must update');
+ assert.equal(refresh(data,data,cutoff,now),false,'identical evidence must not redraw');
+ assert.equal(refresh(change({lateTraceCapturedAt:iso(now-2000)}),data,cutoff,now),false,'older TRACE');
+ assert.equal(refresh(change({lateTraceCapturedAt:iso(now)}),data,cutoff,now),true,'newer TRACE');
+ assert.equal(refresh(change({lateTraceCapturedAt:iso(now+1)}),null,cutoff,now),false,'future TRACE');
+ assert.equal(refresh(change({manual:true}),null,cutoff,now),false);
+ assert.equal(refresh(change({saved:true}),null,cutoff,now),false);
+ assert.equal(refresh(change({orders:Array(10).fill(p.order)}),null,cutoff,now),false);
+ assert.equal(refresh({...data,race:2},null,cutoff,now),false);
+ assert.equal(refresh(data,null,cutoff,cutoff),false);
+ console.log('Unified live TRACE independent refresh: identity, freshness, deduplication and cutoff passed.');
 }
 
 // Separate same-day G2 supplement must not alter morning selection or write any archive.
