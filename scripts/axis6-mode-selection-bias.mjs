@@ -1152,6 +1152,26 @@ function strictST34(x){
  const avg=n=>x.p.ranks.find(t=>t.boat===n)?.avg;
  return Number.isFinite(avg(3))&&Number.isFinite(avg(4))&&avg(3)<avg(4);
 }
+// Exploratory 1/5 comparison. Include the low-gap pool as a separate diagnostic.
+function pair15Signals(x){
+ const b=n=>x.p.ranks.find(t=>t.boat===n);
+ const f=x.flags;
+ return [f.outerFirst,f.oneFast,f.outerST,f.oneStrong,f.clear4,f.tight34,f.st34,
+  b(3).avg<b(4).avg,b(1).avg<=b(5).avg,b(2).avg<=b(3).avg,
+  b(6).avg<b(5).avg,b(4).avg<b(1).avg].map(Number).join('');
+}
+function audit15(date,pool){
+ const bins={};
+ for(const x of pool){
+  if(x.pair!=='15'||!x.role||!x.actual)continue;
+  const section=!x.flags.gap20?'low':strictST34(x)?'kept':'removed';
+  const n=favoriteDepth(x.fixed,x.actual);
+  const key=[section,x.third,pair15Signals(x),n,n===3?'-':x.actual.slice(0,2).join(''),
+   +!!(n<3&&x.legacy.some(t=>t.join('')===x.actual.join('')))].join('/');
+  bins[key]=(bins[key]||0)+1;
+ }
+ emit('PAIR15_DIAG',[date,bins]);
+}
 function favoriteOnly(pool,date,ar,now){
  for(const x of pool){
   x.flags=morningFlags(x);
@@ -1174,6 +1194,7 @@ function favoriteOnly(pool,date,ar,now){
   bOne:b.filter(x=>x.flags.oneFast),bInner:b.filter(x=>x.flags.oneTop3),
   bTop2:b.filter(x=>!x.flags.outerFirst)};
  for(const x of pool)x.actual=favoriteFinish(x.r,ar,now);
+ audit15(date,pool);
  for(const [k,group] of Object.entries(sets)){
   const rows=group.filter(x=>x.actual&&x.role);
   const hits=['fixed','role','legacy','back','front'].map(m=>rows.filter(x=>{
@@ -1473,6 +1494,9 @@ function test(){
  for(const [a,b] of [[.16,.14],[.15,.16],[.15,.15],[null,.17]])assert(!strictST34(stCandidate(a,b)));
  assert(strictST34({pair:'15',third:4,flags:{gap20:true}}));
  assert(!strictST34({pair:'15',third:3,flags:{gap20:true}}));
+ const test15={flags:{outerFirst:true,oneFast:true,outerST:true,oneStrong:true,clear4:true,tight34:false,st34:false},
+  p:{ranks:lanes.map(boat=>({boat,avg:boat/10}))}};
+ assert.equal(pair15Signals(test15),'111110011100');
  const sampleTen=triples.filter(t=>t[0]===1).slice(0,10);
  const row={date:'20261218',venue:1,race:2,deadlineAt:'2026-12-18T01:00:00Z'};
  const f={...row,verified:true,refundStatus:'none',finishOrder:lanes};
