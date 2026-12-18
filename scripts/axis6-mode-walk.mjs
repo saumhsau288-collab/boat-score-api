@@ -7,8 +7,8 @@ import {worker,card,day,id,settle,fit,distribution,rerank,selections,fixture,rea
 import {fitTail} from './axis6-mode-diagnostics.mjs';
 
 const modes=['upset','chaos'],target={upset:3000,chaos:5000};
-const strategies=['app','previous','clean','eight','six','band','third','adaptive'];
-const screens=['replay','screened','joint','plain','strict','saved','savedScreen'];
+const strategies=['app','previous','clean','eight','six','band','third','adaptive','reserve2','conditional'];
+const screens=['replay','screened','joint','plain','strict','saved','savedScreen','savedTarget'];
 const mapMode=fn=>Object.fromEntries(modes.map(m=>[m,fn(m)]));
 const total=(xs,fn)=>xs.reduce((n,x)=>n+Number(fn(x)),0);
 const key=t=>t.join('');
@@ -49,7 +49,7 @@ function reserve(rows){
    .slice(0,20).map(x=>x.id));
 }
 async function morning(w,records,date,read){
- const at=Date.parse('2026-12-'+date.slice(-2)+'T09:15:00+09:00');
+ let at=Date.parse('2026-12-'+date.slice(-2)+'T09:15:00+09:00');
  const freq=new Map();
  for(const r of records)if(r)freq.set(id(r),1+(freq.get(id(r))||0));
  const rows=[];
@@ -68,12 +68,13 @@ async function morning(w,records,date,read){
   const set=await selections(w,records,date,read,cov);
   assert.ok(cov.poolVerified&&cov.main===20&&!cov.ambiguous);
   eligible=set.eligible;source='pair';
+  at=Date.parse((await read('g2-payout-trial:v1:'+date)).savedAt);
   for(const [k,v] of set.labels)saved.set(k,[...v][0]);
  }else if(date>='20261210'){
   const morning=w.axisG2MorningRows(records,date,null).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
   const fixed=w.axisG2ReadMorningSelection(await read('g2-morning-selection:v1:'+date),date,morning);
   if(fixed){
-   main=new Set(fixed.categories.main.map(id));source='g2';
+   main=new Set(fixed.categories.main.map(id));source='g2';at=Date.parse(fixed.savedAt);
    for(const m of modes)for(const r of fixed.categories[m])saved.set(id(r),m);
   }
  }
@@ -82,6 +83,8 @@ async function morning(w,records,date,read){
   x.inPool=Date.parse(x.row.deadlineAt)>at&&(eligible?eligible.has(x.id):!main.has(x.id));
   x.saved=saved.get(x.id)??null;
  }
+ assert.ok(Number.isFinite(at)&&day(at)===date);
+ assert.ok(rows.every(x=>!x.saved||x.inPool));
  return {rows,source,at,main:main?.size??20,saved:saved.size};
 }
 // Simulate the existing ranking and cap using only prior-day non-main
@@ -101,6 +104,11 @@ function simulate(w,pool,model,at){
 function forecast(w,x,model){
  const {p,scores}=w.replay(x.row);
  assert.ok(p&&scores&&scores.length===120&&(!p.integration||x.date>'20261213'));
+ if(x.date==='20261218'){
+  const saved=w.axisNewResearchSaved(x.row.morningNewResearch,x.row,x.date,'morning');
+  assert.deepEqual(saved?.orders,p.orders);
+  assert.deepEqual(saved?.favorite?.orders,p.favorite?.orders);
+ }
  const app=ten(p.orders.map(key));
  assert.deepEqual(app,scores.slice(0,10).map(y=>key(y.order)));
  const all=rerank(x.c,scores,model.any),mid=rerank(x.c,scores,model.mid);
@@ -116,10 +124,15 @@ function forecast(w,x,model){
   // 'screened' is the previous rule with rolling fits and a same-morning
   // median. Independent joint gates use only rolling predictions.
   const within=mass(b,tickets.six);
+  // Follow-up trial: on the same 10-order budget, prefer two otherwise
+  // missing combinations from the target-band model. Never use outcomes.
+  const extra=order.filter(k=>!previous.includes(k));
+  tickets.reserve2=replaceTail(previous,extra,8);
+  assert.equal(tickets.reserve2.filter(k=>!previous.includes(k)).length,2);
   return {tickets,chance,plain,prior,cover:mass(all.mass,previous),
    oldJoint:chance*mass(b,previous),joint:chance*within,plainJoint:plain*within};
  });
- return {id:x.id,date:x.date,venue:x.c.venue,mode,saved:x.saved,profile:!!p.integration};
+ return {id:x.id,date:x.date,deadline:Date.parse(x.row.deadlineAt),venue:x.c.venue,mode,saved:x.saved,profile:!!p.integration};
 }
 function thresholds(rows){
  return mapMode(m=>{
@@ -141,7 +154,9 @@ function route(row,label,limits){
   return modes.filter(ok).sort((a,b)=>lift(b)-lift(a))[0]??null;
  }
  return {replay:label,screened:filter(label),joint:choose('joint'),plain:choose('plain'),
-   strict:choose('strict'),saved:row.saved,savedScreen:filter(row.saved)};
+   strict:choose('strict'),saved:row.saved,savedScreen:filter(row.saved),
+   savedTarget:row.saved&&row.mode[row.saved].chance>=row.mode[row.saved].prior&&
+    row.mode[row.saved].oldJoint>=limits[row.saved].oldJoint?row.saved:null};
 }
 // Decide from past out-of-sample results only. Give one extra point for a
 // hit above the mode's payout target. A one-point margin favors continuity.
@@ -164,13 +179,18 @@ function plan(w,data,model,earlier,date){
   for(const m of modes){
    const t=f.mode[m].tickets;
    t.adaptive=t[active[m]];
+   // Protect strong coverage. Reallocate only when coverage is low
+   // and the payout band is at least as likely as in prior races.
+   const q=f.mode[m];
+   t.conditional=q.cover<limits[m].cover&&q.chance>=q.prior?t.reserve2:t.previous;
    assert.ok(strategies.every(k=>ten(t[k])));
   }
  }
  assert.ok(unique(forecasts.map(f=>f.id)));
- const digest=sha(forecasts.map(f=>[f.date,f.id,f.routes,...modes.map(m=>f.mode[m].tickets)]));
+ const digest=lock(forecasts);
  return {forecasts,digest,active,conflicts:total([...labels.values()],m=>m===null)};
 }
+const lock=rows=>sha(rows.map(f=>[f.date,f.id,f.deadline,f.routes,...modes.map(m=>f.mode[m].tickets)]).sort((a,b)=>a[1].localeCompare(b[1])));
 function summarize(group,m){
  const rows=group.filter(r=>r.status==='settled');
  const high=r=>r.payout>=target[m],hit=(r,k)=>r.mode[m].tickets[k].includes(key(r.actual));
@@ -208,7 +228,7 @@ function report(rows,emit){
  for(const [period,group] of Object.entries(parts))for(const m of modes){
   for(const rule of screens)emit('RESULT',{period,m,rule,...summarize(forMode(group,rule,m),m)});
  }
- for(const m of modes)for(const rule of ['replay','screened','joint','plain','strict']){
+ for(const m of modes)for(const rule of screens){
   const venues=Array.from({length:24},(_,i)=>[i+1,...compact(rows.filter(r=>r.venue===i+1),rule,m)]);
   emit('VENUE',{m,rule,venues});
  }
@@ -266,6 +286,35 @@ async function walk(w,reader,now,emit=log){
  assert.equal(new Set(evaluated.map(r=>r.date+':'+r.id)).size,evaluated.length);
  report(evaluated,emit);
  emit('END',{history:history.length,afterWarmup:compared,pool:evaluated.length,settled,venues:new Set(evaluated.filter(r=>r.status==='settled').map(r=>r.venue)).size});
+ await followUp(w,reader,history,evaluated,now,emit);
+}
+// A separate, append-only comparison of the Dec 18 afternoon. Do not
+// select a winning rule from these outcomes or merge with historical days.
+async function followUp(w,reader,history,evaluated,now,emit){
+ const date='20261218',cutoff=Date.parse('2026-12-18T12:30:00+09:00');
+ const cache=new Map();
+ const read=k=>{
+  assert.ok(['morning:','g2-morning-selection:v1:','g2-payout-trial:v1:','axis-pair-batch:v1:'].some(p=>k===p+date));
+  if(!cache.has(k))cache.set(k,reader(k));
+  return cache.get(k);
+ };
+ const raw=await read('morning:'+date);
+ assert.equal(raw.date,date);
+ const data=await morning(w,raw.records,date,read);
+ const model=trainDay(w,history,date);
+ const {forecasts}=plan(w,data,model,evaluated,date);
+ const later=forecasts.filter(r=>r.deadline>=cutoff);
+ const digest=lock(later);
+ const size=Object.fromEntries(screens.map(rule=>[rule,mapMode(m=>forMode(later,rule,m).length)]));
+ assert.equal(size.saved.upset+size.saved.chaos,25);
+ emit('FORWARD_LOCK',{digest,pool:later.length,size});
+ const expected=null;
+ if(!expected)return;
+ assert.equal(digest,expected);
+ const archive=await reader('result-archive:v1:'+date);
+ const index=new Map(data.rows.map(x=>[x.id,x.row]));
+ const scored=later.map(f=>({...f,...settle(w,index.get(f.id),archive,now)}));
+ for(const rule of screens)for(const m of modes)emit('FORWARD_RESULT',{rule,m,...summarize(forMode(scored,rule,m),m)});
 }
 async function selfTest(w){
  const date='20261206',r=fixture(date),rows=Array.from({length:36},(_,i)=>({...r,venue:1+Math.floor(i/12),race:1+i%12}));
@@ -285,6 +334,10 @@ async function selfTest(w){
  assert.equal(a.digest,plan(w,changed,model,[],date).digest);
  const f=a.forecasts[0],t=f.mode.upset.tickets;
  assert.deepEqual(pairs(t.app),pairs(t.third));
+ assert.equal(t.reserve2.filter(k=>!t.previous.includes(k)).length,2);
+ assert.ok(t.conditional===t.previous||t.conditional===t.reserve2);
+ assert.equal(lock(a.forecasts.slice().reverse()),a.digest);
+ assert.notEqual(lock(a.forecasts.slice(1)),a.digest);
  for(const [k,n] of [['eight',8],['six',6]])assert.deepEqual(t[k].slice(0,n),t.clean.slice(0,n));
  const group=['settled','excluded','pending'].map(status=>({...f,status,actual:t.app[0].split('').map(Number),payout:3000}));
  const res=summarize(group,'upset');
