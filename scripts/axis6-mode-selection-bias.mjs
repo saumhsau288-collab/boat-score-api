@@ -509,6 +509,41 @@ function directionReport(rows){
  assert.equal(records.reduce((s,r)=>s+r[1],0),warm.length);
  for(let i=0;i<records.length;i+=12)emit('DIR',records.slice(i,i+12));
 }
+// Freeze the two original shapes and the 4-5 extension. No result features.
+function laneStudy(x){
+ const dir=relativeOrder(x);
+ if(x.group==='45'&&dir==='3412')return '45';
+ if(shape(x)&&((x.group==='25'&&dir==='1342')||(x.group==='46'&&dir==='3412')))return 'original';
+ return null;
+}
+function laneFields(x){
+ const a=x.order[2]-1,b=x.order[3]-1;
+ const delta=(v,i,j)=>Number.isFinite(v?.[i])&&Number.isFinite(v?.[j])?Math.round(v[i]*100)-Math.round(v[j]*100):null;
+ const band=(d,n)=>d===null?'NA':Math.abs(d)<n?'close':'apart';
+ const edge=delta(x.sts,3,2);
+ return {pair:x.group,inner:x.order.slice(2,4).join(''),
+  points:band(delta(x.points,a,b),500),win:band(delta(x.wins,a,b),100),
+  st:band(delta(x.sts,a,b),2),fourST:edge===null?'NA':edge<=-2?'fast':edge>=2?'slow':'close',
+  sdKey:x.preSD?'present':'absent'};
+}
+function laneReport(rows){
+ for(const group of ['original','45']){
+  const pool=rows.filter(x=>x.warm&&laneStudy(x)===group);
+  const stats=xs=>[xs.length,...['inside','base'].flatMap(k=>{
+   const h=xs.filter(x=>x[k]);
+   return [h.length,h.reduce((s,x)=>s+x.payout,0),Math.max(0,...h.map(x=>x.payout)),h.filter(x=>x.payout>=3000).length];
+  })];
+  const report=(field,key,xs)=>emit('LANE',[group,field,key,stats(xs),stats(xs.filter(x=>x.date>='20261212'))]);
+  const set=pool.filter(x=>!x.extra);
+  report('all','known',set);
+  report('all','extra',pool.filter(x=>x.extra));
+  if(!set.length)continue;
+  for(const field of Object.keys(laneFields(set[0]))){
+   const value=x=>laneFields(x)[field];
+   for(const key of new Set(set.map(value)))report(field,key,set.filter(x=>value(x)===key));
+  }
+ }
+}
 function detail37(rows){
  const pool=rows.filter(x=>x.warm&&shape(x));
  const set=pool.filter(x=>!x.extra);
@@ -579,12 +614,13 @@ async function auditPairs(w,read,now){
    const entry=k=>/entry|course|進入/i.test(k);
    rows.push({points:lanes.map(b=>scores.find(t=>t.boat===b).score),sts:boats?.map(t=>t.st),
     local:one?.local,morningEntry:pre.some(entry),resultEntry:post.some(entry),
-    sd:[...pre,...post].some(k=>/slow|dash|kado|^sd|角艇/i.test(k)),extra,wins:boats?.map(t=>t.win),date,order,actual:q.actual,payout,venue:r.venue,win:one?.win,st:one?.st,group:order.slice(0,2).sort().join('')});
+    preSD:pre.some(k=>/slow|dash|kado|^sd|角艇/i.test(k)),sd:[...pre,...post].some(k=>/slow|dash|kado|^sd|角艇/i.test(k)),extra,wins:boats?.map(t=>t.win),date,order,actual:q.actual,payout,venue:r.venue,win:one?.win,st:one?.st,group:order.slice(0,2).sort().join('')});
   }
   emit('DAY',[date,raw.records.length,stats]);
  }
  const scored=allPairs(rows);
  directionReport(scored);
+ laneReport(scored);
  detail37(scored);
  fixedReport(scored);
  const results=scored.filter(x=>!x.extra);
@@ -598,6 +634,11 @@ async function auditPairs(w,read,now){
  pairSummary('through17',results.filter(x=>x.date<'20261218'&&x.warm));
 }
 function testPairs(){
+ assert.equal(laneStudy({group:'45',order:[4,5,1,3,2,6]}),'45');
+ assert.equal(laneStudy({group:'45',order:[5,4,1,3,2,6]}),null);
+ assert.equal(laneStudy({group:'25',order:[2,5,3,4,1,6]}),'original');
+ assert.equal(laneFields({order:lanes,sts:[.2,.2,.17,.15]}).fourST,'fast');
+ assert.equal(laneFields({order:lanes}).st,'NA');
  assert.equal(relativeOrder({order:[2,5,3,4,1,6]}),'1342');
  assert.equal(relativeOrder({order:[4,6,1,2,3,5]}),'3412');
  assert.ok(shape({group:'25',order:[5,2,4,3,1,6]}));
