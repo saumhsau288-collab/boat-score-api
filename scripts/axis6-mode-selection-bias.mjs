@@ -1124,6 +1124,27 @@ function frontAudit(date,rows){
  }
  emit('FRONT_AUDIT',[date,groups]);
 }
+// For every omitted reverse, record the source slot and all eligible drop slots.
+// A negative outcome index marks an exact reversal, positive marks an original hit.
+function reverseSlots(orders){
+ const keys=new Set(orders.map(t=>t.join('')));
+ return orders.map(([a,b,c])=>keys.has([b,a,c].join(''))?null:[b,a,c]);
+}
+function audit25(date,rows){
+ const bins={};
+ for(const x of rows){
+  const b=n=>x.p.ranks.find(t=>t.boat===n);
+  const mask=[!x.flags.gap20,x.flags.oneFast,x.flags.outerFirst,x.flags.oneTop3,
+   b(3).avg<b(4).avg,b(5).avg<b(2).avg,b(1).score>b(3).score].map(Number).join('');
+  const swaps=reverseSlots(x.fixed);
+  const match=t=>t?.join('')===x.actual.join('');
+  const hit=x.fixed.findIndex(match)+1,rev=swaps.findIndex(match)+1;
+  assert(!(hit&&rev));
+  const key=[mask,hit-rev,rev?x.actual.slice(0,2).join(''):'-',swaps.map(t=>t?1:0).join('')].join('/');
+  bins[key]=(bins[key]||0)+1;
+ }
+ emit('PAIR25_SLOTS',[date,bins]);
+}
 function favoriteOnly(pool,date,ar,now){
  for(const x of pool){
   x.flags=morningFlags(x);
@@ -1149,6 +1170,7 @@ function favoriteOnly(pool,date,ar,now){
    const orders=x[m];assert.equal(orders.length,10);assert.equal(new Set(orders.map(t=>t.join(''))).size,10);
    return orders.some(t=>t.join('')===x.actual.join(''));
   }).length);
+  if(k==='b')audit25(date,rows);
   if(k==='previous')frontAudit(date,rows);
   if(k==='strict')strictDiagnostics(date,rows);
   if(['original','previous','strict','removed'].includes(k)){
@@ -1434,6 +1456,7 @@ function test(){
   assert.deepEqual(trial.at(-1),[first[1],1,3]);
   assert.deepEqual(adjacentReverse(trial,ranksTest,mode),trial);
  }
+ assert.deepEqual(reverseSlots([[1,2,3],[2,1,3],[5,2,4]]),[null,null,[2,5,4]]);
  const sampleTen=triples.filter(t=>t[0]===1).slice(0,10);
  const row={date:'20261218',venue:1,race:2,deadlineAt:'2026-12-18T01:00:00Z'};
  const f={...row,verified:true,refundStatus:'none',finishOrder:lanes};
