@@ -179,14 +179,15 @@ function walk(all){
   const tickets=tens(x.order,finishStats(train),finishStats(train.filter(r=>r.labels.pair===pair)));
   assert.ok(Number.isFinite(+x.payout)&&+x.payout>0);
   const paid=Object.fromEntries(Object.entries(tickets).map(([k,v])=>[k,v.includes(x.actual.join(''))?+x.payout:0]));
-  results.push({date:x.date,pair,none:x.labels.innerN===0,tight:x.innerSpread<100,...paid});
+  results.push({date:x.date,group:pair,none:x.labels.innerN===0,tight:x.innerSpread<100,...paid});
  }
  const show=(name,rows)=>emit('TEN',[name,rows.length,returns(rows)]);
  const history=results.filter(x=>x.date<'20261218');
  show('history',history);
  show('06-11',history.filter(x=>x.date<'20261212'));
  show('12-17',history.filter(x=>x.date>='20261212'));
- for(const p of ['26','56','25','45'])show(p,history.filter(x=>x.pair===p));
+ for(const p of ['26','56','25','45'])show(p,history.filter(x=>x.group===p));
+ assert.ok(results.every(x=>['26','56','25','45'].includes(x.group)));
  for(const key of ['none','tight'])show(key,history.filter(x=>x[key]));
  show('18',results.filter(x=>x.date==='20261218'));
  show('combined',results);
