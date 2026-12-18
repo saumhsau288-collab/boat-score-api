@@ -938,7 +938,61 @@ async function comparisonPool(w,records,date,read){
  emit('POOL',[date,[...pool.values()].filter(x=>x.eligible).length,single.size,combined.size]);
  return pool;
 }
+// Compare only saved pre-deadline tens on the identical verified main races.
+function mainMetrics(a,method){
+ let hits=0,yen=0,max=0,first=0,second=0,third=0,top=0;
+ for(const x of a){
+  const o=x[method],v=x.actual;
+  assert.equal(o.length,10);assert.equal(new Set(o.map(t=>t.join(''))).size,10);
+  const hit=o.some(t=>t.join('')===v.join(''));
+  if(hit){hits++;yen+=x.payout;max=Math.max(max,x.payout);}
+  if(o.some(t=>t[0]===v[0]))first++;
+  if(o.some(t=>t[0]===v[0]&&t[1]===v[1]))second++;
+  if(o.some(t=>t.slice().sort().join('')===v.slice().sort().join('')))third++;
+  if(o[0][0]===v[0])top++;
+ }
+ return [a.length,hits,yen,max,first,second,third,top];
+}
+async function auditMain(w,read,now){
+ const all=[];
+ for(let d=16;d<=31;d++){
+  const date='202612'+d;if(date>day(now))break;
+  const raw=await read('morning:'+date),snap=await read('axis-pair-batch:v1:'+date);
+  const pair=raw?.date===date&&Array.isArray(raw.records)&&snap?w.axisPairBatchRead(snap,raw.records,date,now):null;
+  if(!pair){emit('MAIN_COVER',[date,'unverified']);continue;}
+  const ar=await read('result-archive:v1:'+date),counts={};
+  const add=k=>counts[k]=(counts[k]||0)+1;
+  for(const p of pair.rows){
+   const r=raw.records.find(t=>t&&id(t)===id(p)),at=Date.parse(pair.savedAt);
+   if(!r||!(Date.parse(r.capturedAt)<=at&&at<Date.parse(r.deadlineAt))){add('time');continue;}
+   const s=w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at);
+   const q=settle(w,r,ar,now);add(q.status);
+   if(!s)add('noRole');
+   if(q.status!=='settled'||!(q.payout>0))continue;
+   const legacy=p.orders,role=s?.favorite?.orders,integrated=s?.orders;
+   const active=date<'20261218'?legacy:role;
+   all.push({date,legacy,role,integrated,active,venue:p.venue,pair:p.pair.join(''),gap:p.gap,actual:q.actual,payout:q.payout});
+  }
+  emit('MAIN_COVER',[date,pair.rows.length,counts]);
+ }
+ const bins={old:all.filter(x=>x.date<'20261218'),current:all.filter(x=>x.date==='20261218'),study:all.filter(x=>x.date<='20261218'),future:all.filter(x=>x.date>'20261218')};
+ for(const date of new Set(all.map(x=>x.date)))bins[date]=all.filter(x=>x.date===date);
+ for(const [label,a] of Object.entries(bins)){
+  const common=a.filter(x=>x.role&&x.integrated);
+  emit('MAIN',[label,mainMetrics(a.filter(x=>x.active),'active'),...['legacy','role','integrated'].map(k=>mainMetrics(common,k))]);
+  if(!['study','current','future'].includes(label))continue;
+  for(const key of ['head1','headOuter','inner1','inner2','gap10','gap20','14','15','16','24','25','26']){
+   const b=common.filter(x=>({head1:x.role[0][0]===1,headOuter:x.role[0][0]!==1,inner1:x.pair[0]==='1',inner2:x.pair[0]==='2',gap10:x.gap<20,gap20:x.gap>=20}[key]??(x.pair===key)));
+   if(b.length)emit('MAIN_SPLIT',[label,key,...['role','legacy','integrated'].map(k=>mainMetrics(b,k))]);
+  }
+  for(const [k,test] of Object.entries({head1:x=>x.role[0][0]===1,inner1:x=>x.pair[0]==='1',gap20:x=>x.gap>=20})){
+   const mixed=common.map(x=>({...x,mixed:test(x)?x.role:x.integrated}));
+   emit('MAIN_MIX',[label,k,mainMetrics(mixed,'mixed')]);
+  }
+ }
+}
 async function auditPairs(w,read,now,compare=false){
+ if(compare)await auditMain(w,read,now);
  const rows=[];
  for(let i=-29;i<=(compare?31:18);i++){
   const date=new Date(Date.UTC(2026,11,i)).toISOString().slice(0,10).replaceAll('-','');
@@ -1069,6 +1123,8 @@ function testPairs(){
 }
 
 function test(){
+ const sampleTen=triples.filter(t=>t[0]===1).slice(0,10);
+ assert.deepEqual(mainMetrics([sampleTen[1],[2,1,3]].map(actual=>({actual,role:sampleTen,payout:4200})),'role').slice(0,6),[2,1,4200,4200,1,1]);
  const probe={order:[2,4,1,5,3,6],motors:[40,30,20,30,31,20],sts:[.15,.17,.14,.16,.17,.15],win:5};
  assert.deepEqual(pairMasks(probe),[true,true,true,true,true,false]);
  assert.deepEqual(pairMasks({...probe,motors:null}),[true,true,false,false,true,true]);
