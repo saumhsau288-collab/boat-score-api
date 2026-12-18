@@ -101,30 +101,16 @@ function simulate(w,pool,model,at){
  }
  return labels;
 }
-function finishTen(rank,m,alternate){
- const heads=m==='upset'?[1,2,4,3,5,6]:[1,alternate?4:3,alternate?3:4,2,5,6];
- const seconds=m==='upset'?[2,3,4,1,6,5]:[2,5,3,4,1,6], candidates=[];
- for(const x of rank)for(const y of rank)if(x!==y){
- const hi=heads.indexOf(rank.indexOf(x)+1),si=seconds.indexOf(rank.indexOf(y)+1);
- const score=z=>3*(+(z===x+1)+ +(z===y+1))+(+(Math.abs(z-x)===1)+ +(Math.abs(z-y)===1));
- rank.filter(z=>z!==x&&z!==y).sort((u,v)=>score(v)-score(u)||rank.indexOf(u)-rank.indexOf(v)).forEach((z,ti)=>candidates.push({k:key([x,y,z]),tier:hi<2&&si<2?0:1,score:hi+si+ti,ti,hi,si}));
- }
- return ten(candidates.sort((a,b)=>a.tier-b.tier||a.score-b.score||a.ti-b.ti||a.hi-b.hi||a.si-b.si).slice(0,10).map(x=>x.k));
+// The archive may store scores in boat-number order. The validated morning
+// predictedOrder is the independent reference for the descending score order.
+function innerTop(row){
+ const rank=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(r=>r.boat);
+ assert.deepEqual(rank,row.predictedOrder);
+ return rank.slice(0,2).filter(b=>b<=3);
 }
-function equalTen(rank,c,kind){
- const group=(b,cut)=>{const i=rank.indexOf(b);return cut===3?(i<3?0:i-2):(i<2?i:2);};
- const g=(b,j)=>kind==='upper'?group(b,3):kind==='lower'?group(b,4):kind==='split'?(rank.indexOf(b)<3?0:1):group(b,j===0?3:4);
- const a=[];
- const blocked=kind.startsWith('block')?rank.slice(0,2).filter(b=>b<=3):[];
- if(kind.startsWith('block'))kind=kind.slice(5).toLowerCase();
- for(const x of rank)for(const y of rank)for(const z of rank)if(!blocked.includes(x)&&new Set([x,y,z]).size===3){
- const u=c.boats[x-1],v=c.boats[y-1];
- const first=-2*g(x,0)+u.stR+.35*(7-x)/6;
- const second=-2*g(y,1)+.5*v.twoR+.5*v.motorR;
- const third=.7*(+(z===x+1)+ +(z===y+1))+.35*(+(Math.abs(z-x)===1)+ +(Math.abs(z-y)===1));
- a.push({k:key([x,y,z]),score:first+second+third});
- }
- return ten(a.sort((a,b)=>b.score-a.score||a.k.localeCompare(b.k)).slice(0,10).map(x=>x.k));
+function withoutInnerTop(scores,blocked){
+ if(!blocked.length)return null;
+ return ten(scores.filter(t=>!blocked.includes(t.order[0])).slice(0,10).map(t=>key(t.order)));
 }
 function forecast(w,x,model){
  const {p,scores}=w.replay(x.row);
@@ -140,8 +126,7 @@ function forecast(w,x,model){
  const clean=ten(top(all.mass).slice(0,10));
  const third=ten(mid.third.map(key));
  assert.deepEqual(pairs(third),pairs(app));
- const rank=x.row.rankedScores?.map(x=>x.boat);
- const validRank=rank?.length===6&&new Set(rank).size===6&&rank.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+ const cut=withoutInnerTop(scores,innerTop(x.row));
  const mode=mapMode(m=>{
   const tail=model.tails[m],b=distribution(x.c,model.band[m]),order=top(b);
   const previous=m==='upset'?ten(all.primary.map(key)):third;
@@ -156,7 +141,7 @@ function forecast(w,x,model){
   const extra=order.filter(k=>!previous.includes(k));
   tickets.reserve2=replaceTail(previous,extra,8);
   assert.equal(tickets.reserve2.filter(k=>!previous.includes(k)).length,2);
-  if(validRank&&rank.slice(0,2).some(b=>b<=3)){const blocked=rank.slice(0,2).filter(b=>b<=3);tickets.onlyBlock=ten(scores.filter(y=>!blocked.includes(y.order[0])).slice(0,10).map(y=>key(y.order)));} if(validRank){tickets.finish3=finishTen(rank,m,false);tickets.finish4=finishTen(rank,m,true);for(const k of ['upper','lower','split','mixed','blockUpper','blockLower','blockSplit','blockMixed'])if(!k.startsWith('block')||rank.slice(0,2).some(b=>b<=3))tickets[k]=equalTen(rank,x.c,k);}
+  if(cut)tickets.onlyBlock=cut;
   return {tickets,chance,plain,prior,cover:mass(all.mass,previous),
    oldJoint:chance*mass(b,previous),joint:chance*within,plainJoint:plain*within};
  });
@@ -259,7 +244,7 @@ function report(rows,emit){
  const returned=wins.reduce((a,b)=>a+b,0),stake=rs.length*1000,max=Math.max(0,...wins);
  stats[k]={hits:wins.length,returned,stake,roi:stake?100*returned/stake:null,roiWithoutLargest:stake?100*(returned-max)/stake:null};
  }
- emit('FINISH_EXPANDED',{period,m,rule,venue,n:rs.length,missingRank:venue?null:all.length-valid.length,stats});
+ emit('FINISH_EXPANDED',{period,m,rule,venue,n:rs.length,noInnerTop:venue?null:all.length-valid.length,stats});
  }
  }
 
@@ -275,7 +260,32 @@ function report(rows,emit){
   emit('VENUE',{m,rule,venues});
  }
 }
+// Descriptive check on all settled mornings with six positive motor rates.
+// Do not use outcomes to choose cards or form tickets.
+function breakdown(rows,emit){
+ for(const [period,group] of Object.entries({
+  primary:rows.filter(r=>r.date>='20261206'),
+  prior:rows.filter(r=>r.date<'20261206')
+ })){
+  for(const pair of [0,1,3,5])for(const outside of [null,true,false]){
+   const a=group.filter(r=>(!pair||r.pair===pair)&&(outside===null||r.outside===outside));
+   const boxes=[a.filter(r=>r.payout<3000),a.filter(r=>r.payout>=3000)];
+   const data=boxes.map(rs=>{
+    const one=rs.filter(r=>r.actual[0]===1);
+    return {n:rs.length,one:one.length,outer:total(rs,r=>r.actual[0]>=4),
+     oneTail56:total(one,r=>r.actual.slice(1).some(b=>b>=5)),
+     one2:total(rs,r=>r.actual[1]===1),one3:total(rs,r=>r.actual[2]===1),
+     tail56:total(rs,r=>r.actual.slice(1).some(b=>b>=5)),
+     lowRankTail:total(rs,r=>r.actual.slice(1).some(b=>r.bottom.includes(b))),
+     highRankWin:total(rs,r=>r.top.includes(r.actual[0])),
+     firstHalf:total(rs,r=>r.date<'20261214')};
+   });
+   emit('MOTOR_BANDS',{period,pair,outside,low:data[0],high:data[1]});
+  }
+ }
+}
 async function walk(w,reader,now,emit=log){
+ const completed=[];
  assert.ok(day(now)>='20261218');
  const history=[],evaluated=[];
  let compared=0,settled=0;
@@ -309,6 +319,12 @@ async function walk(w,reader,now,emit=log){
    if(q.status==='settled'){
     const {date,c,keys,inPool}=x;
     history.push({date,c,keys,inPool,actual:q.actual,payout:q.payout});
+    if(c.motorComplete){
+     const order=x.row.predictedOrder;
+     completed.push({date,actual:q.actual,payout:q.payout,top:order.slice(0,2),bottom:order.slice(4),
+      pair:1+2*Math.floor(order.indexOf(1)/2),
+      outside:c.boats.slice(3).some(t=>Math.round(100*(t.win-c.boats[0].win))>=100)});
+    }
    }
   }
   meta.valid=history.length-meta.prior;
@@ -326,6 +342,7 @@ async function walk(w,reader,now,emit=log){
   emit('DAY',meta);
  }
  assert.equal(new Set(evaluated.map(r=>r.date+':'+r.id)).size,evaluated.length);
+ breakdown(completed,emit);
  report(evaluated,emit);
  emit('END',{history:history.length,afterWarmup:compared,pool:evaluated.length,settled,venues:new Set(evaluated.filter(r=>r.status==='settled').map(r=>r.venue)).size});
  await followUp(w,reader,history,evaluated,now,emit);
@@ -360,6 +377,11 @@ async function followUp(w,reader,history,evaluated,now,emit){
 }
 async function selfTest(w){
  const date='20261206',r=fixture(date),rows=Array.from({length:36},(_,i)=>({...r,venue:1+Math.floor(i/12),race:1+i%12}));
+ const shuffled={...r,rankedScores:r.rankedScores.slice().reverse()};
+ assert.deepEqual(innerTop(shuffled),[1,2]);
+ const testScores=['123','321','412','234','512','623','421','532','631','345','632','456'].map(t=>({order:t.split('').map(Number)}));
+ assert.deepEqual(withoutInnerTop(testScores,innerTop(shuffled)),['321','412','512','623','421','532','631','345','632','456']);
+ assert.equal(withoutInnerTop(testScores,[]),null);
  const data=await morning(w,rows,date,()=>{throw Error('no archive access')});
  assert.equal(data.rows.length,36);assert.equal(data.rows.filter(x=>x.inPool).length,16);
  const dup=await morning(w,[...rows,rows[0]],date,null);
@@ -375,6 +397,8 @@ async function selfTest(w){
  const changed=await morning(w,rows.map(r=>({...r,finishOrder:[6,5,4,3,2,1],payout:100000})),date,null);
  assert.equal(a.digest,plan(w,changed,model,[],date).digest);
  const f=a.forecasts[0],t=f.mode.upset.tickets;
+ assert.ok(t.onlyBlock.every(k=>Number(k[0])>=3));
+ assert.deepEqual(plan(w,{...data,rows:data.rows.map(x=>({...x,row:{...x.row,rankedScores:x.row.rankedScores.slice().reverse()}}))},model,[],date).forecasts[0].mode.upset.tickets.onlyBlock,t.onlyBlock);
  assert.deepEqual(pairs(t.app),pairs(t.third));
  assert.equal(t.reserve2.filter(k=>!t.previous.includes(k)).length,2);
  assert.ok(t.conditional===t.previous||t.conditional===t.reserve2);
