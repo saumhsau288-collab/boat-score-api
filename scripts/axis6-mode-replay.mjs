@@ -7,7 +7,9 @@ import {pathToFileURL} from 'node:url';
 
 import {fitTail,pathTerms,auditDay,diagnostics,diagnosticTests} from './axis6-mode-diagnostics.mjs';
 
-const version='axis6_mode_replay_20261218_v3';
+import {fitScores,calibrate,assign,lockDay,reportFit,screeningTests} from './axis6-mode-selection.mjs';
+
+const version='axis6_mode_replay_20261218_v4';
 const B=[1,2,3,4,5,6], bands=[0,2000,3000,5000], endTrain='20261213';
 const perm=(a,n=6)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>B.includes(x));
 const key=t=>t.join(''), id=p=>p.venue+':'+p.race;
@@ -27,11 +29,14 @@ async function worker(){
  assert.equal(sha(src),'7a0169f21e004ff5834a32c1a0395b0e178c9a17f5a476ae83e2aa628a1511be');
  const gate="effective:'20261218',historyThrough:'20261213'";
  const seam='if(unified)candidates.splice(0,candidates.length,...unified.candidates);';
- for(const marker of [gate,seam])assert.equal(src.split(marker).length,2);
+ // Inspect the exact non-main pool inside the original chooser, before ranking.
+ const inspect='const hash=s=>{let h=2166136261';
+ for(const marker of [gate,seam,inspect])assert.equal(src.split(marker).length,2);
  const moduleText=src.replace(gate,"effective:'20261214',historyThrough:'20261213'")
+  .replace(inspect,'if(model===null)return pool.map(({p})=>id(p));\n '+inspect)
   .replace(seam,seam+'\n __scores=candidates.map(t=>({order:t.order.slice(),score:t.score}));')+
   '\nlet __scores=null;\nexport function replay(row){__scores=null;const p=axisNewResearchForecastCore(row,row.date,null,null,false,null,row.date<"20261218");return {p,scores:__scores};}\n'+
-  'export {validSavedMorningRecord,axisNewResearchSaved,axisNewResearchSettlement,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisNewResearchForecast};\n';
+  'export {validSavedMorningRecord,axisNewResearchSaved,axisNewResearchSettlement,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisG2PayoutTrialChoose,axisNewResearchForecast};\n';
  const file='./.axis-modes-'+randomUUID()+'.mjs';
  writeFileSync(file,moduleText,{flag:'wx',mode:0o600});
  try{return await import(pathToFileURL(file));}finally{unlinkSync(file);}
@@ -187,15 +192,16 @@ function predict(w,row,c,models,savedOnly){
   if(!equal(p.orders,s.orders)||!equal(p.favorite?.orders,s.favorite?.orders))return {error:'frozenMismatch'};
  }
  const hitset=arr=>new Set(arr.map(key));
- const tickets={base:hitset(p.orders)};
+ const tickets={base:hitset(p.orders)},masses={};
  for(const h of bands){
   const m=models[h];if(!m)continue;
   const {primary,third,mass}=rerank(c,scores,m);
+  masses[h]=mass;
   if(h===3000)tickets.head2=hitset(extendHead(p.orders,mass));
   tickets['mix'+h]=hitset(primary);tickets['third'+h]=hitset(third);
  }
  if(models.path)tickets.path2000=hitset(rerank(c,scores,models.path).third);
- return {tickets,profile:!!p.integration};
+ return {tickets,masses,profile:!!p.integration};
 }
 function aggregate(data){
  const table={};
@@ -215,10 +221,11 @@ function aggregate(data){
 }
 function print(name,x){console.log('AXIS_MODE_'+name+' '+JSON.stringify(x));}
 async function selections(w,records,date,read,coverage){
- const labels=new Map();
- if(date<'20261216')return labels;
+ const labels=new Map(),eligible=new Set();
+ if(date<'20261216')return {labels,eligible};
  const kv={get:async k=>JSON.stringify(await read(k))};
- const view=await w.axisG2MorningDisplaySelection(kv,date,w.axisG2MorningRows(records,date,null),
+ const morning=w.axisG2MorningRows(records,date,null);
+ const view=await w.axisG2MorningDisplaySelection(kv,date,morning,
   {main:[],upset:[],chaos:[]},[]);
  coverage.selection=view.g2PayoutTrialStatus;
  if(coverage.selection==='verified')for(const method of ['single','combined']){
@@ -227,22 +234,45 @@ async function selections(w,records,date,read,coverage){
   }
  }
  coverage.selected=labels.size;coverage.ambiguous=[...labels.values()].filter(s=>s.size>1).length;
- return labels;
+ if(coverage.selection==='verified'){
+  const trial=view.g2PayoutTrial,at=Date.parse(trial.savedAt);
+  const pair=trial.mainSource? w.axisPairBatchRead(await read('axis-pair-batch:v1:'+date),records,date,at):null;
+  const main=pair?pair.rows:view.g2Categories.main;
+  assert.equal(!!pair,!!trial.mainSource);
+  assert.equal(pair?pair.savedAt:view.g2SelectionSavedAt,trial.mainSavedAt);
+  const rows=morning.map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
+  const ids=w.axisG2PayoutTrialChoose(records,rows,main,null,at,!!pair,date);
+  coverage.main=main.length;coverage.expectedPool=trial.eligible;coverage.rebuiltPool=ids.length;
+  // Require the original pool size and all saved picks. Never use a fallback main.
+  const members=new Set(ids);
+  if(members.size===trial.eligible&&ids.length===members.size&&[...labels.keys()].every(k=>members.has(k))
+     &&main.every(p=>!members.has(id(p)))){
+   for(const k of ids)eligible.add(k);
+   coverage.poolVerified=true;
+  }else coverage.poolVerified=false;
+ }
+ return {labels,eligible};
 }
 async function evaluate(w,reader,now){
  const train=[],replay=[],frozen=[],counts=[],today=day(now);
- let models=null,tail=null;
- for(let t=Date.UTC(2026,10,30);t<=Date.UTC(2026,11,18);t+=86400000){
+ const reference=[],screened=[];
+ let models=null,tail=null,tails=null,limits=null;
+ for(let t=Date.UTC(2026,10,30);t<=Date.UTC(2026,11,22);t+=86400000){
   const date=new Date(t).toISOString().slice(0,10).replaceAll('-','');
   if(date>today)break;
-  const test=date>endTrain,savedOnly=date==='20261218';
+  const test=date>endTrain,savedOnly=date>='20261218';
   if(test&&!models){
    models=Object.fromEntries(bands.map(h=>[h,fit(train,h)]));
    print('FIT',{endTrain,N:train.length,models:Object.fromEntries(bands.map(h=>[h,models[h]?.n||0])),
      hash:sha(JSON.stringify(models))});
-   if(!models[0]||!models[2000]||!models[3000])throw Error('Insufficient training coverage');
+   assert.equal(sha(JSON.stringify(models)),'1da6ad64281f691e04180aaafcf3080b0d19aec8fa564e26fa58b97cca162397');
    models.path=fitPath(train,models[2000]);
    tail=fitTail(train);
+   tails={3000:fitTail(train,3000),5000:tail};
+  }
+  if(date==='20261216'){
+   limits=calibrate(reference,tails);
+   print('LIMITS',{n:reference.length,limits});
   }
   const cache=new Map();
   const read=k=>{
@@ -254,7 +284,7 @@ async function evaluate(w,reader,now){
   const records=m?.date===date&&Array.isArray(m.records)?m.records:[];
   const cov={date,input:records.length,accepted:0};counts.push(cov);
   const n={};for(const row of records)if(row)inc(n,id(row));
-  const labels=test&&records.length?await selections(w,records,date,read,cov):new Map();
+  const {labels,eligible}=test&&records.length?await selections(w,records,date,read,cov):{labels:new Map(),eligible:new Set()};
   const cards=[],pool=[];
   for(const row of records){
    if(!row||n[id(row)]!==1||!w.validSavedMorningRecord(row,date)||row.collectionPhase!=='morning_08'||
@@ -264,16 +294,29 @@ async function evaluate(w,reader,now){
    const selected=labels.get(id(row));
    const category=selected?.size===1?[...selected][0]:null;
    if(category)pool.push({id:id(row),category,c});
-   cards.push({row,c,category});
+   const pred=test?predict(w,row,c,models,savedOnly):null;
+   let pick=null;
+   if(test&&!pred.error){
+    const scores=fitScores(c,pred,tails);
+    if(!limits)reference.push({date,scores});
+    else{
+     const allowed=eligible.has(id(row));
+     pick={date,venue:row.venue,id:id(row),deadline:Date.parse(row.deadlineAt),category,eligible:allowed,tickets:pred.tickets,
+       decision:assign(scores,limits,category,allowed)};
+    }
+    delete pred.masses;
+   }else if(test)inc(cov,'unscored');
+   cards.push({row,c,category,pred,pick});
   }
   // Lock the list before looking at any outcomes (including exclusion status).
   const flags=test&&date>='20261216'?auditDay(pool,tail,print,date):new Map();
+  if(limits)lockDay(date,cards.flatMap(p=>p.pick?[p.pick]:[]),print);
   const a=await read('result-archive:v1:'+date);
-  for(const {row,c,category} of cards){
+  for(const {row,c,category,pred,pick} of cards){
    const q=settle(w,row,a,now);
+   if(pick)screened.push({...pick,...q});
    if(q.status!=='settled'){inc(cov,q.status);continue;}
    if(!test){train.push({date,c,actual:q.actual,payout:q.payout});cov.accepted++;continue;}
-   const pred=predict(w,row,c,models,savedOnly);
    if(pred.error){inc(cov,pred.error);continue;}
    const group=savedOnly?frozen:replay;
    group.push({date,venue:row.venue,category,flags:flags.get(id(row)),profile:pred.profile,tickets:pred.tickets,actual:q.actual,payout:q.payout});
@@ -285,6 +328,7 @@ async function evaluate(w,reader,now){
   }
   print('DAY',cov);
  }
+ reportFit(screened,print);
  for(const [name,rows] of Object.entries({replay,frozen})){
   diagnostics(name,rows,print);
   const cohorts={all:rows,upset:rows.filter(r=>r.category==='upset'),chaos:rows.filter(r=>r.category==='chaos'),
@@ -298,7 +342,7 @@ async function evaluate(w,reader,now){
   }
  }
  print('END',{version,retrospective:replay.length,frozen:frozen.length,days:counts.length,
-  limits:'Research only. Dec14-17 historical replay, Dec18 matching stored forecasts as of run. Paid bands overlap. No adoption or live performance claim.'});
+  limits:'Research only. Dec14-17 historical replay, Dec18 onward matching stored forecasts as of run. Paid bands overlap. No adoption or live performance claim.'});
  return {train,replay,frozen,counts};
 }
 
@@ -317,7 +361,15 @@ async function selfTest(w){
  const snapshot=JSON.stringify(r);
  const train=Array.from({length:150},(_,i)=>({date:endTrain,c,actual:scores[(i*7)%120].order,payout:6000}));
  assert.throws(()=>fit([{...train[0],date:r.date}],2000));
- diagnosticTests(c);
+ diagnosticTests(c);screeningTests();
+ const at=Date.parse(r.capturedAt),asSaved={...r,g2Saved:true};
+ const check=(main,t)=>w.axisG2PayoutTrialChoose([r],[asSaved],main,null,t);
+ assert.deepEqual(check([],at),[id(r)]);
+ assert.deepEqual(check([r],at),[]);
+ assert.deepEqual(check([],at-1),[]);
+ assert.deepEqual(check([],Date.parse(r.deadlineAt)),[]);
+ const tails=fitTail(train.map((r,i)=>({...r,payout:i<75?3000:1000})),3000);
+ assert.equal(tails.prior,.5);
  const model=fit(train,2000),path=fitPath(train,model);
  assert.ok(path.path&&path.n===train.length);
  assert.ok(model);assert.equal(fit(train.slice(0,10),0),null);
@@ -380,5 +432,5 @@ else if(process.argv[2]==='--audit'){
   }
   throw Error('Archive unavailable');
  }
- try{await evaluate(w,read,now);}catch(e){console.error('Aggregate audit stopped:',e?.name,/^Archive HTTP \d+$/.test(e?.message)?e.message:'validation or archive error',String(e?.stack).split('\n').filter(x=>x.includes('axis6-mode-replay.mjs:')).slice(0,3).join(' '));process.exitCode=1;}
+ try{await evaluate(w,read,now);}catch(e){console.error('Aggregate audit stopped:',e?.name,/^Archive HTTP \d+$/.test(e?.message)?e.message:'validation or archive error',String(e?.stack).split('\n').filter(x=>x.includes('axis6-mode-')).slice(0,3).join(' '));process.exitCode=1;}
 }else throw Error('Use --self-test or --audit');

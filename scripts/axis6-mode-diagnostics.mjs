@@ -30,8 +30,8 @@ function raceFeatures(c, venue) {
   return x;
 }
 
-function ridge(train,venue,prior) {
-  const data=train.map(r=>({x:raceFeatures(r.c,venue),y:+(r.payout>=5000)}));
+function ridge(train,venue,prior,threshold) {
+  const data=train.map(r=>({x:raceFeatures(r.c,venue),y:+(r.payout>=threshold)}));
   const w=Array(data[0].x.length).fill(0);
   w[0]=Math.log(prior/(1-prior));
   for(let k=0;k<300;k++){
@@ -46,11 +46,12 @@ function ridge(train,venue,prior) {
   return c=>sigmoid(dot(w,raceFeatures(c,venue)));
 }
 
-export function fitTail(train){
+export function fitTail(train,threshold=5000){
+  assert.ok([3000,5000].includes(threshold));
   assert.ok(train.length>=100 && train.every(r=>r.date<='20261213' && Number.isSafeInteger(r.payout) && r.payout>0));
-  const prior=sum(train,r=>r.payout>=5000)/train.length;
+  const prior=sum(train,r=>r.payout>=threshold)/train.length;
   assert.ok(prior>0 && prior<.9);
-  return {prior,plain:ridge(train,false,prior),venue:ridge(train,true,prior)};
+  return {prior,plain:ridge(train,false,prior,threshold),venue:ridge(train,true,prior,threshold)};
 }
 
 // One daily pool per verified union, before filtering pending or excluded races.
