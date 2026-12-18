@@ -802,7 +802,37 @@ function pairAudit(scored){
   }
  }
 }
+// Apply the same 45 rules to every pair, including small samples.
+// Exclusive buckets keep the individual and combined slots disjoint.
+function pairMasks(x){
+ const f=pairCuts(x),i=f.order==='inner',m=f.motor==='mid';
+ return [true,i,m,i&&m,i||m,i!==m];
+}
+function allPairAudit(scored){
+ const saved=scored.filter(x=>x.eligible&&x.warm&&x.payout>0);
+ const stats=a=>{
+  const hits=a.filter(x=>x.frozen),yen=hits.reduce((n,x)=>n+x.payout,0);
+  return [a.length,hits.length,yen,Math.max(0,...hits.map(x=>x.payout))];
+ };
+ for(const [period,pool] of [['hist',saved.filter(x=>x.date<='20261218')],['future',saved.filter(x=>x.date>'20261218')]]){
+  if(!pool.length)continue;
+  const groups=lanes.flatMap(a=>lanes.filter(b=>a<b).map(b=>''+a+b));
+  assert.ok(pool.every(x=>groups.includes(x.group)&&typeof x.frozen==='boolean'));
+  const days=[...new Set(pool.map(x=>x.date))].sort();
+  emit('GRID_KEYS',[period,days,['all','inner','motor','both','either','onlyOne'],stats(pool)]);
+  for(const k of [...groups,'other13']){
+   const rows=pool.filter(x=>k==='other13'?!['24','45'].includes(x.group):x.group===k);
+   const bins=pairMasks({order:lanes}).map(()=>[]);
+   for(const x of rows)pairMasks(x).forEach((yes,j)=>{if(yes)bins[j].push(x);});
+   const results=bins.map(a=>[...stats(a),new Set(a.map(x=>x.venue)).size,
+    ...days.map(day=>stats(a.filter(x=>x.date===day)).slice(0,3))]);
+   for(let j=0;j<3;j++)assert.equal(results[4][j],results[3][j]+results[5][j]);
+   emit('GRID',[period,k,...results]);
+  }
+ }
+}
 function replacementReport(scored){
+ allPairAudit(scored);
  pairAudit(scored);
  marginalAudit(scored);
  // Exploratory only: these two fields were identified after viewing both periods.
@@ -1040,6 +1070,9 @@ function testPairs(){
 
 function test(){
  const probe={order:[2,4,1,5,3,6],motors:[40,30,20,30,31,20],sts:[.15,.17,.14,.16,.17,.15],win:5};
+ assert.deepEqual(pairMasks(probe),[true,true,true,true,true,false]);
+ assert.deepEqual(pairMasks({...probe,motors:null}),[true,true,false,false,true,true]);
+ assert.deepEqual(pairMasks({...probe,order:[2,4,5,1,3,6]}),[true,false,true,false,true,true]);
  assert.deepEqual(pairCuts(probe),{order:'inner',motor:'mid',st:'apart',win:'high'});
  assert.deepEqual(pairCuts({...probe,motors:[0],sts:null,win:null}),{order:'inner',motor:'missing',st:'NA',win:'missing'});
  assert.deepEqual(pairCuts({...probe,frozen:true,payout:9000}),pairCuts(probe));
