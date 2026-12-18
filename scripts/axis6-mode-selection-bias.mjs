@@ -481,6 +481,48 @@ function fixedReport(results){
  for(const pair of new Set(xs.map(x=>x.group+'-'+x.order.slice(2,4).sort().join(''))))
   report(pair,xs.filter(x=>x.group+'-'+x.order.slice(2,4).sort().join('')===pair));
 }
+// Descriptive strata only. Check entry metadata coverage without using results as predictors.
+function shape(x){
+ if(!['25','46'].includes(x.group)||x.order.indexOf(1)!==(x.group==='25'?4:2))return false;
+ return x.order.slice(2,4).sort().join('')===(x.group==='25'?'34':'12');
+}
+function detail37(rows){
+ const pool=rows.filter(x=>x.warm&&shape(x));
+ const set=pool.filter(x=>!x.extra);
+ const count=xs=>{
+  const h=xs.filter(x=>x.inside);
+  return [xs.length,h.length,h.reduce((s,x)=>s+x.payout,0),h.filter(x=>x.payout>=3000).length,
+   Math.max(0,...h.map(x=>x.payout)),xs.filter(x=>x.base).length,
+   xs.filter(x=>x.base).reduce((s,x)=>s+x.payout,0)];
+ };
+ const report=(key,xs)=>emit('SHAPE',[key,count(xs),count(xs.filter(x=>x.date>='20261212'))]);
+ report('all',set);
+ report('extra',pool.filter(x=>x.extra));
+ report('outside86',rows.filter(x=>x.warm&&!x.extra&&['25','46'].includes(x.group)&&
+  x.order.slice(2,4).sort().join('')===(x.group==='25'?'34':'12')&&!shape(x)));
+ emit('FIELDS',[rows.filter(x=>x.extra).length,...['morningEntry','resultEntry','sd'].map(k=>set.filter(x=>x[k]).length)]);
+ const avg=(a)=>a.reduce((s,b)=>s+b,0)/a.length;
+ const st=x=>x.sts?.every(v=>v!=null)?Math.round(100*(avg(x.sts.slice(0,3))-avg(x.sts.slice(3)))):null;
+ const gap=(x,b)=>x.points[b-1]-x.points[b-2];
+ const fields={
+  order:x=>x.order.join(''),
+  leader:x=>x.order[0],
+  gap:x=>gap(x,x.order[0])>=5?'5+':'<5',
+  fourGap:x=>gap(x,4)>=5?'5+':gap(x,4)<=-5?'-5':'close',
+  outerST:x=>st(x)==null?'NA':st(x)>0?'faster':st(x)<0?'slower':'even',
+  fourWin:x=>x.wins==null?'NA':x.wins[3]>=6?'6+':'<6',
+  local:x=>x.local==null?'NA':x.local>=x.win?'higher':'lower',
+  prior29:x=>x.st!=null&&x.st>.15&&x.win>=5,
+ };
+ for(const g of ['both','25','46']){
+  const xs=set.filter(x=>g==='both'||x.group===g);
+  report(g,xs);
+  for(const [k,f] of Object.entries(fields)){
+   if(g!=='both'&&k==='order')continue;
+   for(const v of new Set(xs.map(f)))report([g,k,v],xs.filter(x=>f(x)===v));
+  }
+ }
+}
 async function auditPairs(w,read,now){
  const rows=[];
  for(let i=-29;i<=18;i++){
@@ -507,11 +549,19 @@ async function auditPairs(w,read,now){
    const payout=Number(q.payout)||0;
    if(!payout)add('missingPay');
    const boats=card(r)?.boats,one=boats?.[0];
-   rows.push({extra,wins:boats?.map(t=>t.win),date,order,actual:q.actual,payout,venue:r.venue,win:one?.win,st:one?.st,group:order.slice(0,2).sort().join('')});
+   const metaKeys=obj=>Object.keys(obj||{}).filter(k=>obj[k]!=null&&obj[k]!=='');
+   const rec=ar.records[id(r)];
+   const pre=[...metaKeys(r),...metaKeys(r.raceCard),...(r.raceCard?.statsByBoat||[]).flatMap(metaKeys)];
+   const post=[...metaKeys(rec),...(rec?.boats||[]).flatMap(metaKeys)];
+   const entry=k=>/entry|course|進入/i.test(k);
+   rows.push({points:lanes.map(b=>scores.find(t=>t.boat===b).score),sts:boats?.map(t=>t.st),
+    local:one?.local,morningEntry:pre.some(entry),resultEntry:post.some(entry),
+    sd:[...pre,...post].some(k=>/slow|dash|kado|^sd|角艇/i.test(k)),extra,wins:boats?.map(t=>t.win),date,order,actual:q.actual,payout,venue:r.venue,win:one?.win,st:one?.st,group:order.slice(0,2).sort().join('')});
   }
   emit('DAY',[date,raw.records.length,stats]);
  }
  const scored=allPairs(rows);
+ detail37(scored);
  fixedReport(scored);
  const results=scored.filter(x=>!x.extra);
  layoutReport(results);
@@ -524,6 +574,9 @@ async function auditPairs(w,read,now){
  pairSummary('through17',results.filter(x=>x.date<'20261218'&&x.warm));
 }
 function testPairs(){
+ assert.ok(shape({group:'25',order:[5,2,4,3,1,6]}));
+ assert.ok(!shape({group:'25',order:[5,2,4,3,6,1]}));
+ assert.ok(shape({group:'46',order:[4,6,1,2,5,3]}));
  const blank=finishStats([]);
  const fixed=fixedLists({order:lanes},blank,blank,blank);
  assert.deepEqual(fixed.fixed,fixed.combined);
