@@ -36,6 +36,30 @@ await readArchive(async(read,now)=>{
   for(const {r,trial,rank} of prepared){const q=settle(w,r,archive,now);if(q.status==='settled'){cov.settled++;rows.push({...q,trial,rank,date,venue:r.venue});}}
  }
  console.log('OUTER_COVERAGE '+JSON.stringify({train:train.length,coverage,entry:'boat-number proxy',baseline:'upset mix0; chaos third2000'}));
+ function returns(rs){
+ const out={};
+ for(const r of rs){
+  if(!Number.isFinite(r.payout)||r.payout<0)throw Error('Invalid payout');
+  const actual=key(r.actual);
+  for(const [name,tickets] of Object.entries(r.trial.variants)){
+   if(!tickets)continue;
+   const k=r.trial.category+':'+name;
+   const a=out[k]??={n:0,stake:0,baseHits:0,hits:0,baseReturn:0,returned:0};
+   a.n++;a.stake+=1000;
+   if(r.trial.base.has(actual)){a.baseHits++;a.baseReturn+=r.payout;}
+   if(tickets.has(actual)){a.hits++;a.returned+=r.payout;}
+  }
+ }
+ for(const a of Object.values(out)){
+  a.baseROI=100*a.baseReturn/a.stake;a.roi=100*a.returned/a.stake;
+  a.baseNet=a.baseReturn-a.stake;a.net=a.returned-a.stake;
+  a.averageHit=a.hits?a.returned/a.hits:null;
+ }
+ return out;
+ }
+ console.log('OUTER_ROI '+JSON.stringify(returns(rows)));
+ for(const venue of new Set(rows.map(r=>r.venue)))console.log('OUTER_ROI_VENUE '+JSON.stringify({venue,table:returns(rows.filter(r=>r.venue===venue))}));
+ for(const date of new Set(rows.map(r=>r.date)))console.log('OUTER_ROI_DAY '+JSON.stringify({date,table:returns(rows.filter(r=>r.date===date))}));
  console.log('OUTER_TOTAL '+JSON.stringify(tallyAnchor(rows)));
  for(const date of new Set(rows.map(r=>r.date)))console.log('OUTER_DAY '+JSON.stringify({date,table:tallyAnchor(rows.filter(r=>r.date===date))}));
  for(const venue of new Set(rows.map(r=>r.venue)))console.log('OUTER_VENUE '+JSON.stringify({venue,table:tallyAnchor(rows.filter(r=>r.venue===venue))}));
