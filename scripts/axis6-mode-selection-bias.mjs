@@ -1187,7 +1187,8 @@ function favoriteOnly(pool,date,ar,now){
  const stKept=strict.filter(strictST34),stDropped=strict.filter(x=>!strictST34(x));
  assert.equal(stKept.length+stDropped.length,strict.length);
  assert(stDropped.every(x=>x.pair==='25'));
- const sets={original,previous,strict,stKept,stDropped,removed:previous.filter(x=>!strictFavorite(x)),a,b,
+ const integrated=stKept.filter(x=>x.pair!=='15'||x.third!==6);
+ const sets={original,previous,strict,stKept,stDropped,integrated,removed:previous.filter(x=>!strictFavorite(x)),a,b,
   aNo3:a.filter(x=>x.third!==3),aThird4:a.filter(x=>x.third===4),
   aTop5:a.filter(x=>x.flags.outerFirst),aInner:a.filter(x=>x.inner),
   bNo4:b.filter(x=>x.third!==4),bTight:b.filter(x=>!x.flags.gap20),
@@ -1201,6 +1202,7 @@ function favoriteOnly(pool,date,ar,now){
    const orders=x[m];assert.equal(orders.length,10);assert.equal(new Set(orders.map(t=>t.join(''))).size,10);
    return orders.some(t=>t.join('')===x.actual.join(''));
   }).length);
+  if(k==='integrated')emit('INTEGRATED_FAVORITE',[date,group.length,rows.length,hits[0]]);
   if(k==='b')audit25(date,rows);
   if(k==='previous')frontAudit(date,rows);
   if(k==='strict')strictDiagnostics(date,rows);
@@ -1211,13 +1213,31 @@ function favoriteOnly(pool,date,ar,now){
  }
 }
 async function auditFavorite(w,read,now){
+ // Keep the original replay model pinned. Validate new snapshots with their own implementation.
+ const live=process.argv.includes('--check-integrated')?await import('../trial-src/.favorite-check.mjs'):null;
  for(let d=14;d<=31;d++){
   const date='202612'+d;if(date>day(now))break;
   const raw=await read('morning:'+date);
   if(raw?.date!==date||!raw.records?.length){emit('NO_FAVORITE_MORNING',date);continue;}
   const snap=d<16?null:await read('axis-pair-batch:v1:'+date);
-  const pair=d<16?{rows:[],savedAt:'2026-12-'+d+'T08:59:59+09:00'}:snap&&w.axisPairBatchRead(snap,raw.records,date,now);
+  const pair=d<16?{rows:[],savedAt:'2026-12-'+d+'T08:59:59+09:00'}:snap&&(snap.selection==='strict15_25_v1'&&live?live:w).axisPairBatchRead(snap,raw.records,date,now);
   if(!pair){emit('UNVERIFIED_PAIR',date);continue;}
+  if(live){
+   const at=Date.parse(pair.savedAt);
+   for(const r of raw.records){
+    if(!r||Date.parse(r.deadlineAt)<=at+120000)continue;
+    const p=w.expandedPair(r,date,null,at);if(!p)continue;
+    const x={p,pair:p.pair.join(''),third:p.ranks[2].boat};
+    x.flags=morningFlags(x);
+    const expected=strictST34(x)&&(x.pair!=='15'||x.third!==6);
+    assert.equal(live.axisStrictFavoriteLayout(live.axisFavoriteLayout(r)),expected);
+   }
+   if(date>='20261219'){
+    const selected=live.axisPairBatchSelect(raw.records,date,at);
+    if(snap.selection==='strict15_25_v1')assert.deepEqual(selected,pair.rows);
+    emit('BATCH_INTEGRATION',[date,snap.selection||'legacy',selected.length]);
+   }
+  }
   reselect(w,raw,pair,date,await read('result-archive:v1:'+date),now,null);
  }
 }
