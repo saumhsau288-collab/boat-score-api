@@ -1,0 +1,37 @@
+name: AXIS 6 race selection bias
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-mode-selection-bias.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 36c89745dac4f84309d0e3b0d4c3f488d08d5759
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: cf215448e7e67f3ef5b978807b4c40a35a110f1c
+          path: trial-src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          cp trial-src/scripts/axis6-mode-selection-bias.mjs scripts/
+          node --check scripts/axis6-mode-selection-bias.mjs
+          node scripts/axis6-mode-replay.mjs --self-test
+          node scripts/axis6-mode-selection-bias.mjs --self-test
+      - name: Inspect race selection and coverage using read-only records
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+        run: node scripts/axis6-mode-selection-bias.mjs --audit
