@@ -5636,7 +5636,8 @@ if (u.pathname === '/api/morning/snapshot') {
   const recordsByRace=new Map();
   for(const row of records){const id=row?.venue+':'+row?.race;const group=recordsByRace.get(id);if(group)group.push(row);else recordsByRace.set(id,[row]);}
   const firstRaceRecord=(venue,race)=>recordsByRace.get(venue+':'+race)?.find(row=>row.venue===venue&&row.race===race);
-  const evidenceValid=row=>row?.collectionPhase!=='outside_morning_window'&&validSavedMorningRecord(row,date);
+  const evidenceCache=new Map();
+  const evidenceValid=row=>{if(!evidenceCache.has(row))evidenceCache.set(row,row?.collectionPhase!=='outside_morning_window'&&validSavedMorningRecord(row,date));return evidenceCache.get(row);};
   const completion=verifiedMorningCompletion(state,date);
   const verifiedEvidence=records.filter(evidenceValid).length;
   // Use archived pre-deadline predictions for a read-only, independently verified view.
@@ -5647,7 +5648,8 @@ if (u.pathname === '/api/morning/snapshot') {
   const derivedCandidates=['main','upset','chaos'].flatMap(k=>derivedCategories[k]);
   const legacyNeedsVerification=legacyCandidates.some(p=>!p?.capturedAt||!p?.deadlineAt||!Array.isArray(p.predictedOrder)||!Array.isArray(p.rankedScores));
   const rankedCandidates=legacyNeedsVerification?derivedCandidates:legacyCandidates;
-  const validCandidate=x=>{const row=firstRaceRecord(x?.venue,x?.race);return !!(row&&evidenceValid(row)&&x.date===date&&x.capturedAt===row.capturedAt&&x.deadlineAt===row.deadlineAt&&morningRankingEvidenceMatches(x,row));};
+  const candidateValidity=new Map();
+  const validCandidate=x=>{if(candidateValidity.has(x))return candidateValidity.get(x);const row=firstRaceRecord(x?.venue,x?.race);const valid=!!(row&&evidenceValid(row)&&x.date===date&&x.capturedAt===row.capturedAt&&x.deadlineAt===row.deadlineAt&&morningRankingEvidenceMatches(x,row));candidateValidity.set(x,valid);return valid;};
   const verifiedCategories=Object.fromEntries(['main','upset','chaos'].map(k=>[k,(legacyNeedsVerification?derivedCategories[k]:(Array.isArray(state.categories?.[k])?state.categories[k]:[])).filter(validCandidate)]));
   const validCandidateCount=Object.values(verifiedCategories).reduce((n,rows)=>n+rows.length,0);
   // Read-only linkage for legacy lists. Identity alone is not prediction evidence.
