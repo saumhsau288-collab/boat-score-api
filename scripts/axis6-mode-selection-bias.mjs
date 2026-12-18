@@ -1,0 +1,101 @@
+// Frozen screening rule. All labels use 08:00 data alone. No replay or bet generation.
+import assert from 'node:assert/strict';
+import {worker,card,day,id,settle,fixture,readArchive} from './axis6-mode-replay.mjs';
+const emit=(k,v)=>console.log('RSEL_'+k+' '+JSON.stringify(v));
+function screen(row,c){
+ const order=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(t=>t.boat);
+ assert.deepEqual(order,row.predictedOrder);
+ const [one,...others]=c.boats;
+ const outer=c.boats.slice(3),gap=t=>Math.round(100*(t.win-one.win));
+ const strong=outer.filter(t=>gap(t)>=100);
+ const rank=1+order.indexOf(1),top=order.slice(0,2);
+ const weak=rank>=5,edge=strong.length>0;
+ const best=Math.max(...outer.map(gap));
+ const fastest=c.stComplete?Math.round(100*(one.st-Math.min(...outer.map(t=>t.st)))):null;
+ const hour=new Date(Date.parse(row.deadlineAt)+32400000).getUTCHours();
+ const racer=row.raceCard.racers?.find(t=>t.boat===1);
+ const cls=[racer?.class,racer?.grade,racer?.className,racer?.rank].find(v=>['A1','A2','B1','B2'].includes(v))||'na';
+ const pos=top.slice().sort().join('');
+ return {date:row.date,venue:row.venue,race:row.race,motor:c.motorComplete,pick:weak&&edge,
+  labels:{venue:row.venue,race:row.race,date:row.date,
+   stage:Math.floor((row.race-1)/4)+1,clock:hour<12?'am':hour<17?'day':'night',cls,
+   rank,rule:+weak*2+Number(edge),pair:pos,first:order[0],outerTop:top.filter(t=>t>=4).length,
+   twoThree:top.some(t=>t===2||t===3)?1:0,
+   strongest:outer.find(t=>gap(t)===best).b,edgeN:strong.length,
+   win:one.win<4?'lt4':one.win<5?'4':one.win<6?'5':'ge6',
+   gap:best<100?'lt1':best<200?'1':best<300?'2':'ge3',
+   motor1:one.motor<30?'lt30':one.motor<40?'30':'ge40',
+   st:fastest===null?'na':fastest>=2?'slower':fastest>=0?'close':'faster',
+   adjacent:Math.abs(top[0]-top[1])===1?1:0,
+   topEdge:strong.some(t=>top.includes(t.b))?1:0,
+   twoThreeWin:others.slice(0,2).some(t=>gap(t)>=100)?1:0,
+   outerBestWin:Math.max(...others.map(gap))===best?1:0}};
+}
+function counts(a){
+ const chosen=a.filter(x=>x.pick),clean=a.filter(x=>x.settled),selected=clean.filter(x=>x.pick);
+ const high=rs=>rs.filter(x=>x.high).length;
+ return [a.length,chosen.length,clean.length,selected.length,high(selected),high(clean.filter(x=>!x.pick))];
+}
+function report(tag,rows,full){
+ const a=rows.filter(x=>x.motor);
+ emit('TOTAL',[tag,counts(rows),counts(a)]);
+ const keys=full?Object.keys(a[0].labels):['stage','clock','edgeN','outerTop','rank','pair','first','win','st','twoThreeWin','gap'];
+ for(const k of keys){
+  const groups=Array.from(new Set(a.map(x=>x.labels[k]))).sort((u,v)=>String(u).localeCompare(String(v),'en',{numeric:true}));
+  emit('GROUP',[tag,k,groups.map(g=>[g,...counts(a.filter(x=>x.labels[k]===g))])]);
+ }
+ if(!full)return;
+ for(const date of new Set(a.map(x=>x.date))){
+  const daily=a.filter(x=>x.date===date);
+  const mask=rs=>rs.reduce((m,r)=>m|(1<<(r.race-1)),0);
+  // Only race numbers by date and venue. No personal information.
+  emit('CARD',[date,Array.from(new Set(daily.map(r=>r.venue))).map(v=>{
+   const races=daily.filter(r=>r.venue===v),usable=races.filter(r=>r.settled);
+   return [v,mask(races),mask(races.filter(r=>r.pick)),mask(usable),mask(usable.filter(r=>r.high))];
+  })]);
+ }
+}
+async function audit(w,read,now){
+ assert.ok(day(now)>='20261218');
+ const all=[];
+ for(let i=3;i<=17;i++){
+  const date='202612'+String(i).padStart(2,'0');
+  const raw=await read('morning:'+date);
+  assert.equal(raw.date,date);
+  const freq=new Map(),records=raw.records;
+  for(const r of records)if(r)freq.set(id(r),1+(freq.get(id(r))||0));
+  const morning=[];
+  for(const r of records){
+   if(!r||freq.get(id(r))!==1||!w.validSavedMorningRecord(r,date)||
+    r.collectionPhase!=='morning_08'||new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()!==8)continue;
+   const c=card(r);
+   if(!c||!w.axisG2PayoutTrialKeys(r))continue;
+   morning.push({r,x:screen(r,c)});
+  }
+  const archive=await read('result-archive:v1:'+date);
+  assert.ok(archive?.date===date&&archive.records&&archive.exclusions);
+  for(const {r,x} of morning){
+   const q=settle(w,r,archive,now);
+   all.push({...x,settled:q.status==='settled',high:q.status==='settled'&&q.payout>=3000});
+  }
+ }
+ emit('KEY','eligible selected settled selectedSettled selectedHigh otherHigh');
+ report('main',all.filter(x=>x.date>='20261206'),true);
+ report('prior',all.filter(x=>x.date<'20261206'),false);
+ emit('END',all.length);
+}
+function test(){
+ const r=fixture(),c=card(r);
+ r.rankedScores.find(x=>x.boat===1).score=0;
+ r.rankedScores.reverse();r.predictedOrder=[2,3,4,5,6,1];
+ const a=c.boats;
+ a[0].win=5.05;a[3].win=6.05;
+ assert.equal(screen(r,c).pick,true);
+ a[3].win=6.04;
+ assert.equal(screen(r,c).pick,false);
+ assert.deepEqual(counts([{pick:true,settled:true,high:true},{pick:true},{pick:false,settled:true,high:true}]),[3,2,2,1,1,1]);
+ emit('TEST','ok');
+}
+if(process.argv[2]==='--self-test')test();
+else if(process.argv[2]==='--audit'){const w=await worker();await readArchive((read,now)=>audit(w,read,now));}
+else throw Error('Use --self-test or --audit');
