@@ -329,6 +329,42 @@ function outsiderTen(order,G,L){
 }
 // Each row: n, high, one wins, one wins high, then per method
 // [hits, payout, high hits, one-high hits, one-high payout, largest hit].
+// Fixed 25/46 drilldown. Only pre-race fields define strata.
+// Totals: races, high payouts, inside hits / yen / high hits / max,
+// base hits / yen, addOne hits / yen, late races / hits / yen.
+function drill(rows){
+ const pool=rows.filter(x=>x.warm&&['25','46'].includes(x.group));
+ const high=x=>x.payout>=3000;
+ const pay=xs=>xs.reduce((s,x)=>s+x.payout,0);
+ const stats=xs=>{
+  const h=xs.filter(x=>x.inside),b=xs.filter(x=>x.base),a=xs.filter(x=>x.addOne);
+  const late=xs.filter(x=>x.date>='20261212'),l=late.filter(x=>x.inside);
+  return [xs.length,xs.filter(high).length,h.length,pay(h),h.filter(high).length,
+   Math.max(0,...h.map(x=>x.payout)),b.length,pay(b),a.length,pay(a),late.length,l.length,pay(l)];
+ };
+ const win=x=>x.win==null?'NA':x.win<5?'low':x.win<6?'mid':'high';
+ const st=x=>x.st==null?'NA':x.st<=.15?'fast':x.st<=.18?'mid':'slow';
+ for(const g of ['both','25','46']){
+  const xs=pool.filter(x=>g==='both'||x.group===g);
+  emit('DETAIL',[g,'total',stats(xs)]);
+  const fields={first:x=>x.order[0]<x.order[1]?'inner':'outer',
+   oneRank:x=>x.order.indexOf(1)+1,win,st};
+  if(g==='both')fields.venue=x=>Number(x.venue);
+  else fields.middle=x=>x.order.slice(2,4).sort().join('');
+  for(const [key,f] of Object.entries(fields)){
+   for(const k of new Set(xs.map(f)))emit('DETAIL',[g,key,k,stats(xs.filter(x=>f(x)===k))]);
+  }
+  // Outcome diagnostics only. Inner neighbors are the two boats one lane inside the leaders.
+  for(const [label,set] of [['all',xs],['high',xs.filter(high)],['hitHigh',xs.filter(x=>high(x)&&x.inside)]]){
+   const near=(x,v)=>x.order.slice(0,2).includes(v+1);
+   const n=f=>set.filter(f).length;
+   emit('NEAR',[g,label,set.length,n(x=>x.actual.some(v=>near(x,v))),
+    ...[0,1,2].map(i=>n(x=>near(x,x.actual[i]))),
+    n(x=>x.actual[0]===1),n(x=>x.actual[0]===1&&near(x,x.actual[1])),
+    ...[0,1,2].map(i=>lanes.map(v=>n(x=>x.actual[i]===v)))]);
+  }
+ }
+}
 function insideReport(rows){
  const warm=rows.filter(x=>x.warm);
  const focus=warm.filter(x=>['25','26','36','45','56'].includes(x.group));
@@ -419,13 +455,15 @@ async function auditPairs(w,read,now){
    if(q.status!=='settled')continue;
    const payout=Number(q.payout)||0;
    if(!payout)add('missingPay');
-   rows.push({date,order,actual:q.actual,payout,group:order.slice(0,2).sort().join('')});
+   const one=card(r)?.boats[0];
+   rows.push({date,order,actual:q.actual,payout,venue:r.venue,win:one?.win,st:one?.st,group:order.slice(0,2).sort().join('')});
   }
   emit('DAY',[date,raw.records.length,stats]);
  }
  const results=allPairs(rows);
  layoutReport(results);
  insideReport(results);
+ drill(results);
  outsiderReport(results);
  pairSummary('all',results);
  pairSummary('trained',results.filter(x=>x.warm));
