@@ -719,6 +719,24 @@ function returnReport(scored){
 }
 function replacementReport(scored){
  returnReport(scored);
+ // Hold the ten fixed. Test the marginal races added by relaxing each rank constraint.
+ for(const period of ['early','late','recentNonMain','forward']){
+  const bins=new Map();
+  for(const x of scored){
+   if(!x.warm||!x.payout)continue;
+   if(period==='forward'?!(x.date>'20261218'&&x.eligible):x.date>'20261218'||(period==='recentNonMain'?!x.eligible:period!==(x.date<'20261212'?'early':'late')))continue;
+   const f=filters(x),g=laneFields(x);
+   if(!f.drill||!(g.points==='close'||g.st==='close'))continue;
+   const o=x.order;
+   const key=f.strict?'core':!f.shape?'otherShape':o[0]>o[1]?(o[2]>o[3]?'bothReverse':'topReverse'):'middleReverse';
+   if(!bins.has(key))bins.set(key,[]);
+   bins.get(key).push(x);
+  }
+  for(const [k,a] of bins){
+   const h=a.filter(x=>x.inside);
+   emit('MARGINAL',[period,k,a.length,h.length,h.reduce((n,x)=>n+x.payout,0),Math.max(0,...h.map(x=>x.payout))]);
+  }
+ }
  // Lock the discovery cutoff. Subsequent manual runs report new dates separately.
  for(const label of ['replay','replayPool','verified18','forward']){
   const bins=new Map();
@@ -772,11 +790,12 @@ async function comparisonPool(w,records,date,read){
  const valid=new Set(morning.filter(t=>t.extensionVersion==='g2_order_20_v1').map(id));
  for(const r of records){
   const k=id(r);
-  if(excluded.has(k)||!valid.has(k)||!(Date.parse(r.deadlineAt)>at))continue;
+  if(excluded.has(k)){pool.set(k,{mainExcluded:true});continue;}
+  if(!valid.has(k)||!(Date.parse(r.deadlineAt)>at))continue;
   const s=w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at);
   if(s)pool.set(k,{eligible:true,single:single.has(k),combined:combined.has(k),tickets:s.orders});
  }
- emit('POOL',[date,pool.size,single.size,combined.size]);
+ emit('POOL',[date,[...pool.values()].filter(x=>x.eligible).length,single.size,combined.size]);
  return pool;
 }
 async function auditPairs(w,read,now,compare=false){
@@ -788,7 +807,7 @@ async function auditPairs(w,read,now,compare=false){
   if(!raw?.records?.length){emit('DAY',[date,0]);continue;}
   assert.equal(raw.date,date);
   const pool=compare?await comparisonPool(w,raw.records,date,read):new Map();
-  const freq=new Map(),stats={};
+  const freq=new Map(),stats={},stages=[];
   const add=k=>stats[k]=(stats[k]||0)+1;
   for(const r of raw.records)if(r)freq.set(id(r),1+(freq.get(id(r))||0));
   const ar=await read('result-archive:v1:'+date);
@@ -801,6 +820,12 @@ async function auditPairs(w,read,now,compare=false){
    const order=scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(t=>t.boat);
    if(r.predictedOrder?.length===6&&r.predictedOrder.join('')!==order.join('')){add('conflict');continue;}
    const extra=Date.parse(r.deadlineAt)>Date.parse('2026-12-18T09:24:00.478Z');
+   if(compare&&date>='20261216'){
+    const p=pool.get(id(r)),boats=card(r)?.boats;
+    const x={order,group:order.slice(0,2).sort().join(''),points:lanes.map(b=>scores.find(t=>t.boat===b).score),sts:boats?.map(t=>t.st)};
+    const f=filters(x),g=laneFields(x);
+    stages.push({bucket:p?.eligible?'nonMain':p?.mainExcluded?'main':'other',both:f.both,drill:f.drill,shape:f.shape,strict:f.strict,core:f.closePoints||f.closeST,missing:f.strict&&(g.points==='NA'||g.st==='NA')});
+   }
    const q=settle(w,r,ar,now);
    add(q.status);
    if(q.status!=='settled')continue;
@@ -821,10 +846,14 @@ async function auditPairs(w,read,now,compare=false){
     else {add('replay');if(pred.integration)add('integrated');if(preRace&&JSON.stringify(preRace.tickets)===JSON.stringify(pred.orders))add('same');}
    }
    rows.push({replayed:!!pred,integrated:!!pred?.integration,identical:!!pred&&!!preRace&&JSON.stringify(preRace.tickets)===JSON.stringify(pred.orders),
-    current:pred?.orders.some(v=>v.join('')===q.actual.join('')),...preRace,frozen:preRace?.tickets.some(v=>v.join('')===q.actual.join('')),
+    current:pred?.orders.some(v=>v.join('')===q.actual.join('')),...preRace,frozen:preRace?.tickets?.some(v=>v.join('')===q.actual.join('')),
     weak:t?.motor&&t.pick,screened:!!t&&chosen(t),tight:t?.innerSpread<100,noInner:t?.labels.innerN===0,points:lanes.map(b=>scores.find(t=>t.boat===b).score),sts:boats?.map(t=>t.st),
     local:one?.local,morningEntry:pre.some(entry),resultEntry:post.some(entry),
     preSD:pre.some(k=>/slow|dash|kado|^sd|角艇/i.test(k)),sd:[...pre,...post].some(k=>/slow|dash|kado|^sd|角艇/i.test(k)),extra,wins:boats?.map(t=>t.win),date,order,actual:q.actual,payout,venue:r.venue,win:one?.win,st:one?.st,group:order.slice(0,2).sort().join('')});
+  }
+  for(const bucket of ['nonMain','main','other']){
+   const a=stages.filter(x=>x.bucket===bucket);
+   if(a.length)emit('FUNNEL',[date,bucket,a.length,...['both','drill','shape','strict','core','missing'].map(k=>a.filter(x=>x[k]).length)]);
   }
   emit('DAY',[date,raw.records.length,stats]);
  }
