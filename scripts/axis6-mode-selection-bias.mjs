@@ -681,7 +681,44 @@ function filters(x){
   single:x.single,combined:x.combined,old:x.single||x.combined
  };
 }
+// Fixed before settlement. Do not fill empty groups or count the same race twice.
+function returnSelection(x){
+ const {closePoints,closeST,winST,extended,strict}=filters(x);
+ const core=closePoints||closeST;
+ return {closePoints,closeST,overlap:closePoints&&closeST,core,
+  otherStrict:strict&&!core,winST,extension:extended,
+  single:closePoints,combined:closeST&&!closePoints,
+  extraWin:winST&&!core,wide:core||winST||extended,strict};
+}
+function returnReport(scored){
+ const discovery=scored.filter(x=>x.date<='20261218');
+ for(const [period,rows] of Object.entries({
+  all:discovery,early:discovery.filter(x=>x.date<'20261212'),
+  late:discovery.filter(x=>x.date>='20261212'),
+  nonMain:discovery.filter(x=>x.eligible),
+  forward:scored.filter(x=>x.date>'20261218'&&x.eligible)
+ })){
+  const bins=new Map();
+  for(const x of rows){
+   if(!x.warm)continue;
+   const flags=returnSelection(x);
+   assert.equal(+flags.single + +flags.combined,+flags.core);
+   for(const [key,on] of Object.entries(flags)){
+    if(!bins.has(key))bins.set(key,[]);
+    if(on)bins.get(key).push(x);
+   }
+  }
+  for(const [k,a] of bins){
+   const paid=a.filter(x=>x.payout>0);
+   const hits=paid.filter(x=>x.inside),yen=hits.reduce((n,x)=>n+x.payout,0);
+   const days=new Set(paid.map(x=>x.date));
+   const profit=[...days].map(d=>paid.filter(x=>x.date===d).reduce((n,x)=>n+(x.inside?x.payout:0)-1000,0));
+   emit('RETURN',[period,k,paid.length,hits.length,yen,Math.max(0,...hits.map(x=>x.payout)),days.size,profit.filter(n=>n>0).length,a.length-paid.length]);
+  }
+ }
+}
 function replacementReport(scored){
+ returnReport(scored);
  // Lock the discovery cutoff. Subsequent manual runs report new dates separately.
  for(const label of ['replay','replayPool','verified18','forward']){
   const bins=new Map();
@@ -810,6 +847,13 @@ async function auditPairs(w,read,now,compare=false){
  pairSummary('through17',results.filter(x=>x.date<'20261218'&&x.warm));
 }
 function testPairs(){
+ const sampleA={order:[2,5,3,4,1,6],group:'25',points:[1,22,15,11,19,0],sts:[.18,.16,.15,.16,.14,.19]};
+ const pick=returnSelection({...sampleA,payout:0});
+ assert.ok(pick.single&&pick.overlap&&!pick.combined);
+ assert.deepEqual(pick,returnSelection({...sampleA,payout:50000,actual:[6,2,4]}));
+ assert.ok(returnSelection({...sampleA,points:[1,22,16,11,19,0]}).combined);
+ assert.ok(!returnSelection({...sampleA,points:undefined,sts:undefined}).core);
+ assert.ok(!returnSelection({...sampleA,points:undefined,sts:[.18,.16,.15,.17,.14,.19]}).core);
  const f=order=>filters({order,group:order.slice(0,2).sort().join('')});
  assert.ok(f([2,5,3,4,1,6]).A&&f([4,6,1,2,5,3]).B);
  assert.ok(!f([5,2,3,4,1,6]).A&&!f([4,6,2,1,3,5]).B);
