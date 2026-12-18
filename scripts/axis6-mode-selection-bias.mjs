@@ -50,6 +50,9 @@ function report(tag,rows,full){
  const stats=rs=>[rs.length,rs.filter(x=>x.settled).length,rs.filter(x=>x.high).length];
  emit('FOCUS',[tag,stats(candidates),stats(target),stats(a.filter(x=>x.pick&&x.labels.pair==='26'&&x.labels.layout!=='inMulti'))]);
  emit('GRID',[tag,target.filter(x=>x.settled).map(x=>[x.date,x.venue,x.race,x.labels.first,x.middle,x.strongMiddle,x.stGap,x.stNext,+x.high])]);
+ for(const [name,grp] of [['other26',a.filter(x=>x.pick&&x.labels.pair==='26'&&x.labels.layout!=='inMulti')],['otherPairs',candidates.filter(x=>x.labels.pair!=='26')]]){
+  emit('CONTROL',[tag,name,...[false,true].map(last=>stats(grp.filter(x=>x.middle.endsWith('4')===last)))]);
+ }
  const keys=full?Object.keys(a[0].labels):['stage','clock','edgeN','outerTop','rank','pair','first','win','st','twoThreeWin','gap'];
  for(const k of keys){
   const groups=Array.from(new Set(a.map(x=>x.labels[k]))).sort((u,v)=>String(u).localeCompare(String(v),'en',{numeric:true}));
@@ -87,6 +90,10 @@ async function audit(w,read,now){
   assert.equal(raw.date,date);
   const freq=new Map(),records=raw.records;
   for(const r of records)if(r)freq.set(id(r),1+(freq.get(id(r))||0));
+  if(older){
+   const n=fn=>records.filter(r=>r&&fn(r)).length;
+   emit('FIELDS',[date,records.length,n(r=>w.validSavedMorningRecord(r,date)),n(r=>r.collectionPhase==='morning_08'),n(r=>new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()===8),n(r=>r.rankedScores?.length===6),n(r=>r.predictedOrder?.length===6),n(r=>r.raceCard?.statsByBoat?.length===6),n(r=>card(r)?.motorComplete)]);
+  }
   const morning=[];
   for(const r of records){
    if(!r||freq.get(id(r))!==1||!w.validSavedMorningRecord(r,date)||
