@@ -36,6 +36,7 @@ async function worker(){
  const pairSource=src.slice(src.indexOf('function axisPairBatchForecast('),src.indexOf(' // Pattern 12 strict favorite:'));
  assert.equal(pairSource.split('if(!g||g.gap<10)return null;').length,2);
  const expanded=pairSource.replace('function axisPairBatchForecast(','export function expandedPair(')
+  .replace("if(date<'20261216'||","if(date<'20261214'||")
   .replace('if(!g||g.gap<10)return null;','if(!g)return null;')
   .replace('pair:[i.boat,o.boat],gap:g.gap','ranks:rows,pair:[i.boat,o.boat],gap:g.gap');
  const moduleText=src.replace(gate,"effective:'20261214',historyThrough:'20261213'")
