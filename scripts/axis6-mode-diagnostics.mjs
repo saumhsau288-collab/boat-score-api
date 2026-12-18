@@ -6,7 +6,7 @@ const cap = n => Math.min(1, Math.max(-1, n));
 const dot = (a,b) => a.reduce((s,v,i) => s + v*b[i], 0);
 const sigmoid = x => 1/(1+Math.exp(-x));
 const sum = (rows, f) => rows.reduce((n,r) => n + Number(f(r)), 0);
-const methods = ['base','mix0','third2000','path2000'];
+const methods = ['base','mix0','third2000','path2000','head2'];
 
 // Use the same morning card as the rank model. Boxes are proxies for courses.
 // Do not use actual entries, the winning order, payout, odds or exhibition.
@@ -120,6 +120,25 @@ function shape([a,d,b]){
   const lo=Math.min(a,d),hi=Math.max(a,d);
   return b===hi+1?'outerNeighbor':b===lo-1?'innerNeighbor':lo<b&&b<hi?'between':'other';
 }
+function headChanges(rows){
+  const changes={modified:0,newWinner:0,newPair:0,newHit:0,lostHit:0,net:0};
+  for(const {tickets:{base,head2},actual} of rows){
+    const extra=[...head2].filter(t=>!base.has(t));
+    assert.ok(extra.length===0||extra.length===2);
+    if(!extra.length)continue;
+    changes.modified++;
+    const before=stage(base,actual),after=stage(head2,actual);
+    assert.ok(before==='first'||after!=='first');
+    if(before==='first'&&after!=='first'){
+      changes.newWinner++;
+      if(after!=='second')changes.newPair++;
+      if(after==='hit')changes.newHit++;
+    }
+    if(before==='hit'&&after!=='hit')changes.lostHit++;
+  }
+  changes.net=changes.newHit-changes.lostHit;
+  return changes;
+}
 function counts(rows){
   const result={n:rows.length};
   for(const m of methods){
@@ -163,7 +182,9 @@ export function diagnostics(name,rows,print){
   for(const [cohort,group] of Object.entries({all:rows,union,upset:union.filter(r=>!r.flags.original),chaos:union.filter(r=>r.flags.original)})){
     for(const h of [0,2000,3000,5000]){
       const sub=group.filter(r=>r.payout>=h);
-      print('STAGES',{name,cohort,h,...counts(sub),misses:missDetail(sub)});
+      const metrics=counts(sub),change=headChanges(sub);
+      assert.equal(metrics.head2.hit-metrics.base.hit,change.net);
+      print('STAGES',{name,cohort,h,...metrics,misses:missDetail(sub),change});
     }
   }
   for(const [scope,group] of [['all',rows],['union',union]]){
@@ -206,11 +227,14 @@ export function diagnosticTests(c){
   assert.throws(()=>selectTail([...pool,pool[0]],model));
   assert.equal(selectTail(pool,trained).get('2:4').strict,false);
   const rows=pool.map(({id,category},i)=>({date:'20261217',venue:i+1,category,flags:out.get(id),actual,payout:i?5000:1000,
-    tickets:Object.fromEntries(methods.map(m=>[m,new Set([(m==='base')===!!i?'134':'132'])]))}));
+    tickets:Object.fromEntries(methods.map(m=>[m,new Set([(['base','head2'].includes(m))===!!i?'134':'132'])]))}));
   const table=selectionReport(rows);
   assert.equal(table.venue.newHigh,1);assert.equal(table.venue.lostHigh,0);
   assert.equal(table.original.chaos.ge5000,0);assert.equal(table.venue.chaos.ge5000,1);
   assert.deepEqual(counts(rows).third2000,{hit:1,first:0,second:0,third:1,gain:1,loss:1});
+  const swapped={tickets:{base:new Set(['132','124','153']),head2:new Set(['132','314','326'])}};
+  assert.deepEqual(headChanges([{...swapped,actual:[3,1,4]},{...swapped,actual:[1,2,4]}]),
+    {modified:2,newWinner:1,newPair:1,newHit:1,lostHit:1,net:0});
   diagnostics('fixture',rows,()=>{});
   diagnostics('empty',[],()=>{});
 }

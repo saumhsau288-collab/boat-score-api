@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url';
 
 import {fitTail,pathTerms,auditDay,diagnostics,diagnosticTests} from './axis6-mode-diagnostics.mjs';
 
-const version='axis6_mode_replay_20261218_v2';
+const version='axis6_mode_replay_20261218_v3';
 const B=[1,2,3,4,5,6], bands=[0,2000,3000,5000], endTrain='20261213';
 const perm=(a,n=6)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>B.includes(x));
 const key=t=>t.join(''), id=p=>p.venue+':'+p.race;
@@ -125,7 +125,29 @@ function distribution(c,model){
  return table;
 }
 
-// Keep the user's existing favorite and saved predictions untouched.
+// One exploratory first-place change: keep all previously represented
+// heads. Take two lowest-ranked tickets of the most frequent head only
+// when at least one remains. Use a 3,000+ training model to rank unseen
+// heads by marginal probability, then take the best two conditional orders.
+function extendHead(base,logMass){
+ assert.ok(valid(base,10)&&logMass.size===120);
+ const freq=B.map(b=>base.filter(t=>t[0]===b).length);
+ const max=Math.max(...freq);
+ if(max<3||freq.every(Boolean))return base;
+ // Ties favor the head of the earliest original ticket.
+ const donor=base.find(t=>freq[t[0]-1]===max)[0];
+ const unseen=B.filter(b=>freq[b-1]===0).map(b=>{
+  const options=[...logMass.entries()].filter(([k])=>Number(k[0])===b)
+   .sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+  return {b,mass:options.reduce((s,[,p])=>s+Math.exp(p),0),options};
+ }).sort((a,b)=>b.mass-a.mass||a.b-b.b);
+ let n=0;
+ const retained=base.filter(t=>t[0]!==donor||++n<=max-2);
+ const out=[...retained,...unseen[0].options.slice(0,2).map(([k])=>k.split('').map(Number))];
+ assert.ok(valid(out,10)&&retained.length===8&&base.every(t=>out.some(x=>x[0]===t[0])));
+ return out;
+}
+// Keep the existing favorite and saved predictions untouched.
 // Primary = 55% conditional model in log space. Secondary = same 1-2 quotas,
 // so only third-place choices within existing first/second pairs can change.
 function rerank(c,scores,model){
@@ -140,7 +162,7 @@ function rerank(c,scores,model){
  for(const t of ranked){const n=quota.get(pair(t))||0;if(n){third.push(t);quota.set(pair(t),n-1);}}
  assert.ok(valid(primary,10)&&valid(third,10));
  assert.deepEqual(third.map(pair).sort(),base.map(pair).sort());
- return {primary,third};
+ return {primary,third,mass:m};
 }
 
 // The result check is a scoring step, never an input to card(), replay() or rerank().
@@ -168,7 +190,8 @@ function predict(w,row,c,models,savedOnly){
  const tickets={base:hitset(p.orders)};
  for(const h of bands){
   const m=models[h];if(!m)continue;
-  const {primary,third}=rerank(c,scores,m);
+  const {primary,third,mass}=rerank(c,scores,m);
+  if(h===3000)tickets.head2=hitset(extendHead(p.orders,mass));
   tickets['mix'+h]=hitset(primary);tickets['third'+h]=hitset(third);
  }
  if(models.path)tickets.path2000=hitset(rerank(c,scores,models.path).third);
@@ -217,7 +240,7 @@ async function evaluate(w,reader,now){
    models=Object.fromEntries(bands.map(h=>[h,fit(train,h)]));
    print('FIT',{endTrain,N:train.length,models:Object.fromEntries(bands.map(h=>[h,models[h]?.n||0])),
      hash:sha(JSON.stringify(models))});
-   if(!models[0]||!models[2000])throw Error('Insufficient training coverage');
+   if(!models[0]||!models[2000]||!models[3000])throw Error('Insufficient training coverage');
    models.path=fitPath(train,models[2000]);
    tail=fitTail(train);
   }
@@ -314,7 +337,15 @@ async function selfTest(w){
  assert.equal(settle(w,r,a,now).status,'pending');
  const m=fixture('20261218');m.morningNewResearch=w.axisNewResearchForecast(m,m.date);
  const original=JSON.stringify(m);
- const sample=predict(w,m,card(m),{0:model,2000:model,path},true);
+ const sample=predict(w,m,card(m),{0:model,2000:model,3000:model,path},true);
+ const all=scores.map(v=>v.order),onlyOne=all.filter(t=>t[0]===1).slice(0,10);
+ const mass=new Map(all.map(t=>[key(t),Math.log(t[0]===4 ? .025 : .005)]));
+ const multi=extendHead(onlyOne,mass);
+ assert.equal(multi.filter(t=>t[0]===4).length,2);
+ assert.deepEqual(multi.slice(0,8),onlyOne.slice(0,8));
+ const full=[...B.map(b=>all.find(t=>t[0]===b)),...onlyOne.slice(1,5)];
+ assert.deepEqual(extendHead(full,mass),full);
+ assert.equal(sample.tickets.head2.size,10);
  assert.ok(sample.tickets.path2000.size===10);
  const incomplete=fixture();incomplete.raceCard.statsByBoat[1].averageST=null;
  const missing=card(incomplete);
