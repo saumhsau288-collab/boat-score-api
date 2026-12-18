@@ -321,8 +321,31 @@ function outsiderTen(order,G,L){
  assert.equal(narrow.length,16);
  const adj=t=>t.weight*(t.near?1.5:1);
  const soft=t=>t.weight*(t.head?2:1)*(t.second?2:1);
- return {headOnly:top(scored.filter(t=>t.head),adj),plain:top(narrow,t=>t.weight),
+ const heads=scored.filter(t=>t.head||t.id[0]==='1');
+ const inner=heads.filter(t=>t.second||order.slice(0,2).includes(Number(t.id[1])+1));
+ return {addOne:top(heads.filter(t=>t.second),t=>t.weight),inside:top(inner,t=>t.weight),
+  headOnly:top(scored.filter(t=>t.head),adj),plain:top(narrow,t=>t.weight),
   adjacent:top(narrow,adj),soft:top(scored,soft),softAdj:top(scored,t=>soft(t)*(t.near?1.5:1))};
+}
+// Each row: n, high, one wins, one wins high, then per method
+// [hits, payout, high hits, one-high hits, one-high payout, largest hit].
+function insideReport(rows){
+ const warm=rows.filter(x=>x.warm);
+ const focus=warm.filter(x=>['25','26','36','45','56'].includes(x.group));
+ const high=x=>x.payout>=3000,one=x=>x.actual[0]===1;
+ const sum=xs=>xs.reduce((s,x)=>s+x.payout,0);
+ function show(tag,rs){
+  const oh=rs.filter(x=>one(x)&&high(x));
+  emit('INNER',[tag,rs.length,rs.filter(high).length,rs.filter(one).length,oh.length,
+   ...['base','plain','addOne','inside'].map(k=>{
+    const h=rs.filter(x=>x[k]),o=oh.filter(x=>x[k]);
+    return [h.length,sum(h),h.filter(high).length,o.length,sum(o),Math.max(0,...h.map(x=>x.payout))];
+   })]);
+ }
+ for(const [label,xs] of [['all',warm],['focus',focus],...Array.from(new Set(warm.map(x=>x.group))).sort().map(g=>[g,warm.filter(x=>x.group===g)])]){
+  show(label,xs);
+  show(label+'Late',xs.filter(x=>x.date>='20261212'));
+ }
 }
 function outsiderReport(rows){
  const groups=['25','26','36','45','56'];
@@ -402,6 +425,7 @@ async function auditPairs(w,read,now){
  }
  const results=allPairs(rows);
  layoutReport(results);
+ insideReport(results);
  outsiderReport(results);
  pairSummary('all',results);
  pairSummary('trained',results.filter(x=>x.warm));
@@ -412,6 +436,16 @@ function testPairs(){
  const blank=finishStats([]);
  const check=outsiderTen(lanes,blank,blank);
  for(const k of ['plain','adjacent'])assert.ok(check[k].every(id=>/^[34][12][1-6]$/.test(id)&&new Set(id).size===3));
+ function verify(prefix,rest){
+  if(rest.length){for(const v of rest)verify([...prefix,v],rest.filter(x=>x!==v));return;}
+  const picks=outsiderTen(prefix,blank,blank);
+  for(const k of ['inside','addOne'])for(const id of picks[k]){
+   const [a,b]=id.split('').map(Number),top=prefix.slice(0,2);
+   assert.ok(a===1||prefix.slice(2,4).includes(a));
+   assert.ok(top.includes(b)||(k==='inside'&&top.includes(b+1)));
+  }
+ }
+ verify([],lanes);
  const sample={order:lanes,group:'12',actual:[2,1,4],date:'20261201',payout:500};
  const a=allPairs([sample,{...sample,date:'20261202'},sample]);
  assert.deepEqual(a.map(x=>x.warm),[false,false,true]);
