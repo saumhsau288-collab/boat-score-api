@@ -1034,7 +1034,7 @@ function reselect(w,raw,pair,date,ar,now,report){
   if(!p)continue;
   const prior=saved.get(id(r));
   if(prior)assert.deepEqual(p.orders,prior.orders);
-  const role=w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at)?.favorite?.orders;
+  const role=date<'20261216'?w.replay(r).p?.favorite?.orders:w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at)?.favorite?.orders;
   const [i,o]=p.pair,b=n=>p.ranks.find(t=>t.boat===n);
   const lead=b(o).score-b(o-1).score,fast=b(o).avg<=b(o-1).avg;
   const inner=b(i).avg<=b(i===1?2:1).avg;
@@ -1053,11 +1053,25 @@ function reselect(w,raw,pair,date,ar,now,report){
   slates[k]=pool.filter(f).slice(0,20);
   slates[k+'Strict']=pool.filter(x=>x.p.gap>=10&&f(x)).slice(0,20);
  }
+ // Fixed 15/25 combination. No replacement of missing favorite tickets.
+ const strict15=pool.filter(x=>x.pair==='15'&&x.p.gap>=10);
+ const all25=pool.filter(x=>x.pair==='25');
+ const original=date<'20261216'?pool.filter(x=>x.p.gap>=10).slice(0,20):slates.saved;
+ const locked=[...strict15,...all25];
+ assert.equal(new Set(locked.map(x=>id(x.r))).size,locked.length);
  for(const x of pool){
+  x.locked=x.pair==='15'?x.role:x.legacy;
   x.mix=x.pair==='15'&&x.role?x.role:x.legacy;
   x.swap=x.pair==='15'?favoriteVariants(x.legacy,x.legacy,x.legacy).reversePair2:x.legacy;
  }
  for(const x of pool)Object.assign(x,settle(w,x.r,ar,now));
+ for(const [key,group] of Object.entries({original,strict15,all25,locked,added25:all25.filter(x=>!original.includes(x)),removed:original.filter(x=>!locked.includes(x))})){
+  const method=['original','removed'].includes(key)?'legacy':'locked';
+  const valid=group.filter(x=>x[method]&&x.status==='settled'&&x.payout>0);
+  const paid=valid.filter(x=>x[method].some(t=>t.join('')===x.actual.join(''))).map(x=>x.payout).sort((a,b)=>b-a);
+  emit('LOCKED_PAIR',[date,key,group.length,group.filter(x=>!x[method]).length,group.filter(x=>x.status==='excluded').length,mainMetrics(valid,method).slice(0,4),paid.slice(0,2),mainMetrics(valid,'legacy').slice(0,4)]);
+ }
+ if(date<'20261216')return;
  emit('POOL10',[date,raw.records.length,pool.length,pool.filter(x=>x.p.gap>=10).length,pool.filter(x=>!x.role).length]);
  for(const [k,rows] of Object.entries(slates)){
   const a=rows.filter(x=>x.status==='settled'&&x.payout>0);
@@ -1067,6 +1081,12 @@ function reselect(w,raw,pair,date,ar,now,report){
 }
 async function auditMain(w,read,now){
  const all=[],others=[],report=[];
+ for(const date of ['20261214','20261215']){
+  const raw=await read('morning:'+date);
+  if(raw?.date!==date||!raw.records?.length)continue;
+  const savedAt='2026-12-'+date.slice(-2)+'T08:59:59+09:00';
+  reselect(w,raw,{rows:[],savedAt},date,await read('result-archive:v1:'+date),now,report);
+ }
  for(let d=16;d<=31;d++){
   const date='202612'+d;if(date>day(now))break;
   const raw=await read('morning:'+date),snap=await read('axis-pair-batch:v1:'+date);
