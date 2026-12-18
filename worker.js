@@ -5753,7 +5753,7 @@ if (u.pathname === '/api/morning/snapshot') {
   }
 
   let unifiedCoverage={status:'unavailable'};
-  try{const recovery=JSON.parse(await env.MORNING_KV.get('morning-recovery:v1:'+date)||'null');unifiedCoverage=unifiedMorningCoverage(state,recovery,date);}catch(error){console.warn('unified_morning_coverage_failed',date,error?.name||'Error');}
+  if(!compactMemberRead)try{const recovery=JSON.parse(await env.MORNING_KV.get('morning-recovery:v1:'+date)||'null');unifiedCoverage=unifiedMorningCoverage(state,recovery,date);}catch(error){console.warn('unified_morning_coverage_failed',date,error?.name||'Error');}
   const boatOneAudit=summarizeMorningBoatOne(date,state,resultArchive);
   const boatOneDisplay=refreshRequested?[]:await boatOneSavedDisplay(date,boatOneAudit,resultArchive,env.MORNING_KV);
   const g2MorningView=refreshRequested?null:await axisG2MorningDisplaySelection(env.MORNING_KV,date,morningG2,{...verifiedCategories,...(researchSelection?{chaos:researchSelection.rows}: {})},boatOneDisplay);
