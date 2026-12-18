@@ -671,7 +671,7 @@ function filters(x){
  const outside=o[0]>=3&&o[1]>=3&&o[0]<o[1]&&o[2]<o[3];
  const strict=lane==='original',extended=lane==='45'&&f.points==='apart'&&f.st==='apart';
  return {
-  all:true,['pair'+g]:true,weak:x.weak,four,['four'+g]:four,
+  all:true,outerOr45:outside||g==="45",outerOnly:outside&&g!=="45",overlap45:outside&&g==="45",other45:!outside&&g==="45",['pair'+g]:true,weak:x.weak,four,['four'+g]:four,
   tight:four&&x.tight,noInner:four&&x.noInner,
   five:['25','26','36','45','56'].includes(g),
   both:['25','46'].includes(g),drill,winST:drill&&x.win>=5&&x.st>.15,
@@ -682,6 +682,26 @@ function filters(x){
  };
 }
 function replacementReport(scored){
+ // Lock the discovery cutoff. Subsequent manual runs report new dates separately.
+ for(const label of ['replay','replayPool','verified18','forward']){
+  const bins=new Map();
+  for(const x of scored){
+   if(!x.payout||!x.warm)continue;
+   if(label==='forward'?!(x.date>'20261218'&&x.eligible):
+     x.date>'20261218'||!x.replayed||(label==='replayPool'&&!x.eligible)||(label==='verified18'&&!(x.eligible&&x.date==='20261218'&&x.identical)))continue;
+   for(const [key,on] of Object.entries(filters(x)))if(on){
+    if(!bins.has(key))bins.set(key,[]);
+    bins.get(key).push(x);
+   }
+  }
+  for(const [k,a] of bins){
+   const hit=a.filter(x=>label==='forward'?x.frozen:x.current);
+   emit('CURRENT',[label,k,a.length,a.filter(x=>x.payout>=3000).length,
+    hit.length,hit.reduce((s,x)=>s+x.payout,0),Math.max(0,...hit.map(x=>x.payout)),hit.filter(x=>x.payout>=3000).length,
+    new Set(a.map(x=>x.date)).size,a.filter(x=>x.integrated).length]);
+  }
+ }
+ scored=scored.filter(x=>x.date<='20261218');
  for(const label of ['through11','12to17','18','saved','all']){
   const bins=new Map();
   for(const x of scored){
@@ -724,8 +744,9 @@ async function comparisonPool(w,records,date,read){
 }
 async function auditPairs(w,read,now,compare=false){
  const rows=[];
- for(let i=-29;i<=18;i++){
+ for(let i=-29;i<=(compare?31:18);i++){
   const date=new Date(Date.UTC(2026,11,i)).toISOString().slice(0,10).replaceAll('-','');
+  if(date>day(now))break;
   const raw=await read('morning:'+date);
   if(!raw?.records?.length){emit('DAY',[date,0]);continue;}
   assert.equal(raw.date,date);
@@ -756,7 +777,14 @@ async function auditPairs(w,read,now,compare=false){
    const entry=k=>/entry|course|進入/i.test(k);
    const preRace=pool.get(id(r)),c=card(r);
    const t=c&&r.predictedOrder?.join('')===order.join('')?screen(r,c):null;
-   rows.push({...preRace,frozen:preRace?.tickets.some(v=>v.join('')===q.actual.join('')),
+   let pred=null;
+   if(compare&&date>='20261214'&&date<='20261218'&&r.collectionPhase==='morning_08'&&new Date(time+32400000).getUTCHours()===8&&w.validSavedMorningRecord(r,date)){
+    pred=w.replay(r).p;
+    if(pred?.orders?.length!==10||new Set(pred.orders.map(v=>v.join(''))).size!==10){pred=null;add('noForecast');}
+    else {add('replay');if(pred.integration)add('integrated');if(preRace&&JSON.stringify(preRace.tickets)===JSON.stringify(pred.orders))add('same');}
+   }
+   rows.push({replayed:!!pred,integrated:!!pred?.integration,identical:!!pred&&!!preRace&&JSON.stringify(preRace.tickets)===JSON.stringify(pred.orders),
+    current:pred?.orders.some(v=>v.join('')===q.actual.join('')),...preRace,frozen:preRace?.tickets.some(v=>v.join('')===q.actual.join('')),
     weak:t?.motor&&t.pick,screened:!!t&&chosen(t),tight:t?.innerSpread<100,noInner:t?.labels.innerN===0,points:lanes.map(b=>scores.find(t=>t.boat===b).score),sts:boats?.map(t=>t.st),
     local:one?.local,morningEntry:pre.some(entry),resultEntry:post.some(entry),
     preSD:pre.some(k=>/slow|dash|kado|^sd|角艇/i.test(k)),sd:[...pre,...post].some(k=>/slow|dash|kado|^sd|角艇/i.test(k)),extra,wins:boats?.map(t=>t.win),date,order,actual:q.actual,payout,venue:r.venue,win:one?.win,st:one?.st,group:order.slice(0,2).sort().join('')});
