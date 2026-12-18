@@ -15,16 +15,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 18fa305cfecf67fd47f9bf940b0c1413aa1ba67a
+          ref: c8287a08653c1305f5a9768d0238a7cd8d0328f2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Check the pinned engine and ten-ticket invariants offline
         run: node scripts/axis6-mode-replay.mjs --self-test
+      - name: Check day boundaries, distinct tickets and protected main picks
+        run: node scripts/axis6-mode-walk.mjs --self-test
       - name: Compare high payouts and missed positions on historical and frozen picks (read-only)
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
           TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
         run: node scripts/axis6-mode-replay.mjs --audit
+      - name: Walk forward with previous days only and report aggregate counts (read-only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+        run: node scripts/axis6-mode-walk.mjs --audit
