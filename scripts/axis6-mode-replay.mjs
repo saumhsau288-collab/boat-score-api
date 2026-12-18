@@ -32,9 +32,16 @@ async function worker(){
  // Inspect the exact non-main pool inside the original chooser, before ranking.
  const inspect='const hash=s=>{let h=2166136261';
  for(const marker of [gate,seam,inspect])assert.equal(src.split(marker).length,2);
+ // Duplicate the frozen morning forecast for research. Only relax the 2nd/3rd gap.
+ const pairSource=src.slice(src.indexOf('function axisPairBatchForecast('),src.indexOf(' // Pattern 12 strict favorite:'));
+ assert.equal(pairSource.split('if(!g||g.gap<10)return null;').length,2);
+ const expanded=pairSource.replace('function axisPairBatchForecast(','export function expandedPair(')
+  .replace('if(!g||g.gap<10)return null;','if(!g)return null;')
+  .replace('pair:[i.boat,o.boat],gap:g.gap','ranks:rows,pair:[i.boat,o.boat],gap:g.gap');
  const moduleText=src.replace(gate,"effective:'20261214',historyThrough:'20261213'")
   .replace(inspect,'if(model===null)return pool.map(({p})=>id(p));\n '+inspect)
   .replace(seam,seam+'\n __scores=candidates.map(t=>({order:t.order.slice(),score:t.score}));')+
+  '\n'+expanded+'\n'+
   '\nlet __scores=null;\nexport function replay(row){__scores=null;const p=axisNewResearchForecastCore(row,row.date,null,null,false,null,row.date<"20261218");return {p,scores:__scores};}\n'+
   'export {validSavedMorningRecord,axisNewResearchSaved,axisNewResearchSettlement,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisG2PayoutTrialChoose,axisNewResearchForecast,axisG2PayoutTrialKeys,axisG2PayoutTrialFit,axisG2ReadMorningSelection};\n';
  const file='./.axis-modes-'+randomUUID()+'.mjs';
