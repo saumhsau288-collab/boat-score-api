@@ -1024,6 +1024,35 @@ function legacyTrial(rows,tag){
  }
 }
 // Freeze each slate before settlement. No backfill of excluded or unverified races.
+// Diagnostic splits are assigned before results. No actual ST or final odds.
+function morningFlags(x){
+ const b=n=>x.p.ranks.find(r=>r.boat===n);
+ return {outerFirst:b(5).rank===1,innerST:x.inner,outerST:x.fast,
+  clear4:x.lead>=20,third4:x.third===4,third3:x.third===3,
+  thirdInside:x.third<=2,oneTop3:b(1).rank<=3,
+  gap20:x.p.gap>=20,gap10:x.p.gap>=10,
+  oneFast:b(1).avg<=b(2).avg,oneStrong:b(1).win>=6,
+  tight34:Math.abs(b(3).score-b(4).score)<10,
+  st34:Math.abs(Math.round(b(3).avg*100)-Math.round(b(4).avg*100))<=1};
+}
+function payoutSplits(date,key,group){
+ const rows=group.filter(x=>x.locked&&x.status==='settled'&&x.payout>0);
+ const stats=a=>{
+  const hit=a.filter(x=>x.locked.some(t=>t.join('')===x.actual.join('')));
+  const pay=hit.map(x=>x.payout).sort((a,b)=>b-a);
+  return [a.length,hit.length,pay.reduce((s,x)=>s+x,0),pay[0]||0,
+   a.filter(x=>x.payout<1000).length,a.filter(x=>x.payout>=3000).length,
+   pay.filter(x=>x>=3000).length,pay.filter(x=>x<1000).length];
+ };
+ if(!rows.length)return;
+ const base=stats(rows),out={};
+ for(const name of Object.keys(rows[0].flags)){
+  const pair=[false,true].map(v=>stats(rows.filter(x=>x.flags[name]===v)));
+  for(const i of [0,1,2,4,5,6,7])assert.equal(pair[0][i]+pair[1][i],base[i]);
+  out[name]=pair;
+ }
+ emit('PAIR_BANDS',[date,key,base,out]);
+}
 function reselect(w,raw,pair,date,ar,now,report){
  const at=Date.parse(pair.savedAt),freq=new Map(),saved=new Map(pair.rows.map(p=>[id(p),p]));
  for(const r of raw.records)if(r)freq.set(id(r),(freq.get(id(r))||0)+1);
@@ -1064,7 +1093,10 @@ function reselect(w,raw,pair,date,ar,now,report){
   x.mix=x.pair==='15'&&x.role?x.role:x.legacy;
   x.swap=x.pair==='15'?favoriteVariants(x.legacy,x.legacy,x.legacy).reversePair2:x.legacy;
  }
+ for(const x of locked)x.flags=morningFlags(x);
  for(const x of pool)Object.assign(x,settle(w,x.r,ar,now));
+ payoutSplits(date,'15',strict15);
+ payoutSplits(date,'25',all25);
  for(const [key,group] of Object.entries({original,strict15,all25,locked,added25:all25.filter(x=>!original.includes(x)),removed:original.filter(x=>!locked.includes(x))})){
   const method=['original','removed'].includes(key)?'legacy':'locked';
   const valid=group.filter(x=>x[method]&&x.status==='settled'&&x.payout>0);
