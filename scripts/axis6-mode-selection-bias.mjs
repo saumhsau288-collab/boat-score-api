@@ -257,7 +257,50 @@ function transitions(rows){
  }
  return m;
 }
-function layoutTen(order,G,L,g,l){
+// Same conditional model, varying only eligible winners or third-place adjacency.
+function headLists(scored,order){
+ function pick(heads,adj){
+  const rows=scored.filter(([id])=>heads.includes(Number(id[0]))).map(([id,p])=>{
+   const [a,b,c]=id.split('').map(Number);
+   const near=Math.abs(a-c)===1||Math.abs(b-c)===1;
+   return [id,p*(adj&&near?1.5:1)];
+  });
+  const ids=rows.sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,10).map(x=>x[0]);
+  assert.equal(new Set(ids).size,10);
+  return ids;
+ }
+ return {oneCond:pick([1],false),oneNear:pick([1],true),rankCond:pick([order[2],order[4]],false)};
+}
+function headReport(rows){
+ const known=rows.filter(x=>x.warm&&!x.extra),other=known.filter(x=>!laneStudy(x));
+ function report(k,xs){
+  const n=f=>xs.filter(f).length;
+  const metrics=['base','inside','special','oneCond','oneNear','rankCond'].map(m=>{
+   const h=xs.filter(x=>x[m]);
+   return [h.length,h.reduce((s,x)=>s+x.payout,0),Math.max(0,...h.map(x=>x.payout)),h.filter(x=>x.payout>=3000).length];
+  });
+  const wins=[3,5].map(r=>[n(x=>x.order[r-1]===1),n(x=>x.order[r-1]===1&&x.actual[0]===1),n(x=>x.order[r-1]!==1&&x.actual[0]===x.order[r-1])]);
+  emit('HEAD',[k,xs.length,n(x=>x.actual[0]===1),wins,metrics,
+   [1,2].map(j=>lanes.map(b=>n(x=>x.actual[0]===1&&x.actual[j]===b))),
+   n(x=>x.actual[0]===1&&Math.abs(x.actual[1]-x.actual[2])===1)]);
+ }
+ report('all',known);
+ report('other',other);
+ for(const r of [3,5])report('other'+r,other.filter(x=>x.order[r-1]===1));
+ for(const k of ['original','45']){
+  const set=known.filter(x=>laneStudy(x)===k);
+  report(k,set);
+  report(k+'early',set.filter(x=>x.date<'20261212'));
+  report(k+'late',set.filter(x=>x.date>='20261212'));
+  report(k+'extra',rows.filter(x=>x.warm&&x.extra&&laneStudy(x)===k));
+  report(k+'focus',set.filter(x=>{
+   const f=laneFields(x);
+   return k==='original'?f.points==='close':f.points==='apart'&&f.st==='apart';
+  }));
+  if(k==='original')for(const g of ['25','46'])report(g,set.filter(x=>x.group===g));
+ }
+}
+function layoutTen(order,G,L,g,l,variantLists){
  const scored=[];
  function visit(pre,mass){
   if(pre.length===3){scored.push([pre.join(''),mass]);return;}
@@ -280,6 +323,7 @@ function layoutTen(order,G,L,g,l){
  visit([],1);
  assert.equal(scored.length,120);
  assert.ok(Math.abs(scored.reduce((s,x)=>s+x[1],0)-1)<1e-9);
+ if(variantLists)Object.assign(variantLists,headLists(scored,order));
  const ids=scored.sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,10).map(x=>x[0]);
  assert.equal(new Set(ids).size,10);
  return ids;
@@ -413,12 +457,14 @@ function allPairs(rows){
    if(!local.has(group))local.set(group,finishStats(train.filter(t=>t.group===group)));
    const bets=tens(order,global,local.get(group));
    if(!maps.has(group))maps.set(group,transitions(train.filter(t=>t.group===group)));
-   const special=layoutTen(order,global,local.get(group),g,maps.get(group)).includes(actual.join(''));
+   const lists={};
+   const special=layoutTen(order,global,local.get(group),g,maps.get(group),lists).includes(actual.join(''));
+   const variants=Object.fromEntries(Object.entries(lists).map(([k,v])=>[k,v.includes(actual.join(''))]));
    const both=order.slice(0,2).every(b=>actual.includes(b));
    const firstTwo=order.slice(0,2).every(b=>actual.slice(0,2).includes(b));
    const hits=['common','pair','position'].map(k=>Number(bets[k].includes(actual.join(''))));
    const flags=Object.fromEntries(Object.entries(outsiderTen(order,global,local.get(group))).map(([k,v])=>[k,v.includes(actual.join(''))]));
-   out.push({...x,...flags,base:!!hits[0],special,date,group,warm:train.length>0,counts:[1,+both,+firstTwo,...hits,...hits.map(h=>h*x.payout)]});
+   out.push({...x,...variants,...flags,base:!!hits[0],special,date,group,warm:train.length>0,counts:[1,+both,+firstTwo,...hits,...hits.map(h=>h*x.payout)]});
   }
   train.push(...today);
  }
@@ -654,6 +700,7 @@ async function auditPairs(w,read,now){
   emit('DAY',[date,raw.records.length,stats]);
  }
  const scored=allPairs(rows);
+ headReport(scored);
  directionReport(scored);
  laneReport(scored);
  crossReport(scored);
@@ -670,6 +717,9 @@ async function auditPairs(w,read,now){
  pairSummary('through17',results.filter(x=>x.date<'20261218'&&x.warm));
 }
 function testPairs(){
+ const variants=headLists(triples.map(t=>[t.join(''),1]),lanes);
+ assert.ok(variants.oneNear.every(id=>id[0]==='1'));
+ assert.ok(variants.rankCond.every(id=>'35'.includes(id[0])));
  assert.deepEqual(crossStats([{order:[4,5,1,2,3,6],actual:[5,1,6],inside:true,base:false,payout:3200}]),
   [1,[1,3200,3200,1],[0,0,0,0],[[0,1,0,0,0,0],[0,0,1,0,0,0],[0,0,0,0,0,1]],0,1,1]);
  assert.equal(laneStudy({group:'45',order:[4,5,1,3,2,6]}),'45');
