@@ -46,9 +46,9 @@ function ridge(train,venue,prior,threshold) {
   return c=>sigmoid(dot(w,raceFeatures(c,venue)));
 }
 
-export function fitTail(train,threshold=5000){
+export function fitTail(train,threshold=5000,through='20261213'){
   assert.ok([3000,5000].includes(threshold));
-  assert.ok(train.length>=100 && train.every(r=>r.date<='20261213' && Number.isSafeInteger(r.payout) && r.payout>0));
+  assert.ok(train.length>=100 && train.every(r=>r.date<=through && Number.isSafeInteger(r.payout) && r.payout>0));
   const prior=sum(train,r=>r.payout>=threshold)/train.length;
   assert.ok(prior>0 && prior<.9);
   return {prior,plain:ridge(train,false,prior,threshold),venue:ridge(train,true,prior,threshold)};

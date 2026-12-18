@@ -36,7 +36,7 @@ async function worker(){
   .replace(inspect,'if(model===null)return pool.map(({p})=>id(p));\n '+inspect)
   .replace(seam,seam+'\n __scores=candidates.map(t=>({order:t.order.slice(),score:t.score}));')+
   '\nlet __scores=null;\nexport function replay(row){__scores=null;const p=axisNewResearchForecastCore(row,row.date,null,null,false,null,row.date<"20261218");return {p,scores:__scores};}\n'+
-  'export {validSavedMorningRecord,axisNewResearchSaved,axisNewResearchSettlement,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisG2PayoutTrialChoose,axisNewResearchForecast};\n';
+  'export {validSavedMorningRecord,axisNewResearchSaved,axisNewResearchSettlement,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisG2PayoutTrialChoose,axisNewResearchForecast,axisG2PayoutTrialKeys,axisG2PayoutTrialFit,axisG2ReadMorningSelection};\n';
  const file='./.axis-modes-'+randomUUID()+'.mjs';
  writeFileSync(file,moduleText,{flag:'wx',mode:0o600});
  try{return await import(pathToFileURL(file));}finally{unlinkSync(file);}
@@ -104,8 +104,8 @@ function fitPosition(rows,j,path=false){
  }
  assert.ok([...w.x,...w.v].every(Number.isFinite));return w;
 }
-function fit(train,h){
- assert.ok(train.every(r=>r.date<=endTrain&&perm(r.actual,3)&&r.payout>0));
+function fit(train,h,through=endTrain){
+ assert.ok(train.every(r=>r.date<=through&&perm(r.actual,3)&&r.payout>0));
  const rows=train.filter(r=>r.payout>=h);
  return rows.length<80?null:{n:rows.length,weights:[0,1,2].map(j=>fitPosition(rows,j))};
 }
@@ -422,9 +422,9 @@ async function selfTest(w){
  assert.deepEqual(t[2000].models.trial,{gain:1,loss:1,hits:1});assert.equal(t[3000].n,1);assert.equal(t[5000],undefined);
  console.log('AXIS_MODE_SELF_TEST_OK',version);
 }
-const w=await worker();
-if(process.argv[2]==='--self-test')await selfTest(w);
-else if(process.argv[2]==='--audit'){
+export {worker,card,day,id,settle,fit,distribution,rerank,selections,fixture,readArchive};
+async function readArchive(run){
+
  const {ACCOUNT,KV,TOKEN}=process.env;
  if(!/^[a-f0-9]{32}$/i.test(ACCOUNT||'')||!/^[a-f0-9]{32}$/i.test(KV||'')||!TOKEN)throw Error('Read-only archive configuration unavailable');
  const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
@@ -440,5 +440,11 @@ else if(process.argv[2]==='--audit'){
   }
   throw Error('Archive unavailable');
  }
- try{await evaluate(w,read,now);}catch(e){console.error('Aggregate audit stopped:',e?.name,/^Archive HTTP \d+$/.test(e?.message)?e.message:'validation or archive error',String(e?.stack).split('\n').filter(x=>x.includes('axis6-mode-')).slice(0,3).join(' '));process.exitCode=1;}
-}else throw Error('Use --self-test or --audit');
+ try{await run(read,now);}catch(e){console.error('Aggregate audit stopped:',e?.name,/^Archive HTTP \d+$/.test(e?.message)?e.message:'validation or archive error',String(e?.stack).split('\n').filter(x=>x.includes('axis6-mode-')).slice(0,3).join(' '));process.exitCode=1;}
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ const w=await worker();
+ if(process.argv[2]==='--self-test')await selfTest(w);
+ else if(process.argv[2]==='--audit')await readArchive((read,now)=>evaluate(w,read,now));
+ else throw Error('Use --self-test or --audit');
+}
