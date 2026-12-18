@@ -1093,6 +1093,37 @@ function strictDiagnostics(date,rows){
  assert.equal(rankHits.reduce((a,b)=>a+b,0),depth[3]);
  emit('STRICT_DETAIL',{date,depth,byPair,sameThree,rankHits,swaps});
 }
+// Only morning inputs are available when choosing a replacement.
+function adjacentReverse(orders,ranks,mode){
+ const b=n=>ranks.find(t=>t.boat===n);
+ for(const [a,h,c] of orders){
+  if(mode==='outer' && !(h===5 && b(5).avg<b(4).avg && b(5).score-b(4).score>=20))continue;
+  if(mode==='inner' && !(a<=2 && h<=2 && b(h).avg<b(a).avg))continue;
+  if(mode==='rank' && !(b(h).rank<b(a).rank && b(h).avg<b(a).avg))continue;
+  if(orders.some(t=>t.join('')===[h,a,c].join('')))continue;
+  return [...orders.slice(0,9),[h,a,c]];
+ }
+ return orders;
+}
+function frontAudit(date,rows){
+ const groups={};
+ for(const {fixed,p,actual,flags,pair,third} of rows){
+  const key=[+strictFavorite({flags,pair,third}),+flags.outerST,+flags.clear4,+flags.oneFast,+flags.outerFirst,pair].join('');
+  const counts=groups[key]??=Array(12).fill(0);
+  const n=favoriteDepth(fixed,actual);
+  counts[n]++;
+  if(n<3 && fixed.some(([a,b])=>b===actual[0]&&a===actual[1]))counts[4]++;
+  if(n<3 && fixed.some(([a,b,c])=>b===actual[0]&&a===actual[1]&&c===actual[2]))counts[5]++;
+  for(const [i,mode] of ['outer','inner','rank'].entries()){
+   const t=adjacentReverse(fixed,p.ranks,mode);
+   assert.equal(new Set(t.map(a=>a.join(''))).size,10);
+   const hit=favoriteDepth(t,actual)===3;
+   if(hit && n<3)counts[6+2*i]++;
+   if(!hit && n===3)counts[7+2*i]++;
+  }
+ }
+ emit('FRONT_AUDIT',[date,groups]);
+}
 function favoriteOnly(pool,date,ar,now){
  for(const x of pool){
   x.flags=morningFlags(x);
@@ -1118,6 +1149,7 @@ function favoriteOnly(pool,date,ar,now){
    const orders=x[m];assert.equal(orders.length,10);assert.equal(new Set(orders.map(t=>t.join(''))).size,10);
    return orders.some(t=>t.join('')===x.actual.join(''));
   }).length);
+  if(k==='previous')frontAudit(date,rows);
   if(k==='strict')strictDiagnostics(date,rows);
   if(['original','previous','strict','removed'].includes(k)){
    emit('FAVORITE_PERIOD',[date<'20261219'?'exploration':'forward',date,k,group.length,rows.length,hits[0]]);
@@ -1395,6 +1427,13 @@ function test(){
  ])assert.equal(strictFavorite({pair,flags:{gap20,st34},third}),expected);
  for(const [actual,n] of [[[1,2,3],3],[[1,2,5],2],[[1,3,2],1],[[3,2,1],0]])
   assert.equal(favoriteDepth([[2,1,3],[1,2,3]],actual),n);
+ const ranksTest=lanes.map(boat=>({boat,rank:7-boat,avg:(20-boat)/100,score:boat*20}));
+ for(const mode of ['outer','inner','rank']){
+  const first=mode==='outer'?[1,5,3]:[1,2,3];
+  const trial=adjacentReverse([first],ranksTest,mode);
+  assert.deepEqual(trial.at(-1),[first[1],1,3]);
+  assert.deepEqual(adjacentReverse(trial,ranksTest,mode),trial);
+ }
  const sampleTen=triples.filter(t=>t[0]===1).slice(0,10);
  const row={date:'20261218',venue:1,race:2,deadlineAt:'2026-12-18T01:00:00Z'};
  const f={...row,verified:true,refundStatus:'none',finishOrder:lanes};
