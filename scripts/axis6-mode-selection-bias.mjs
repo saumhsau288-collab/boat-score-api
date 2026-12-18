@@ -762,6 +762,29 @@ function marginalAudit(rows){
 }
 function replacementReport(scored){
  marginalAudit(scored);
+ // Exploratory only: these two fields were identified after viewing both periods.
+ const extra=scored.filter(x=>x.warm&&x.payout>0&&marginalFields(x));
+ for(const [label,test] of Object.entries({early:x=>x.date<'20261212',late:x=>x.date>='20261212'&&x.date<='20261218',all:x=>x.date<='20261218',nonMain:x=>x.eligible&&x.date<='20261218',forward:x=>x.eligible&&x.date>'20261218'})){
+  const rows=extra.filter(test),bins=new Map();
+  for(const x of rows){
+   const f=marginalFields(x),m=f.motorMid==='above',s=f.oneST===true,known=f.motorMid!=='NA'&&f.oneST!=='NA';
+   const keys=[known?(m?(s?'both':'motorOnly'):(s?'stOnly':'neither')):'missing'];
+   if(m||s)keys.push('either');
+   if(m&&s&&f.points==='close')keys.push('three');
+   if(m)keys.push('motor');
+   if(s)keys.push('st');
+   for(const k of keys){
+    if(!bins.has(k))bins.set(k,[]);
+    bins.get(k).push(x);
+   }
+  }
+  assert.equal(['both','motorOnly','stOnly','neither','missing'].reduce((n,k)=>n+(bins.get(k)?.length||0),0),rows.length);
+  for(const [k,a] of bins){
+   const h=a.filter(x=>x.inside),v=new Set(a.map(x=>x.venue)),d=new Set(a.map(x=>x.date));
+   const pays=h.map(x=>x.payout).sort((a,b)=>b-a);
+   emit('JOINT',[label,k,a.length,h.length,pays.reduce((n,y)=>n+y,0),pays[0]||0,pays[1]||0,v.size,d.size]);
+  }
+ }
  returnReport(scored);
  // Hold the ten fixed. Test the marginal races added by relaxing each rank constraint.
  for(const period of ['early','late','recentNonMain','forward']){
