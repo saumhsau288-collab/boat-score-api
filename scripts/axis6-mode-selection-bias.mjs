@@ -1067,6 +1067,32 @@ function strictFavorite(x){
  return (x.pair==='15'&&x.flags.gap20&&x.third!==3)||
         (x.pair==='25'&&!x.flags.st34&&!x.flags.gap20);
 }
+// Longest correct ordered prefix in any ticket. Keep ticket generation blind to results.
+function favoriteDepth(orders,actual){
+ for(let n=3;n>0;n--)if(orders.some(t=>actual.slice(0,n).every((b,i)=>t[i]===b)))return n;
+ return 0;
+}
+function strictDiagnostics(date,rows){
+ const depth=[0,0,0,0],byPair={'15':[0,0,0,0],'25':[0,0,0,0]};
+ const swaps={},rankHits=Array(10).fill(0);
+ let sameThree=0;
+ for(const x of rows){
+  const n=favoriteDepth(x.fixed,x.actual);
+  depth[n]++;byPair[x.pair][n]++;
+  if(n===3)rankHits[x.fixed.findIndex(t=>t.join('')===x.actual.join(''))]++;
+  else if(x.fixed.some(t=>x.actual.every(b=>t.includes(b))))sameThree++;
+  const variants=favoriteVariants(x.fixed,x.role,x.legacy);
+  for(const [key,tickets] of Object.entries({role:x.role,legacyAll:x.legacy,...variants})){
+   const counts=swaps[key]??=[0,0];
+   const hit=favoriteDepth(tickets,x.actual)===3;
+   if(hit&&n!==3)counts[0]++;
+   if(!hit&&n===3)counts[1]++;
+  }
+ }
+ assert.equal(depth.reduce((a,b)=>a+b,0),rows.length);
+ assert.equal(rankHits.reduce((a,b)=>a+b,0),depth[3]);
+ emit('STRICT_DETAIL',{date,depth,byPair,sameThree,rankHits,swaps});
+}
 function favoriteOnly(pool,date,ar,now){
  for(const x of pool){
   x.flags=morningFlags(x);
@@ -1092,6 +1118,7 @@ function favoriteOnly(pool,date,ar,now){
    const orders=x[m];assert.equal(orders.length,10);assert.equal(new Set(orders.map(t=>t.join(''))).size,10);
    return orders.some(t=>t.join('')===x.actual.join(''));
   }).length);
+  if(k==='strict')strictDiagnostics(date,rows);
   if(['original','previous','strict','removed'].includes(k)){
    emit('FAVORITE_PERIOD',[date<'20261219'?'exploration':'forward',date,k,group.length,rows.length,hits[0]]);
   }
@@ -1366,6 +1393,8 @@ function test(){
   ['25',false,false,3,true],['25',false,true,1,false],['25',true,false,4,false],
   ['26',false,false,1,false]
  ])assert.equal(strictFavorite({pair,flags:{gap20,st34},third}),expected);
+ for(const [actual,n] of [[[1,2,3],3],[[1,2,5],2],[[1,3,2],1],[[3,2,1],0]])
+  assert.equal(favoriteDepth([[2,1,3],[1,2,3]],actual),n);
  const sampleTen=triples.filter(t=>t[0]===1).slice(0,10);
  const row={date:'20261218',venue:1,race:2,deadlineAt:'2026-12-18T01:00:00Z'};
  const f={...row,verified:true,refundStatus:'none',finishOrder:lanes};
