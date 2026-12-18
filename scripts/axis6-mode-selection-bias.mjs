@@ -953,8 +953,53 @@ function mainMetrics(a,method){
  }
  return [a.length,hits,yen,max,first,second,third,top];
 }
+// The order of the original ten is the only ranking used to trim the tail.
+// Construct alternatives before consulting finishes. Keep every list at ten.
+function favoriteVariants(role,integrated,legacy){
+ const unique=a=>Array.from(new Map(a.map(t=>[t.join(''),t])).values());
+ const out={base:role};
+ const rev=role.map(([a,b,c])=>[b,a,c]);
+ const third=role.map(([a,b,c])=>[c,b,a]);
+ const one=role.flatMap(([a,b,c])=>b===1?[[1,a,c]]:c===1?[[1,a,b]]:[]);
+ const reversePair=role.map(([a,b,c])=>[a,c,b]);
+ const fill=(extra,n)=>unique([...role.slice(0,10-n),...extra.filter(t=>!role.some(x=>x.join('')===t.join(''))),...role]).slice(0,10);
+ for(const [key,extra] of Object.entries({rev,third,reversePair,one,integrated,legacy})){
+  for(const n of [1,2,3])out[key+n]=fill(extra,n);
+ }
+ out.balanced=fill([rev[0],third[0]],2);
+ out.cover=fill(rev.flatMap((t,i)=>[t,third[i]]),4);
+ out.oneFirst=role[0][0]===1?role:fill(one,3);
+ for(const list of Object.values(out)){
+  assert.equal(unique(list).length,10);assert.equal(list.length,10);
+  assert.ok(list.every(t=>t.length===3&&new Set(t).size===3&&t.every(v=>lanes.includes(v))));
+ }
+ return out;
+}
+function favoriteReport(a,tag){
+ if(!a.length)return;
+ const rows=a.map(x=>({...x,variants:favoriteVariants(x.role,x.integrated,x.legacy)}));
+ const hit=(x,k)=>x.variants[k].some(t=>t.join('')===x.actual.join(''));
+ const count={},miss=[];
+ for(const x of rows){
+  const enc=x.actual.join(''),same=x.role.filter(t=>t.slice().sort().join('')===x.actual.slice().sort().join(''));
+  const pos=x.actual.indexOf(x.role[0][0])+1;
+  const type=hit(x,'base')?'hit':!same.length?'absent':'head'+pos;
+  count[type]=(count[type]||0)+1;
+  if(type==='hit'||type==='absent'||tag!=='18')continue;
+  const from=perm=>x.role.findIndex(t=>perm.map(i=>t[i]).join('')===enc)+1;
+  miss.push([pos,x.payout,from([1,0,2]),from([2,1,0]),from([0,2,1]),from([1,2,0]),from([2,0,1])]);
+ }
+ emit('FAV_MISS',[tag,count,miss]);
+ for(const k of Object.keys(rows[0].variants)){
+  if(tag.startsWith('control')&&k.startsWith('legacy'))continue;
+  const won=rows.filter(x=>hit(x,k)),gain=won.filter(x=>!hit(x,'base')),lost=rows.filter(x=>hit(x,'base')&&!hit(x,k));
+  const pay=b=>b.reduce((s,x)=>s+x.payout,0);
+  const changed=rows.filter(x=>x.variants[k].some(t=>!x.role.some(v=>v.join('')===t.join(''))));
+  emit('FAV_SWAP',[tag,k,rows.length,won.length,pay(won),gain.length,pay(gain),lost.length,pay(lost),Math.max(0,...won.map(x=>x.payout)),changed.length]);
+ }
+}
 async function auditMain(w,read,now){
- const all=[];
+ const all=[],others=[];
  for(let d=16;d<=31;d++){
   const date='202612'+d;if(date>day(now))break;
   const raw=await read('morning:'+date),snap=await read('axis-pair-batch:v1:'+date);
@@ -973,8 +1018,19 @@ async function auditMain(w,read,now){
    const active=date<'20261218'?legacy:role;
    all.push({date,legacy,role,integrated,active,venue:p.venue,pair:p.pair.join(''),gap:p.gap,actual:q.actual,payout:q.payout});
   }
+  // Separate non-selected controls. No legacy batch orders exist for them.
+  const selected=new Set(pair.rows.map(id)),freq=new Map(),at=Date.parse(pair.savedAt);
+  for(const r of raw.records)if(r)freq.set(id(r),(freq.get(id(r))||0)+1);
+  for(const r of raw.records){
+   if(!r||selected.has(id(r))||freq.get(id(r))!==1||!(at<Date.parse(r.deadlineAt)))continue;
+   const s=w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at);
+   if(!s)continue;
+   const q=settle(w,r,ar,now);
+   if(q.status==='settled'&&q.payout>0)others.push({date,role:s.favorite.orders,integrated:s.orders,legacy:s.favorite.orders,actual:q.actual,payout:q.payout});
+  }
   emit('MAIN_COVER',[date,pair.rows.length,counts]);
  }
+ for(const [tag,rows] of Object.entries({'16':all.filter(x=>x.date==='20261216'),'17':all.filter(x=>x.date==='20261217'),'18':all.filter(x=>x.date==='20261218'),study:all.filter(x=>x.date<='20261218'),future:all.filter(x=>x.date>'20261218'),control18:others.filter(x=>x.date==='20261218'),control:others.filter(x=>x.date<='20261218')}))favoriteReport(rows.filter(x=>x.role&&x.integrated),tag);
  const bins={old:all.filter(x=>x.date<'20261218'),current:all.filter(x=>x.date==='20261218'),study:all.filter(x=>x.date<='20261218'),future:all.filter(x=>x.date>'20261218')};
  for(const date of new Set(all.map(x=>x.date)))bins[date]=all.filter(x=>x.date===date);
  for(const [label,a] of Object.entries(bins)){
@@ -1124,6 +1180,10 @@ function testPairs(){
 
 function test(){
  const sampleTen=triples.filter(t=>t[0]===1).slice(0,10);
+ const testV=favoriteVariants(sampleTen,sampleTen,sampleTen);
+ assert.deepEqual(testV.rev2.slice(0,8),sampleTen.slice(0,8));
+ assert.deepEqual(testV.rev2[8],[sampleTen[0][1],sampleTen[0][0],sampleTen[0][2]]);
+ assert.deepEqual(testV.oneFirst,sampleTen);
  assert.deepEqual(mainMetrics([sampleTen[1],[2,1,3]].map(actual=>({actual,role:sampleTen,payout:4200})),'role').slice(0,6),[2,1,4200,4200,1,1]);
  const probe={order:[2,4,1,5,3,6],motors:[40,30,20,30,31,20],sts:[.15,.17,.14,.16,.17,.15],win:5};
  assert.deepEqual(pairMasks(probe),[true,true,true,true,true,false]);
