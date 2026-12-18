@@ -998,6 +998,31 @@ function favoriteReport(a,tag){
   emit('FAV_SWAP',[tag,k,rows.length,won.length,pay(won),gain.length,pay(gain),lost.length,pay(lost),Math.max(0,...won.map(x=>x.payout)),changed.length]);
  }
 }
+// Exploratory only. Lock the morning ticket order before scoring any outcome.
+function legacyTrial(rows,tag){
+ if(!rows.length)return;
+ const plans=rows.map(x=>{
+  const v=favoriteVariants(x.legacy,x.integrated,x.legacy);
+  const lists={base:x.legacy};
+  for(const k of ['third1','third2','third3','reversePair1','reversePair2','reversePair3','role']){
+   const alt=k==='role'?x.role:v[k];
+   for(const gate of ['all','14','15','25','gapLow','gapHigh']){
+    const use=gate==='all'||gate===x.pair||(gate==='gapLow'&&x.gap<20)||(gate==='gapHigh'&&x.gap>=20);
+    lists[k+'_'+gate]=use?alt:x.legacy;
+   }
+  }
+  return {...x,lists};
+ });
+ const hit=(x,k)=>x.lists[k].some(t=>t.join('')===x.actual.join(''));
+ const sum=a=>a.reduce((s,x)=>s+x.payout,0);
+ for(const k of Object.keys(plans[0].lists)){
+  const won=plans.filter(x=>hit(x,k)),gain=won.filter(x=>!hit(x,'base'));
+  const lost=plans.filter(x=>hit(x,'base')&&!hit(x,k));
+  const changed=plans.filter(x=>x.lists[k].some(t=>!x.legacy.some(v=>v.join('')===t.join(''))));
+  assert.equal(sum(won),sum(plans.filter(x=>hit(x,'base')))+sum(gain)-sum(lost));
+  emit('OLD10',[tag,k,plans.length,won.length,sum(won),Math.max(0,...won.map(x=>x.payout)),gain.length,sum(gain),lost.length,sum(lost),changed.length]);
+ }
+}
 async function auditMain(w,read,now){
  const all=[],others=[];
  for(let d=16;d<=31;d++){
@@ -1031,6 +1056,10 @@ async function auditMain(w,read,now){
   emit('MAIN_COVER',[date,pair.rows.length,counts]);
  }
  for(const [tag,rows] of Object.entries({'16':all.filter(x=>x.date==='20261216'),'17':all.filter(x=>x.date==='20261217'),'18':all.filter(x=>x.date==='20261218'),study:all.filter(x=>x.date<='20261218'),future:all.filter(x=>x.date>'20261218'),control18:others.filter(x=>x.date==='20261218'),control:others.filter(x=>x.date<='20261218')}))favoriteReport(rows.filter(x=>x.role&&x.integrated),tag);
+ const ready=all.filter(x=>x.role&&x.integrated);
+ for(const date of new Set(ready.map(x=>x.date)))legacyTrial(ready.filter(x=>x.date===date),date);
+ legacyTrial(ready.filter(x=>x.date<='20261218'),'study');
+ legacyTrial(ready.filter(x=>x.date>'20261218'),'future');
  const bins={old:all.filter(x=>x.date<'20261218'),current:all.filter(x=>x.date==='20261218'),study:all.filter(x=>x.date<='20261218'),future:all.filter(x=>x.date>'20261218')};
  for(const date of new Set(all.map(x=>x.date)))bins[date]=all.filter(x=>x.date===date);
  for(const [label,a] of Object.entries(bins)){
