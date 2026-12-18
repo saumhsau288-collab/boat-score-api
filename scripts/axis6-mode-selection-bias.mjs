@@ -1,4 +1,4 @@
-// Frozen screening rule. All labels use 08:00 data alone. No replay or bet generation.
+// Frozen screening rule. All labels use 08:00 data alone. Offline retrospective comparison only.
 import assert from 'node:assert/strict';
 import {worker,card,day,id,settle,fixture,readArchive} from './axis6-mode-replay.mjs';
 const emit=(k,v)=>console.log('RSEL_'+k+' '+JSON.stringify(v));
@@ -139,6 +139,58 @@ function four(tag,rows){
   }]);
  }
 }
+// Exploratory walk-forward. Pair selection was discovered on history through Dec 17.
+// All settled picks incl. low payouts. No same-day fitting or payout weights.
+const lanes=[1,2,3,4,5,6];
+const triples=lanes.flatMap(a=>lanes.filter(b=>b!==a).flatMap(b=>lanes.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+function tens(order,global,local){
+ const rank=t=>order.indexOf(t)+1;
+ const p=(key,j,b,split)=>{
+  const base=(global[key][j][b-1]+1)/(global.n+6);
+  return split?(local[key][j][b-1]+20*base)/(local.n+20):base;
+ };
+ const scored=triples.map(t=>{
+  const [a,b,c]=t;
+  const adjacent=Math.abs(a-c)===1||Math.abs(b-c)===1;
+  const factor=(a<=3?1.2:1)*(rank(a)>=5?1.2:1)*
+    (b>=4?1.2:1)*(rank(b)<=2?1.2:1)*(rank(c)<=2?1.2:1)*(adjacent?1.2:1);
+  const score=split=>t.reduce((v,x,j)=>v*Math.sqrt(p('boat',j,x,split)*p('rank',j,rank(x),split)),1);
+  const pair=score(true);
+  return {id:t.join(''),common:score(false),pair,position:pair*factor};
+ });
+ return Object.fromEntries(['common','pair','position'].map(k=>{
+  const ids=scored.slice().sort((a,b)=>b[k]-a[k]||a.id.localeCompare(b.id)).slice(0,10).map(x=>x.id);
+  assert.equal(new Set(ids).size,10);
+  return [k,ids];
+ }));
+}
+function returns(rows){
+ return ['common','pair','position'].map(k=>{
+  const hits=rows.filter(r=>r[k]>0);
+  return [hits.length,hits.reduce((s,r)=>s+r[k],0),Math.max(0,...hits.map(r=>r[k])),hits.filter(r=>r[k]>=3000).length,new Set(hits.map(r=>r.date)).size];
+ });
+}
+function walk(all){
+ const pool=all.filter(x=>chosen(x)&&x.settled),results=[];
+ for(const x of pool){
+  if(x.date<'20261206')continue;
+  const train=pool.filter(r=>r.date<x.date);
+  const pair=x.labels.pair;
+  const tickets=tens(x.order,finishStats(train),finishStats(train.filter(r=>r.labels.pair===pair)));
+  assert.ok(Number.isFinite(+x.payout)&&+x.payout>0);
+  const paid=Object.fromEntries(Object.entries(tickets).map(([k,v])=>[k,v.includes(x.actual.join(''))?+x.payout:0]));
+  results.push({date:x.date,pair,none:x.labels.innerN===0,tight:x.innerSpread<100,...paid});
+ }
+ const show=(name,rows)=>emit('TEN',[name,rows.length,returns(rows)]);
+ const history=results.filter(x=>x.date<'20261218');
+ show('history',history);
+ show('06-11',history.filter(x=>x.date<'20261212'));
+ show('12-17',history.filter(x=>x.date>='20261212'));
+ for(const p of ['26','56','25','45'])show(p,history.filter(x=>x.pair===p));
+ for(const key of ['none','tight'])show(key,history.filter(x=>x[key]));
+ show('18',results.filter(x=>x.date==='20261218'));
+ show('combined',results);
+}
 async function audit(w,read,now){
  assert.ok(day(now)>='20261218');
  const all=[];
@@ -174,11 +226,12 @@ async function audit(w,read,now){
   for(const {r,x} of morning){
    const q=settle(w,r,archive,now);
    statuses[q.status]=(statuses[q.status]||0)+1;
-   all.push({...x,actual:q.actual,settled:q.status==='settled',high:q.status==='settled'&&q.payout>=3000});
+   all.push({...x,payout:q.payout,actual:q.actual,settled:q.status==='settled',high:q.status==='settled'&&q.payout>=3000});
   }
   if(older)emit('LEGACY',[date,morning.length,statuses]);
  }
  emit('KEY','eligible selected settled selectedSettled selectedHigh otherHigh');
+ walk(all);
  four('history',all.filter(x=>x.date<'20261218'));
  four('fresh',all.filter(x=>x.date==='20261218'));
  report('main',all.filter(x=>x.date>='20261206'&&x.date<'20261218'),true);
@@ -214,6 +267,10 @@ function test(){
  const trial=finishStats([{actual:[1,3,2],order:[3,2,4,5,6,1]}]);
  assert.deepEqual([trial.rank[0][5],trial.boat[1][2],trial.adjacent,trial.expected,trial.neitherTop],[1,1,1,.5,0]);
  assert.equal(finishStats([{actual:[2,5,6],order:[5,2,1,3,4,6]}]).bothTop,1);
+ assert.equal(new Set(triples.map(t=>t.join(''))).size,120);
+ const lists=tens(lanes,trial,finishStats([]));
+ assert.deepEqual(lists.common,lists.pair);
+ assert.deepEqual(returns([{date:'a',common:3200,pair:0,position:800},{date:'a',common:500,pair:0,position:0}]),[[2,3700,3200,1,1],[0,0,0,0,0],[1,800,800,0,1]]);
  emit('TEST','ok');
 }
 if(process.argv[2]==='--self-test')test();
