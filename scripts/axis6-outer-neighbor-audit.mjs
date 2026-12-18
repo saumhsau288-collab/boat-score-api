@@ -1,0 +1,46 @@
+import {worker,card,day,id,settle,fit,distribution,rerank,selections,readArchive} from './axis6-mode-replay.mjs';
+import {anchorTrial,tallyAnchor} from './axis6-outer-neighbor-anchor.mjs';
+const w=await worker(),key=o=>o.join('');
+await readArchive(async(read,now)=>{
+ const train=[],rows=[],coverage={};
+ let models;
+ for(let t=Date.UTC(2026,10,30);t<=Date.UTC(2026,11,22);t+=86400000){
+  const date=new Date(t).toISOString().slice(0,10).replaceAll('-','');
+  if(date>day(now))break;
+  const cache=new Map(),get=k=>{if(!cache.has(k))cache.set(k,read(k));return cache.get(k)};
+  const m=await get('morning:'+date),records=m?.date===date&&Array.isArray(m.records)?m.records:[];
+  const counts=new Map();for(const r of records)if(r)counts.set(id(r),(counts.get(id(r))||0)+1);
+  const valid=records.filter(r=>r&&counts.get(id(r))===1&&w.validSavedMorningRecord(r,date)&&r.collectionPhase==='morning_08'&&Date.parse(r.capturedAt)<=now&&new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()===8);
+  if(date<='20261213'){
+   const archive=await get('result-archive:v1:'+date);
+   for(const r of valid){const c=card(r),q=settle(w,r,archive,now);if(c&&q.status==='settled')train.push({date,c,actual:q.actual,payout:q.payout});}
+   continue;
+  }
+  if(date<'20261216')continue;
+  models??={upset:fit(train,0),chaos:fit(train,2000)};
+  const cov=coverage[date]={input:valid.length,prepared:0,settled:0,missingRank:0};
+  const {labels,eligible}=await selections(w,records,date,get,cov),prepared=[];
+  for(const r of valid){
+   const categorySet=labels.get(id(r));if(categorySet?.size!==1||!eligible.has(id(r)))continue;
+   const category=[...categorySet][0],model=models[category],c=card(r);if(!model||!c)continue;
+   const rank=r.rankedScores?.map(x=>x.boat);
+   if(rank?.length!==6||new Set(rank).size!==6||!rank.every(b=>Number.isInteger(b)&&b>=1&&b<=6)){cov.missingRank++;continue;}
+   const {p,scores}=w.replay(r);if(!p||scores?.length!==120)continue;
+   if(date>='20261218'){const s=w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning');if(!s||JSON.stringify(s.orders)!==JSON.stringify(p.orders))continue;}
+   const rr=rerank(c,scores,model),mass=distribution(c,model);
+   const ordered=scores.map((x,i)=>({...x,i,value:.45*x.score+.55*mass.get(key(x.order))})).sort((a,b)=>b.value-a.value||a.i-b.i);
+   const trial=anchorTrial({scores:ordered,rank,baseline:category==='upset'?rr.primary:rr.third,category});
+   prepared.push({r,trial,rank});cov.prepared++;
+  }
+  const archive=await get('result-archive:v1:'+date);
+  for(const {r,trial,rank} of prepared){const q=settle(w,r,archive,now);if(q.status==='settled'){cov.settled++;rows.push({...q,trial,rank,date,venue:r.venue});}}
+ }
+ console.log('OUTER_COVERAGE '+JSON.stringify({train:train.length,coverage,entry:'boat-number proxy',baseline:'upset mix0; chaos third2000'}));
+ console.log('OUTER_TOTAL '+JSON.stringify(tallyAnchor(rows)));
+ for(const date of new Set(rows.map(r=>r.date)))console.log('OUTER_DAY '+JSON.stringify({date,table:tallyAnchor(rows.filter(r=>r.date===date))}));
+ for(const venue of new Set(rows.map(r=>r.venue)))console.log('OUTER_VENUE '+JSON.stringify({venue,table:tallyAnchor(rows.filter(r=>r.venue===venue))}));
+ for(const category of ['upset','chaos'])for(const i of [0,1]){
+  const a=rows.filter(r=>r.trial.category===category&&r.rank[i]<6);
+  console.log('OUTER_RATE '+JSON.stringify({category,rank:i+1,n:a.length,first:a.filter(r=>r.actual[0]===r.rank[i]+1).length,top2:a.filter(r=>r.actual.slice(0,2).includes(r.rank[i]+1)).length,top3:a.filter(r=>r.actual.includes(r.rank[i]+1)).length}));
+ }
+});
