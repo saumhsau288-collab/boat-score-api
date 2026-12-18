@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 307407aef0c39e6992f0456548dd9e71d8972211
+          ref: a48ff51a0a35de20faaf3dfdf7bfc427a05beebd
           path: trial-src
           persist-credentials: false
       - uses: actions/setup-node@v4
