@@ -526,6 +526,41 @@ function laneFields(x){
   st:band(delta(x.sts,a,b),2),fourST:edge===null?'NA':edge<=-2?'fast':edge>=2?'slow':'close',
   sdKey:x.preSD?'present':'absent'};
 }
+// Cross the previously fixed thresholds. Actual ranks are outcomes only.
+function crossStats(xs){
+ const ranks=xs.map(x=>x.actual.map(b=>x.order.indexOf(b)+1));
+ const positions=[0,1,2].map(j=>lanes.map(k=>ranks.filter(r=>r[j]===k).length));
+ for(const counts of positions)assert.equal(counts.reduce((a,b)=>a+b,0),xs.length);
+ const metrics=k=>{
+  const hits=xs.filter(x=>x[k]);
+  return [hits.length,hits.reduce((s,x)=>s+x.payout,0),Math.max(0,...hits.map(x=>x.payout)),hits.filter(x=>x.payout>=3000).length];
+ };
+ return [xs.length,metrics('inside'),metrics('base'),positions,
+  ranks.filter(r=>r.includes(1)&&r.includes(2)).length,
+  ranks.filter(r=>r.some(k=>k>=5)).length,xs.filter(x=>x.payout>=3000).length];
+}
+function crossReport(rows){
+ const bins=new Map();
+ function put(key,x){
+  if(!bins.has(key))bins.set(key,[]);
+  bins.get(key).push(x);
+ }
+ for(const x of rows.filter(t=>t.warm)){
+  const main=laneStudy(x),dir=relativeOrder(x);
+  if(!main&&!['1342','3412'].includes(dir))continue;
+  const group=main||'other'+dir;
+  const {points,st}=laneFields(x);
+  const tag=(x.extra?'extra/':'known/')+group+'/';
+  put(tag+'all',x);
+  put(tag+points,x);
+  put(tag+points+'/'+st,x);
+  if(main)put(tag+points+'/pair'+x.group,x);
+ }
+ for(const [key,xs] of bins){
+  const early=xs.filter(x=>x.date<'20261212');
+  emit('CROSS',[key,...crossStats(xs),early.length,early.filter(x=>x.inside).length,early.filter(x=>x.base).length]);
+ }
+}
 function laneReport(rows){
  for(const group of ['original','45']){
   const pool=rows.filter(x=>x.warm&&laneStudy(x)===group);
@@ -621,6 +656,7 @@ async function auditPairs(w,read,now){
  const scored=allPairs(rows);
  directionReport(scored);
  laneReport(scored);
+ crossReport(scored);
  detail37(scored);
  fixedReport(scored);
  const results=scored.filter(x=>!x.extra);
@@ -634,6 +670,8 @@ async function auditPairs(w,read,now){
  pairSummary('through17',results.filter(x=>x.date<'20261218'&&x.warm));
 }
 function testPairs(){
+ assert.deepEqual(crossStats([{order:[4,5,1,2,3,6],actual:[5,1,6],inside:true,base:false,payout:3200}]),
+  [1,[1,3200,3200,1],[0,0,0,0],[[0,1,0,0,0,0],[0,0,1,0,0,0],[0,0,0,0,0,1]],0,1,1]);
  assert.equal(laneStudy({group:'45',order:[4,5,1,3,2,6]}),'45');
  assert.equal(laneStudy({group:'45',order:[5,4,1,3,2,6]}),null);
  assert.equal(laneStudy({group:'25',order:[2,5,3,4,1,6]}),'original');
