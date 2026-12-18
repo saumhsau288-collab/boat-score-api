@@ -91,6 +91,30 @@ await readArchive(async(read,now)=>{
  }
  console.log('TOP2_POSITION '+JSON.stringify({category,thirdCandidates:count,n:rs.length,hits,stake,returned,roi:stake?100*returned/stake:null}));
  }
+ for(const category of ['upset','chaos'])for(const alternate of [false,true]){
+ const rs=rows.filter(r=>r.trial.category===category);
+ const heads=category==='upset'?[1,2,4,3,5,6]:[1,alternate?4:3,alternate?3:4,2,5,6];
+ const seconds=category==='upset'?[2,3,4,1,6,5]:[2,5,3,4,1,6];
+ let hits=0,returned=0,baseHits=0,baseReturn=0;
+ for(const r of rs){
+ const candidates=[];
+ for(const x of r.rank)for(const y of r.rank)if(x!==y){
+ const hi=heads.indexOf(r.rank.indexOf(x)+1),si=seconds.indexOf(r.rank.indexOf(y)+1);
+ const others=r.rank.filter(z=>z!==x&&z!==y).sort((u,v)=>{
+ const score=z=>3*(+(z===x+1)+ +(z===y+1))+(+(Math.abs(z-x)===1)+ +(Math.abs(z-y)===1));
+ return score(v)-score(u)||r.rank.indexOf(u)-r.rank.indexOf(v);
+ });
+ others.forEach((z,ti)=>candidates.push({k:key([x,y,z]),tier:hi<2&&si<2?0:1,score:hi+si+ti,ti,hi,si}));
+ }
+ candidates.sort((a,b)=>a.tier-b.tier||a.score-b.score||a.ti-b.ti||a.hi-b.hi||a.si-b.si);
+ const picks=new Set(candidates.slice(0,10).map(x=>x.k));
+ if(picks.size!==10)throw Error('invalid ten picks');
+ const actual=key(r.actual);
+ if(picks.has(actual)){hits++;returned+=r.payout;}
+ if(r.trial.base.has(actual)){baseHits++;baseReturn+=r.payout;}
+ }
+ console.log('FINISH_TOP2_TEN '+JSON.stringify({category,alternate,n:rs.length,hits,returned,stake:rs.length*1000,baseHits,baseReturn,scope:'retrospective same-sample rank selection; boat-number position proxy'}));
+ }
  console.log('OUTER_TOTAL '+JSON.stringify(tallyAnchor(rows)));
  for(const date of new Set(rows.map(r=>r.date)))console.log('OUTER_DAY '+JSON.stringify({date,table:tallyAnchor(rows.filter(r=>r.date===date))}));
  for(const venue of new Set(rows.map(r=>r.venue)))console.log('OUTER_VENUE '+JSON.stringify({venue,table:tallyAnchor(rows.filter(r=>r.venue===venue))}));
