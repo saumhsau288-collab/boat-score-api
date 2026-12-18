@@ -97,9 +97,9 @@ async function audit(w,read,now){
   const morning=[];
   for(const r of records){
    if(!r||freq.get(id(r))!==1||!w.validSavedMorningRecord(r,date)||
-    r.collectionPhase!=='morning_08'||new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()!==8)continue;
+    (older?!(day(Date.parse(r.capturedAt))===date&&Date.parse(r.capturedAt)<Date.parse(r.deadlineAt)):r.collectionPhase!=='morning_08')||new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()!==8)continue;
    const c=card(r);
-   if(!c||!w.axisG2PayoutTrialKeys(r))continue;
+   if(!c||(!older&&!w.axisG2PayoutTrialKeys(r)))continue;
    if(older&&(!Array.isArray(r.rankedScores)||!Array.isArray(r.predictedOrder)||
     r.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(t=>t.boat).join('')!==r.predictedOrder.join('')))continue;
    morning.push({r,x:screen(r,c)});
@@ -108,10 +108,13 @@ async function audit(w,read,now){
   const archive=await read('result-archive:v1:'+date);
   if(older&&(!archive?.records||!archive.exclusions)){emit('MISS',[date,'results']);continue;}
   assert.ok(archive?.date===date&&archive.records&&archive.exclusions);
+  const statuses={};
   for(const {r,x} of morning){
    const q=settle(w,r,archive,now);
+   statuses[q.status]=(statuses[q.status]||0)+1;
    all.push({...x,settled:q.status==='settled',high:q.status==='settled'&&q.payout>=3000});
   }
+  if(older)emit('LEGACY',[date,morning.length,statuses]);
  }
  emit('KEY','eligible selected settled selectedSettled selectedHigh otherHigh');
  report('main',all.filter(x=>x.date>='20261206'),true);
