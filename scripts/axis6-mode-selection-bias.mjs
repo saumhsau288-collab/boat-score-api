@@ -431,6 +431,56 @@ function pairSummary(tag,rows){
  assert.equal(data.reduce((n,r)=>n+r[1],0),rows.length);
  emit('ALL15',[tag,sum(rows),data]);
 }
+// Compare ten tickets with boat 1 fixed. Use only earlier dates for venue rates.
+// Neighbor ability uses national win rate relative to the field, excluding boat 1 from the bonus.
+function fixedLists(x,G,L,V){
+ const rank=v=>x.order.indexOf(v)+1;
+ const scores=triples.filter(t=>t[0]===1).map(t=>{
+  let w=1,venue=1,ability=1;
+  for(const j of [1,2]){
+   const v=t[j];
+   function p(k,i){return (L[k][j][i-1]+100*(G[k][j][i-1]+1)/(G.n+6))/(L.n+100);}
+   const b=p('boat',v);
+   w*=Math.sqrt(b*p('rank',rank(v)));
+   venue*=Math.sqrt((V.boat[j][v-1]+50*b)/((V.n+50)*b));
+   if(x.wins&&x.order.slice(0,2).includes(v+1))
+    ability*=Math.exp(.15*(x.wins[v-1]-x.wins.reduce((a,b)=>a+b,0)/6));
+  }
+  return {id:t.join(''),fixed:w,ability:w*ability,venueFix:w*venue,combined:w*ability*venue};
+ });
+ return Object.fromEntries(['fixed','ability','venueFix','combined'].map(k=>{
+  const ids=scores.slice().sort((a,b)=>b[k]-a[k]||a.id.localeCompare(b.id)).slice(0,10).map(t=>t.id);
+  assert.equal(new Set(ids).size,10);
+  return [k,ids];
+ }));
+}
+function fixedReport(results){
+ const pool=results.filter(x=>x.warm&&(x.group==='25'||x.group==='46'));
+ for(const x of pool){
+  const train=results.filter(r=>r.date<x.date&&!r.extra);
+  const picks=fixedLists(x,finishStats(train),finishStats(train.filter(r=>r.group===x.group)),finishStats(train.filter(r=>r.venue===x.venue)));
+  for(const [k,ids] of Object.entries(picks))x[k]=ids.includes(x.actual.join(''));
+ }
+ const selected=x=>x.order.indexOf(1)===(x.group==='25'?4:2);
+ const xs=pool.filter(x=>!x.extra&&selected(x));
+ function report(label,rs){
+  const metrics=['base','inside','fixed','ability','venueFix','combined'].map(k=>{
+   const h=rs.filter(x=>x[k]);
+   return [h.length,h.reduce((s,x)=>s+x.payout,0),h.filter(x=>x.payout>=3000).length,Math.max(0,...h.map(x=>x.payout))];
+  });
+  emit('FIX',[label,rs.length,rs.filter(x=>x.actual[0]===1).length,rs.filter(x=>x.payout>=3000).length,...metrics]);
+ }
+ report('total',xs);
+ report('other',pool.filter(x=>!x.extra&&!selected(x)));
+ report('extra',pool.filter(x=>x.extra&&selected(x)));
+ emit('COVER',[results.filter(x=>x.extra).length,pool.filter(x=>x.extra).length,xs.filter(x=>!x.wins||x.st==null).length]);
+ for(const g of ['25','46'])report(g,xs.filter(x=>x.group===g));
+ for(const late of [false,true])report(late?'late':'early',xs.filter(x=>(x.date>='20261212')===late));
+ for(const fast of [false,true])for(const strong of [false,true])
+  report([fast,strong],xs.filter(x=>x.st!=null&&x.win!=null&&(x.st<=.15)===fast&&(x.win>=5)===strong));
+ for(const pair of new Set(xs.map(x=>x.group+'-'+x.order.slice(2,4).sort().join(''))))
+  report(pair,xs.filter(x=>x.group+'-'+x.order.slice(2,4).sort().join('')===pair));
+}
 async function auditPairs(w,read,now){
  const rows=[];
  for(let i=-29;i<=18;i++){
@@ -450,17 +500,20 @@ async function auditPairs(w,read,now){
    if(!Array.isArray(scores)||scores.length!==6||!scores.every(t=>lanes.includes(t?.boat)&&Number.isFinite(t.score))||new Set(scores.map(t=>t.boat)).size!==6){add('scores');continue;}
    const order=scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(t=>t.boat);
    if(r.predictedOrder?.length===6&&r.predictedOrder.join('')!==order.join('')){add('conflict');continue;}
-   const q=settle(w,r,ar,Math.min(now,Date.parse('2026-12-18T09:24:00.478Z')));
+   const extra=Date.parse(r.deadlineAt)>Date.parse('2026-12-18T09:24:00.478Z');
+   const q=settle(w,r,ar,now);
    add(q.status);
    if(q.status!=='settled')continue;
    const payout=Number(q.payout)||0;
    if(!payout)add('missingPay');
-   const one=card(r)?.boats[0];
-   rows.push({date,order,actual:q.actual,payout,venue:r.venue,win:one?.win,st:one?.st,group:order.slice(0,2).sort().join('')});
+   const boats=card(r)?.boats,one=boats?.[0];
+   rows.push({extra,wins:boats?.map(t=>t.win),date,order,actual:q.actual,payout,venue:r.venue,win:one?.win,st:one?.st,group:order.slice(0,2).sort().join('')});
   }
   emit('DAY',[date,raw.records.length,stats]);
  }
- const results=allPairs(rows);
+ const scored=allPairs(rows);
+ fixedReport(scored);
+ const results=scored.filter(x=>!x.extra);
  layoutReport(results);
  insideReport(results);
  drill(results);
@@ -472,6 +525,9 @@ async function auditPairs(w,read,now){
 }
 function testPairs(){
  const blank=finishStats([]);
+ const fixed=fixedLists({order:lanes},blank,blank,blank);
+ assert.deepEqual(fixed.fixed,fixed.combined);
+ assert.ok(fixed.fixed.every(id=>id[0]==='1'&&new Set(id).size===3));
  const check=outsiderTen(lanes,blank,blank);
  for(const k of ['plain','adjacent'])assert.ok(check[k].every(id=>/^[34][12][1-6]$/.test(id)&&new Set(id).size===3));
  function verify(prefix,rest){
