@@ -1023,8 +1023,50 @@ function legacyTrial(rows,tag){
   emit('OLD10',[tag,k,plans.length,won.length,sum(won),Math.max(0,...won.map(x=>x.payout)),gain.length,sum(gain),lost.length,sum(lost),changed.length]);
  }
 }
+// Freeze each slate before settlement. No backfill of excluded or unverified races.
+function reselect(w,raw,pair,date,ar,now,report){
+ const at=Date.parse(pair.savedAt),freq=new Map(),saved=new Map(pair.rows.map(p=>[id(p),p]));
+ for(const r of raw.records)if(r)freq.set(id(r),(freq.get(id(r))||0)+1);
+ const pool=[];
+ for(const r of raw.records){
+  if(!r||freq.get(id(r))!==1||!(Date.parse(r.deadlineAt)>at+120000))continue;
+  const p=w.expandedPair(r,date,null,at);
+  if(!p)continue;
+  const prior=saved.get(id(r));
+  if(prior)assert.deepEqual(p.orders,prior.orders);
+  const role=w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at)?.favorite?.orders;
+  const [i,o]=p.pair,b=n=>p.ranks.find(t=>t.boat===n);
+  const lead=b(o).score-b(o-1).score,fast=b(o).avg<=b(o-1).avg;
+  const inner=b(i).avg<=b(i===1?2:1).avg;
+  const third=p.ranks[2].boat;
+  pool.push({r,p,role,legacy:p.orders,pair:p.pair.join(''),prior:!!prior,lead,fast,inner,third});
+ }
+ assert.equal(pool.filter(x=>x.prior).length,saved.size);
+ pool.sort(({p:a},{p:b})=>b.historyHit/b.historyN-a.historyHit/a.historyN||b.gap-a.gap||Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race);
+ const slates={saved:pool.filter(x=>x.prior),relax:pool.slice(0,20),gap5:pool.filter(x=>x.p.gap>=5).slice(0,20)};
+ for(const [k,f] of Object.entries({
+  inner:x=>x.inner,outer:x=>x.fast,both:x=>x.inner&&x.fast,lead:x=>x.lead>=20,
+  lane1:x=>x.p.pair[0]===1,p15:x=>x.pair==='15',p25:x=>x.pair==='25',
+  p15fast:x=>x.pair==='15'&&x.fast,p15lead:x=>x.pair==='15'&&x.lead>=20,
+  p15rank2:x=>x.pair==='15'&&x.third===2,p15rank3:x=>x.pair==='15'&&x.third===3,p15rank4:x=>x.pair==='15'&&x.third===4
+ })){
+  slates[k]=pool.filter(f).slice(0,20);
+  slates[k+'Strict']=pool.filter(x=>x.p.gap>=10&&f(x)).slice(0,20);
+ }
+ for(const x of pool){
+  x.mix=x.pair==='15'&&x.role?x.role:x.legacy;
+  x.swap=x.pair==='15'?favoriteVariants(x.legacy,x.legacy,x.legacy).reversePair2:x.legacy;
+ }
+ for(const x of pool)Object.assign(x,settle(w,x.r,ar,now));
+ emit('POOL10',[date,raw.records.length,pool.length,pool.filter(x=>x.p.gap>=10).length,pool.filter(x=>!x.role).length]);
+ for(const [k,rows] of Object.entries(slates)){
+  const a=rows.filter(x=>x.status==='settled'&&x.payout>0);
+  const result=[date,k,rows.length,rows.filter(x=>!x.prior).length,...['legacy','mix','swap'].map(m=>mainMetrics(a,m).slice(0,4))];
+  report.push(result);
+ }
+}
 async function auditMain(w,read,now){
- const all=[],others=[];
+ const all=[],others=[],report=[];
  for(let d=16;d<=31;d++){
   const date='202612'+d;if(date>day(now))break;
   const raw=await read('morning:'+date),snap=await read('axis-pair-batch:v1:'+date);
@@ -1032,6 +1074,7 @@ async function auditMain(w,read,now){
   if(!pair){emit('MAIN_COVER',[date,'unverified']);continue;}
   const ar=await read('result-archive:v1:'+date),counts={};
   const add=k=>counts[k]=(counts[k]||0)+1;
+  reselect(w,raw,pair,date,ar,now,report);
   for(const p of pair.rows){
    const r=raw.records.find(t=>t&&id(t)===id(p)),at=Date.parse(pair.savedAt);
    if(!r||!(Date.parse(r.capturedAt)<=at&&at<Date.parse(r.deadlineAt))){add('time');continue;}
@@ -1056,6 +1099,7 @@ async function auditMain(w,read,now){
   emit('MAIN_COVER',[date,pair.rows.length,counts]);
  }
  for(const [tag,rows] of Object.entries({'16':all.filter(x=>x.date==='20261216'),'17':all.filter(x=>x.date==='20261217'),'18':all.filter(x=>x.date==='20261218'),study:all.filter(x=>x.date<='20261218'),future:all.filter(x=>x.date>'20261218'),control18:others.filter(x=>x.date==='20261218'),control:others.filter(x=>x.date<='20261218')}))favoriteReport(rows.filter(x=>x.role&&x.integrated),tag);
+ for(const row of report)emit("RESELECT10",row);
  const ready=all.filter(x=>x.role&&x.integrated);
  for(const date of new Set(ready.map(x=>x.date)))legacyTrial(ready.filter(x=>x.date===date),date);
  legacyTrial(ready.filter(x=>x.date<='20261218'),'study');
