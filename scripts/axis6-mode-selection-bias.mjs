@@ -760,7 +760,50 @@ function marginalAudit(rows){
   emit('R24_RISK',[k,stats(a),omit('venue'),omit('date')]);
  }
 }
+// Pair discovery used Dec 16-18. Only later dates can be prospective.
+function pairCuts(x){
+ const [a,b,c,d]=x.order;
+ const motor=[a,b,c,d].map(i=>x.motors?.[i-1]);
+ const band=(v,yes,no)=>v===null?'missing':v?yes:no;
+ const m=band(motor.every(t=>Number.isFinite(t)&&t>0)?
+  Math.round(motor[2]*100)+Math.round(motor[3]*100)>Math.round(motor[0]*100)+Math.round(motor[1]*100):null,'mid','topOrEqual');
+ const w=band(Number.isFinite(x.win)?x.win>=5:null,'high','low');
+ const s=laneFields(x).st;
+ const p=c<d?'inner':'outer';
+ return {order:p,motor:m,st:s,win:w};
+}
+function pairAudit(scored){
+ const saved=scored.filter(x=>x.eligible&&x.warm&&x.payout>0&&['24','45'].includes(x.group));
+ const stats=a=>{
+  const hits=a.filter(x=>x.frozen),pay=hits.reduce((n,x)=>n+x.payout,0);
+  return [a.length,hits.length,pay,Math.max(0,...hits.map(x=>x.payout)),new Set(a.map(x=>x.venue)).size];
+ };
+ for(const pair of ['24','45']){
+  const pool=saved.filter(x=>x.group===pair);
+  const keys=['order','motor','st','win'];
+  const bins=new Map([['all',[]]]);
+  for(const x of pool){
+   assert.equal(typeof x.frozen,'boolean');
+   const fields=pairCuts(x);
+   bins.get('all').push(x);
+   for(const [i,k] of keys.entries()){
+    for(const j of [null,...keys.slice(i+1)]){
+     if(j&&(fields[k]==='missing'||fields[j]==='missing'||fields.st==='NA'&&[k,j].includes('st')))continue;
+     const label=k+'='+fields[k]+(j?'&'+j+'='+fields[j]:'');
+     if(!bins.has(label))bins.set(label,[]);
+     bins.get(label).push(x);
+    }
+   }
+  }
+  for(const [label,a] of bins){
+   const past=a.filter(x=>x.date<='20261218');
+   if(label.includes('&')&&past.length<5)continue;
+   emit('PAIR_CUT',[pair,label,stats(past),...['20261216','20261217','20261218'].map(d=>stats(past.filter(x=>x.date===d))),stats(a.filter(x=>x.date>'20261218'))]);
+  }
+ }
+}
 function replacementReport(scored){
+ pairAudit(scored);
  marginalAudit(scored);
  // Exploratory only: these two fields were identified after viewing both periods.
  const extra=scored.filter(x=>x.warm&&x.payout>0&&marginalFields(x));
@@ -996,6 +1039,10 @@ function testPairs(){
 }
 
 function test(){
+ const probe={order:[2,4,1,5,3,6],motors:[40,30,20,30,31,20],sts:[.15,.17,.14,.16,.17,.15],win:5};
+ assert.deepEqual(pairCuts(probe),{order:'inner',motor:'mid',st:'apart',win:'high'});
+ assert.deepEqual(pairCuts({...probe,motors:[0],sts:null,win:null}),{order:'inner',motor:'missing',st:'NA',win:'missing'});
+ assert.deepEqual(pairCuts({...probe,frozen:true,payout:9000}),pairCuts(probe));
  testPairs();
  const r=fixture(),c=card(r);
  r.rankedScores.find(x=>x.boat===1).score=0;
