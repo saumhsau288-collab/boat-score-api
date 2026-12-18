@@ -5,7 +5,9 @@ import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 
-const version='axis6_mode_replay_20261218_v1';
+import {fitTail,pathTerms,auditDay,diagnostics,diagnosticTests} from './axis6-mode-diagnostics.mjs';
+
+const version='axis6_mode_replay_20261218_v2';
 const B=[1,2,3,4,5,6], bands=[0,2000,3000,5000], endTrain='20261213';
 const perm=(a,n=6)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>B.includes(x));
 const key=t=>t.join(''), id=p=>p.venue+':'+p.race;
@@ -57,7 +59,7 @@ function card(row){
 // Fit conditional choices (first, second given first, third given first two).
 // The prefixes at inference are enumerated for ALL 120 orders, never observed finishes.
 // Venue by inner/outer and venue by boat 1 are shrunk via scaled ridge terms.
-function features(c,prefix,b){
+function features(c,prefix,b,path=false){
  const t=c.boats[b-1],inside=c.boats[b-2],j=prefix.length,[a,d]=prefix;
  const adj=h=>+(Math.abs(b-h)===1),outside=h=>+(b===h+1);
  const delta=inside&&c.stComplete?Math.max(-2,Math.min(2,(inside.st-t.st)/.03)):0;
@@ -66,6 +68,7 @@ function features(c,prefix,b){
  if(j>0)x.push(adj(a),outside(a),+(b===1&&a>=4),+(b>a&&a>=3),adj(a)*t.motorR);
  if(j>1)x.push(adj(d),outside(d),+((b-a)*(b-d)<0),+(Math.abs(a-d)===1&&(adj(a)||adj(d))),
     +(a>=3&&d>=3&&b<Math.min(a,d)),+(b>Math.max(a,d)));
+ if(path&&j===2)x.push(...pathTerms(c,prefix,b));
  // Sparse venue terms stored as two indices appended separately.
  return {x,v:(c.venue-1)*2,one:.38*+(b===1),outer:.38*+(b>=4)};
 }
@@ -74,11 +77,11 @@ function soft(logs){
  const m=Math.max(...logs),e=logs.map(x=>Math.exp(x-m)),s=e.reduce((a,b)=>a+b,0);
  return e.map(x=>x/s);
 }
-function choice(c,pre){
- return B.filter(b=>!pre.includes(b)).map(b=>({b,f:features(c,pre,b)}));
+function choice(c,pre,path=false){
+ return B.filter(b=>!pre.includes(b)).map(b=>({b,f:features(c,pre,b,path)}));
 }
-function fitPosition(rows,j){
- const groups=rows.map(r=>({target:r.actual[j],choices:choice(r.c,r.actual.slice(0,j))}));
+function fitPosition(rows,j,path=false){
+ const groups=rows.map(r=>({target:r.actual[j],choices:choice(r.c,r.actual.slice(0,j),path)}));
  const zero=()=>({x:Array(groups[0].choices[0].f.x.length).fill(0),v:Array(48).fill(0)});
  const w=zero(),lambda=12;
  // Deterministic L2-regularized multinomial likelihood, intercept cancels by race.
@@ -101,12 +104,20 @@ function fit(train,h){
  const rows=train.filter(r=>r.payout>=h);
  return rows.length<80?null:{n:rows.length,weights:[0,1,2].map(j=>fitPosition(rows,j))};
 }
+// Only the third conditional distribution changes. Preserve the first two
+// position fits and the quota of each ordered pair in the current ten.
+function fitPath(train,base){
+ if(!base)return null;
+ const rows=train.filter(r=>r.payout>=2000);
+ assert.ok(rows.length===base.n&&rows.every(r=>r.date<=endTrain&&perm(r.actual,3)));
+ return {n:rows.length,path:true,weights:[...base.weights.slice(0,2),fitPosition(rows,2,true)]};
+}
 function distribution(c,model){
  const table=new Map();
  function visit(pre,s){
   const j=pre.length;
   if(j===3){table.set(key(pre),s);return;}
-  const qs=choice(c,pre),p=soft(qs.map(q=>logit(q.f,model.weights[j])));
+  const qs=choice(c,pre,model.path),p=soft(qs.map(q=>logit(q.f,model.weights[j])));
   qs.forEach(({b},i)=>visit([...pre,b],s+Math.log(p[i])));
  }
  visit([],0);
@@ -127,7 +138,9 @@ function rerank(c,scores,model){
    .sort((a,b)=>b.value-a.value||a.i-b.i).map(t=>t.order);
  const primary=ranked.slice(0,10),third=[];
  for(const t of ranked){const n=quota.get(pair(t))||0;if(n){third.push(t);quota.set(pair(t),n-1);}}
- assert.ok(valid(primary,10)&&valid(third,10));return {primary,third};
+ assert.ok(valid(primary,10)&&valid(third,10));
+ assert.deepEqual(third.map(pair).sort(),base.map(pair).sort());
+ return {primary,third};
 }
 
 // The result check is a scoring step, never an input to card(), replay() or rerank().
@@ -158,6 +171,7 @@ function predict(w,row,c,models,savedOnly){
   const {primary,third}=rerank(c,scores,m);
   tickets['mix'+h]=hitset(primary);tickets['third'+h]=hitset(third);
  }
+ if(models.path)tickets.path2000=hitset(rerank(c,scores,models.path).third);
  return {tickets,profile:!!p.integration};
 }
 function aggregate(data){
@@ -194,7 +208,7 @@ async function selections(w,records,date,read,coverage){
 }
 async function evaluate(w,reader,now){
  const train=[],replay=[],frozen=[],counts=[],today=day(now);
- let models=null;
+ let models=null,tail=null;
  for(let t=Date.UTC(2026,10,30);t<=Date.UTC(2026,11,18);t+=86400000){
   const date=new Date(t).toISOString().slice(0,10).replaceAll('-','');
   if(date>today)break;
@@ -203,6 +217,9 @@ async function evaluate(w,reader,now){
    models=Object.fromEntries(bands.map(h=>[h,fit(train,h)]));
    print('FIT',{endTrain,N:train.length,models:Object.fromEntries(bands.map(h=>[h,models[h]?.n||0])),
      hash:sha(JSON.stringify(models))});
+   if(!models[0]||!models[2000])throw Error('Insufficient training coverage');
+   models.path=fitPath(train,models[2000]);
+   tail=fitTail(train);
   }
   const cache=new Map();
   const read=k=>{
@@ -210,25 +227,33 @@ async function evaluate(w,reader,now){
    if(!cache.has(k))cache.set(k,reader(k));
    return cache.get(k);
   };
-  const [m,a]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+  const m=await read('morning:'+date);
   const records=m?.date===date&&Array.isArray(m.records)?m.records:[];
   const cov={date,input:records.length,accepted:0};counts.push(cov);
   const n={};for(const row of records)if(row)inc(n,id(row));
   const labels=test&&records.length?await selections(w,records,date,read,cov):new Map();
+  const cards=[],pool=[];
   for(const row of records){
    if(!row||n[id(row)]!==1||!w.validSavedMorningRecord(row,date)||row.collectionPhase!=='morning_08'||
     new Date(Date.parse(row.capturedAt)+32400000).getUTCHours()!==8||Date.parse(row.capturedAt)>now){inc(cov,'invalid');continue;}
    const c=card(row);
    if(!c){inc(cov,'missingCard');continue;}
+   const selected=labels.get(id(row));
+   const category=selected?.size===1?[...selected][0]:null;
+   if(category)pool.push({id:id(row),category,c});
+   cards.push({row,c,category});
+  }
+  // Lock the list before looking at any outcomes (including exclusion status).
+  const flags=test&&date>='20261216'?auditDay(pool,tail,print,date):new Map();
+  const a=await read('result-archive:v1:'+date);
+  for(const {row,c,category} of cards){
    const q=settle(w,row,a,now);
    if(q.status!=='settled'){inc(cov,q.status);continue;}
    if(!test){train.push({date,c,actual:q.actual,payout:q.payout});cov.accepted++;continue;}
    const pred=predict(w,row,c,models,savedOnly);
    if(pred.error){inc(cov,pred.error);continue;}
-   const selected=labels.get(id(row));
-   const category=selected?.size===1?[...selected][0]:null;
    const group=savedOnly?frozen:replay;
-   group.push({date,venue:row.venue,category,profile:pred.profile,tickets:pred.tickets,actual:q.actual,payout:q.payout});
+   group.push({date,venue:row.venue,category,flags:flags.get(id(row)),profile:pred.profile,tickets:pred.tickets,actual:q.actual,payout:q.payout});
    cov.accepted++;
    if(pred.profile)inc(cov,'profile');
    if(category)inc(cov,category);
@@ -238,6 +263,7 @@ async function evaluate(w,reader,now){
   print('DAY',cov);
  }
  for(const [name,rows] of Object.entries({replay,frozen})){
+  diagnostics(name,rows,print);
   const cohorts={all:rows,upset:rows.filter(r=>r.category==='upset'),chaos:rows.filter(r=>r.category==='chaos'),
     profile:rows.filter(r=>r.profile),fallback:rows.filter(r=>!r.profile)};
   for(const [cohort,a] of Object.entries(cohorts))print('REPORT',{name,cohort,table:aggregate(a)});
@@ -268,11 +294,14 @@ async function selfTest(w){
  const snapshot=JSON.stringify(r);
  const train=Array.from({length:150},(_,i)=>({date:endTrain,c,actual:scores[(i*7)%120].order,payout:6000}));
  assert.throws(()=>fit([{...train[0],date:r.date}],2000));
- const model=fit(train,2000);
+ diagnosticTests(c);
+ const model=fit(train,2000),path=fitPath(train,model);
+ assert.ok(path.path&&path.n===train.length);
  assert.ok(model);assert.equal(fit(train.slice(0,10),0),null);
  const {primary,third}=rerank(c,scores,model);
  assert.ok(valid(primary,10)&&valid(third,10));
  const pairs=a=>a.map(t=>t.slice(0,2).join('')).sort();
+ assert.deepEqual(pairs(rerank(c,scores,path).third),pairs(p.orders));
  assert.deepEqual(pairs(third),pairs(p.orders));assert.throws(()=>rerank(c,scores.slice(1),model));
  assert.deepEqual(card({...r,payout:42,finishOrder:B}),c);
  const now=Date.parse('2026-12-18T13:00:00Z'),a={date:r.date,records:{'7:2':{date:r.date,venue:7,race:2,verified:true,refundStatus:'none',
@@ -285,7 +314,11 @@ async function selfTest(w){
  assert.equal(settle(w,r,a,now).status,'pending');
  const m=fixture('20261218');m.morningNewResearch=w.axisNewResearchForecast(m,m.date);
  const original=JSON.stringify(m);
- assert.ok(predict(w,m,card(m),{2000:model},true).tickets);
+ const sample=predict(w,m,card(m),{0:model,2000:model,path},true);
+ assert.ok(sample.tickets.path2000.size===10);
+ const incomplete=fixture();incomplete.raceCard.statsByBoat[1].averageST=null;
+ const missing=card(incomplete);
+ assert.ok(!missing.stComplete&&rerank(missing,scores,path).third.length===10);
  assert.equal(JSON.stringify(m),original);
  assert.equal(predict(w,{...m,morningNewResearch:null},card(m),{},true).error,'noFrozen');
  assert.equal(JSON.stringify(r),snapshot);
