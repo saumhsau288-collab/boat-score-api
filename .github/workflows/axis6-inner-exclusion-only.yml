@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 9351da0f3177e985d08ce082fc41fd185677f2e3
+          ref: 079f1964d193fec7aa33e59c92cb0daf27ba105d
           path: trial-src
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -28,7 +28,8 @@ jobs:
           cp trial-src/scripts/axis6-inner-exclusion-only.mjs scripts/
           node --check scripts/axis6-inner-exclusion-only.mjs
           node scripts/axis6-mode-replay.mjs --self-test
-      - name: Read-only expanded finish rank audit
+          node scripts/axis6-inner-exclusion-only.mjs --self-test
+      - name: Read-only corrected inner exclusion by score
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
