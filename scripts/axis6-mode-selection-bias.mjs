@@ -18,6 +18,9 @@ function screen(row,c){
  const cls=[racer?.class,racer?.grade,racer?.className,racer?.rank].find(v=>['A1','A2','B1','B2'].includes(v))||'na';
  const pos=top.slice().sort().join('');
  return {date:row.date,venue:row.venue,race:row.race,motor:c.motorComplete,
+  innerSpread:Math.round(100*(Math.max(...c.boats.slice(0,3).map(t=>t.win))-Math.min(...c.boats.slice(0,3).map(t=>t.win)))),
+  rank4:order.indexOf(4)+1,
+  motorGap:c.motorComplete?Math.round(100*(c.boats[3].motor-Math.max(c.boats[2].motor,c.boats[4].motor))):null,
   middle:order.filter(b=>b>=3&&b<=5).join(''),
   strongMiddle:c.boats.slice(2,5).filter(t=>gap(t)>=100).map(t=>t.b).join(''),
   stGap:c.stComplete?Math.round(100*(c.boats[2].st-c.boats[3].st)):null,
@@ -79,13 +82,36 @@ function report(tag,rows,full){
   })]);
  }
 }
+function chosen(x){
+ const {pair,edgeN,innerN}=x.labels;
+ return x.motor && x.pick && (pair==='25'||(edgeN>=2 && (pair==='45'||pair==='56'||(pair==='26'&&innerN>=1))));
+}
+function four(tag,rows){
+ const pool=rows.filter(chosen);
+ const closed=rows.filter(x=>x.motor&&x.settled),rs=pool.filter(x=>x.settled);
+ const count=a=>[a.length,a.filter(x=>x.high).length];
+ emit('CHECK',[tag,count(closed),count(closed.filter(x=>x.pick)),pool.length,count(rs)]);
+ for(const pair of ['26','56','25','45','all']){
+  const a=rs.filter(x=>pair==='all'||x.labels.pair===pair);
+  const group=fn=>Array.from(new Set(a.map(fn))).sort().map(k=>[k,...count(a.filter(x=>fn(x)===k))]);
+  emit('BREAK',[tag,pair,count(a),{
+   inner:group(x=>x.innerSpread<100?'lt1':x.innerSpread<200?'1':'2+'),
+   strongInside:group(x=>x.labels.innerN),rank4:group(x=>x.rank4),
+   last4:group(x=>x.middle.endsWith('4')),
+   st:group(x=>x.stGap===null?'na':Math.min(x.stGap,x.stNext)>=2?'fast':Math.min(x.stGap,x.stNext)<=-2?'slow':'close'),
+   motor:group(x=>x.motorGap>=500?'strong':x.motorGap<=-500?'weak':'close'),
+   venue:group(x=>x.venue),race:group(x=>x.race),stage:group(x=>x.labels.stage)
+  }]);
+ }
+}
 async function audit(w,read,now){
  assert.ok(day(now)>='20261218');
  const all=[];
- for(let i=17;i>=-21;i--){
+ for(let i=18;i>=-21;i--){
   const date=new Date(Date.UTC(2026,11,i)).toISOString().slice(0,10).replaceAll('-','');
   const older=date<'20261203';
   const raw=await read('morning:'+date);
+  if(i===18&&!raw?.records){emit('MISS',[date,'morning']);continue;}
   if(older&&(!raw||!Array.isArray(raw.records))){emit('MISS',[date,'morning']);continue;}
   assert.equal(raw.date,date);
   const freq=new Map(),records=raw.records;
@@ -106,6 +132,7 @@ async function audit(w,read,now){
   }
   if(older&&!morning.length){emit('MISS',[date,'noCompatible',records.length]);continue;}
   const archive=await read('result-archive:v1:'+date);
+  if(i===18&&(!archive?.records||!archive.exclusions)){emit('MISS',[date,'results']);continue;}
   if(older&&(!archive?.records||!archive.exclusions)){emit('MISS',[date,'results']);continue;}
   assert.ok(archive?.date===date&&archive.records&&archive.exclusions);
   const statuses={};
@@ -117,7 +144,9 @@ async function audit(w,read,now){
   if(older)emit('LEGACY',[date,morning.length,statuses]);
  }
  emit('KEY','eligible selected settled selectedSettled selectedHigh otherHigh');
- report('main',all.filter(x=>x.date>='20261206'),true);
+ four('history',all.filter(x=>x.date<'20261218'));
+ four('fresh',all.filter(x=>x.date==='20261218'));
+ report('main',all.filter(x=>x.date>='20261206'&&x.date<'20261218'),true);
  report('prior',all.filter(x=>x.date>='20261203'&&x.date<'20261206'),false);
  report('older',all.filter(x=>x.date<'20261203'),false);
  emit('END',all.length);
@@ -141,6 +170,12 @@ function test(){
  a[3].win=6.04;
  assert.equal(screen(r,c).pick,false);
  assert.deepEqual(counts([{pick:true,settled:true,high:true},{pick:true},{pick:false,settled:true,high:true}]),[3,2,2,1,1,1]);
+ for(const [pair,edgeN,innerN,expected] of [['26',2,1,true],['26',2,0,false],['56',1,1,false],['56',2,0,true],['25',1,0,true],['45',2,1,true],['46',2,1,false]]){
+  const x={motor:true,pick:true,labels:{pair,edgeN,innerN}};
+  assert.equal(chosen(x),expected);
+  assert.equal(chosen({...x,motor:false}),false);
+  assert.equal(chosen({...x,pick:false}),false);
+ }
  emit('TEST','ok');
 }
 if(process.argv[2]==='--self-test')test();
