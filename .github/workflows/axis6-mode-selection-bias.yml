@@ -18,13 +18,14 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: e2ab3850410d64052730429d48876776854b494d
+          ref: d114fe136a24e48782655d9fa967bba7c027f44e
           path: trial-src
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: |
+          cp trial-src/scripts/axis6-mode-replay.mjs scripts/
           cp trial-src/scripts/axis6-mode-selection-bias.mjs scripts/
           node --check scripts/axis6-mode-selection-bias.mjs
           node scripts/axis6-mode-replay.mjs --self-test
