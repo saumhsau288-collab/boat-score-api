@@ -662,13 +662,74 @@ function detail37(rows){
   }
  }
 }
-async function auditPairs(w,read,now){
+// Compare screening only. Keep the historical walk-forward and the actual saved ten separate.
+function filters(x){
+ const g=x.group,o=x.order,n=o.indexOf(1)+1;
+ const drill=(g==='25'&&n===5)||(g==='46'&&n===3);
+ const lane=laneStudy(x),f=laneFields(x);
+ const four=x.screened;
+ const outside=o[0]>=3&&o[1]>=3&&o[0]<o[1]&&o[2]<o[3];
+ const strict=lane==='original',extended=lane==='45'&&f.points==='apart'&&f.st==='apart';
+ return {
+  all:true,['pair'+g]:true,weak:x.weak,four,['four'+g]:four,
+  tight:four&&x.tight,noInner:four&&x.noInner,
+  five:['25','26','36','45','56'].includes(g),
+  both:['25','46'].includes(g),drill,winST:drill&&x.win>=5&&x.st>.15,
+  shape:shape(x),strict,A:strict&&g==='25',B:strict&&g==='46',
+  closePoints:strict&&f.points==='close',closeST:strict&&f.st==='close',
+  dir45:lane==='45',extended,outside,union:strict||extended,
+  single:x.single,combined:x.combined,old:x.single||x.combined
+ };
+}
+function replacementReport(scored){
+ for(const label of ['through11','12to17','18','saved','all']){
+  const bins=new Map();
+  for(const x of scored){
+   if(!x.warm||!x.payout)continue;
+   if(label==='saved'?!x.eligible:label!=='all'&&label!==(x.date<'20261212'?'through11':x.date<'20261218'?'12to17':'18'))continue;
+   for(const [key,on] of Object.entries(filters(x)))if(on){
+    if(!bins.has(key))bins.set(key,[]);
+    bins.get(key).push(x);
+   }
+  }
+  for(const [key,a] of bins){
+   const metrics=k=>{
+    const h=a.filter(x=>x[k]);
+    return [h.length,h.reduce((s,x)=>s+x.payout,0),Math.max(0,...h.map(x=>x.payout)),h.filter(x=>x.payout>=3000).length];
+   };
+   emit('SWAP',[label,key,a.length,a.filter(x=>x.payout>=3000).length,...(label==='saved'?[metrics('frozen')]:[]),metrics('inside'),metrics('base'),metrics('adjacent'),metrics('special')]);
+  }
+ }
+}
+async function comparisonPool(w,records,date,read){
+ const pool=new Map();
+ if(date<'20261216')return pool;
+ const morning=w.axisG2MorningRows(records,date,null);
+ const view=await w.axisG2MorningDisplaySelection({get:async k=>JSON.stringify(await read(k))},date,morning,{main:[],upset:[],chaos:[]},[]);
+ if(view.g2PayoutTrialStatus!=='verified'){emit('NO_TRIAL',date);return pool;}
+ const trial=view.g2PayoutTrial,at=Date.parse(trial.savedAt);
+ const pair=trial.mainSource?w.axisPairBatchRead(await read('axis-pair-batch:v1:'+date),records,date,at):null;
+ assert.equal(!!pair,!!trial.mainSource);
+ const excluded=new Set((pair?pair.rows:view.g2Categories.main).map(id));
+ const keys=k=>new Set(trial.groups[k].map(id)),single=keys('single'),combined=keys('combined');
+ const valid=new Set(morning.filter(t=>t.extensionVersion==='g2_order_20_v1').map(id));
+ for(const r of records){
+  const k=id(r);
+  if(excluded.has(k)||!valid.has(k)||!(Date.parse(r.deadlineAt)>at))continue;
+  const s=w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at);
+  if(s)pool.set(k,{eligible:true,single:single.has(k),combined:combined.has(k),tickets:s.orders});
+ }
+ emit('POOL',[date,pool.size,single.size,combined.size]);
+ return pool;
+}
+async function auditPairs(w,read,now,compare=false){
  const rows=[];
  for(let i=-29;i<=18;i++){
   const date=new Date(Date.UTC(2026,11,i)).toISOString().slice(0,10).replaceAll('-','');
   const raw=await read('morning:'+date);
   if(!raw?.records?.length){emit('DAY',[date,0]);continue;}
   assert.equal(raw.date,date);
+  const pool=compare?await comparisonPool(w,raw.records,date,read):new Map();
   const freq=new Map(),stats={};
   const add=k=>stats[k]=(stats[k]||0)+1;
   for(const r of raw.records)if(r)freq.set(id(r),1+(freq.get(id(r))||0));
@@ -693,13 +754,17 @@ async function auditPairs(w,read,now){
    const pre=[...metaKeys(r),...metaKeys(r.raceCard),...(r.raceCard?.statsByBoat||[]).flatMap(metaKeys)];
    const post=[...metaKeys(rec),...(rec?.boats||[]).flatMap(metaKeys)];
    const entry=k=>/entry|course|進入/i.test(k);
-   rows.push({points:lanes.map(b=>scores.find(t=>t.boat===b).score),sts:boats?.map(t=>t.st),
+   const preRace=pool.get(id(r)),c=card(r);
+   const t=c&&r.predictedOrder?.join('')===order.join('')?screen(r,c):null;
+   rows.push({...preRace,frozen:preRace?.tickets.some(v=>v.join('')===q.actual.join('')),
+    weak:t?.motor&&t.pick,screened:!!t&&chosen(t),tight:t?.innerSpread<100,noInner:t?.labels.innerN===0,points:lanes.map(b=>scores.find(t=>t.boat===b).score),sts:boats?.map(t=>t.st),
     local:one?.local,morningEntry:pre.some(entry),resultEntry:post.some(entry),
     preSD:pre.some(k=>/slow|dash|kado|^sd|角艇/i.test(k)),sd:[...pre,...post].some(k=>/slow|dash|kado|^sd|角艇/i.test(k)),extra,wins:boats?.map(t=>t.win),date,order,actual:q.actual,payout,venue:r.venue,win:one?.win,st:one?.st,group:order.slice(0,2).sort().join('')});
   }
   emit('DAY',[date,raw.records.length,stats]);
  }
  const scored=allPairs(rows);
+ if(compare)return replacementReport(scored);
  headReport(scored);
  directionReport(scored);
  laneReport(scored);
@@ -717,6 +782,9 @@ async function auditPairs(w,read,now){
  pairSummary('through17',results.filter(x=>x.date<'20261218'&&x.warm));
 }
 function testPairs(){
+ const f=order=>filters({order,group:order.slice(0,2).sort().join('')});
+ assert.ok(f([2,5,3,4,1,6]).A&&f([4,6,1,2,5,3]).B);
+ assert.ok(!f([5,2,3,4,1,6]).A&&!f([4,6,2,1,3,5]).B);
  const variants=headLists(triples.map(t=>[t.join(''),1]),lanes);
  assert.ok(variants.oneNear.every(id=>id[0]==='1'));
  assert.ok(variants.rankCond.every(id=>'35'.includes(id[0])));
@@ -791,6 +859,7 @@ function test(){
  emit('TEST','ok');
 }
 if(process.argv[2]==='--self-test')test();
+else if(process.argv[2]==='--compare'){const w=await worker();await readArchive((read,now)=>auditPairs(w,read,now,true));}
 else if(process.argv[2]==='--pairs'){const w=await worker();await readArchive((read,now)=>auditPairs(w,read,now));}
 else if(process.argv[2]==='--audit'){const w=await worker();await readArchive((read,now)=>audit(w,read,now));}
 else throw Error('Use --self-test or --audit');
