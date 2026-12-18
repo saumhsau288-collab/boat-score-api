@@ -717,7 +717,51 @@ function returnReport(scored){
   }
  }
 }
+// Marginal 24. Fit one pre-race split on the earlier days only.
+function marginalFields(x){
+ const f=filters(x),g=laneFields(x),o=x.order;
+ if(!f.drill||f.shape||(g.points!=='close'&&g.st!=='close'))return null;
+ const top=o.slice(0,2),mid=o.slice(2,4);
+ const compare=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)?(a>b?'above':'notAbove'):'NA';
+ const m=x.motors,w=x.wins;
+ const mean=(v,b)=>v&&b.every(i=>Number.isFinite(v[i-1]))?b.reduce((s,i)=>s+v[i-1],0)/b.length:null;
+ return {pair:x.group,points:g.points,st:g.st,both:g.points==='close'&&g.st==='close',
+  topInner:o[0]<o[1],midInner:o[2]<o[3],fourTop4:o.indexOf(4)<4,
+  neighbor:mid.some(i=>top.includes(i+1)),fourST:g.fourST,
+  oneWin:Number.isFinite(x.win)?x.win>=5:'NA',oneST:Number.isFinite(x.st)?x.st>.15:'NA',
+  motorMid:compare(mean(m,mid),mean(m,top)),motorFour:compare(m?.[3],m?.[2]),
+  winMid:compare(mean(w,mid),mean(w,top)),winFour:compare(w?.[3],w?.[2]),
+  fourBoth:[m?.[3],m?.[2],w?.[3],w?.[2]].every(Number.isFinite)?m[3]>m[2]&&w[3]>w[2]:'NA'};
+}
+function marginalAudit(rows){
+ const pool=rows.filter(x=>x.warm&&x.payout>0).map(x=>({...x,fields:marginalFields(x)})).filter(x=>x.fields);
+ const hist=pool.filter(x=>x.date<='20261218');
+ const early=hist.filter(x=>x.date<'20261212'),late=hist.filter(x=>x.date>='20261212');
+ const stats=a=>{
+  const hits=a.filter(x=>x.inside),pay=hits.reduce((n,x)=>n+x.payout,0);
+  return [a.length,hits.length,pay,Math.max(0,...hits.map(x=>x.payout)),new Set(a.map(x=>x.venue)).size,new Set(a.map(x=>x.date)).size];
+ };
+ const bins=a=>[...new Set(a.flatMap(x=>Object.entries(x.fields).map(([k,v])=>k+'='+v)))].sort();
+ const select=(a,name)=>a.filter(x=>Object.entries(x.fields).some(([k,v])=>k+'='+v===name));
+ const candidates=bins(early).filter(k=>!k.endsWith('=NA')).map(k=>{
+  const [n,h,y,m,v]=stats(select(early,k));
+  return {k,n,v,rate:(y-m)/n};
+ }).filter(t=>t.n>=5&&t.n<early.length&&t.v>=2).sort((a,b)=>b.rate-a.rate||b.n-a.n||a.k.localeCompare(b.k));
+ const best=candidates[0]?.k;
+ emit('R24_PICK',[best,candidates.length,stats(early),stats(late),hist.filter(x=>x.preSD).length,hist.filter(x=>x.morningEntry).length]);
+ const slices=[early,late,hist.filter(x=>x.eligible),pool.filter(x=>x.date>'20261218'&&x.eligible)];
+ for(const k of bins(hist))emit('R24',[k,...slices.map(a=>stats(select(a,k)))]);
+ for(const v of new Set(hist.map(x=>x.venue)))emit('R24_VENUE',[v,...[early,late].map(a=>stats(a.filter(x=>x.venue===v)))]);
+ if(best)for(const [k,a] of [['best',select(hist,best)],['all',hist]]){
+  const omit=key=>Math.min(...[...new Set(a.map(x=>x[key]))].map(v=>{
+   const [n,h,y]=stats(a.filter(x=>x[key]!==v));
+   return n?Math.round(y/n):0;
+  }));
+  emit('R24_RISK',[k,stats(a),omit('venue'),omit('date')]);
+ }
+}
 function replacementReport(scored){
+ marginalAudit(scored);
  returnReport(scored);
  // Hold the ten fixed. Test the marginal races added by relaxing each rank constraint.
  for(const period of ['early','late','recentNonMain','forward']){
@@ -845,7 +889,7 @@ async function auditPairs(w,read,now,compare=false){
     if(pred?.orders?.length!==10||new Set(pred.orders.map(v=>v.join(''))).size!==10){pred=null;add('noForecast');}
     else {add('replay');if(pred.integration)add('integrated');if(preRace&&JSON.stringify(preRace.tickets)===JSON.stringify(pred.orders))add('same');}
    }
-   rows.push({replayed:!!pred,integrated:!!pred?.integration,identical:!!pred&&!!preRace&&JSON.stringify(preRace.tickets)===JSON.stringify(pred.orders),
+   rows.push({motors:boats?.map(t=>t.motor),replayed:!!pred,integrated:!!pred?.integration,identical:!!pred&&!!preRace&&JSON.stringify(preRace.tickets)===JSON.stringify(pred.orders),
     current:pred?.orders.some(v=>v.join('')===q.actual.join('')),...preRace,frozen:preRace?.tickets?.some(v=>v.join('')===q.actual.join('')),
     weak:t?.motor&&t.pick,screened:!!t&&chosen(t),tight:t?.innerSpread<100,noInner:t?.labels.innerN===0,points:lanes.map(b=>scores.find(t=>t.boat===b).score),sts:boats?.map(t=>t.st),
     local:one?.local,morningEntry:pre.some(entry),resultEntry:post.some(entry),
@@ -877,6 +921,10 @@ async function auditPairs(w,read,now,compare=false){
 }
 function testPairs(){
  const sampleA={order:[2,5,3,4,1,6],group:'25',points:[1,22,15,11,19,0],sts:[.18,.16,.15,.16,.14,.19]};
+ assert.equal(marginalFields(sampleA),null);
+ const other={...sampleA,order:[2,5,3,6,1,4],points:[3,20,12,1,18,10]};
+ assert.equal(marginalFields(other).motorMid,'NA');
+ assert.deepEqual(marginalFields(other),marginalFields({...other,actual:[5,3,1],payout:7000,inside:true}));
  const pick=returnSelection({...sampleA,payout:0});
  assert.ok(pick.single&&pick.overlap&&!pick.combined);
  assert.deepEqual(pick,returnSelection({...sampleA,payout:50000,actual:[6,2,4]}));
