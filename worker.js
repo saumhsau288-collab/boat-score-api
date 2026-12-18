@@ -5633,6 +5633,9 @@ if (u.pathname === '/api/morning/snapshot') {
   try{saved=await env.MORNING_KV.get('morning:'+date);if(saved)state=JSON.parse(saved);}catch(error){console.error('morning_snapshot_read_failed',date,String(error?.message||error));return reply(request,{date,status:'archive_read_failed',message:'保存データにアクセスできません。利用上限または一時的な障害の可能性があります。保存の有無は未確認です。'},503);}
   if(!saved)return reply(request,{date,status:'not_available',message:'No saved morning snapshot'},404);
   const records=Array.isArray(state.records)?state.records:[];
+  const recordsByRace=new Map();
+  for(const row of records){const id=row?.venue+':'+row?.race;const group=recordsByRace.get(id);if(group)group.push(row);else recordsByRace.set(id,[row]);}
+  const firstRaceRecord=(venue,race)=>recordsByRace.get(venue+':'+race)?.find(row=>row.venue===venue&&row.race===race);
   const evidenceValid=row=>row?.collectionPhase!=='outside_morning_window'&&validSavedMorningRecord(row,date);
   const completion=verifiedMorningCompletion(state,date);
   const verifiedEvidence=records.filter(evidenceValid).length;
@@ -5644,12 +5647,12 @@ if (u.pathname === '/api/morning/snapshot') {
   const derivedCandidates=['main','upset','chaos'].flatMap(k=>derivedCategories[k]);
   const legacyNeedsVerification=legacyCandidates.some(p=>!p?.capturedAt||!p?.deadlineAt||!Array.isArray(p.predictedOrder)||!Array.isArray(p.rankedScores));
   const rankedCandidates=legacyNeedsVerification?derivedCandidates:legacyCandidates;
-  const validCandidate=x=>{const row=records.find(y=>y.venue===x?.venue&&y.race===x?.race);return !!(row&&evidenceValid(row)&&x.date===date&&x.capturedAt===row.capturedAt&&x.deadlineAt===row.deadlineAt&&morningRankingEvidenceMatches(x,row));};
+  const validCandidate=x=>{const row=firstRaceRecord(x?.venue,x?.race);return !!(row&&evidenceValid(row)&&x.date===date&&x.capturedAt===row.capturedAt&&x.deadlineAt===row.deadlineAt&&morningRankingEvidenceMatches(x,row));};
   const verifiedCategories=Object.fromEntries(['main','upset','chaos'].map(k=>[k,(legacyNeedsVerification?derivedCategories[k]:(Array.isArray(state.categories?.[k])?state.categories[k]:[])).filter(validCandidate)]));
   const validCandidateCount=Object.values(verifiedCategories).reduce((n,rows)=>n+rows.length,0);
   // Read-only linkage for legacy lists. Identity alone is not prediction evidence.
   const candidateLinks=rankedCandidates.map(pick=>{
-    const matches=records.filter(row=>row.date===date&&row.venue===pick.venue&&row.race===pick.race);
+    const matches=(recordsByRace.get(pick.venue+':'+pick.race)||[]).filter(row=>row.date===date&&row.venue===pick.venue&&row.race===pick.race);
     const row=matches.length===1?matches[0]:null;
     const missing=['date','capturedAt','deadlineAt','predictedOrder','rankedScores'].filter(k=>pick[k]==null);
     const rankingSource=row?morningRankingSource(row,pick.rankingMethod):null;const mismatch=row?['date','capturedAt','deadlineAt','predictedOrder','rankedScores'].filter(k=>pick[k]!=null&&JSON.stringify(pick[k])!==JSON.stringify(k==='rankedScores'?rankingSource?.rankedScores?.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>({boat:x.boat,score:x.score})):k==='predictedOrder'?rankingSource?.predictedOrder:row[k])):[];
@@ -5685,7 +5688,7 @@ if (u.pathname === '/api/morning/snapshot') {
   const raceStatuses={};
   for(const pick of rankedCandidates){
     if(refreshRequested&&u.searchParams.get('scope')==='venue'&&timetableVenues.includes(requestedVenue)&&pick.venue!==requestedVenue)continue;
-    const id=pick.venue+':'+pick.race,row=records.find(y=>y.venue===pick.venue&&y.race===pick.race);
+    const id=pick.venue+':'+pick.race,row=firstRaceRecord(pick.venue,pick.race);
     const deadline=Date.parse(row?.deadlineAt||'');
     const conflict=records.some(y=>y.venue===pick.venue&&y.race!==pick.race&&Number.isFinite(Date.parse(y.deadlineAt))&&(y.race-pick.race)*(Date.parse(y.deadlineAt)-deadline)<=0);
     const archivedDeadline=Number.isFinite(deadline)&&!conflict?row.deadlineAt:null;
@@ -5737,7 +5740,7 @@ if (u.pathname === '/api/morning/snapshot') {
   const candidateEvidenceIssues={missingRecord:0,missingFields:0,mismatch:0};
   for(const pick of rankedCandidates){
     if(validCandidate(pick))continue;
-    const row=records.find(y=>y.venue===pick?.venue&&y.race===pick?.race);
+    const row=firstRaceRecord(pick?.venue,pick?.race);
     if(!row)candidateEvidenceIssues.missingRecord++;
     else if(!pick.capturedAt||!pick.deadlineAt||!Array.isArray(pick.predictedOrder)||!Array.isArray(pick.rankedScores))candidateEvidenceIssues.missingFields++;
     else candidateEvidenceIssues.mismatch++;
