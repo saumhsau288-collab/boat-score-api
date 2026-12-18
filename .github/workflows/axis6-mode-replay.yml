@@ -15,14 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 98a878b8cc08467a91435028ae9fe0ea86479876
+          ref: 9f92418bed925318840429f05a3fd6d49282b580
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Check the pinned engine and ten-ticket invariants offline
         run: node scripts/axis6-mode-replay.mjs --self-test
-      - name: Compare historical and frozen morning forecasts with read-only access
+      - name: Compare high payouts and missed positions on historical and frozen picks (read-only)
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
