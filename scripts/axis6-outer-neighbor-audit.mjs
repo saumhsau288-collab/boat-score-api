@@ -73,6 +73,24 @@ await readArchive(async(read,now)=>{
  console.log('OUTER_RANK_FINISH '+JSON.stringify({category,band,n:a.length,matrix,patterns:Object.entries(patterns).sort((a,b)=>b[1]-a[1])}));
  }
  }
+ for(const category of ['upset','chaos'])for(const count of [1,2,3,4]){
+ const rs=rows.filter(r=>r.trial.category===category);
+ let hits=0,returned=0,stake=0;
+ for(const r of rs){
+ const [a,b]=r.rank;
+ const tickets=[];
+ for(const [x,y] of [[a,b],[b,a]]){
+ const others=r.rank.slice(2).sort((u,v)=>{
+ const score=z=> (z===x+1?3:0)+(z===y+1?3:0)+(Math.abs(z-x)===1?1:0)+(Math.abs(z-y)===1?1:0);
+ return score(v)-score(u)||r.rank.indexOf(u)-r.rank.indexOf(v);
+ });
+ for(const z of others.slice(0,count))tickets.push(key([x,y,z]));
+ }
+ stake+=tickets.length*100;
+ if(tickets.includes(key(r.actual))){hits++;returned+=r.payout;}
+ }
+ console.log('TOP2_POSITION '+JSON.stringify({category,thirdCandidates:count,n:rs.length,hits,stake,returned,roi:stake?100*returned/stake:null}));
+ }
  console.log('OUTER_TOTAL '+JSON.stringify(tallyAnchor(rows)));
  for(const date of new Set(rows.map(r=>r.date)))console.log('OUTER_DAY '+JSON.stringify({date,table:tallyAnchor(rows.filter(r=>r.date===date))}));
  for(const venue of new Set(rows.map(r=>r.venue)))console.log('OUTER_VENUE '+JSON.stringify({venue,table:tallyAnchor(rows.filter(r=>r.venue===venue))}));
