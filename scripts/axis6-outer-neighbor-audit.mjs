@@ -60,6 +60,19 @@ await readArchive(async(read,now)=>{
  console.log('OUTER_ROI '+JSON.stringify(returns(rows)));
  for(const venue of new Set(rows.map(r=>r.venue)))console.log('OUTER_ROI_VENUE '+JSON.stringify({venue,table:returns(rows.filter(r=>r.venue===venue))}));
  for(const date of new Set(rows.map(r=>r.date)))console.log('OUTER_ROI_DAY '+JSON.stringify({date,table:returns(rows.filter(r=>r.date===date))}));
+ for(const category of ['upset','chaos']){
+ const rs=rows.filter(r=>r.trial.category===category);
+ for(const band of [0,2000,3000,5000]){
+ const a=rs.filter(r=>r.payout>=band),matrix=Array.from({length:6},()=>[0,0,0]),patterns={};
+ for(const r of a){
+ const ranks=r.actual.map(b=>r.rank.indexOf(b)+1);
+ if(ranks.some(x=>x<1))throw Error('missing rank');
+ ranks.forEach((x,i)=>matrix[x-1][i]++);
+ const k=ranks.join('-');patterns[k]=(patterns[k]||0)+1;
+ }
+ console.log('OUTER_RANK_FINISH '+JSON.stringify({category,band,n:a.length,matrix,patterns:Object.entries(patterns).sort((a,b)=>b[1]-a[1])}));
+ }
+ }
  console.log('OUTER_TOTAL '+JSON.stringify(tallyAnchor(rows)));
  for(const date of new Set(rows.map(r=>r.date)))console.log('OUTER_DAY '+JSON.stringify({date,table:tallyAnchor(rows.filter(r=>r.date===date))}));
  for(const venue of new Set(rows.map(r=>r.venue)))console.log('OUTER_VENUE '+JSON.stringify({venue,table:tallyAnchor(rows.filter(r=>r.venue===venue))}));
