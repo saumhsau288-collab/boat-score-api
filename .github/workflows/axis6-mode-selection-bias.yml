@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 777cd229f2156e88a276a8eafa3a9ee74a1dd1a2
+          ref: 307407aef0c39e6992f0456548dd9e71d8972211
           path: trial-src
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -34,4 +34,4 @@ jobs:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
           TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
-        run: node scripts/axis6-mode-selection-bias.mjs --pairs
+        run: node scripts/axis6-mode-selection-bias.mjs --compare
