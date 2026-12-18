@@ -18,13 +18,16 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: c6185b496415efe92aa87957a0cbe0243c6f11bc
+          ref: 43f5b1dc42fad0bbf93e19586e13ffdfe1a265e2
           path: trial-src
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: |
+          cp trial-src/worker.js trial-src/.favorite-check.mjs
+          echo 'export {axisStrictFavoriteLayout,axisFavoriteLayout,axisPairBatchRead,axisPairBatchSelect};' >> trial-src/.favorite-check.mjs
+          node --check trial-src/.favorite-check.mjs
           cp trial-src/scripts/axis6-mode-replay.mjs scripts/
           cp trial-src/scripts/axis6-mode-selection-bias.mjs scripts/
           node --check scripts/axis6-mode-selection-bias.mjs
@@ -35,4 +38,4 @@ jobs:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
           TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
-        run: node scripts/axis6-mode-selection-bias.mjs --favorite-hits
+        run: node scripts/axis6-mode-selection-bias.mjs --favorite-hits --check-integrated
