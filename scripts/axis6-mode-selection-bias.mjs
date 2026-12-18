@@ -240,7 +240,77 @@ async function audit(w,read,now){
  report('older',all.filter(x=>x.date<'20261203'),false);
  emit('END',all.length);
 }
+
+// All pairs, no payout or strength screening. Use only earlier dates for fitting.
+function allPairs(rows){
+ const train=[],out=[];
+ for(const date of [...new Set(rows.map(x=>x.date))].sort()){
+  const today=rows.filter(x=>x.date===date);
+  const global=finishStats(train),local=new Map();
+  for(const x of today){
+   const {group,order,actual}=x;
+   if(!local.has(group))local.set(group,finishStats(train.filter(t=>t.group===group)));
+   const bets=tens(order,global,local.get(group));
+   const both=order.slice(0,2).every(b=>actual.includes(b));
+   const firstTwo=order.slice(0,2).every(b=>actual.slice(0,2).includes(b));
+   const hits=['common','pair','position'].map(k=>Number(bets[k].includes(actual.join(''))));
+   out.push({date,group,warm:train.length>0,counts:[1,+both,+firstTwo,...hits,...hits.map(h=>h*x.payout)]});
+  }
+  train.push(...today);
+ }
+ return out;
+}
+function pairSummary(tag,rows){
+ const sum=a=>a.reduce((s,x)=>s.map((v,j)=>v+x.counts[j]),Array(9).fill(0));
+ const groups=lanes.flatMap(a=>lanes.filter(b=>b>a).map(b=>String(a)+b));
+ const data=groups.map(g=>[g,...sum(rows.filter(x=>x.group===g))]);
+ assert.equal(data.reduce((n,r)=>n+r[1],0),rows.length);
+ emit('ALL15',[tag,sum(rows),data]);
+}
+async function auditPairs(w,read,now){
+ const rows=[];
+ for(let i=-29;i<=18;i++){
+  const date=new Date(Date.UTC(2026,11,i)).toISOString().slice(0,10).replaceAll('-','');
+  const raw=await read('morning:'+date);
+  if(!raw?.records?.length){emit('DAY',[date,0]);continue;}
+  assert.equal(raw.date,date);
+  const freq=new Map(),stats={};
+  const add=k=>stats[k]=(stats[k]||0)+1;
+  for(const r of raw.records)if(r)freq.set(id(r),1+(freq.get(id(r))||0));
+  const ar=await read('result-archive:v1:'+date);
+  for(const r of raw.records){
+   if(!r||r.date!==date||freq.get(id(r))!==1){add('invalid');continue;}
+   const time=Date.parse(r.capturedAt);
+   if(!Number.isFinite(time)||day(time)!==date||!(time<Date.parse(r.deadlineAt))){add('time');continue;}
+   const scores=r.rankedScores;
+   if(!Array.isArray(scores)||scores.length!==6||!scores.every(t=>lanes.includes(t?.boat)&&Number.isFinite(t.score))||new Set(scores.map(t=>t.boat)).size!==6){add('scores');continue;}
+   const order=scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(t=>t.boat);
+   if(r.predictedOrder?.length===6&&r.predictedOrder.join('')!==order.join('')){add('conflict');continue;}
+   const q=settle(w,r,ar,now);
+   add(q.status);
+   if(q.status!=='settled')continue;
+   const payout=Number(q.payout)||0;
+   if(!payout)add('missingPay');
+   rows.push({date,order,actual:q.actual,payout,group:order.slice(0,2).sort().join('')});
+  }
+  emit('DAY',[date,raw.records.length,stats]);
+ }
+ const results=allPairs(rows);
+ pairSummary('all',results);
+ pairSummary('trained',results.filter(x=>x.warm));
+ pairSummary('recent',results.filter(x=>x.date>='20261206'));
+ pairSummary('through17',results.filter(x=>x.date<'20261218'&&x.warm));
+}
+function testPairs(){
+ const sample={order:lanes,group:'12',actual:[2,1,4],date:'20261201',payout:500};
+ const a=allPairs([sample,{...sample,date:'20261202'},sample]);
+ assert.deepEqual(a.map(x=>x.warm),[false,false,true]);
+ assert.deepEqual(a[0].counts.slice(0,3),[1,1,1]);
+ assert.deepEqual(a[0].counts,a[1].counts);
+}
+
 function test(){
+ testPairs();
  const r=fixture(),c=card(r);
  r.rankedScores.find(x=>x.boat===1).score=0;
  r.rankedScores.reverse();r.predictedOrder=[2,3,4,5,6,1];
@@ -275,5 +345,6 @@ function test(){
  emit('TEST','ok');
 }
 if(process.argv[2]==='--self-test')test();
+else if(process.argv[2]==='--pairs'){const w=await worker();await readArchive((read,now)=>auditPairs(w,read,now));}
 else if(process.argv[2]==='--audit'){const w=await worker();await readArchive((read,now)=>audit(w,read,now));}
 else throw Error('Use --self-test or --audit');
