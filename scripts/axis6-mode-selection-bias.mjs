@@ -1062,6 +1062,11 @@ function favoriteFinish(r,ar,now){
  const a=f.finishOrder;
  return Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(b=>lanes.includes(b))?a.slice(0,3):null;
 }
+// Freeze the Dec 14–18 exploratory choice before Dec 19 morning.
+function strictFavorite(x){
+ return (x.pair==='15'&&x.flags.gap20&&x.third!==3)||
+        (x.pair==='25'&&!x.flags.st34&&!x.flags.gap20);
+}
 function favoriteOnly(pool,date,ar,now){
  for(const x of pool){
   x.flags=morningFlags(x);
@@ -1073,7 +1078,8 @@ function favoriteOnly(pool,date,ar,now){
  const original=date<'20261216'?pool.filter(x=>x.p.gap>=10).slice(0,20):pool.filter(x=>x.prior);
  const a=pool.filter(x=>x.pair==='15'&&x.flags.gap20);
  const b=pool.filter(x=>x.pair==='25'&&!x.flags.st34);
- const sets={original,previous:[...a,...b],a,b,
+ const previous=[...a,...b],strict=previous.filter(strictFavorite);
+ const sets={original,previous,strict,removed:previous.filter(x=>!strictFavorite(x)),a,b,
   aNo3:a.filter(x=>x.third!==3),aThird4:a.filter(x=>x.third===4),
   aTop5:a.filter(x=>x.flags.outerFirst),aInner:a.filter(x=>x.inner),
   bNo4:b.filter(x=>x.third!==4),bTight:b.filter(x=>!x.flags.gap20),
@@ -1086,6 +1092,9 @@ function favoriteOnly(pool,date,ar,now){
    const orders=x[m];assert.equal(orders.length,10);assert.equal(new Set(orders.map(t=>t.join(''))).size,10);
    return orders.some(t=>t.join('')===x.actual.join(''));
   }).length);
+  if(['original','previous','strict','removed'].includes(k)){
+   emit('FAVORITE_PERIOD',[date<'20261219'?'exploration':'forward',date,k,group.length,rows.length,hits[0]]);
+  }
   emit('HITS_ONLY',[date,k,group.length,group.filter(x=>x.actual&&!x.role).length,rows.length,...hits]);
  }
 }
@@ -1352,6 +1361,11 @@ function testPairs(){
 }
 
 function test(){
+ for(const [pair,gap20,st34,third,expected] of [
+  ['15',true,true,4,true],['15',true,false,3,false],['15',false,false,2,false],
+  ['25',false,false,3,true],['25',false,true,1,false],['25',true,false,4,false],
+  ['26',false,false,1,false]
+ ])assert.equal(strictFavorite({pair,flags:{gap20,st34},third}),expected);
  const sampleTen=triples.filter(t=>t[0]===1).slice(0,10);
  const row={date:'20261218',venue:1,race:2,deadlineAt:'2026-12-18T01:00:00Z'};
  const f={...row,verified:true,refundStatus:'none',finishOrder:lanes};
