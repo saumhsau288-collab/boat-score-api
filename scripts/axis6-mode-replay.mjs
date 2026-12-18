@@ -7,9 +7,9 @@ import {pathToFileURL} from 'node:url';
 
 import {fitTail,pathTerms,auditDay,diagnostics,diagnosticTests} from './axis6-mode-diagnostics.mjs';
 
-import {fitScores,calibrate,assign,lockDay,reportFit,screeningTests} from './axis6-mode-selection.mjs';
+import {fitScores,calibrate,assign,lockDay,reportFit,summarizePair,screeningTests} from './axis6-mode-selection.mjs';
 
-const version='axis6_mode_replay_20261218_v4';
+const version='axis6_mode_replay_20261218_v5';
 const B=[1,2,3,4,5,6], bands=[0,2000,3000,5000], endTrain='20261213';
 const perm=(a,n=6)=>Array.isArray(a)&&a.length===n&&new Set(a).size===n&&a.every(x=>B.includes(x));
 const key=t=>t.join(''), id=p=>p.venue+':'+p.race;
@@ -310,7 +310,14 @@ async function evaluate(w,reader,now){
   }
   // Lock the list before looking at any outcomes (including exclusion status).
   const flags=test&&date>='20261216'?auditDay(pool,tail,print,date):new Map();
-  if(limits)lockDay(date,cards.flatMap(p=>p.pick?[p.pick]:[]),print);
+  if(limits)lockDay(date,cards.flatMap(p=>p.pick?[p.pick]:[]),(tag,value)=>{
+   // Compare all tickets and decisions against the pre-settlement log for the late races.
+   if(date==='20261218'){
+    assert.equal(value.later,100);
+    assert.equal(value.laterHash,'053c5e53553fa311b59f15d02976223b57534d78255903ec233860b8ded1018a');
+   }
+   print(tag,value);
+  });
   const a=await read('result-archive:v1:'+date);
   for(const {row,c,category,pred,pick} of cards){
    const q=settle(w,row,a,now);
@@ -328,6 +335,7 @@ async function evaluate(w,reader,now){
   }
   print('DAY',cov);
  }
+ summarizePair(screened,print);
  reportFit(screened,print);
  for(const [name,rows] of Object.entries({replay,frozen})){
   diagnostics(name,rows,print);

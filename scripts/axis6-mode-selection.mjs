@@ -125,6 +125,60 @@ export function reportFit(rows,print){
   }
 }
 
+
+// Chosen after observing Dec 16-17 in run 50213893303. This period is
+// exploratory. Do not search for cutoffs or change tickets here.
+export function summarizePair(rows,print){
+  const inScope=rows.filter(r=>r.category);
+  const keep=r=>r.decision.saved[r.category==='upset'?'target':'cover'];
+  const fields=['picked','n','excluded','waiting','base','hits','added','lost','other','high','baseHigh','hitHigh'];
+  function combined(group){
+    const parts=modes.map(k=>tally(group.filter(r=>r.category===k),k));
+    return Object.fromEntries(fields.map(f=>[f,count(parts,r=>r[f])]));
+  }
+  function split(group){
+    const result={all:combined(group),kept:combined(group.filter(keep)),dropped:combined(group.filter(r=>!keep(r)))};
+    for(const f of fields)assert.equal(result.all[f],result.kept[f]+result.dropped[f]);
+    return result;
+  }
+  function positions(group){
+    const counts={first:0,second:0,third:0,hit:0};
+    for(const r of group){
+      if(r.status!=='settled')continue;
+      const outcome=r.actual.join(''),t=r.tickets[methods[r.category]];
+      if(t.has(outcome))counts.hit++;
+      else if([...t].some(k=>k.startsWith(outcome.slice(0,2))))counts.third++;
+      else if([...t].some(k=>k.startsWith(outcome[0])))counts.second++;
+      else counts.first++;
+    }
+    assert.equal(counts.hit,combined(group).hits);
+    return counts;
+  }
+  const earlier=inScope.filter(r=>r.date<='20261217');
+  const periods=[['dec16_17',earlier]];
+  for(const date of new Set(inScope.map(r=>r.date)))periods.push([date,inScope.filter(r=>r.date===date)]);
+  periods.push(['dec18_later',inScope.filter(r=>r.date==='20261218'&&r.deadline>=cutoff)]);
+  for(const [period,group] of periods){
+    print('PAIR',{period,...split(group),byMode:modeMap(k=>{
+      const a=group.filter(r=>r.category===k);
+      return {kept:positions(a.filter(keep)),dropped:positions(a.filter(r=>!keep(r)))};
+    })});
+  }
+  // Removing each observed venue in turn measures concentration only. The
+  // trained model, fixed thresholds and all classifications remain unchanged.
+  for(const mode of [...modes,'combined']){
+    const group=earlier.filter(r=>mode==='combined'||r.category===mode);
+    const venues=[...new Set(group.map(r=>r.venue))].sort((a,b)=>a-b);
+    const sample=t=>[t.n,t.hits,t.high,t.hitHigh];
+    const byVenue=venues.map(venue=>{
+      const local=split(group.filter(r=>r.venue===venue));
+      const rest=split(group.filter(r=>r.venue!==venue));
+      return [venue,sample(local.all),sample(local.kept),sample(rest.all),sample(rest.kept)];
+    });
+    print('PAIR_VENUES',{mode,byVenue});
+  }
+}
+
 export function screeningTests(){
   const dist=new Map(Array.from({length:120},(_,i)=>[String(i),Math.log(1/120)]));
   const ten=new Set([...dist.keys()].slice(0,10));
@@ -155,5 +209,12 @@ export function screeningTests(){
   lockDay('20261217',rows.slice().reverse().map(r=>({...r,status:'pending',actual:null,payout:0})),save);
   assert.deepEqual(log[0],log[1]);
   assert.throws(()=>lockDay('20261217',rows.concat(rows[0]),save));
+  const test=rows.map((r,i)=>({...r,venue:i+1,decision:assign(i?weak:scores,limits,'upset',true)}));
+  summarizePair(test,(name,s)=>{
+    if(name==='PAIR'&&s.period==='dec16_17'){
+      assert.equal(s.kept.hits,1);assert.equal(s.kept.hitHigh,1);
+      assert.equal(s.dropped.hits,0);assert.equal(s.dropped.picked,3);
+    }
+  });
   reportFit(rows,(name,s)=>{if(name==='SCREEN')assert.equal(s.wide.target.picked,s.mode==='upset'?4:0);});
 }
