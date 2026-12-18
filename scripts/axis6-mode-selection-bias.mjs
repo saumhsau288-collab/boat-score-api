@@ -8,6 +8,7 @@ function screen(row,c){
  const [one,...others]=c.boats;
  const outer=c.boats.slice(3),gap=t=>Math.round(100*(t.win-one.win));
  const strong=outer.filter(t=>gap(t)>=100);
+ const innerN=others.slice(0,2).filter(t=>gap(t)>=100).length;
  const rank=1+order.indexOf(1),top=order.slice(0,2);
  const weak=rank>=5,edge=strong.length>0;
  const best=Math.max(...outer.map(gap));
@@ -17,7 +18,7 @@ function screen(row,c){
  const cls=[racer?.class,racer?.grade,racer?.className,racer?.rank].find(v=>['A1','A2','B1','B2'].includes(v))||'na';
  const pos=top.slice().sort().join('');
  return {date:row.date,venue:row.venue,race:row.race,motor:c.motorComplete,pick:weak&&edge,
-  labels:{venue:row.venue,race:row.race,date:row.date,
+  labels:{innerN,layout:(innerN?'in':'none')+(strong.length>=2?'Multi':'Single'),venue:row.venue,race:row.race,date:row.date,
    stage:Math.floor((row.race-1)/4)+1,clock:hour<12?'am':hour<17?'day':'night',cls,
    rank,rule:+weak*2+Number(edge),pair:pos,first:order[0],outerTop:top.filter(t=>t>=4).length,
    twoThree:top.some(t=>t===2||t===3)?1:0,
@@ -43,6 +44,16 @@ function report(tag,rows,full){
  for(const k of keys){
   const groups=Array.from(new Set(a.map(x=>x.labels[k]))).sort((u,v)=>String(u).localeCompare(String(v),'en',{numeric:true}));
   emit('GROUP',[tag,k,groups.map(g=>[g,...counts(a.filter(x=>x.labels[k]===g))])]);
+ }
+ // Compare inside/outside strength only within the original morning picks.
+ const picks=a.filter(x=>x.pick&&x.settled);
+ const tally=rs=>[rs.length,rs.filter(x=>x.high).length];
+ for(const key of ['venue','race','stage','date','outerTop','pair','innerN','rank']){
+  const groups=Array.from(new Set(picks.map(x=>x.labels[key]))).sort();
+  emit('CROSS',[tag,key,groups.map(g=>{
+   const rs=picks.filter(x=>x.labels[key]===g);
+   return [g,...['noneSingle','inSingle','noneMulti','inMulti'].map(l=>tally(rs.filter(x=>x.labels.layout===l)))];
+  })]);
  }
  if(!full)return;
  for(const date of new Set(a.map(x=>x.date))){
@@ -91,6 +102,11 @@ function test(){
  const a=c.boats;
  a[0].win=5.05;a[3].win=6.05;
  assert.equal(screen(r,c).pick,true);
+ a[1].win=6.05;a[2].win=6.04;a[4].win=6.05;a[5].win=6.04;
+ assert.equal(screen(r,c).labels.layout,'inMulti');
+ assert.equal(screen(r,c).labels.innerN,1);
+ a[4].win=6.04;
+ assert.equal(screen(r,c).labels.layout,'inSingle');
  a[3].win=6.04;
  assert.equal(screen(r,c).pick,false);
  assert.deepEqual(counts([{pick:true,settled:true,high:true},{pick:true},{pick:false,settled:true,high:true}]),[3,2,2,1,1,1]);
