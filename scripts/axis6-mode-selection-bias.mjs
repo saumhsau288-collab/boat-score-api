@@ -17,7 +17,11 @@ function screen(row,c){
  const racer=row.raceCard.racers?.find(t=>t.boat===1);
  const cls=[racer?.class,racer?.grade,racer?.className,racer?.rank].find(v=>['A1','A2','B1','B2'].includes(v))||'na';
  const pos=top.slice().sort().join('');
- return {date:row.date,venue:row.venue,race:row.race,motor:c.motorComplete,pick:weak&&edge,
+ return {date:row.date,venue:row.venue,race:row.race,motor:c.motorComplete,
+  middle:order.filter(b=>b>=3&&b<=5).join(''),
+  strongMiddle:c.boats.slice(2,5).filter(t=>gap(t)>=100).map(t=>t.b).join(''),
+  stGap:c.stComplete?Math.round(100*(c.boats[2].st-c.boats[3].st)):null,
+  stNext:c.stComplete?Math.round(100*(c.boats[4].st-c.boats[3].st)):null,pick:weak&&edge,
   labels:{innerN,layout:(innerN?'in':'none')+(strong.length>=2?'Multi':'Single'),venue:row.venue,race:row.race,date:row.date,
    stage:Math.floor((row.race-1)/4)+1,clock:hour<12?'am':hour<17?'day':'night',cls,
    rank,rule:+weak*2+Number(edge),pair:pos,first:order[0],outerTop:top.filter(t=>t>=4).length,
@@ -40,6 +44,12 @@ function counts(a){
 function report(tag,rows,full){
  const a=rows.filter(x=>x.motor);
  emit('TOTAL',[tag,counts(rows),counts(a)]);
+ if(!a.length)return;
+ const candidates=a.filter(x=>x.pick&&x.labels.layout==='inMulti');
+ const target=candidates.filter(x=>x.labels.pair==='26');
+ const stats=rs=>[rs.length,rs.filter(x=>x.settled).length,rs.filter(x=>x.high).length];
+ emit('FOCUS',[tag,stats(candidates),stats(target),stats(a.filter(x=>x.pick&&x.labels.pair==='26'&&x.labels.layout!=='inMulti'))]);
+ emit('GRID',[tag,target.filter(x=>x.settled).map(x=>[x.date,x.venue,x.race,x.labels.first,x.middle,x.strongMiddle,x.stGap,x.stNext,+x.high])]);
  const keys=full?Object.keys(a[0].labels):['stage','clock','edgeN','outerTop','rank','pair','first','win','st','twoThreeWin','gap'];
  for(const k of keys){
   const groups=Array.from(new Set(a.map(x=>x.labels[k]))).sort((u,v)=>String(u).localeCompare(String(v),'en',{numeric:true}));
@@ -69,9 +79,11 @@ function report(tag,rows,full){
 async function audit(w,read,now){
  assert.ok(day(now)>='20261218');
  const all=[];
- for(let i=3;i<=17;i++){
-  const date='202612'+String(i).padStart(2,'0');
+ for(let i=17;i>=-21;i--){
+  const date=new Date(Date.UTC(2026,11,i)).toISOString().slice(0,10).replaceAll('-','');
+  const older=date<'20261203';
   const raw=await read('morning:'+date);
+  if(older&&(!raw||!Array.isArray(raw.records))){emit('MISS',[date,'morning']);continue;}
   assert.equal(raw.date,date);
   const freq=new Map(),records=raw.records;
   for(const r of records)if(r)freq.set(id(r),1+(freq.get(id(r))||0));
@@ -81,9 +93,13 @@ async function audit(w,read,now){
     r.collectionPhase!=='morning_08'||new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()!==8)continue;
    const c=card(r);
    if(!c||!w.axisG2PayoutTrialKeys(r))continue;
+   if(older&&(!Array.isArray(r.rankedScores)||!Array.isArray(r.predictedOrder)||
+    r.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(t=>t.boat).join('')!==r.predictedOrder.join('')))continue;
    morning.push({r,x:screen(r,c)});
   }
+  if(older&&!morning.length){emit('MISS',[date,'noCompatible',records.length]);continue;}
   const archive=await read('result-archive:v1:'+date);
+  if(older&&(!archive?.records||!archive.exclusions)){emit('MISS',[date,'results']);continue;}
   assert.ok(archive?.date===date&&archive.records&&archive.exclusions);
   for(const {r,x} of morning){
    const q=settle(w,r,archive,now);
@@ -92,7 +108,8 @@ async function audit(w,read,now){
  }
  emit('KEY','eligible selected settled selectedSettled selectedHigh otherHigh');
  report('main',all.filter(x=>x.date>='20261206'),true);
- report('prior',all.filter(x=>x.date<'20261206'),false);
+ report('prior',all.filter(x=>x.date>='20261203'&&x.date<'20261206'),false);
+ report('older',all.filter(x=>x.date<'20261203'),false);
  emit('END',all.length);
 }
 function test(){
@@ -105,6 +122,10 @@ function test(){
  a[1].win=6.05;a[2].win=6.04;a[4].win=6.05;a[5].win=6.04;
  assert.equal(screen(r,c).labels.layout,'inMulti');
  assert.equal(screen(r,c).labels.innerN,1);
+ assert.equal(screen(r,c).middle,'345');
+ a[2].st=.18;a[3].st=.15;a[4].st=.14;c.stComplete=true;
+ assert.equal(screen(r,c).stGap,3);
+ assert.equal(screen(r,c).stNext,-1);
  a[4].win=6.04;
  assert.equal(screen(r,c).labels.layout,'inSingle');
  a[3].win=6.04;
