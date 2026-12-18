@@ -242,19 +242,79 @@ async function audit(w,read,now){
 }
 
 // All pairs, no payout or strength screening. Use only earlier dates for fitting.
+
+// Learn conditional transitions in both boat-number and evaluation-rank space.
+function transitions(rows){
+ const m=new Map();
+ for(const {actual,order} of rows){
+  for(const [key,seq] of [['b',actual],['r',actual.map(t=>order.indexOf(t)+1)]]){
+   let k=key;
+   for(const t of seq){
+    if(!m.has(k))m.set(k,Array(7).fill(0));
+    m.get(k)[t]++; k+=t;
+   }
+  }
+ }
+ return m;
+}
+function layoutTen(order,G,L,g,l){
+ const scored=[];
+ function visit(pre,mass){
+  if(pre.length===3){scored.push([pre.join(''),mass]);return;}
+  const j=pre.length,rest=lanes.filter(t=>!pre.includes(t));
+  const rating=t=>order.indexOf(t)+1;
+  function dist(key,field,convert){
+   const k=key+pre.map(convert).join('');
+   const norm=a=>{const s=a.reduce((v,x)=>v+x,0);return a.map(x=>x/s);};
+   const mix=(counts,prior,n)=>norm(rest.map((t,i)=>(counts?.[convert(t)]||0)+n*prior[i]));
+   const base=norm(rest.map(t=>G[field][j][convert(t)-1]+1));
+   const prior=mix(L[field][j],base,100);
+   if(!j)return prior;
+   const cond=mix(g.get(k),base,80);
+   return mix(l.get(k),prior.map((p,i)=>(p+cond[i])/2),50);
+  }
+  const b=dist('b','boat',x=>x),r=dist('r','rank',rating);
+  const w=b.map((v,i)=>Math.sqrt(v*r[i])),s=w.reduce((v,x)=>v+x,0);
+  rest.forEach((t,i)=>visit([...pre,t],mass*w[i]/s));
+ }
+ visit([],1);
+ assert.equal(scored.length,120);
+ assert.ok(Math.abs(scored.reduce((s,x)=>s+x[1],0)-1)<1e-9);
+ const ids=scored.sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,10).map(x=>x[0]);
+ assert.equal(new Set(ids).size,10);
+ return ids;
+}
+function layoutReport(results){
+ const warm=results.filter(x=>x.warm);
+ function stats(rs){
+  const high=rs.filter(x=>x.payout>=3000).length;
+  return [rs.length,high,...['base','special'].map(k=>{
+   const hits=rs.filter(x=>x[k]);
+   return [hits.length,hits.filter(x=>x.payout>=3000).length,hits.reduce((s,x)=>s+x.payout,0)];
+  }),rs.filter(x=>x.special&&!x.base).length,rs.filter(x=>x.base&&!x.special).length];
+ }
+ for(const group of [...new Set(warm.map(x=>x.group))].sort()){
+  const rs=warm.filter(x=>x.group===group),f=finishStats(rs);
+  emit('LAYOUT',[group,stats(rs),f.rank,f.boat,f.adjacent,f.bothTop,stats(rs.filter(x=>x.date>='20261212'))]);
+ }
+ emit('LAYOUT_TOTAL',[stats(warm),stats(warm.filter(x=>x.date<'20261212')),stats(warm.filter(x=>x.date>='20261212'))]);
+}
+
 function allPairs(rows){
  const train=[],out=[];
  for(const date of [...new Set(rows.map(x=>x.date))].sort()){
   const today=rows.filter(x=>x.date===date);
-  const global=finishStats(train),local=new Map();
+  const global=finishStats(train),local=new Map(),g=transitions(train),maps=new Map();
   for(const x of today){
    const {group,order,actual}=x;
    if(!local.has(group))local.set(group,finishStats(train.filter(t=>t.group===group)));
    const bets=tens(order,global,local.get(group));
+   if(!maps.has(group))maps.set(group,transitions(train.filter(t=>t.group===group)));
+   const special=layoutTen(order,global,local.get(group),g,maps.get(group)).includes(actual.join(''));
    const both=order.slice(0,2).every(b=>actual.includes(b));
    const firstTwo=order.slice(0,2).every(b=>actual.slice(0,2).includes(b));
    const hits=['common','pair','position'].map(k=>Number(bets[k].includes(actual.join(''))));
-   out.push({date,group,warm:train.length>0,counts:[1,+both,+firstTwo,...hits,...hits.map(h=>h*x.payout)]});
+   out.push({...x,base:!!hits[0],special,date,group,warm:train.length>0,counts:[1,+both,+firstTwo,...hits,...hits.map(h=>h*x.payout)]});
   }
   train.push(...today);
  }
@@ -286,7 +346,7 @@ async function auditPairs(w,read,now){
    if(!Array.isArray(scores)||scores.length!==6||!scores.every(t=>lanes.includes(t?.boat)&&Number.isFinite(t.score))||new Set(scores.map(t=>t.boat)).size!==6){add('scores');continue;}
    const order=scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(t=>t.boat);
    if(r.predictedOrder?.length===6&&r.predictedOrder.join('')!==order.join('')){add('conflict');continue;}
-   const q=settle(w,r,ar,now);
+   const q=settle(w,r,ar,Math.min(now,Date.parse('2026-12-18T09:24:00.478Z')));
    add(q.status);
    if(q.status!=='settled')continue;
    const payout=Number(q.payout)||0;
@@ -296,6 +356,7 @@ async function auditPairs(w,read,now){
   emit('DAY',[date,raw.records.length,stats]);
  }
  const results=allPairs(rows);
+ layoutReport(results);
  pairSummary('all',results);
  pairSummary('trained',results.filter(x=>x.warm));
  pairSummary('recent',results.filter(x=>x.date>='20261206'));
