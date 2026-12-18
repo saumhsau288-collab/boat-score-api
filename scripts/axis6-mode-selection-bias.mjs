@@ -17,7 +17,7 @@ function screen(row,c){
  const racer=row.raceCard.racers?.find(t=>t.boat===1);
  const cls=[racer?.class,racer?.grade,racer?.className,racer?.rank].find(v=>['A1','A2','B1','B2'].includes(v))||'na';
  const pos=top.slice().sort().join('');
- return {date:row.date,venue:row.venue,race:row.race,motor:c.motorComplete,
+ return {order,date:row.date,venue:row.venue,race:row.race,motor:c.motorComplete,
   innerSpread:Math.round(100*(Math.max(...c.boats.slice(0,3).map(t=>t.win))-Math.min(...c.boats.slice(0,3).map(t=>t.win)))),
   rank4:order.indexOf(4)+1,
   motorGap:c.motorComplete?Math.round(100*(c.boats[3].motor-Math.max(c.boats[2].motor,c.boats[4].motor))):null,
@@ -86,10 +86,45 @@ function chosen(x){
  const {pair,edgeN,innerN}=x.labels;
  return x.motor && x.pick && (pair==='25'||(edgeN>=2 && (pair==='45'||pair==='56'||(pair==='26'&&innerN>=1))));
 }
+function finishStats(rows){
+ const boats=[1,2,3,4,5,6];
+ const matrix=()=>[0,1,2].map(()=>boats.map(()=>0));
+ const boat=matrix(),rank=matrix();
+ let adjacent=0,expected=0,bothTop=0,neitherTop=0;
+ for(const {actual,order} of rows){
+  assert.equal(actual.length,3);
+  assert.equal(new Set(actual).size,3);
+  const [a,b,c]=actual;
+  const near=t=>Math.abs(t-a)===1||Math.abs(t-b)===1;
+  const remaining=boats.filter(t=>t!==a&&t!==b);
+  expected+=remaining.filter(near).length/4;
+  adjacent+=Number(near(c));
+  const top=[a,b].filter(t=>order.indexOf(t)<2).length;
+  bothTop+=Number(top===2);
+  neitherTop+=Number(top===0);
+  actual.forEach((t,j)=>{
+   assert.ok(boats.includes(t)&&order.includes(t));
+   boat[j][t-1]++;
+   rank[j][order.indexOf(t)]++;
+  });
+ }
+ return {n:rows.length,boat,rank,adjacent,expected,bothTop,neitherTop};
+}
+function finishReport(tag,rs){
+ const tight=x=>x.innerSpread<100,none=x=>x.labels.innerN===0;
+ for(const [key,accept] of Object.entries({
+  all:()=>true,tight,none,overlap:x=>tight(x)&&none(x),other:x=>!none(x),
+  ...Object.fromEntries(['26','56','25','45'].map(p=>[p,x=>x.labels.pair===p]))
+ })){
+  const a=rs.filter(accept);
+  emit('FINISH',[tag,key,finishStats(a),finishStats(a.filter(x=>x.high))]);
+ }
+}
 function four(tag,rows){
  const pool=rows.filter(chosen);
  const closed=rows.filter(x=>x.motor&&x.settled),rs=pool.filter(x=>x.settled);
  const count=a=>[a.length,a.filter(x=>x.high).length];
+ finishReport(tag,rs);
  emit('CHECK',[tag,count(closed),count(closed.filter(x=>x.pick)),pool.length,count(rs)]);
  for(const pair of ['26','56','25','45','all']){
   const a=rs.filter(x=>pair==='all'||x.labels.pair===pair);
@@ -139,7 +174,7 @@ async function audit(w,read,now){
   for(const {r,x} of morning){
    const q=settle(w,r,archive,now);
    statuses[q.status]=(statuses[q.status]||0)+1;
-   all.push({...x,settled:q.status==='settled',high:q.status==='settled'&&q.payout>=3000});
+   all.push({...x,actual:q.actual,settled:q.status==='settled',high:q.status==='settled'&&q.payout>=3000});
   }
   if(older)emit('LEGACY',[date,morning.length,statuses]);
  }
@@ -176,6 +211,9 @@ function test(){
   assert.equal(chosen({...x,motor:false}),false);
   assert.equal(chosen({...x,pick:false}),false);
  }
+ const trial=finishStats([{actual:[1,3,2],order:[3,2,4,5,6,1]}]);
+ assert.deepEqual([trial.rank[0][5],trial.boat[1][2],trial.adjacent,trial.expected,trial.neitherTop],[1,1,1,.5,0]);
+ assert.equal(finishStats([{actual:[2,5,6],order:[5,2,1,3,4,6]}]).bothTop,1);
  emit('TEST','ok');
 }
 if(process.argv[2]==='--self-test')test();
