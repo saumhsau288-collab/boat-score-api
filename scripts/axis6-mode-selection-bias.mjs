@@ -1053,6 +1053,53 @@ function payoutSplits(date,key,group){
  }
  emit('PAIR_BANDS',[date,key,base,out]);
 }
+// Favorite objective: exact ordered top-three hits only. Verification uses finish order alone.
+function favoriteFinish(r,ar,now){
+ if(!ar?.records||!ar.exclusions||ar.date!==r.date||!(Date.parse(r.deadlineAt)<=now))return null;
+ const f=ar.records[id(r)];
+ if(ar.exclusions[id(r)]||!f||f.verified!==true||f.refundStatus!=='none'||f.excluded===true||f.excludedBoats?.length||
+   f.date!==r.date||f.venue!==r.venue||f.race!==r.race||f.boats?.some(b=>/転覆|フライング|返還|^F$/.test(String(b.status))))return null;
+ const a=f.finishOrder;
+ return Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(b=>lanes.includes(b))?a.slice(0,3):null;
+}
+function favoriteOnly(pool,date,ar,now){
+ for(const x of pool){
+  x.flags=morningFlags(x);
+  x.fixed=x.pair==='15'?x.role:x.legacy;
+  if(!x.role)continue;
+  const v=favoriteVariants(x.fixed,x.role,x.legacy);
+  x.back=v.reversePair1;x.front=v.rev1;
+ }
+ const original=date<'20261216'?pool.filter(x=>x.p.gap>=10).slice(0,20):pool.filter(x=>x.prior);
+ const a=pool.filter(x=>x.pair==='15'&&x.flags.gap20);
+ const b=pool.filter(x=>x.pair==='25'&&!x.flags.st34);
+ const sets={original,previous:[...a,...b],a,b,
+  aNo3:a.filter(x=>x.third!==3),aThird4:a.filter(x=>x.third===4),
+  aTop5:a.filter(x=>x.flags.outerFirst),aInner:a.filter(x=>x.inner),
+  bNo4:b.filter(x=>x.third!==4),bTight:b.filter(x=>!x.flags.gap20),
+  bOne:b.filter(x=>x.flags.oneFast),bInner:b.filter(x=>x.flags.oneTop3),
+  bTop2:b.filter(x=>!x.flags.outerFirst)};
+ for(const x of pool)x.actual=favoriteFinish(x.r,ar,now);
+ for(const [k,group] of Object.entries(sets)){
+  const rows=group.filter(x=>x.actual&&x.role);
+  const hits=['fixed','role','legacy','back','front'].map(m=>rows.filter(x=>{
+   const orders=x[m];assert.equal(orders.length,10);assert.equal(new Set(orders.map(t=>t.join(''))).size,10);
+   return orders.some(t=>t.join('')===x.actual.join(''));
+  }).length);
+  emit('HITS_ONLY',[date,k,group.length,group.filter(x=>x.actual&&!x.role).length,rows.length,...hits]);
+ }
+}
+async function auditFavorite(w,read,now){
+ for(let d=14;d<=31;d++){
+  const date='202612'+d;if(date>day(now))break;
+  const raw=await read('morning:'+date);
+  if(raw?.date!==date||!raw.records?.length)continue;
+  const snap=d<16?null:await read('axis-pair-batch:v1:'+date);
+  const pair=d<16?{rows:[],savedAt:'2026-12-'+d+'T08:59:59+09:00'}:snap&&w.axisPairBatchRead(snap,raw.records,date,now);
+  if(!pair){emit('UNVERIFIED_PAIR',date);continue;}
+  reselect(w,raw,pair,date,await read('result-archive:v1:'+date),now,null);
+ }
+}
 function reselect(w,raw,pair,date,ar,now,report){
  const at=Date.parse(pair.savedAt),freq=new Map(),saved=new Map(pair.rows.map(p=>[id(p),p]));
  for(const r of raw.records)if(r)freq.set(id(r),(freq.get(id(r))||0)+1);
@@ -1072,6 +1119,7 @@ function reselect(w,raw,pair,date,ar,now,report){
  }
  assert.equal(pool.filter(x=>x.prior).length,saved.size);
  pool.sort(({p:a},{p:b})=>b.historyHit/b.historyN-a.historyHit/a.historyN||b.gap-a.gap||Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race);
+ if(report===null)return favoriteOnly(pool,date,ar,now);
  const slates={saved:pool.filter(x=>x.prior),relax:pool.slice(0,20),gap5:pool.filter(x=>x.p.gap>=5).slice(0,20)};
  for(const [k,f] of Object.entries({
   inner:x=>x.inner,outer:x=>x.fast,both:x=>x.inner&&x.fast,lead:x=>x.lead>=20,
@@ -1305,6 +1353,12 @@ function testPairs(){
 
 function test(){
  const sampleTen=triples.filter(t=>t[0]===1).slice(0,10);
+ const row={date:'20261218',venue:1,race:2,deadlineAt:'2026-12-18T01:00:00Z'};
+ const f={...row,verified:true,refundStatus:'none',finishOrder:lanes};
+ const archive={date:row.date,records:{[id(row)]:f},exclusions:{}};
+ assert.deepEqual(favoriteFinish(row,archive,Date.parse(row.deadlineAt)+1),[1,2,3]);
+ for(const patch of [{verified:false},{refundStatus:'yes'},{boats:[{status:'F'}]},{finishOrder:[1,1,2,3,4,5]}])
+  assert.equal(favoriteFinish(row,{...archive,records:{[id(row)]:{...f,...patch}}},Date.parse(row.deadlineAt)+1),null);
  const testV=favoriteVariants(sampleTen,sampleTen,sampleTen);
  assert.deepEqual(testV.rev2.slice(0,8),sampleTen.slice(0,8));
  assert.deepEqual(testV.rev2[8],[sampleTen[0][1],sampleTen[0][0],sampleTen[0][2]]);
@@ -1352,6 +1406,7 @@ function test(){
  emit('TEST','ok');
 }
 if(process.argv[2]==='--self-test')test();
+else if(process.argv[2]==='--favorite-hits'){const w=await worker();await readArchive((read,now)=>auditFavorite(w,read,now));}
 else if(process.argv[2]==='--compare'){const w=await worker();await readArchive((read,now)=>auditPairs(w,read,now,true));}
 else if(process.argv[2]==='--pairs'){const w=await worker();await readArchive((read,now)=>auditPairs(w,read,now));}
 else if(process.argv[2]==='--audit'){const w=await worker();await readArchive((read,now)=>audit(w,read,now));}
