@@ -1145,6 +1145,13 @@ function audit25(date,rows){
  }
  emit('PAIR25_SLOTS',[date,bins]);
 }
+// Frozen before Dec 19 morning. Never use finish data to determine eligibility.
+function strictST34(x){
+ if(!strictFavorite(x))return false;
+ if(x.pair==='15')return true;
+ const avg=n=>x.p.ranks.find(t=>t.boat===n)?.avg;
+ return Number.isFinite(avg(3))&&Number.isFinite(avg(4))&&avg(3)<avg(4);
+}
 function favoriteOnly(pool,date,ar,now){
  for(const x of pool){
   x.flags=morningFlags(x);
@@ -1157,7 +1164,10 @@ function favoriteOnly(pool,date,ar,now){
  const a=pool.filter(x=>x.pair==='15'&&x.flags.gap20);
  const b=pool.filter(x=>x.pair==='25'&&!x.flags.st34);
  const previous=[...a,...b],strict=previous.filter(strictFavorite);
- const sets={original,previous,strict,removed:previous.filter(x=>!strictFavorite(x)),a,b,
+ const stKept=strict.filter(strictST34),stDropped=strict.filter(x=>!strictST34(x));
+ assert.equal(stKept.length+stDropped.length,strict.length);
+ assert(stDropped.every(x=>x.pair==='25'));
+ const sets={original,previous,strict,stKept,stDropped,removed:previous.filter(x=>!strictFavorite(x)),a,b,
   aNo3:a.filter(x=>x.third!==3),aThird4:a.filter(x=>x.third===4),
   aTop5:a.filter(x=>x.flags.outerFirst),aInner:a.filter(x=>x.inner),
   bNo4:b.filter(x=>x.third!==4),bTight:b.filter(x=>!x.flags.gap20),
@@ -1173,7 +1183,7 @@ function favoriteOnly(pool,date,ar,now){
   if(k==='b')audit25(date,rows);
   if(k==='previous')frontAudit(date,rows);
   if(k==='strict')strictDiagnostics(date,rows);
-  if(['original','previous','strict','removed'].includes(k)){
+  if(['original','previous','strict','removed','stKept','stDropped'].includes(k)){
    emit('FAVORITE_PERIOD',[date<'20261219'?'exploration':'forward',date,k,group.length,rows.length,hits[0]]);
   }
   emit('HITS_ONLY',[date,k,group.length,group.filter(x=>x.actual&&!x.role).length,rows.length,...hits]);
@@ -1183,7 +1193,7 @@ async function auditFavorite(w,read,now){
  for(let d=14;d<=31;d++){
   const date='202612'+d;if(date>day(now))break;
   const raw=await read('morning:'+date);
-  if(raw?.date!==date||!raw.records?.length)continue;
+  if(raw?.date!==date||!raw.records?.length){emit('NO_FAVORITE_MORNING',date);continue;}
   const snap=d<16?null:await read('axis-pair-batch:v1:'+date);
   const pair=d<16?{rows:[],savedAt:'2026-12-'+d+'T08:59:59+09:00'}:snap&&w.axisPairBatchRead(snap,raw.records,date,now);
   if(!pair){emit('UNVERIFIED_PAIR',date);continue;}
@@ -1457,6 +1467,12 @@ function test(){
   assert.deepEqual(adjacentReverse(trial,ranksTest,mode),trial);
  }
  assert.deepEqual(reverseSlots([[1,2,3],[2,1,3],[5,2,4]]),[null,null,[2,5,4]]);
+ const stCandidate=(a,b)=>({pair:'25',flags:{gap20:false,st34:Math.abs(Math.round(a*100)-Math.round(b*100))<=1},
+  p:{ranks:[{boat:4,avg:b},{boat:3,avg:a}]}});
+ assert(strictST34(stCandidate(.14,.16)));
+ for(const [a,b] of [[.16,.14],[.15,.16],[.15,.15],[null,.17]])assert(!strictST34(stCandidate(a,b)));
+ assert(strictST34({pair:'15',third:4,flags:{gap20:true}}));
+ assert(!strictST34({pair:'15',third:3,flags:{gap20:true}}));
  const sampleTen=triples.filter(t=>t[0]===1).slice(0,10);
  const row={date:'20261218',venue:1,race:2,deadlineAt:'2026-12-18T01:00:00Z'};
  const f={...row,verified:true,refundStatus:'none',finishOrder:lanes};
