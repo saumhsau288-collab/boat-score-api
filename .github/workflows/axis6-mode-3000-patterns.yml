@@ -1,0 +1,37 @@
+name: AXIS 6 3000 yen morning patterns
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-mode-3000-patterns.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 36c89745dac4f84309d0e3b0d4c3f488d08d5759
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 41c635bfa28fa11e2f29e54c8320fa011b56eb9a
+          path: trial-src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          cp trial-src/scripts/axis6-mode-3000-patterns.mjs scripts/
+          node --check scripts/axis6-mode-3000-patterns.mjs
+          node scripts/axis6-mode-replay.mjs --self-test
+          node scripts/axis6-mode-3000-patterns.mjs --self-test
+      - name: Compare payout groups using read-only morning records
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+        run: node scripts/axis6-mode-3000-patterns.mjs --audit
