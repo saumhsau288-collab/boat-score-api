@@ -486,6 +486,29 @@ function shape(x){
  if(!['25','46'].includes(x.group)||x.order.indexOf(1)!==(x.group==='25'?4:2))return false;
  return x.order.slice(2,4).sort().join('')===(x.group==='25'?'34':'12');
 }
+// Relative positions of ranks 1..4 in lane order. Aggregate only, no race identifiers.
+// Cell: n, inside hits, yen, high hits, max, base hits, base yen, high races.
+function relativeOrder(x){
+ return x.order.slice(0,4).sort((a,b)=>a-b).map(v=>x.order.indexOf(v)+1).join('');
+}
+function directionReport(rows){
+ const warm=rows.filter(x=>x.warm);
+ const bins=new Map();
+ for(const x of warm){
+  const key=[x.extra?'new':shape(x)?'prior':'rest',x.group,relativeOrder(x),x.date>='20261212'?1:0].join('/');
+  if(!bins.has(key))bins.set(key,[]);
+  bins.get(key).push(x);
+ }
+ const records=[];
+ for(const [key,xs] of bins){
+  const h=xs.filter(x=>x.inside),b=xs.filter(x=>x.base);
+  const sum=a=>a.reduce((s,x)=>s+x.payout,0);
+  const high=a=>a.filter(x=>x.payout>=3000).length;
+  records.push([key,xs.length,h.length,sum(h),high(h),Math.max(0,...h.map(x=>x.payout)),b.length,sum(b),high(xs)]);
+ }
+ assert.equal(records.reduce((s,r)=>s+r[1],0),warm.length);
+ for(let i=0;i<records.length;i+=12)emit('DIR',records.slice(i,i+12));
+}
 function detail37(rows){
  const pool=rows.filter(x=>x.warm&&shape(x));
  const set=pool.filter(x=>!x.extra);
@@ -561,6 +584,7 @@ async function auditPairs(w,read,now){
   emit('DAY',[date,raw.records.length,stats]);
  }
  const scored=allPairs(rows);
+ directionReport(scored);
  detail37(scored);
  fixedReport(scored);
  const results=scored.filter(x=>!x.extra);
@@ -574,6 +598,8 @@ async function auditPairs(w,read,now){
  pairSummary('through17',results.filter(x=>x.date<'20261218'&&x.warm));
 }
 function testPairs(){
+ assert.equal(relativeOrder({order:[2,5,3,4,1,6]}),'1342');
+ assert.equal(relativeOrder({order:[4,6,1,2,3,5]}),'3412');
  assert.ok(shape({group:'25',order:[5,2,4,3,1,6]}));
  assert.ok(!shape({group:'25',order:[5,2,4,3,6,1]}));
  assert.ok(shape({group:'46',order:[4,6,1,2,5,3]}));
