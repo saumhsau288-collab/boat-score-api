@@ -15,16 +15,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5d7a77cea0f35aac19eb1ec35f0dfe381e906c5f
+          ref: 57414fa94bff05f652e9866e1811e758e5115532
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Test independent place selection
-        run: node scripts/axis6-win-hybrid-audit.mjs --self-test
+        run: node scripts/axis6-reverse-place-audit.mjs --self-test
       - name: Compare saved races read only
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
           TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
-        run: node scripts/axis6-win-hybrid-audit.mjs --audit
+        run: node scripts/axis6-reverse-place-audit.mjs --audit
