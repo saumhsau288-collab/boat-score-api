@@ -189,6 +189,7 @@ for(const q of Object.values(scoreAudit))console.log('AXIS_SCORE_BAND_ACTUAL '+J
  // Extended read-only coverage census; avoid expensive per-race prediction linking.
  const census=[];
 const patterns=new Map();
+const finishModels=new Map();
 const ten=new Map();
  for(let offset=4;offset<=90;offset++){
   const date=new Date(Date.now()+9*3600000-offset*86400000).toISOString().slice(0,10).replaceAll('-','');
@@ -215,6 +216,14 @@ const ten=new Map();
  const variants={rank:orders.slice().sort((u,v)=> merit(v)-merit(u)),inner:orders.slice().sort((u,v)=> merit(v,true)-merit(u,true)),neighbor:orders.slice().sort((u,v)=>merit(v,true,true)-merit(u,true,true))};
  function merit(o,inner=false,neighbor=false){const ranks=o.map(n=>b.findIndex(x=>x.boat===n));return -3*ranks[0]-2*ranks[1]-ranks[2]+(inner&&o[0]===1?8:0)+(neighbor&&Math.abs(o[1]-o[2])===1?2:0);}
  for(const k of keys.filter(k=>k==='all'||k.startsWith('candidate:')||k.startsWith('pairGap:')||k.startsWith('venuePair:')))for(const [method,list] of Object.entries(variants)){const id=split+':'+k+':'+method,q=ten.get(id)||{split,pattern:k,method,n:0,hits:0};q.n++;q.hits+=Number(list.slice(0,10).some(o=>o.join('-')===actual));ten.set(id,q);}
+ const rankOrder=r.finishOrder.slice(0,3).map(n=>b.findIndex(x=>x.boat===n)+1).join('-');
+ const boatOrder=r.finishOrder.slice(0,3).join('-');
+ for(const cohort of keys.filter(k=>k==='all'||k.startsWith('candidate:')||k.startsWith('pairGap:'))){
+  for(const [mode,order] of [['rank',rankOrder],['boat',boatOrder]]){
+   const id=cohort+'|'+mode;let q=finishModels.get(id);if(!q){q={older:new Map(),recent:new Map()};finishModels.set(id,q);}
+   q[split].set(order,(q[split].get(order)||0)+1);
+  }
+ }
  for(const k of keys){const id=split+':'+k,q=patterns.get(id)||{split,pattern:k,n:0,leaderWins:0,top2Wins:0,top3All:0,firstBoatWins:0};q.n++;q.leaderWins+=Number(r.finishOrder[0]===b[0].boat);q.top2Wins+=Number(b.slice(0,2).some(x=>x.boat===r.finishOrder[0]));q.top3All+=Number(r.finishOrder.slice(0,3).every(n=>b.slice(0,3).some(x=>x.boat===n)));q.firstBoatWins+=Number(r.finishOrder[0]===1);patterns.set(id,q);}
  }
  census.push(row);console.log('AXIS_EXTENDED_COVERAGE '+JSON.stringify(row));
@@ -224,3 +233,12 @@ const ten=new Map();
 for(const q of patterns.values())console.log('AXIS_PATTERN_ACTUAL '+JSON.stringify({...q,leaderRate:100*q.leaderWins/q.n,top2Rate:100*q.top2Wins/q.n,top3AllRate:100*q.top3All/q.n}));
 
 for(const q of ten.values())console.log('AXIS_PATTERN_TEN '+JSON.stringify({...q,hitRate:100*q.hits/q.n}));
+
+for(const [id,q] of finishModels){
+ const train=[...q.older.values()].reduce((a,b)=>a+b,0),test=[...q.recent.values()].reduce((a,b)=>a+b,0);
+ if(train<20||test<20)continue;
+ const picks=[...q.older.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,10).map(x=>x[0]);
+ if(picks.length!==10)continue;
+ const hits=picks.reduce((n,k)=>n+(q.recent.get(k)||0),0);
+ console.log('AXIS_PATTERN_TEN_HOLDOUT '+JSON.stringify({id,train,test,picks,hits,hitRate:100*hits/test,scope:'older_fit_recent_test_no_payout'}));
+}
