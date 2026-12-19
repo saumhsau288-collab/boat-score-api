@@ -114,6 +114,16 @@ async function run(read,now){
  variants['fixedHeadSecond_'+second+'_'+pairWeight+'_'+third]=picks;
  }
  }
+ if(d==='20261219'){
+ const br=new Map(ranking.map((t,i)=>[t.join(''),i]));
+ const wins=new Map(r.raceCard.statsByBoat.map(x=>[x.boat,Number(x.nationwide.winRate)]));
+ for(const win of [0,1,2,4,8])for(const pairWeight of [0,3,6])for(const third of [0,3]){
+ const score=t=>{const g=trainPair[t[0]+'-'+t[1]];const headN=Object.entries(trainPair).filter(([k])=>k.startsWith(t[0]+'-')).reduce((s,[k,v])=>s+v.n,0);return br.get(t.join(''))-win*wins.get(t[0])-pairWeight*Math.log(((g?.n||0)+2)/(headN+10)/.2)-third*Math.log(((g?.third[t[2]]||0)+2)/((g?.n||0)+8)/.25);};
+ const picks=ranking.slice().sort((a,b)=>score(a)-score(b)||br.get(a.join(''))-br.get(b.join(''))).slice(0,10);
+ assert(valid(picks));if(!win&&!pairWeight&&!third)assert.deepEqual(picks,base.orders);
+ variants['freeHeadWin_'+win+'_'+pairWeight+'_'+third]=picks;
+ }
+ }
  const dv=(dailyVenue[d]??={})[venue]??={};
  for(const strength of [.25,.5,1,2])for(const type of [1,2,3,4,5,6]){
  const h=w.hybrid(r,[0,0,0,strength,type]);assert(h?.scenarioOrders?.length===120);
