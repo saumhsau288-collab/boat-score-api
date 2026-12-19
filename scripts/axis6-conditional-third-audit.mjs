@@ -24,7 +24,7 @@ async function run(read,now){
  const scoreSeam='score=a.z[0]+b.z[1]+c.z[2];';const seamAt=patched.indexOf(seam);assert(seamAt>=0);const scoreAt=patched.indexOf(scoreSeam,seamAt);assert(scoreAt>=0);patched=patched.slice(0,scoreAt)+patched.slice(scoreAt).replace(scoreSeam,'score=a.z[0]+b.z[1]+c.z[2]+(__mode?.[3]||0)*((__mode?.[4]===1?Number(c.boat===a.boat+1):__mode?.[4]===2?Number(c.boat===b.boat+1):__mode?.[4]===3?Number(c.boat>Math.min(a.boat,b.boat)&&c.boat<Math.max(a.boat,b.boat)):__mode?.[4]===4?Number(c.boat>Math.max(a.boat,b.boat)):__mode?.[4]===5?Number(c.boat===a.boat-1):Number(c.boat===b.boat-1)));');
  writeFileSync(f,patched+'\nlet __mode=0; export function hybrid(row,mode){__mode=mode;try{return axisNewResearchForecastCore(row,row.date,null,null,false,null,false);}finally{__mode=0;}}\n'+'\nexport {validSavedMorningRecord,axisNewResearchSaved,axisNewResearchSettlement};\n',{flag:'wx',mode:0o600});
  let w;try{w=await import(pathToFileURL(f));}finally{unlinkSync(f);}
- const total={},positionAudit={},trainPair={},trainVenuePair={},venueAudit={},dailyVenue={},rankAudit=Array.from({length:3},()=>Array(6).fill(0)); const cut=Date.parse('2026-12-19T09:39:37.3357644Z');
+ const wideAudit={}; const total={},positionAudit={},trainPair={},trainVenuePair={},venueAudit={},dailyVenue={},rankAudit=Array.from({length:3},()=>Array(6).fill(0)); const cut=Date.parse('2026-12-19T09:39:37.3357644Z');
  for(const d of ['20261218','20261219']){
  const m=await read('morning:'+d),a=await read('result-archive:v1:'+d);assert(m?.date===d&&a?.date===d);
  const day={},coverage={missing:0,excluded:0,unsettled:0,invalid:0};const seen=new Set();
@@ -124,6 +124,19 @@ async function run(read,now){
  variants['freeHeadWin_'+win+'_'+pairWeight+'_'+third]=picks;
  }
  }
+ if(d==='20261219'){
+ const br=new Map(ranking.map((t,i)=>[t.join(''),i]));
+ const wins=new Map(r.raceCard.statsByBoat.map(x=>[x.boat,Number(x.nationwide.winRate)]));
+ for(const size of [18,19,20]){
+ const pool=ranking.slice(0,size);
+ const key='widePool_'+size;const m=wideAudit[key]??={n:0,hits:0,baseHits:0};m.n++;m.hits+=Number(pool.some(t=>t.join('')===q.actual.join('')));m.baseHits+=Number(base.orders.some(t=>t.join('')===q.actual.join('')));
+ for(const win of [0,1,2,4])for(const pairWeight of [0,3,6])for(const third of [0,3,6]){
+ const score=t=>{const g=trainPair[t[0]+'-'+t[1]];const headN=Object.entries(trainPair).filter(([k])=>k.startsWith(t[0]+'-')).reduce((s,[k,v])=>s+v.n,0);return br.get(t.join(''))-win*wins.get(t[0])-pairWeight*Math.log(((g?.n||0)+2)/(headN+10)/.2)-third*Math.log(((g?.third[t[2]]||0)+2)/((g?.n||0)+8)/.25);};
+ const picks=pool.slice().sort((a,b)=>score(a)-score(b)||br.get(a.join(''))-br.get(b.join(''))).slice(0,10);assert(valid(picks));
+ variants['wideReduce_'+size+'_'+win+'_'+pairWeight+'_'+third]=picks;
+ }
+ }
+ }
  const dv=(dailyVenue[d]??={})[venue]??={};
  for(const strength of [.25,.5,1,2])for(const type of [1,2,3,4,5,6]){
  const h=w.hybrid(r,[0,0,0,strength,type]);assert(h?.scenarioOrders?.length===120);
@@ -135,7 +148,7 @@ async function run(read,now){
  }
  console.log('PLACE_DAY',JSON.stringify({d,coverage,day}));
  }
- const train=dailyVenue['20261218'],test=dailyVenue['20261219'];const report={};for(const min of [5,8,10])for(const gain of [1,2,3]){const out={n:0,hits:0,paid:0,baseHits:0,basePaid:0,selected:{}};for(const [venue,v] of Object.entries(test)){const a=train[venue];let key='base';if(a?.base.n>=min){const best=Object.keys(a).sort((x,y)=>a[y].d[3]-a[x].d[3]||x.localeCompare(y))[0];if(a[best].d[3]-a.base.d[3]>=gain)key=best;}const q=v[key];out.n+=q.n;out.hits+=q.d[3];out.paid+=q.paid;out.baseHits+=v.base.d[3];out.basePaid+=v.base.paid;out.selected[venue]=key;}report[min+'_'+gain]=out;}console.log('HOLDOUT',JSON.stringify(report));console.log('POSITION_AUDIT',JSON.stringify(positionAudit));console.log('VENUE_AUDIT',JSON.stringify(venueAudit));console.log('RANK_AUDIT',JSON.stringify(rankAudit)); console.log('PLACE_TOTAL',JSON.stringify(total));
+ const train=dailyVenue['20261218'],test=dailyVenue['20261219'];const report={};for(const min of [5,8,10])for(const gain of [1,2,3]){const out={n:0,hits:0,paid:0,baseHits:0,basePaid:0,selected:{}};for(const [venue,v] of Object.entries(test)){const a=train[venue];let key='base';if(a?.base.n>=min){const best=Object.keys(a).sort((x,y)=>a[y].d[3]-a[x].d[3]||x.localeCompare(y))[0];if(a[best].d[3]-a.base.d[3]>=gain)key=best;}const q=v[key];out.n+=q.n;out.hits+=q.d[3];out.paid+=q.paid;out.baseHits+=v.base.d[3];out.basePaid+=v.base.paid;out.selected[venue]=key;}report[min+'_'+gain]=out;}console.log('HOLDOUT',JSON.stringify(report));console.log('POSITION_AUDIT',JSON.stringify(positionAudit));console.log('VENUE_AUDIT',JSON.stringify(venueAudit));console.log('RANK_AUDIT',JSON.stringify(rankAudit)); console.log('WIDE_AUDIT',JSON.stringify(wideAudit)); console.log('PLACE_TOTAL',JSON.stringify(total));
 }
 if(process.argv[2]==='--self-test'){const p=predict(B.map(b=>({boat:b,nationwide:{winRate:8-b/2,secondPlaceRate:60-b,thirdPlaceRate:80-b}})));assert(valid(p.independent)&&valid(p.fixedHead));assert(p.fixedHead.every(t=>t[0]===1));console.log('PLACE_TEST ok');}
 else if(process.argv[2]==='--audit')await readArchive(run);
