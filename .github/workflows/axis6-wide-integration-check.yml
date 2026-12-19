@@ -1,0 +1,33 @@
+name: AXIS6 wide integration check
+on:
+  push:
+    branches: [research/axis6-wide-diverse-integration-20261219]
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --input-type=module --check < worker.js
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const source=readFileSync('worker.js','utf8');
+          const a=source.indexOf('function axisWideDiverse('),b=source.indexOf('function axisNewResearchForecast(',a);
+          assert(a>=0&&b>a);
+          const run=new Function(source.slice(a,b)+';return axisWideDiverseFrozen;')();
+          const ranking=[];
+          for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)ranking.push([a,b,c]);
+          const stats=Array.from({length:6},(_,i)=>({boat:i+1,nationwide:{winRate:8-i}}));
+          const out=run(ranking,stats,'20261220');
+          assert.equal(out.length,10);
+          assert.equal(new Set(out.map(x=>x.join('-'))).size,10);
+          assert(out.every(x=>ranking.slice(0,20).includes(x)));
+          assert.equal(run(ranking,stats,'20261218'),null);
+          assert.equal(run([],stats,'20261220'),null);
+          console.log('WIDE_SMOKE_OK');
+          JS
