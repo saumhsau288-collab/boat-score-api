@@ -3944,7 +3944,10 @@ function axisNewResearchAssignments(date,records,archive,view,now=Date.now(),tar
    const morning=identity?axisNewResearchSettlement(axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,now),r,archive,date,now):null;
    const b=identity?before.get(k):null,revised=b&&b.capturedAt===r.capturedAt&&b.deadlineAt===r.deadlineAt?axisNewResearchSettlement(b,r,archive,date,now):null;
    const pack=q=>{if(!q)return null;const a=key==='main'?q.favorite:q;return {order:a.order,predictedOrder:axisResearchForecastView(a,r)?.predictedOrder??null,orders:a.orders,status:q.status,actual:q.actual,payout:q.payout,exclusionReason:q.exclusionReason,matched:q.actual?a.orders.some(o=>o.join('-')===q.actual.join('-')):null,coverage:q.coverage};};
-   return {venue:p.venue,race:p.race,morning:pack(morning),before:pack(revised)};
+   const w=identity?r.morningWideDiverse:null;
+   const expected=morning&&w?axisWideDiverseFrozen(morning.scenarioOrders,r.raceCard?.statsByBoat,date):null;
+   const wide=expected&&w.version==='axis6-wide-diverse-pair-v1'&&w.trainingDate==='20261218'&&w.date===date&&w.venue===r.venue&&w.race===r.race&&w.capturedAt===r.capturedAt&&JSON.stringify(w.orders)===JSON.stringify(expected)?{version:w.version,orders:w.orders,order:w.orders[0],status:morning.status,actual:morning.actual,payout:morning.payout,exclusionReason:morning.exclusionReason,matched:morning.actual?w.orders.some(o=>o.join('-')===morning.actual.join('-')):null}:null;
+   return {venue:p.venue,race:p.race,morning:pack(morning),before:pack(revised),...(wide?{wideDiverse:wide}:{})};
   });
  };
  const trial=view.g2PayoutTrial;
