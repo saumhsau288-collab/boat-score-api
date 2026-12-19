@@ -1201,17 +1201,27 @@ function allMorningPairs(w,live,raw,pair,date,ar,now){
   assert(orders.length===10&&new Set(orders.map(t=>t.join(''))).size===10&&
    orders.every(t=>t.length===3&&new Set(t).size===3&&t.every(n=>lanes.includes(n))));
   const key=ranks.slice(0,2).map(x=>x.boat).sort().join('');
-  candidates.push({r,orders,key,wide:ranks[1].score-ranks[2].score>=20});
+  candidates.push({r,orders,key,ranks,wide:ranks[1].score-ranks[2].score>=20});
  }
- for(const {r,orders,key,wide} of candidates){
+ // Predefined splits for the two best new pair/gap groups. No ticket changes.
+ const splits={};
+ for(const {r,orders,key,wide,ranks} of candidates){
   const counts=groups[key]??=[0,0,0,0,0,0];
   const i=wide?3:0;
   counts[i]++;
   const actual=favoriteFinish(r,ar,now);
+  if((key==='12'&&wide)||(key==='14'&&!wide)){
+   const st=n=>Math.round(100*ranks.find(x=>x.boat===n).avg);
+   const label=[key,+ (ranks[0].boat===1),+(st(1)<=st(2)),+(st(3)<st(4)),ranks[2].boat].join('/');
+   const bin=splits[label]??=[0,0,0];
+   bin[0]++;
+   if(actual){bin[1]++;bin[2]+=Number(favoriteDepth(orders,actual)===3);}
+  }
   if(!actual)continue;
   counts[i+1]++;
   if(favoriteDepth(orders,actual)===3)counts[i+2]++;
  }
+ emit('INNER_SPLITS',[date,splits]);
  emit('ROLE_PAIRS',[date,groups]); // [gap<20 triple, gap>=20 triple]
 }
 function favoriteOnly(pool,date,ar,now){
