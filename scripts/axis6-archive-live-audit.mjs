@@ -299,6 +299,21 @@ for(const [id,q] of payoutModels){
    const models={frequency:sort(orders,freq),position:sort(orders,marginal),adjacentFinish:sort(orders,pair),combined:sort(orders,o=>marginal(o)*Math.sqrt(pair(o))),wide20to10:sort(wide,o=>(freq(o)+1)*Math.sqrt(marginal(o)))};
    for(const [method,list] of Object.entries(models)){
     const picks=list.slice(0,10),hits=q.recent.filter(x=>picks.includes(x.order)),targetHits=hits.filter(x=>x.yen>=threshold).length,returned=hits.reduce((n,x)=>n+x.yen,0);
+    const classify=rows=>{
+     const out={n:rows.length,exact:0,orderOnly:0,oneBoatWrong:0,twoBoatsWrong:0,noOverlap:0,positionMissing:[0,0,0]};
+     for(const x of rows){
+      const actual=x.order.split('-'), pp=picks.map(p=>p.split('-'));
+      const overlap=Math.max(...pp.map(p=>actual.filter(v=>p.includes(v)).length));
+      if(picks.includes(x.order))out.exact++;
+      else if(overlap===3)out.orderOnly++;
+      else if(overlap===2)out.oneBoatWrong++;
+      else if(overlap===1)out.twoBoatsWrong++;
+      else out.noOverlap++;
+      actual.forEach((v,i)=>{if(!pp.some(p=>p[i]===v))out.positionMissing[i]++;});
+     }
+     return out;
+    };
+    console.log('AXIS_SPECIAL_MISS_AUDIT '+JSON.stringify({id,type,method,threshold,all:classify(q.recent),target:classify(q.recent.filter(x=>x.yen>=threshold)),below:classify(q.recent.filter(x=>x.yen<threshold)),scope:'exploratory_same_period'}));
     console.log('AXIS_SPECIAL_FINISH_HOLDOUT '+JSON.stringify({id,type,method,train:train.length,test:q.recent.length,picks,hits:hits.length,targetHits,hitRate:100*hits.length/q.recent.length,returnRate:100*returned/(1000*q.recent.length),scope:'exploratory_same_period'}));
    }
   }
