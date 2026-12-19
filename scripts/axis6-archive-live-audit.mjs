@@ -190,6 +190,7 @@ for(const q of Object.values(scoreAudit))console.log('AXIS_SCORE_BAND_ACTUAL '+J
  const census=[];
 const patterns=new Map();
 const finishModels=new Map();
+const payoutModels=new Map();
 const ten=new Map();
  for(let offset=4;offset<=90;offset++){
   const date=new Date(Date.now()+9*3600000-offset*86400000).toISOString().slice(0,10).replaceAll('-','');
@@ -225,6 +226,18 @@ const ten=new Map();
   keys.push('share:top1:'+band(share[0],5),'share:top2:'+band(share[0]+share[1],5),'share:top3:'+band(share[0]+share[1]+share[2],5),'share:gap12:'+band(share[0]-share[1],2),'share:gap16:'+band(share[0]-share[5],5),'share:inner:'+band(inner,5),'share:spread:'+band(spread,2),'share:pair:'+pair+':'+band(share[0]+share[1],5));
   for(let k=0;k<5;k++)keys.push('share:adjacent:'+(k+1)+'-'+(k+2)+':'+band(100*Math.abs(byBoat[k].score-byBoat[k+1].score)/total,2));
  }
+ const pay=r.payouts?.length===1?r.payouts[0]:null;
+ if(r.refundStatus==='none'&&pay?.combination===r.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(pay.yen)&&pay.yen>0){
+  const order=r.finishOrder.slice(0,3).join('-');
+  const rank=r.finishOrder.slice(0,3).map(n=>b.findIndex(x=>x.boat===n)+1).join('-');
+  for(const cohort of keys.filter(k=>k==='all'||k.startsWith('candidate:')||k.startsWith('pairGap:')||k.startsWith('share:'))){
+   for(const [mode,o] of [['boat',order],['rank',rank]]){
+    const id=cohort+'|'+mode;
+    let q=payoutModels.get(id);if(!q){q={older:[],recent:[]};payoutModels.set(id,q);}
+    q[split].push({order:o,yen:pay.yen});
+   }
+  }
+ }
  const rankOrder=r.finishOrder.slice(0,3).map(n=>b.findIndex(x=>x.boat===n)+1).join('-');
  const boatOrder=r.finishOrder.slice(0,3).join('-');
  for(const cohort of keys.filter(k=>k==='all'||k.startsWith('candidate:')||k.startsWith('pairGap:')||k.startsWith('share:'))){
@@ -250,4 +263,17 @@ for(const [id,q] of finishModels){
  if(picks.length!==10)continue;
  const hits=picks.reduce((n,k)=>n+(q.recent.get(k)||0),0);
  console.log('AXIS_PATTERN_TEN_HOLDOUT '+JSON.stringify({id,train,test,picks,hits,hitRate:100*hits/test,scope:'older_fit_recent_test_no_payout'}));
+}
+
+for(const [id,q] of payoutModels){
+ if(q.older.length<30||q.recent.length<30)continue;
+ for(const [type,threshold] of [['main',0],['hole',2000],['chaos',3000]]){
+  const counts=new Map();
+  for(const x of q.older)if(x.yen>=threshold)counts.set(x.order,(counts.get(x.order)||0)+1);
+  const picks=[...counts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,10).map(x=>x[0]);
+  if(picks.length!==10)continue;
+  const matched=q.recent.filter(x=>picks.includes(x.order)),target=q.recent.filter(x=>x.yen>=threshold),targetHits=matched.filter(x=>x.yen>=threshold).length;
+  const returned=matched.reduce((n,x)=>n+x.yen,0);
+  console.log('AXIS_PAYOUT_TYPE_HOLDOUT '+JSON.stringify({id,type,threshold,train:q.older.length,test:q.recent.length,trainTarget:q.older.filter(x=>x.yen>=threshold).length,testTarget:target.length,picks,hits:matched.length,targetHits,hitRate:100*matched.length/q.recent.length,targetHitRate:target.length?100*targetHits/target.length:null,stake:q.recent.length*1000,returned,returnRate:100*returned/(q.recent.length*1000)}));
+ }
 }
