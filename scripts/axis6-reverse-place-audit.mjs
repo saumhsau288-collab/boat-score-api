@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import {readArchive,id} from './axis6-mode-replay.mjs';
+import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+const B=[1,2,3,4,5,6];
+const num=(x,min,max)=>x!=null&&String(x).trim()!==''&&typeof x!=='boolean'&&Number.isFinite(+x)&&+x>=min&&+x<=max?+x:null;
+function predict(stats){
+ if(!Array.isArray(stats)||stats.length!==6||new Set(stats.map(x=>x.boat)).size!==6||!stats.every(x=>B.includes(x.boat)))return null;
+ const a=stats.map(x=>({b:x.boat,w:num(x.nationwide?.winRate,.01,10),p:num(x.nationwide?.secondPlaceRate,0,100),q:num(x.nationwide?.thirdPlaceRate,0,100)}));
+ if(a.some(x=>x.w===null||x.p===null||x.q===null||x.p>x.q))return null;
+ const rank=(x,k)=>a.reduce((s,y)=>s+Math.sign(x[k]-y[k]),0)/5;
+ const rows=[];
+ for(const x of a)for(const y of a)for(const z of a)if(new Set([x.b,y.b,z.b]).size===3)rows.push({t:[x.b,y.b,z.b],s:rank(x,'w')+rank(y,'p')+rank(z,'q')});
+ rows.sort((x,y)=>y.s-x.s||x.t.join('').localeCompare(y.t.join('')));
+ const heads=a.slice().sort((x,y)=>y.w-x.w||x.b-y.b);
+ return {independent:rows.slice(0,10).map(x=>x.t),fixedHead:rows.filter(x=>x.t[0]===heads[0].b).slice(0,10).map(x=>x.t)};
+}
+const valid=t=>Array.isArray(t)&&t.length===10&&new Set(t.map(x=>x.join(''))).size===10&&t.every(x=>x.length===3&&new Set(x).size===3&&x.every(b=>B.includes(b)));
+function add(o,k,t,y,pay){assert(valid(t));const s=t.reduce((n,x)=>Math.max(n,x[0]!==y[0]?0:x[1]!==y[1]?1:x[2]!==y[2]?2:3),0);const q=o[k]??={n:0,d:[0,0,0,0],paid:0};q.n++;q.d[s]++;if(s===3)q.paid+=pay;}
+async function run(read,now){
+ const f='./.axis-place-'+randomUUID()+'.mjs';
+ const src=readFileSync('worker.js','utf8'), seam='const candidates=[];\n for(const a of values)for(const b of values)for(const c of values)'; assert.equal(src.split(seam).length,2); let patched=src.replace(seam, 'if(__mode){for(const x of values){const i=stats.findIndex(t=>t.boat===x.boat);for(const [j,k] of ["win","racer2","racer3"].entries()){const v=rank(k,i);if(v!==null)x.z[j]+=__mode[j]*v;}}}\n '+seam);
+ const scoreSeam='score=a.z[0]+b.z[1]+c.z[2];';const seamAt=patched.indexOf(seam);assert(seamAt>=0);const scoreAt=patched.indexOf(scoreSeam,seamAt);assert(scoreAt>=0);patched=patched.slice(0,scoreAt)+patched.slice(scoreAt).replace(scoreSeam,'score=a.z[0]+b.z[1]+c.z[2]+(__mode?.[3]||0)*((__mode?.[4]===1?Number(c.boat===a.boat+1):__mode?.[4]===2?Number(c.boat===b.boat+1):__mode?.[4]===3?Number(c.boat>Math.min(a.boat,b.boat)&&c.boat<Math.max(a.boat,b.boat)):__mode?.[4]===4?Number(c.boat>Math.max(a.boat,b.boat)):__mode?.[4]===5?Number(c.boat===a.boat-1):Number(c.boat===b.boat-1)));');
+ writeFileSync(f,patched+'\nlet __mode=0; export function hybrid(row,mode){__mode=mode;try{return axisNewResearchForecastCore(row,row.date,null,null,false,null,false);}finally{__mode=0;}}\n'+'\nexport {validSavedMorningRecord,axisNewResearchSaved,axisNewResearchSettlement};\n',{flag:'wx',mode:0o600});
+ let w;try{w=await import(pathToFileURL(f));}finally{unlinkSync(f);}
+ const total={}; const cut=Date.parse('2026-12-19T09:39:37.3357644Z');
+ for(const d of ['20261218','20261219']){
+ const m=await read('morning:'+d),a=await read('result-archive:v1:'+d);assert(m?.date===d&&a?.date===d);
+ const day={},coverage={missing:0,excluded:0,unsettled:0,invalid:0};const seen=new Set();
+ for(const r of m.records){
+ if(!r||!w.validSavedMorningRecord(r,d)||r.collectionPhase!=='morning_08'||new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()!==8){coverage.invalid++;continue;}
+ const k=id(r);assert(!seen.has(k));seen.add(k);
+ const q=w.axisNewResearchSettlement({order:[1,2,3]},r,a,d,now),v=a.records?.[k];
+ if(q.status==='excluded'||v?.excluded===true||v?.excludedBoats?.length||v?.boats?.some(b=>/転覆|フライング|返還|^F$/.test(String(b.status)))){coverage.excluded++;continue;}
+ if(q.status!=='settled'||Date.parse(v?.capturedAt)>cut){coverage.unsettled++;continue;}
+ const base=w.axisNewResearchSaved(r.morningNewResearch,r,d,'morning',null,null,now),p=predict(r.raceCard?.statsByBoat);
+ if(!base||!p){coverage.missing++;continue;}
+ const h0=w.hybrid(r,0); if(!h0||JSON.stringify(h0.orders)!==JSON.stringify(base.orders)){coverage.missing++;continue;}
+ const variants={base:base.orders}; const ranking=h0.scenarioOrders; assert(Array.isArray(ranking)&&ranking.length===120);
+ const heads=[...new Set(p.independent.map(t=>t[0]))]; const winHeads=r.raceCard.statsByBoat.slice().sort((a,b)=>b.nationwide.winRate-a.nationwide.winRate||a.boat-b.boat).map(x=>x.boat);
+ for(const n of [1,2,3,4]){const chosen=winHeads.slice(0,n);variants['winTop'+n]=ranking.filter(t=>chosen.includes(t[0])).slice(0,10);}
+ variants.independentHeads=ranking.filter(t=>heads.includes(t[0])).slice(0,10);
+ const pool=ranking.filter(t=>heads.includes(t[0]));
+ for(const minimum of [1,2]){if(heads.length*minimum>10)continue;const chosen=[];for(const head of heads)chosen.push(...pool.filter(t=>t[0]===head).slice(0,minimum));const keys=new Set(chosen.map(t=>t.join('')));for(const t of pool){if(chosen.length===10)break;if(!keys.has(t.join(''))){chosen.push(t);keys.add(t.join(''));}}assert(valid(chosen)&&heads.every(h=>chosen.some(t=>t[0]===h)));variants['preserveHeads'+minimum]=chosen;}
+ variants.independentOriginal=p.independent;
+ const stats=r.raceCard.statsByBoat;
+ const reverse=[];
+ const sorted=(key,used)=>stats.filter(x=>!used.includes(x.boat)).sort((a,b)=>b.nationwide[key]-a.nationwide[key]||a.boat-b.boat);
+ for(const z of sorted('thirdPlaceRate',[]))for(const y of sorted('secondPlaceRate',[z.boat]))for(const x of sorted('winRate',[z.boat,y.boat]))reverse.push([x.boat,y.boat,z.boat]);
+ variants.reverseStrict=reverse.slice(0,10);
+ for(const [nz,ny,nx] of [[2,2,3],[2,3,2],[3,2,2],[3,3,2],[4,2,2]]){
+ const picks=[];
+ for(const z of sorted('thirdPlaceRate',[]).slice(0,nz))for(const y of sorted('secondPlaceRate',[z.boat]).slice(0,ny))for(const x of sorted('winRate',[z.boat,y.boat]).slice(0,nx))picks.push([x.boat,y.boat,z.boat]);
+ const keys=new Set(picks.map(t=>t.join('')));
+ variants['reverse_'+nz+ny+nx]=picks.concat(reverse.filter(t=>!keys.has(t.join('')))).slice(0,10);
+ }
+ for(const strength of [.4,.5,.6,.7,.8,1,1.2])for(const second of [0,.15,.3]){const h=w.hybrid(r,[0,second,0,strength,4]);assert(h&&h.scenarioOrders?.length===120);const pool=h.scenarioOrders.filter(t=>heads.includes(t[0]));const chosen=heads.map(head=>pool.find(t=>t[0]===head));const keys=new Set(chosen.map(t=>t.join('')));for(const t of pool){if(chosen.length===10)break;if(!keys.has(t.join(''))){chosen.push(t);keys.add(t.join(''));}}assert(valid(chosen)&&heads.every(h=>chosen.some(t=>t[0]===h)));variants['outer'+strength+'_second'+second]=chosen;}
+
+ for(const type of [1,2,3,4,5,6])for(const strength of [.15,.3,.6]){const h=w.hybrid(r,[0,0,0,strength,type]);assert(h&&h.scenarioOrders?.length===120);const pool=h.scenarioOrders.filter(t=>heads.includes(t[0]));const chosen=heads.map(head=>pool.find(t=>t[0]===head));const keys=new Set(chosen.map(t=>t.join('')));for(const t of pool){if(chosen.length===10)break;if(!keys.has(t.join(''))){chosen.push(t);keys.add(t.join(''));}}assert(valid(chosen));variants['position'+type+'_boost'+strength]=chosen;}
+
+ for(const second of [0,.25,.5])for(const third of [0,.25,.5]){const h=w.hybrid(r,[0,second,third]);assert(h&&h.scenarioOrders?.length===120);const pool=h.scenarioOrders.filter(t=>heads.includes(t[0]));for(const spread of [false,true]){const chosen=heads.map(head=>pool.find(t=>t[0]===head));const keys=new Set(chosen.map(t=>t.join('')));const pairs=new Set(chosen.map(t=>t.slice(0,2).join('')));while(chosen.length<10){const remaining=pool.filter(t=>!keys.has(t.join('')));const t=spread?(remaining.find(t=>!pairs.has(t.slice(0,2).join('')))||remaining[0]):remaining[0];chosen.push(t);keys.add(t.join(''));pairs.add(t.slice(0,2).join(''));}assert(valid(chosen)&&heads.every(h=>chosen.some(t=>t[0]===h)));variants['keep_p'+second+'_q'+third+'_spread'+Number(spread)]=chosen;}}
+
+ const actualHead=q.actual[0]; console.log('HEAD_COVERAGE',JSON.stringify({d,base:[...new Set(base.orders.map(t=>t[0]))].length,independent:heads.length,actualInIndependent:heads.includes(actualHead)}));
+ for(const [k,t] of Object.entries(variants)){add(day,k,t,q.actual,q.payout);add(total,k,t,q.actual,q.payout);}
+ }
+ console.log('PLACE_DAY',JSON.stringify({d,coverage,day}));
+ }
+ console.log('PLACE_TOTAL',JSON.stringify(total));
+}
+if(process.argv[2]==='--self-test'){const p=predict(B.map(b=>({boat:b,nationwide:{winRate:8-b/2,secondPlaceRate:60-b,thirdPlaceRate:80-b}})));assert(valid(p.independent)&&valid(p.fixedHead));assert(p.fixedHead.every(t=>t[0]===1));console.log('PLACE_TEST ok');}
+else if(process.argv[2]==='--audit')await readArchive(run);
+else throw Error('Use --self-test or --audit');
