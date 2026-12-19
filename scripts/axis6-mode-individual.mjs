@@ -226,6 +226,115 @@ function checkReference(rows){
  for(const venue of new Set(data.map(x=>x.venue)))guardReport('venue'+venue,data.filter(x=>x.venue===venue));
  guardReport('newResults',rows.filter(x=>x.date==='20261219'&&x.observed>referenceTime));
 }
+// Inner neighbour analysis. Decisions use only morning stats and verified
+// exhibition entry. Actual kimarite is read after all ten-ticket sets are fixed.
+const followCut=Date.parse('2026-12-19T02:36:00Z');
+function neighbour(c,s,order=B){
+ const boat=c.boats[s-1],inner=c.boats[s-2];
+ if(order[0]!==1||order.indexOf(s)!==order.indexOf(s-1)+1)return 'entry';
+ if(![boat.st,inner.st].every(Number.isFinite))return 'missing';
+ const better=boat.win>inner.win,faster=boat.st<inner.st;
+ return better?(faster?'both':'win'):(faster?'st':'neither');
+}
+function learnThird(training){
+ assert(training.length&&training.every(r=>r.date<='20261213'));
+ const prior={};
+ for(const s of [3,5]){
+  const a={all:[0,0,0,0,0,0],both:[0,0,0,0,0,0],n:0};
+  for(const r of training){
+   const [first,second,third]=r.actual;
+   if(first!==1)continue;
+   const up=neighbour(r.c,s)==='both';
+   if(up)a.n++;
+   if(second!==s)continue;
+   a.all[third-1]++;
+   if(up)a.both[third-1]++;
+  }
+  const count=a.all.reduce((x,y)=>x+y,0),sum=a.both.reduce((x,y)=>x+y,0);
+  a.prob=a.all.map((v,i)=>i===0||i===s-1?0:(a.both[i]+12*(v+1)/(count+4))/(sum+12));
+  assert(Math.abs(a.prob.reduce((x,y)=>x+y)-1)<1e-9);
+  prior[s]=a;
+ }
+ return prior;
+}
+function edgeChoices(t,c,course,prior){
+ const flag=Object.fromEntries([3,5].map(s=>[s,neighbour(c,s,course)]));
+ const fav=x=>x[0]===1&&flag[x[1]]==='both';
+ const {data}=priority(t),pool=data.filter(fav);
+ // Preserve the same ten-ticket budget and destination slot as the single restoration.
+ const replace=(ticket)=>{
+  if(!ticket)return t.single;
+  const i=t.single.findIndex(x=>!contains(t.combined,x));
+  if(i<0||contains(t.combined,ticket))return t.single;
+  const out=t.single.slice();out[i]=ticket;
+  assert(out.filter(x=>!contains(t.single,x)).length<=1);
+  return check(out);
+ };
+ const picks={current:t.base,combined:t.combined,single:t.single,prior13:t.first13,prior15:t.first15};
+ picks.neighbour=replace(pool[0]);
+ const forSecond=(xs,s)=>xs.filter(x=>x[1]===s).sort((x,y)=>prior[s].prob[y[2]-1]-prior[s].prob[x[2]-1])[0];
+ picks.third=replace(pool.length?forSecond(pool,pool[0][1]):null);
+ // Third-only test: keep the number of tickets for every ordered pair in the single restoration.
+ const t3=t.single.slice();
+ for(const s of [3,5]){
+  if(flag[s]!=='both')continue;
+  const options=B.filter(b=>b!==1&&b!==s).map(b=>[1,s,b]);
+  const slots=t3.map((x,i)=>x[0]===1&&x[1]===s?i:-1).filter(i=>i>=0);
+  if(!slots.length||slots.length===4)continue;
+  const newOne=forSecond(options.filter(x=>!contains(t3,x)),s);
+  const p=x=>prior[s].prob[x[2]-1];
+  const old=slots.reduce((i,j)=>p(t3[i])>=p(t3[j])?j:i);
+  if(p(newOne)>p(t3[old]))t3[old]=newOne;
+ }
+ assert.deepEqual(t.single.map(x=>key(x.slice(0,2))),t3.map(x=>key(x.slice(0,2))));
+ picks.quota=check(t3);
+ for(const x of Object.values(picks))check(x);
+ return {flag,picks};
+}
+function edgeReport(group,rows){
+ if(!rows.length)return;
+ const n=rows.length,one=rows.filter(r=>r.y[0]===1),escape=one.filter(r=>r.method==='逃げ');
+ const score={},stats={};
+ for(const {edge:{picks},y} of rows){
+  const base=contains(picks.single,y);
+  for(const [k,ts] of Object.entries(picks)){
+   const z=score[k]??={hit:0,gain:0,loss:0,changed:0,onePair:0,oneExact:0};
+   const hit=contains(ts,y);
+   z.hit+=+hit;z.gain+=+(hit&&!base);z.loss+=+(!hit&&base);
+   z.changed+=+(!equal(ts.map(key).sort(),picks.single.map(key).sort()));
+   if(y[0]===1){z.onePair+=+samePair(ts,y);z.oneExact+=+hit;}
+  }
+ }
+ for(const v of Object.values(score))assert.equal(v.hit,score.single.hit+v.gain-v.loss);
+ for(const s of [3,5]){
+  const breakdown=stats[s]={};
+  for(const {edge:{flag,picks},y,method} of rows){
+   const v=breakdown[flag[s]]??={n:0,one:0,escape:0,second:0,escapeSecond:0,third:[0,0,0,0,0,0],escapeThird:[0,0,0,0,0,0],hit:0};
+   v.n++;
+   if(y[0]!==1)continue;
+   v.one++;v.escape+=+(method==='逃げ');
+   if(y[1]!==s)continue;
+   v.second++;v.third[y[2]-1]++;v.hit+=+contains(picks.single,y);
+   if(method==='逃げ'){v.escapeSecond++;v.escapeThird[y[2]-1]++;}
+  }
+  assert.equal(Object.values(breakdown).reduce((z,x)=>z+x.n,0),n);
+ }
+ log('EDGE',{group,n,one:one.length,escape:escape.length,noMethod:one.filter(x=>!x.method).length,score,stats});
+}
+function edgeAudit(rows,common){
+ const old=r=>r.date<'20261219'||r.observed<=referenceTime;
+ const fresh=r=>r.date==='20261219'&&r.end>followCut&&r.observed>followCut;
+ const ref=rows.filter(old),next=rows.filter(fresh);
+ edgeReport('reference',ref);edgeReport('later',next);
+ edgeReport('all',rows);edgeReport('sinceReference',rows.filter(r=>!old(r)));
+ edgeReport('priorDays',ref.filter(r=>r.date<'20261218'));
+ edgeReport('lastDays',ref.filter(r=>r.date>='20261218'));
+ edgeReport('matchedLater',common.filter(fresh));
+ for(const d of new Set(rows.map(x=>x.date)))edgeReport(d,rows.filter(x=>x.date===d));
+ for(const [label,rs] of [['ref',ref],['later',next]]){
+  edgeReport(label+'Both',rs.filter(x=>Object.values(x.edge.flag).includes('both')));
+ }
+}
 function variants(c,b,am,{p,scores},model){
  const base=check(p.orders),favorite=check(p.favorite.orders);
  check(scores.map(x=>x.t),120);
@@ -295,12 +404,12 @@ function report(group,rs){
 }
 async function audit(w,read,now){
  const training=[],pool=[],frozen=[],common=[];
- let model;
+ let model,prior;
  for(let d=Date.UTC(2026,10,30);d<=Date.UTC(2026,11,19);d+=86400000){
   const date=new Date(d).toISOString().slice(0,10).replaceAll('-','');
   if(date>day(now))break;
   const test=date>'20261213',later=date>='20261218';
-  if(test&&!model){model=fit(training,0);assert(model);log('FIT',{n:model.n,through:'20261213'});}
+  if(test&&!model){model=fit(training,0);assert(model);prior=learnThird(training);log('THIRD_TRAIN',prior);log('FIT',{n:model.n,through:'20261213'});}
   const m=await read('morning:'+date);
   const records=m?.date===date&&Array.isArray(m.records)?m.records.filter(Boolean):[];
   if(!records.length)continue;
@@ -342,7 +451,7 @@ async function audit(w,read,now){
      if(!c||!b)continue;
      const am=w.replay(r).p,live=w.replay(r,b,late);
      if(!am||!live.p||live.p.beforeCapturedAt!==b.capturedAt){inc(cov,'unavailable');continue;}
-     x.pred=variants(c,b,am,live,model);inc(cov,'replay');
+     x.pred=variants(c,b,am,live,model);x.pred.edge=edgeChoices(x.pred.tickets,c,x.pred.flags.course,prior);inc(cov,'replay');
      if(x.saved&&equal(x.saved.base,live.p.orders)&&equal(x.saved.am,am.orders))inc(cov,'same');
     }
    }
@@ -354,7 +463,7 @@ async function audit(w,read,now){
    inc(cov,q.status);
    if(q.status!=='settled')continue;
    if(!test){training.push({date,c,actual:q.actual,payout:q.payout});continue;}
-   const row={date,venue:r.venue,y:q.actual,observed:Date.parse(a.records[id(r)].capturedAt)};
+   const row={date,venue:r.venue,y:q.actual,end:Date.parse(r.deadlineAt),method:a.records[id(r)].raceTraits?.kimarite??null,observed:Date.parse(a.records[id(r)].capturedAt)};
    if(saved)frozen.push({...row,tickets:saved});
    if(!pred)continue;
    pool.push({...row,...pred});
@@ -363,6 +472,7 @@ async function audit(w,read,now){
   if(test)log('DAY',cov);
  }
  checkReference(pool);
+ edgeAudit(pool,common);
  pairSummary('matched',common.filter(x=>x.date<'20261219'||x.observed<=referenceTime));
  guardReport('matchedBeforeCut',common.filter(x=>x.date<'20261219'||x.observed<=referenceTime));
  log('KEY','methods = [hits, gained vs before, lost vs before, changed sets]. depth = [no winner, no pair, no third, hit]');
@@ -424,6 +534,22 @@ async function test(w){
  assert.deepEqual(y.only15,other);
  assert.deepEqual(y.first15,y.single);
  for(const b of seconds)assert.deepEqual(y['first1'+b].filter(t=>contains(base,t)).length,9);
+ const prior=learnThird(train);
+ assert.throws(()=>learnThird([{...train[0],date:r.date}]));
+ const trial=structuredClone(c);
+ trial.boats[2].st=.1;trial.boats[2].win=9;
+ assert.equal(neighbour(trial,3),'both');
+ assert.equal(neighbour(trial,3,[1,2,4,3,5,6]),'entry');
+ trial.boats[2].st=trial.boats[1].st;
+ assert.equal(neighbour(trial,3),'win');
+ trial.boats[2].st=null;
+ assert.equal(neighbour(trial,3),'missing');
+ trial.boats[2].st=.1;
+ const swap=ten('123 124 125 126 132 134 135 142 145 213');
+ const t={base,combined:swap,...protect({base,am:base,favorite:base,combined:swap},{course:B,risk:false})};
+ const probe=edgeChoices(t,trial,B,prior);
+ assert(contains(probe.picks.neighbour,[1,3,6]));
+ assert.deepEqual(edgeChoices(t,trial,[2,1,3,4,5,6],prior).picks.neighbour,t.single);
  log('TEST','ok');
 }
 const w=await engine();
