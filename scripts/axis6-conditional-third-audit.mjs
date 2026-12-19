@@ -163,6 +163,18 @@ async function run(read,now){
  assert(valid(picks));variants['wideDiverse_'+headLimit+'_'+maxRank+'_'+pairCap]=picks;
  }
  }
+ if(d==='20261219'){
+ const br=new Map(ranking.map((t,i)=>[t.join(''),i]));
+ const rates=new Map(stats.map(x=>[x.boat,x.nationwide]));
+ for(const mix of [0,.25,.5,1,2])for(const conditional of [0,1,3,6]){
+ const score=t=>{const a=rates.get(t[0]),b=rates.get(t[1]),c=rates.get(t[2]),g=trainPair[t[0]+'-'+t[1]];
+ return br.get(t.join(''))-mix*(a.winRate*10+b.secondPlaceRate+c.thirdPlaceRate)/3-conditional*Math.log(((g?.third[t[2]]||0)+2)/((g?.n||0)+8)/.25);};
+ for(const size of [20,120]){
+ const picks=ranking.slice(0,size).sort((a,b)=>score(a)-score(b)||br.get(a.join(''))-br.get(b.join(''))).slice(0,10);
+ variants['rateCompare_'+size+'_'+mix+'_'+conditional]=picks;
+ }
+ }
+ }
  const dv=(dailyVenue[d]??={})[venue]??={};
  for(const strength of [.25,.5,1,2])for(const type of [1,2,3,4,5,6]){
  const h=w.hybrid(r,[0,0,0,strength,type]);assert(h?.scenarioOrders?.length===120);
