@@ -1,0 +1,30 @@
+name: AXIS 6 individual ten-ticket comparison
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-individual-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a52af0e1bc8c1bea541ce025112bb94b6fc1b362
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test ten distinct orders, entry changes, cutoff and paired comparisons
+        run: node scripts/axis6-mode-individual.mjs --self-test
+      - name: Compare individual and morning predictions from read-only archives
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+        run: node scripts/axis6-mode-individual.mjs --audit
