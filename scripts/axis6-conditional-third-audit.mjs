@@ -137,6 +137,16 @@ async function run(read,now){
  }
  }
  }
+ if(d==='20261219'){
+ const pool=ranking.slice(0,20), chosen=variants.wideReduce_20_0_0_3;
+ const key=t=>t.join('');const actual=key(q.actual);
+ if(pool.some(t=>key(t)===actual)&&!chosen.some(t=>key(t)===actual)){
+ const stats=r.raceCard.statsByBoat;
+ const ranks= ['winRate','secondPlaceRate','thirdPlaceRate'].map((k,i)=>stats.slice().sort((a,b)=>b.nationwide[k]-a.nationwide[k]||a.boat-b.boat).findIndex(x=>x.boat===q.actual[i])+1);
+ const g=trainPair[q.actual.slice(0,2).join('-')];
+ console.log('WIDE_MISS',JSON.stringify({date:d,venue,race:id(r),actual:q.actual,baseRank:ranking.findIndex(t=>key(t)===actual)+1,ranks,trainPair:g??null,chosen,removed:pool.filter(t=>!chosen.some(x=>key(x)===key(t))),payout:q.payout}));
+ }
+ }
  const dv=(dailyVenue[d]??={})[venue]??={};
  for(const strength of [.25,.5,1,2])for(const type of [1,2,3,4,5,6]){
  const h=w.hybrid(r,[0,0,0,strength,type]);assert(h?.scenarioOrders?.length===120);
