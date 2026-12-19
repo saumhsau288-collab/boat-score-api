@@ -53,7 +53,7 @@ class FixedDate extends Date {
   constructor(...args){super(...(args.length?args:[current]));}
   static now(){return current;}
 }
-const runBudget=vm.runInNewContext('(async (row,date,venue,race,official)=>{'+budgetSource+';return {ready:true,morningRecent,capturedAt};})',{Date:FixedDate,Number,Math,collectFrozenMorningRecent:async()=>{calls++;return {version:1,status:'verified',rows:[]};}});
+const runBudget=vm.runInNewContext('(async (row,date,venue,race,official,env={})=>{'+budgetSource+';return {ready:true,morningRecent,capturedAt};})',{Date:FixedDate,Number,Math,collectFrozenMorningRecent:async()=>{calls++;return {version:1,status:'verified',rows:[]};}});
 const check=async (now,deadline,status,expectedCalls)=>{
   current=Date.parse(now);calls=0;
   const result=await runBudget({deadlineAt:deadline},date,2,1,{});
