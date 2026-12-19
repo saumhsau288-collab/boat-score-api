@@ -35,6 +35,8 @@ jobs:
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
           TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
         run: node scripts/axis6-wide-diverse-model-audit.mjs --audit
+      - name: Print aggregate pair model for exact verification
+        run: cat axis6-wide-diverse-pair-model.json
       - name: Upload frozen pair model
         uses: actions/upload-artifact@v4
         with:
