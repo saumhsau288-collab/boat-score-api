@@ -1300,6 +1300,31 @@ async function auditFavorite(w,read,now){
   const archive=await read('result-archive:v1:'+date);
   reselect(w,raw,pair,date,archive,now,null);
   if(live)allMorningPairs(w,live,raw,pair,date,archive,now);
+  if(live&&pair.selection==='strict15_25_v1'){
+   const {rows,status}=live.axisFavoriteSamples(pair,raw.records,date,archive,now);
+   assert.equal(status,'verified');
+   const ids=new Set(pair.rows.map(id)),counts={B:0,C:0,D:0};
+   for(const x of rows){
+    assert(!ids.has(id(x)));ids.add(id(x));
+    assert(Object.hasOwn(counts,x.kind));counts[x.kind]++;
+    const r=raw.records.find(t=>t&&id(t)===id(x));
+    const at=Date.parse(pair.savedAt);
+    const p=w.expandedPair(r,date,null,at);
+    const role=w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at)?.favorite;
+    assert(role);
+    if(x.kind==='D'){
+     const ranks=live.axisFavoriteLayout(r).rows;
+     assert(ranks[0].boat===2&&ranks[1].boat===1&&ranks[2].boat!==6&&ranks[1].score-ranks[2].score>=20);
+    }else{
+     const v={p,pair:p.pair.join(''),third:p.ranks[2].boat};
+     v.flags=morningFlags(v);
+     assert.equal(extensionLabel(v),x.kind);
+    }
+    assert.deepEqual(x.orders,x.kind==='C'?p.orders:role.orders);
+    assert.equal(x.orders.length,10);
+   }
+   emit('SAMPLE_UI',[date,pair.rows.length,counts,rows.filter(r=>r.status==='settled').length]);
+  }
  }
 }
 function reselect(w,raw,pair,date,ar,now,report){
