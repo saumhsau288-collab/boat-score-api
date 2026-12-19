@@ -62,6 +62,101 @@ function stages(ranked){
  };
  return {firstOnly:change(1),secondOnly:change(2),thirdOnly:change(4),pairOnly:change(3)};
 }
+// Comparison fixed before this audit. Use only pre-race ten-ticket lists and verified entry.
+// The original and combined intersection is immutable; only the newly added tail can move.
+const referenceTime=Date.parse('2026-12-19T02:29:22.785Z');
+const contains=(xs,t)=>xs.some(x=>key(x)===key(t));
+const samePair=(xs,t)=>xs.some(x=>x[0]===t[0]&&x[1]===t[1]);
+const guardNames=['consensus','single','pairOne','sameHead','pairAll','favoriteVote','strong','limitTwo','fullOne'];
+function protect(t,flags){
+ const {base,combined,am,favorite}=t;
+ const removed=base.filter(x=>x[0]===1&&!contains(combined,x));
+ const extra=combined.filter(x=>!contains(base,x));
+ const inside=flags.course[0]===1;
+ const morning=x=>contains(am,x), pair=x=>samePair(combined,x);
+ const agreed=removed.filter(x=>inside&&morning(x)&&pair(x));
+ function restore(want,cap=10,headOnly=false){
+  const out=combined.slice();
+  const spare=extra.filter(x=>!headOnly||x[0]===1).reverse();
+  for(const x of want.slice(0,Math.min(spare.length,cap))){
+   const lose=spare.shift();
+   out[out.indexOf(lose)]=x;
+  }
+  assert(base.filter(x=>contains(combined,x)).every(x=>contains(out,x)));
+  assert(out.every(x=>contains(base,x)||contains(combined,x)));
+  return check(out);
+ }
+ // Primary: at most one former 1-X-Y, also held in the morning and still 1-X in the blend.
+ const tests={
+  consensus:restore(agreed,1),
+  single:restore(removed.filter(x=>inside),1),
+  pairOne:restore(removed.filter(x=>inside&&pair(x)),1),
+  sameHead:restore(removed.filter(x=>inside&&pair(x)),1,true),
+  pairAll:restore(removed.filter(x=>inside&&pair(x))),
+  favoriteVote:restore(removed.filter(x=>inside&&contains(favorite,x)),1),
+  strong:restore(!flags.risk?removed:[],1),
+  limitTwo:restore(removed,Math.max(0,extra.length-2)),
+  fullOne:restore(removed)
+ };
+ assert(base.filter(x=>x[0]===1).every(x=>contains(tests.fullOne,x)));
+ return tests;
+}
+function guardReport(group,rows){
+ if(!rows.length)return;
+ const base={n:rows.length,current:0,both:0,gains:0,losses:0,neither:0,combined:0};
+ const methods=Object.fromEntries(guardNames.map(n=>[n,{hits:0,kept:0,recovered:0,forgone:0,remaining:0,changed:0,slots:0}]));
+ const lost={byRank:Array(10).fill(0),depth:[0,0,0],second:Array(6).fill(0),third:Array(6).fill(0),trim:0,entry:0,regular:0,morning:0,inFavorite:0,inside:0,consensus:0};
+ for(const {tickets:t,flags:f,y} of rows){
+  const before=contains(t.base,y),after=contains(t.combined,y);
+  base.current+=+before;base.combined+=+after;
+  inc(base,before?(after?'both':'losses'):(after?'gains':'neither'));
+  if(before&&!after){
+   lost.byRank[t.base.findIndex(x=>key(x)===key(y))]++;
+   lost.depth[depth(t.combined,y)]++;
+   lost.second[y[1]-1]++;lost.third[y[2]-1]++;
+   inc(lost,f.changed?'entry':f.risk?'trim':'regular');
+   lost.morning+=+contains(t.am,y);lost.inFavorite+=+contains(t.favorite,y);
+   lost.inside+=+(f.course[0]===1);
+   lost.consensus+=+(y[0]===1&&f.course[0]===1&&contains(t.am,y)&&samePair(t.combined,y));
+  }
+  for(const name of guardNames){
+   const m=methods[name],hit=contains(t[name],y);
+   const count=t[name].filter(x=>!contains(t.combined,x)).length;
+   m.changed+=+(count>0);m.slots+=count;m.hits+=+hit;
+   if(!before&&after)inc(m,hit?'kept':'forgone');
+   if(before&&!after)inc(m,hit?'recovered':'remaining');
+   if(before===after)assert.equal(hit,before);
+  }
+ }
+ for(const v of Object.values(methods)){
+  assert.equal(v.kept+v.forgone,base.gains);
+  assert.equal(v.recovered+v.remaining,base.losses);
+  assert.equal(v.hits,base.both+v.kept+v.recovered);
+ }
+ log('GUARD',{group,base,lost,methods});
+}
+function checkReference(rows){
+ const data=rows.filter(x=>x.date<'20261219'||x.observed<=referenceTime);
+ const expected=[[127,56,57],[129,52,54],[101,47,48],[132,74,73],[127,59,67],[27,16,15]];
+ const tally=expected.map((_,i)=>{
+  const a=data.filter(r=>r.date==='202612'+(14+i));
+  return [a.length,...['base','combined'].map(k=>a.filter(x=>contains(x.tickets[k],x.y)).length)];
+ });
+ const winners=Array(6).fill(0),losers=Array(6).fill(0);
+ for(const {tickets:t,y} of data){
+  const x=contains(t.base,y),z=contains(t.combined,y);
+  if(x!==z)(x?losers:winners)[y[0]-1]++;
+ }
+ const ok=equal(tally,expected)&&equal(winners,[11,9,10,0,2,0])&&equal(losers,[22,0,0,0,0,0]);
+ log('REFERENCE',{ok,tally,winners,losers});
+ guardReport(ok?'reference':'cutoffOnly',data);
+ guardReport('old14_17',data.filter(x=>x.date<'20261218'));
+ guardReport('old18_19',data.filter(x=>x.date>='20261218'));
+ guardReport('completeDays',data.filter(x=>x.date<'20261219'));
+ for(const date of new Set(data.map(x=>x.date)))guardReport(date,data.filter(x=>x.date===date));
+ for(const venue of new Set(data.map(x=>x.venue)))guardReport('venue'+venue,data.filter(x=>x.venue===venue));
+ guardReport('newResults',rows.filter(x=>x.date==='20261219'&&x.observed>referenceTime));
+}
 function variants(c,b,am,{p,scores},model){
  const base=check(p.orders),favorite=check(p.favorite.orders);
  check(scores.map(x=>x.t),120);
@@ -93,6 +188,7 @@ function variants(c,b,am,{p,scores},model){
   conditional:risk?noOne.slice(0,10):base,trim:risk?partial:base,
   head1:raw.filter(t=>t[0]===1).slice(0,10),drop1:noOne.slice(0,10),
   selective:p.integration?base:all.slice(0,10),amFavorite:am.favorite.orders};
+ Object.assign(tickets,protect(tickets,flags));
  for(const x of Object.values(tickets))check(x);
  return {tickets,flags:{...flags,profile:!!p.integration,weather:p.coverage.weather,trace:p.coverage.trace,
   changed:course.some((x,i)=>x!==i+1)}};
@@ -189,7 +285,7 @@ async function audit(w,read,now){
    inc(cov,q.status);
    if(q.status!=='settled')continue;
    if(!test){training.push({date,c,actual:q.actual,payout:q.payout});continue;}
-   const row={date,venue:r.venue,y:q.actual};
+   const row={date,venue:r.venue,y:q.actual,observed:Date.parse(a.records[id(r)].capturedAt)};
    if(saved)frozen.push({...row,tickets:saved});
    if(!pred)continue;
    pool.push({...row,...pred});
@@ -197,6 +293,8 @@ async function audit(w,read,now){
   }
   if(test)log('DAY',cov);
  }
+ checkReference(pool);
+ guardReport('matchedBeforeCut',common.filter(x=>x.date<'20261219'||x.observed<=referenceTime));
  log('KEY','methods = [hits, gained vs before, lost vs before, changed sets]. depth = [no winner, no pair, no third, hit]');
  for(const date of new Set(pool.map(x=>x.date)))report(date,pool.filter(x=>x.date===date));
  for(const [name,rows] of [['early',pool.filter(x=>x.date<'20261218')],['later',pool.filter(x=>x.date>='20261218')],['all',pool]]){
@@ -236,6 +334,19 @@ async function test(w){
  const z=variants(c,b,am,w.replay(r,b),model);
  assert(z.flags.risk);assert.deepEqual(z.tickets.targeted,z.tickets.mix);assert(z.tickets.conditional.every(t=>t[0]!==1));
  assert.deepEqual([[4,5,6],[1,5,6],[1,2,6],[1,2,3]].map(t=>depth([[1,2,3]],t)),[0,1,2,3]);
+ const ten=s=>check(s.split(' ').map(x=>Array.from(x,Number)));
+ const base=ten('123 124 125 126 132 134 135 136 142 143');
+ const combined=ten('123 124 125 126 132 134 135 136 152 213');
+ const tests=protect({base,am:base,favorite:base,combined},{course:B,risk:false});
+ assert.deepEqual(tests.consensus,combined);
+ assert(contains(tests.single,[1,4,2])&&!contains(tests.single,[2,1,3]));
+ assert(contains(tests.sameHead,[2,1,3]));
+ const alt=ten('123 124 125 126 132 134 135 136 145 213');
+ const a=protect({base,am:base,favorite:base,combined:alt},{course:B,risk:false});
+ assert(contains(a.consensus,[1,4,2])&&!contains(a.consensus,[2,1,3]));
+ assert(contains(a.sameHead,[1,4,2])&&contains(a.sameHead,[2,1,3]));
+ assert.deepEqual(protect({base,am:alt,favorite:base,combined:alt},{course:B,risk:false}).consensus,alt);
+ assert.deepEqual(protect({base,am:base,favorite:base,combined:alt},{course:[2,1,3,4,5,6],risk:true}).consensus,alt);
  log('TEST','ok');
 }
 const w=await engine();
