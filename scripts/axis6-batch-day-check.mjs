@@ -100,6 +100,60 @@ function screen(row){
  const main=w.axisStrictFavoriteLayout(w.axisFavoriteLayout(row));
  return main?'main':w.axisMotorPairEvidence(row)?.method||null;
 }
+
+// Fixed exploratory substitutions. Retain the other top tickets; do not expand beyond ten.
+// These functions accept no results, payouts or recorded final starts.
+function alternatives(orders,upset,risk){
+ if(!orders)return null;
+ const one=orders.filter(t=>t[0]===1);
+ const flips=one.map(([,b,c])=>[b,1,c]);
+ const tails=one.map(([,b,c])=>[b,c,1]);
+ const ref=Array.isArray(upset)&&upset.length===10?upset.filter(t=>t[0]!==1):[];
+ function use(source,n){
+  const seen=new Set(orders.map(t=>t.join(''))),out=orders.slice();
+  let i=9;
+  for(const t of source){
+   if(n<=0)break;
+   const key=t.join('');if(seen.has(key))continue;
+   while(i>=0&&out[i][0]!==1)i--;
+   if(i<0)break;
+   out[i--]=t;seen.add(key);n--;
+  }
+  return out;
+ }
+ const mix=flips.flatMap((t,i)=>[t,tails[i]]);
+ return {original:orders,flip1:use(flips,1),flip2:use(flips,2),rotate2:use(tails,2),
+  split2:use(mix,2),riskFlip:risk?use(flips,2):orders,riskSplit:risk?use(mix,2):orders,
+  compare2:use(ref,2),riskCompare:risk?use(ref,2):orders};
+}
+function compare(label,rs,phase){
+ const stat={};
+ const coverage={n:0,oneWon:0,onlyOne:0,onlyOneLost:0,withRef:0};
+ for(const r of rs){
+  const variants=r.test[phase];if(!variants)continue;
+  const base=status(variants.original,r.y)===3;
+  coverage.n++;coverage.oneWon+=+(r.y[0]===1);coverage.withRef+=+(r.referenceUpset?.length===10);
+  if(variants.original.every(t=>t[0]===1)){coverage.onlyOne++;coverage.onlyOneLost+=+(r.y[0]!==1);}
+  for(const [k,tickets] of Object.entries(variants)){
+   const a=stat[k]??={hits:0,plus:0,minus:0,change:0,paid:0,otherHead:0,high:0};
+   const hit=status(tickets,r.y)===3;
+   a.hits+=+hit;a.plus+=+(hit&&!base);a.minus+=+(!hit&&base);
+   a.change+=+!tickets.every((t,i)=>t.join('')===variants.original[i].join(''));
+   if(hit){a.paid+=r.pay;a.otherHead+=+(r.y[0]!==1);a.high+=+(r.pay>=3000);}
+  }
+ }
+ if(!coverage.n)return;
+ for(const v of Object.values(stat))assert.equal(v.hits,stat.original.hits+v.plus-v.minus);
+ log('SWAP',{label,phase,coverage,stat});
+}
+function weakInside(row){
+ const xs=row.raceCard?.statsByBoat;
+ if(xs?.length!==6)return false;
+ const a=xs.find(x=>x.boat===1);
+ const win=x=>Number(x.nationwide?.winRate),st=x=>Number(x.averageST);
+ return xs.every(x=>win(x)>0&&win(x)<=10&&st(x)>0&&st(x)<=.5)&&xs.filter(x=>win(x)>win(a)).length>=3&&xs.filter(x=>st(x)<st(a)).length>=3;
+}
+const nextCut=Date.parse('2026-12-19T07:04:18.808Z');
 async function research(read,now,m,archive,groups,cache){
  const prev=[],bothDays=[],pre=[];
  for(const d of ['20261214','20261215','20261216','20261217','20261218','20261219']){
@@ -133,6 +187,9 @@ async function research(read,now,m,archive,groups,cache){
   }
   const settled=[];
   for(const {r,group,order,sc,before} of items){
+   const weak=weakInside(r);
+   const test={am:alternatives(order?.orders,r.morningG2?.upset,weak),pm:alternatives(before?.orders,r.morningG2?.upset,weak),
+    batch:alternatives(group?.morning?.orders,r.morningG2?.upset,weak)};
    const q=w.axisNewResearchSettlement({order:[1,2,3]},r,results,d,now);
    const f=results.records?.[id(r)];
    const accident=f?.excluded===true||f?.excludedBoats?.length||f?.boats?.some(b=>/転覆|フライング|返還|^F$/.test(String(b.status)));
@@ -140,7 +197,7 @@ async function research(read,now,m,archive,groups,cache){
    coverage[q.status]++;if(q.status!=='settled')continue;
    if(!order)coverage.missingAM++;
    if(!before&&actual)coverage.noBefore++;
-   const row={y:q.actual,pay:q.payout,observed:Date.parse(f.capturedAt),group:group?.label,screen:sc,
+   const row={test,y:q.actual,pay:q.payout,observed:Date.parse(f.capturedAt),group:group?.label,screen:sc,
     am:order?.orders,pm:before?.orders,fav:order?.favorite?.orders,favBefore:before?.favorite?.orders,
     batch:group?.morning?.orders,revised:group?.before?.orders,referenceMain:r.morningG2?.main,referenceUpset:r.morningG2?.upset};
    if(group?.morning){assert.equal(group.morning.status,'settled');assert.equal(status(row.batch,row.y)===3,group.morning.matched);}
@@ -149,6 +206,12 @@ async function research(read,now,m,archive,groups,cache){
   log('COVERAGE',coverage);
   if(actual){sameDay(d,settled);bothDays.push(...settled);}
   if(today){
+   const fixed=settled.filter(x=>x.observed<=nextCut);
+   const initial=fixed.filter(x=>x.group&&x.observed<=oldCut);
+   compare('five',initial,'batch');compare('four',initial.filter(x=>status(x.batch,x.y)!==3),'batch');
+   compare('today',fixed,'am');compare('today',fixed,'pm');
+   compare('todayOutside',fixed.filter(x=>!x.group),'am');
+   measure('todayFixed',fixed);measure('pairedFixed',fixed.filter(x=>x.am&&x.pm));
    reportBatch(settled,['main','single','combined']);
    log('SCREEN_MATCH',{available:items.length,selected:groups.size,same:items.filter(x=>(x.group?.label||null)===x.sc).length});
   }else{
@@ -157,6 +220,10 @@ async function research(read,now,m,archive,groups,cache){
    if(!actual)pre.push(...measured);
   }
  }
+ compare('past14_18',prev,'am');compare('pastMotor',prev.filter(r=>['single','combined'].includes(r.screen)),'am');
+ const saved=bothDays.filter(x=>x.observed<=nextCut);
+ compare('saved',saved,'am');compare('saved',saved,'pm');
+ compare('savedPaired',saved.filter(x=>x.am&&x.pm),'am');
  sameDay('twoDays',bothDays);
  measure('allPaired',bothDays.filter(x=>x.am&&x.pm));
  measure('morningHistory',pre,['am','fav']);
@@ -222,6 +289,11 @@ if(process.argv[2]==='--self-test'){
  assert.throws(()=>status(orders.slice(1),[1,2,3]));
  assert.equal(typeof w.axisNewResearchSaved,'function');
  assert.equal(typeof w.axisUnifiedSavedBefore,'function');
+ const z=alternatives(orders,[],true);
+ assert.deepEqual(z.flip2.slice(-2),[[2,1,4],[2,1,3]]);
+ assert.deepEqual(z.split2.slice(-2),[[2,3,1],[2,1,3]]);
+ assert.deepEqual(alternatives(orders,[],false).riskSplit,orders);
+ for(const t of Object.values(z))status(t,[1,2,3]);
  log('TEST','ok');
 }else if(process.argv[2]==='--audit')await readArchive(run);
 else throw Error('Use --self-test or --audit');
