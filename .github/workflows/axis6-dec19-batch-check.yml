@@ -1,0 +1,30 @@
+name: AXIS 6 Dec 19 batch readback
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dec19-batch-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a1ef753c84108ce76c8f6efb9d25610917df81bc
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test settlement arithmetic, excluded races and duplicate orders
+        run: node scripts/axis6-batch-day-check.mjs --self-test
+      - name: Read saved batch groups and aggregate results only
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+        run: node scripts/axis6-batch-day-check.mjs --audit
