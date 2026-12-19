@@ -257,6 +257,30 @@ function learnThird(training){
  }
  return prior;
 }
+// Post-hoc 1-5 experiment. Only the entry, ST and ability flag is used.
+// No result, actual method or actual winner can trigger a change.
+function protectFive(picks,flag){
+ const picks15=[[1,5,2],[1,5,3]];
+ const same=x=>x[0]===1&&x[1]===5;
+ const run=(source,mode)=>{
+  const t=source.slice();
+  if(flag[5]!=='both')return t;
+  // Exchange 1-5-4 / 1-5-6 first. Never remove existing 1-5-2 or 1-5-3.
+  for(const want of picks15){
+   if(contains(t,want))continue;
+   let idx=t.findLastIndex(x=>same(x)&&!contains(picks15,x));
+   if(idx<0&&mode==='one')idx=t.findLastIndex(x=>x[0]===1&&!same(x));
+   if(idx<0&&mode==='any')idx=t.findLastIndex(x=>!same(x));
+   if(idx>=0)t[idx]=want;
+  }
+  if(mode==='pair')assert.deepEqual(t.map(x=>key(x.slice(0,2))),source.map(x=>key(x.slice(0,2))));
+  if(mode==='one')assert.deepEqual(t.map(x=>x[0]),source.map(x=>x[0]));
+  if(mode==='any')assert(picks15.every(x=>contains(t,x)));
+  return check(t);
+ };
+ return {fivePair:run(picks.single,'pair'),fiveOne:run(picks.single,'one'),
+  fiveForce:run(picks.single,'any'),fiveQuota:run(picks.quota,'pair')};
+}
 function edgeChoices(t,c,course,prior){
  const flag=Object.fromEntries([3,5].map(s=>[s,neighbour(c,s,course)]));
  const fav=x=>x[0]===1&&flag[x[1]]==='both';
@@ -288,6 +312,7 @@ function edgeChoices(t,c,course,prior){
  }
  assert.deepEqual(t.single.map(x=>key(x.slice(0,2))),t3.map(x=>key(x.slice(0,2))));
  picks.quota=check(t3);
+ Object.assign(picks,protectFive(picks,flag));
  for(const x of Object.values(picks))check(x);
  return {flag,picks};
 }
@@ -325,6 +350,13 @@ function edgeAudit(rows,common){
  const old=r=>r.date<'20261219'||r.observed<=referenceTime;
  const fresh=r=>r.date==='20261219'&&r.end>followCut&&r.observed>followCut;
  const ref=rows.filter(old),next=rows.filter(fresh);
+ const lockedEnd=Date.parse('2026-12-19T06:55:01.298Z');
+ const initial=rows.filter(x=>x.date<'20261219'||x.observed<=lockedEnd);
+ edgeReport('locked',initial);
+ edgeReport('lockedExtra',initial.filter(x=>!old(x)));
+ edgeReport('lockedFollow',initial.filter(fresh));
+ edgeReport('lockedFive',initial.filter(x=>x.edge.flag[5]==='both'));
+ edgeReport('additional',rows.filter(x=>x.date==='20261219'&&x.observed>lockedEnd));
  edgeReport('reference',ref);edgeReport('later',next);
  edgeReport('all',rows);edgeReport('sinceReference',rows.filter(r=>!old(r)));
  edgeReport('priorDays',ref.filter(r=>r.date<'20261218'));
@@ -550,6 +582,12 @@ async function test(w){
  const probe=edgeChoices(t,trial,B,prior);
  assert(contains(probe.picks.neighbour,[1,3,6]));
  assert.deepEqual(edgeChoices(t,trial,[2,1,3,4,5,6],prior).picks.neighbour,t.single);
+ const example=ten('123 124 125 126 132 134 135 142 154 213');
+ const f=protectFive({single:example,quota:example},{5:'both'});
+ assert(contains(f.fivePair,[1,5,2])&&!contains(f.fivePair,[1,5,3]));
+ assert(contains(f.fiveOne,[1,5,3])&&contains(f.fiveOne,[2,1,3]));
+ assert(contains(f.fiveForce,[1,5,3])&&!contains(f.fiveForce,[2,1,3]));
+ assert.deepEqual(protectFive({single:example,quota:example},{5:'win'}).fiveForce,example);
  log('TEST','ok');
 }
 const w=await engine();
