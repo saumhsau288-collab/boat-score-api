@@ -43,6 +43,8 @@ async function run(read,now){
  const pool=ranking.filter(t=>heads.includes(t[0]));
  for(const minimum of [1,2]){if(heads.length*minimum>10)continue;const chosen=[];for(const head of heads)chosen.push(...pool.filter(t=>t[0]===head).slice(0,minimum));const keys=new Set(chosen.map(t=>t.join('')));for(const t of pool){if(chosen.length===10)break;if(!keys.has(t.join(''))){chosen.push(t);keys.add(t.join(''));}}assert(valid(chosen)&&heads.every(h=>chosen.some(t=>t[0]===h)));variants['preserveHeads'+minimum]=chosen;}
  variants.independentOriginal=p.independent;
+ for(const second of [0,.25,.5])for(const third of [0,.25,.5]){const h=w.hybrid(r,[0,second,third]);assert(h&&h.scenarioOrders?.length===120);const pool=h.scenarioOrders.filter(t=>heads.includes(t[0]));for(const spread of [false,true]){const chosen=heads.map(head=>pool.find(t=>t[0]===head));const keys=new Set(chosen.map(t=>t.join('')));const pairs=new Set(chosen.map(t=>t.slice(0,2).join('')));while(chosen.length<10){const remaining=pool.filter(t=>!keys.has(t.join('')));const t=spread?(remaining.find(t=>!pairs.has(t.slice(0,2).join('')))||remaining[0]):remaining[0];chosen.push(t);keys.add(t.join(''));pairs.add(t.slice(0,2).join(''));}assert(valid(chosen)&&heads.every(h=>chosen.some(t=>t[0]===h)));variants['keep_p'+second+'_q'+third+'_spread'+Number(spread)]=chosen;}}
+
  const actualHead=q.actual[0]; console.log('HEAD_COVERAGE',JSON.stringify({d,base:[...new Set(base.orders.map(t=>t[0]))].length,independent:heads.length,actualInIndependent:heads.includes(actualHead)}));
  for(const [k,t] of Object.entries(variants)){add(day,k,t,q.actual,q.payout);add(total,k,t,q.actual,q.payout);}
  }
