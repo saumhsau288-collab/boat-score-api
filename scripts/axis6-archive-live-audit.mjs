@@ -201,6 +201,14 @@ const patterns=new Map();
  if(s.exclusion||r?.verified!==true||r.refundStatus==='yes'||!Array.isArray(r.finishOrder)||r.finishOrder.length!==6||new Set(r.finishOrder).size!==6||!r.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6)||!Array.isArray(a)||a.length!==6||new Set(a.map(x=>x.boat)).size!==6||!a.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))||!(Date.parse(m.capturedAt)<Date.parse(m.deadlineAt)))continue;
  const b=a.slice().sort((x,y)=>y.score-x.score||x.boat-y.boat),gap=b[0].score-b[1].score,split=offset>=15?'older':'recent';
  const keys=['all','leader:'+b[0].boat,'top2:'+b.slice(0,2).map(x=>x.boat).sort().join('-'),'gap:'+(gap<3?'0-3':gap<5?'3-5':gap<10?'5-10':gap<15?'10-15':'15+'),'top3:'+b.slice(0,3).map(x=>x.boat).sort().join('-')];
+ const gapBand=gap<5?'under5':gap<10?'5to9':gap<15?'10to14':'15plus';
+ const pair=b.slice(0,2).map(x=>x.boat).sort().join('-');
+ keys.push('pairGap:'+pair+':'+gapBand,'venuePair:'+s.venue+':'+pair,'venueLeader:'+s.venue+':'+b[0].boat);
+ const byBoat=a.slice().sort((x,y)=>x.boat-y.boat);
+ for(let j=0;j<5;j++)if(Math.abs(byBoat[j].score-byBoat[j+1].score)<5)keys.push('adjacentClose:'+(j+1)+'-'+(j+2));
+ if(b[0].boat===1&&gap>=10)keys.push('candidate:innerLeaderGap');
+ if(b.slice(0,2).every(x=>x.boat>=4))keys.push('candidate:outerTop2');
+ if(b[0].score-b[2].score<5)keys.push('candidate:closeTop3');
  for(const k of keys){const id=split+':'+k,q=patterns.get(id)||{split,pattern:k,n:0,leaderWins:0,top2Wins:0,top3All:0,firstBoatWins:0};q.n++;q.leaderWins+=Number(r.finishOrder[0]===b[0].boat);q.top2Wins+=Number(b.slice(0,2).some(x=>x.boat===r.finishOrder[0]));q.top3All+=Number(r.finishOrder.slice(0,3).every(n=>b.slice(0,3).some(x=>x.boat===n)));q.firstBoatWins+=Number(r.finishOrder[0]===1);patterns.set(id,q);}
  }
  census.push(row);console.log('AXIS_EXTENDED_COVERAGE '+JSON.stringify(row));
