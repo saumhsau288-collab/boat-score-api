@@ -17,14 +17,27 @@ jobs:
         with:
           ref: 0015fc4b6c4c6198513ce2f40e51eda469bf9b00
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 85b8c56f864e7f361ff5c2cd37549b9de2a6bd47
+          path: model-source
+          persist-credentials: false
+      - name: Copy audited model exporter
+        run: cp model-source/scripts/axis6-wide-diverse-model-audit.mjs scripts/
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Test independent place selection
-        run: node scripts/axis6-conditional-third-audit.mjs --self-test
+        run: node scripts/axis6-wide-diverse-model-audit.mjs --self-test
       - name: Compare saved races read only
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
           TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
-        run: node scripts/axis6-conditional-third-audit.mjs --audit
+        run: node scripts/axis6-wide-diverse-model-audit.mjs --audit
+      - name: Upload frozen pair model
+        uses: actions/upload-artifact@v4
+        with:
+          name: axis6-wide-diverse-pair-model
+          path: axis6-wide-diverse-pair-model.json
+          if-no-files-found: error
