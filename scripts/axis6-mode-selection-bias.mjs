@@ -1172,6 +1172,48 @@ function audit15(date,pool){
  }
  emit('PAIR15_DIAG',[date,bins]);
 }
+// Selection uses only pre-freeze information. Counters: selected, verified, hits.
+// The same role tickets across all 15 pairs are separate from the live mixed strategy.
+function extensionLabel(x){
+ if(!x.flags.gap20)return null;
+ if(x.pair==='25')return !x.flags.st34&&x.flags.oneFast?'C':null;
+ if(x.pair!=='15')return null;
+ if(x.third===6&&!x.flags.st34)return 'A';
+ const avg=n=>x.p.ranks.find(t=>t.boat===n).avg;
+ return x.third===3&&avg(3)<avg(4)?'B':null;
+}
+function allMorningPairs(w,live,raw,pair,date,ar,now){
+ const at=Date.parse(pair.savedAt),seen=new Set(),duplicates=new Set(),groups={};
+ for(const r of raw.records)if(r){
+  if(seen.has(id(r)))duplicates.add(id(r));
+  seen.add(id(r));
+ }
+ const candidates=[];
+ for(const r of raw.records){
+  if(!r||duplicates.has(id(r))||!(Date.parse(r.deadlineAt)>at+120000)||
+   r.collectionPhase!=='morning_08'||!(Date.parse(r.capturedAt)<=at)||
+   new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()!==8||!w.validSavedMorningRecord(r,date))continue;
+  const ranks=live.axisFavoriteLayout(r)?.rows;
+  if(!ranks)continue;
+  const orders=date<'20261216'?w.replay(r).p?.favorite?.orders:
+   w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at)?.favorite?.orders;
+  if(!orders)continue;
+  assert(orders.length===10&&new Set(orders.map(t=>t.join(''))).size===10&&
+   orders.every(t=>t.length===3&&new Set(t).size===3&&t.every(n=>lanes.includes(n))));
+  const key=ranks.slice(0,2).map(x=>x.boat).sort().join('');
+  candidates.push({r,orders,key,wide:ranks[1].score-ranks[2].score>=20});
+ }
+ for(const {r,orders,key,wide} of candidates){
+  const counts=groups[key]??=[0,0,0,0,0,0];
+  const i=wide?3:0;
+  counts[i]++;
+  const actual=favoriteFinish(r,ar,now);
+  if(!actual)continue;
+  counts[i+1]++;
+  if(favoriteDepth(orders,actual)===3)counts[i+2]++;
+ }
+ emit('ROLE_PAIRS',[date,groups]); // [gap<20 triple, gap>=20 triple]
+}
 function favoriteOnly(pool,date,ar,now){
  for(const x of pool){
   x.flags=morningFlags(x);
@@ -1188,7 +1230,14 @@ function favoriteOnly(pool,date,ar,now){
  assert.equal(stKept.length+stDropped.length,strict.length);
  assert(stDropped.every(x=>x.pair==='25'));
  const integrated=stKept.filter(x=>x.pair!=='15'||x.third!==6);
- const sets={original,previous,strict,stKept,stDropped,integrated,removed:previous.filter(x=>!strictFavorite(x)),a,b,
+ const extras={A:[],B:[],C:[]};
+ for(const x of previous){
+  const k=extensionLabel(x);
+  if(k&&x.role)extras[k].push(x);
+ }
+ const baseBC=[...integrated,...extras.B,...extras.C];
+ assert.equal(new Set([...baseBC,...extras.A].map(x=>id(x.r))).size,baseBC.length+extras.A.length);
+ const sets={...extras,baseBC,original,previous,strict,stKept,stDropped,integrated,removed:previous.filter(x=>!strictFavorite(x)),a,b,
   aNo3:a.filter(x=>x.third!==3),aThird4:a.filter(x=>x.third===4),
   aTop5:a.filter(x=>x.flags.outerFirst),aInner:a.filter(x=>x.inner),
   bNo4:b.filter(x=>x.third!==4),bTight:b.filter(x=>!x.flags.gap20),
@@ -1238,7 +1287,9 @@ async function auditFavorite(w,read,now){
     emit('BATCH_INTEGRATION',[date,snap.selection||'legacy',selected.length]);
    }
   }
-  reselect(w,raw,pair,date,await read('result-archive:v1:'+date),now,null);
+  const archive=await read('result-archive:v1:'+date);
+  reselect(w,raw,pair,date,archive,now,null);
+  if(live)allMorningPairs(w,live,raw,pair,date,archive,now);
  }
 }
 function reselect(w,raw,pair,date,ar,now,report){
@@ -1493,6 +1544,13 @@ function testPairs(){
 }
 
 function test(){
+ const example={pair:'15',third:6,flags:{gap20:true,st34:false,oneFast:true},p:{ranks:[{boat:3,avg:.15},{boat:4,avg:.16}]}};
+ assert.equal(extensionLabel(example),'A');
+ assert.equal(extensionLabel({...example,third:3}),'B');
+ assert.equal(extensionLabel({...example,pair:'25'}),'C');
+ assert.equal(extensionLabel({...example,pair:'25',flags:{...example.flags,st34:true}}),null);
+ assert.equal(extensionLabel({...example,third:4}),null);
+ assert.equal(extensionLabel({...example,flags:{...example.flags,gap20:false}}),null);
  for(const [pair,gap20,st34,third,expected] of [
   ['15',true,true,4,true],['15',true,false,3,false],['15',false,false,2,false],
   ['25',false,false,3,true],['25',false,true,1,false],['25',true,false,4,false],
