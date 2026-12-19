@@ -20,7 +20,7 @@ const valid=t=>Array.isArray(t)&&t.length===10&&new Set(t.map(x=>x.join(''))).si
 function add(o,k,t,y,pay){assert(valid(t));const s=t.reduce((n,x)=>Math.max(n,x[0]!==y[0]?0:x[1]!==y[1]?1:x[2]!==y[2]?2:3),0);const q=o[k]??={n:0,d:[0,0,0,0],paid:0};q.n++;q.d[s]++;if(s===3)q.paid+=pay;}
 async function run(read,now){
  const f='./.axis-place-'+randomUUID()+'.mjs';
- const src=readFileSync('worker.js','utf8'), seam='const candidates=[];\n for(const a of values)for(const b of values)for(const c of values)'; assert.equal(src.split(seam).length,2); const patched=src.replace(seam,'if(__mode){const z=values.map(x=>x.z[0]),lo=Math.min(...z),hi=Math.max(...z); for(const x of values){const i=stats.findIndex(t=>t.boat===x.boat);const w=rank(\'win\',i);x.z[0]=__mode===1?(lo+hi)/2+(hi-lo)*w/2:x.z[0]+.5*w;}}\n '+seam);
+ const src=readFileSync('worker.js','utf8'), seam='const candidates=[];\n for(const a of values)for(const b of values)for(const c of values)'; assert.equal(src.split(seam).length,2); const patched=src.replace(seam, 'if(__mode){for(const x of values){const i=stats.findIndex(t=>t.boat===x.boat);for(const [j,k] of ["win","racer2","racer3"].entries()){const v=rank(k,i);if(v!==null)x.z[j]+=__mode[j]*v;}}}\n '+seam);
  writeFileSync(f,patched+'\nlet __mode=0; export function hybrid(row,mode){__mode=mode;try{return axisNewResearchForecastCore(row,row.date,null,null,false,null,false);}finally{__mode=0;}}\n'+'\nexport {validSavedMorningRecord,axisNewResearchSaved,axisNewResearchSettlement};\n',{flag:'wx',mode:0o600});
  let w;try{w=await import(pathToFileURL(f));}finally{unlinkSync(f);}
  const total={}; const cut=Date.parse('2026-12-19T09:39:37.3357644Z');
@@ -35,8 +35,9 @@ async function run(read,now){
  if(q.status!=='settled'||Date.parse(v?.capturedAt)>cut){coverage.unsettled++;continue;}
  const base=w.axisNewResearchSaved(r.morningNewResearch,r,d,'morning',null,null,now),p=predict(r.raceCard?.statsByBoat);
  if(!base||!p){coverage.missing++;continue;}
- const h0=w.hybrid(r,0),h1=w.hybrid(r,1),h2=w.hybrid(r,2); if(!h0||!h1||!h2||JSON.stringify(h0.orders)!==JSON.stringify(base.orders)){coverage.missing++;continue;}
- for(const [k,t] of Object.entries({base:base.orders,...p,winReplace:h1.orders,winBoost:h2.orders})){add(day,k,t,q.actual,q.payout);add(total,k,t,q.actual,q.payout);}
+ const h0=w.hybrid(r,0); if(!h0||JSON.stringify(h0.orders)!==JSON.stringify(base.orders)){coverage.missing++;continue;}
+ const variants={base:base.orders}; for(const a of [0,.25,.5])for(const b of [0,.25,.5])for(const c of [0,.25,.5]){if(!a&&!b&&!c)continue;const h=w.hybrid(r,[a,b,c]);assert(h&&valid(h.orders));variants['w'+a+'_p'+b+'_q'+c]=h.orders;}
+ for(const [k,t] of Object.entries(variants)){add(day,k,t,q.actual,q.payout);add(total,k,t,q.actual,q.payout);}
  }
  console.log('PLACE_DAY',JSON.stringify({d,coverage,day}));
  }
