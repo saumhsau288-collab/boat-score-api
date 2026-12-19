@@ -40,6 +40,9 @@ async function run(read,now){
  const heads=[...new Set(p.independent.map(t=>t[0]))]; const winHeads=r.raceCard.statsByBoat.slice().sort((a,b)=>b.nationwide.winRate-a.nationwide.winRate||a.boat-b.boat).map(x=>x.boat);
  for(const n of [1,2,3,4]){const chosen=winHeads.slice(0,n);variants['winTop'+n]=ranking.filter(t=>chosen.includes(t[0])).slice(0,10);}
  variants.independentHeads=ranking.filter(t=>heads.includes(t[0])).slice(0,10);
+ const pool=ranking.filter(t=>heads.includes(t[0]));
+ for(const minimum of [1,2]){if(heads.length*minimum>10)continue;const chosen=[];for(const head of heads)chosen.push(...pool.filter(t=>t[0]===head).slice(0,minimum));const keys=new Set(chosen.map(t=>t.join('')));for(const t of pool){if(chosen.length===10)break;if(!keys.has(t.join(''))){chosen.push(t);keys.add(t.join(''));}}assert(valid(chosen)&&heads.every(h=>chosen.some(t=>t[0]===h)));variants['preserveHeads'+minimum]=chosen;}
+ variants.independentOriginal=p.independent;
  const actualHead=q.actual[0]; console.log('HEAD_COVERAGE',JSON.stringify({d,base:[...new Set(base.orders.map(t=>t[0]))].length,independent:heads.length,actualInIndependent:heads.includes(actualHead)}));
  for(const [k,t] of Object.entries(variants)){add(day,k,t,q.actual,q.payout);add(total,k,t,q.actual,q.payout);}
  }
