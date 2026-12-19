@@ -175,6 +175,22 @@ async function run(read,now){
  }
  }
  }
+ if(d==='20261219'){
+ const chosen=variants.wideDiverse_1_2_3, actual=q.actual, pool=ranking.slice(0,20);
+ if(chosen.some(t=>t[0]===actual[0])&&!chosen.some(t=>t[0]===actual[0]&&t[1]===actual[1])){
+ console.log('SECOND_MISS',JSON.stringify({venue,race:k,actual,secondRank:ranks[1].get(actual[1])+1,headRank:ranks[0].get(actual[0])+1,pairInPool:pool.some(t=>t[0]===actual[0]&&t[1]===actual[1]),actualInPool:pool.some(t=>t.join('')===actual.join('')),chosen,pool}));
+ }
+ const br=new Map(ranking.map((t,i)=>[t.join(''),i]));
+ for(const second of [0,.05,.15,.3])for(const pairWeight of [0,2,4,6])for(const spread of [2,3,4]){
+ const score=t=>{const g=trainPair[t[0]+'-'+t[1]],hn=Object.entries(trainPair).filter(([k])=>k.startsWith(t[0]+'-')).reduce((s,[k,v])=>s+v.n,0);return br.get(t.join(''))-second*Number(stats.find(x=>x.boat===t[1]).nationwide.secondPlaceRate)-pairWeight*Math.log(((g?.n||0)+2)/(hn+10)/.2)-3*Math.log(((g?.third[t[2]]||0)+2)/((g?.n||0)+8)/.25);};
+ const sorted=pool.slice().sort((a,b)=>score(a)-score(b)||br.get(a.join(''))-br.get(b.join('')));
+ const picks=[],keys=new Set(),counts=new Map();const put=t=>{if(!t||picks.length>=10||keys.has(t.join('')))return;keys.add(t.join(''));picks.push(t);const k=t.slice(0,2).join('-');counts.set(k,(counts.get(k)||0)+1);};
+ for(const h of [...new Set(sorted.map(t=>t[0]))].filter(b=>ranks[0].get(b)<2))put(sorted.find(t=>t[0]===h));
+ for(const t of sorted)if((counts.get(t.slice(0,2).join('-'))||0)<spread)put(t);
+ for(const t of sorted)put(t);
+ assert(valid(picks));variants['secondDiverse_'+second+'_'+pairWeight+'_'+spread]=picks;
+ }
+ }
  const dv=(dailyVenue[d]??={})[venue]??={};
  for(const strength of [.25,.5,1,2])for(const type of [1,2,3,4,5,6]){
  const h=w.hybrid(r,[0,0,0,strength,type]);assert(h?.scenarioOrders?.length===120);
