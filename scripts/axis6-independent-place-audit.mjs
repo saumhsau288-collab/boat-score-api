@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {readArchive,id} from './axis6-mode-replay.mjs';
+import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+const B=[1,2,3,4,5,6];
+const num=(x,min,max)=>x!=null&&String(x).trim()!==''&&typeof x!=='boolean'&&Number.isFinite(+x)&&+x>=min&&+x<=max?+x:null;
+function predict(stats){
+ if(!Array.isArray(stats)||stats.length!==6||new Set(stats.map(x=>x.boat)).size!==6||!stats.every(x=>B.includes(x.boat)))return null;
+ const a=stats.map(x=>({b:x.boat,w:num(x.nationwide?.winRate,.01,10),p:num(x.nationwide?.secondPlaceRate,0,100),q:num(x.nationwide?.thirdPlaceRate,0,100)}));
+ if(a.some(x=>x.w===null||x.p===null||x.q===null||x.p>x.q))return null;
+ const rank=(x,k)=>a.reduce((s,y)=>s+Math.sign(x[k]-y[k]),0)/5;
+ const rows=[];
+ for(const x of a)for(const y of a)for(const z of a)if(new Set([x.b,y.b,z.b]).size===3)rows.push({t:[x.b,y.b,z.b],s:rank(x,'w')+rank(y,'p')+rank(z,'q')});
+ rows.sort((x,y)=>y.s-x.s||x.t.join('').localeCompare(y.t.join('')));
+ const heads=a.slice().sort((x,y)=>y.w-x.w||x.b-y.b);
+ return {independent:rows.slice(0,10).map(x=>x.t),fixedHead:rows.filter(x=>x.t[0]===heads[0].b).slice(0,10).map(x=>x.t)};
+}
+const valid=t=>Array.isArray(t)&&t.length===10&&new Set(t.map(x=>x.join(''))).size===10&&t.every(x=>x.length===3&&new Set(x).size===3&&x.every(b=>B.includes(b)));
+function add(o,k,t,y,pay){assert(valid(t));const s=t.reduce((n,x)=>Math.max(n,x[0]!==y[0]?0:x[1]!==y[1]?1:x[2]!==y[2]?2:3),0);const q=o[k]??={n:0,d:[0,0,0,0],paid:0};q.n++;q.d[s]++;if(s===3)q.paid+=pay;}
+async function run(read,now){
+ const f='./.axis-place-'+randomUUID()+'.mjs';
+ writeFileSync(f,readFileSync('worker.js','utf8')+'\nexport {validSavedMorningRecord,axisNewResearchSaved,axisNewResearchSettlement};\n',{flag:'wx',mode:0o600});
+ let w;try{w=await import(pathToFileURL(f));}finally{unlinkSync(f);}
+ const total={};
+ for(const d of ['20261218','20261219']){
+ const m=await read('morning:'+d),a=await read('result-archive:v1:'+d);assert(m?.date===d&&a?.date===d);
+ const day={},coverage={missing:0,excluded:0,unsettled:0,invalid:0};const seen=new Set();
+ for(const r of m.records){
+ if(!r||!w.validSavedMorningRecord(r,d)||r.collectionPhase!=='morning_08'||new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()!==8){coverage.invalid++;continue;}
+ const k=id(r);assert(!seen.has(k));seen.add(k);
+ const q=w.axisNewResearchSettlement({order:[1,2,3]},r,a,d,now),v=a.records?.[k];
+ if(q.status==='excluded'||v?.excluded===true||v?.excludedBoats?.length||v?.boats?.some(b=>/転覆|フライング|返還|^F$/.test(String(b.status)))){coverage.excluded++;continue;}
+ if(q.status!=='settled'){coverage.unsettled++;continue;}
+ const base=w.axisNewResearchSaved(r.morningNewResearch,r,d,'morning',null,null,now),p=predict(r.raceCard?.statsByBoat);
+ if(!base||!p){coverage.missing++;continue;}
+ for(const [k,t] of Object.entries({base:base.orders,...p})){add(day,k,t,q.actual,q.payout);add(total,k,t,q.actual,q.payout);}
+ }
+ console.log('PLACE_DAY',JSON.stringify({d,coverage,day}));
+ }
+ console.log('PLACE_TOTAL',JSON.stringify(total));
+}
+if(process.argv[2]==='--self-test'){const p=predict(B.map(b=>({boat:b,nationwide:{winRate:8-b/2,secondPlaceRate:60-b,thirdPlaceRate:80-b}})));assert(valid(p.independent)&&valid(p.fixedHead));assert(p.fixedHead.every(t=>t[0]===1));console.log('PLACE_TEST ok');}
+else if(process.argv[2]==='--audit')await readArchive(run);
+else throw Error('Use --self-test or --audit');
