@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: aef3dd58ed8ef3412d2e0bceb4943d51116dc765
+          ref: 4f7b5e6aa88b67697bf45b4519b2ec3d66bbe3c6
           path: trial-src
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -26,7 +26,7 @@ jobs:
           node-version: '22'
       - run: |
           cp trial-src/worker.js trial-src/.favorite-check.mjs
-          echo 'export {axisStrictFavoriteLayout,axisFavoriteLayout,axisPairBatchRead,axisPairBatchSelect};' >> trial-src/.favorite-check.mjs
+          echo 'export {axisFavoriteSamples,axisStrictFavoriteLayout,axisFavoriteLayout,axisPairBatchRead,axisPairBatchSelect};' >> trial-src/.favorite-check.mjs
           node --check trial-src/.favorite-check.mjs
           cp trial-src/scripts/axis6-mode-replay.mjs scripts/
           cp trial-src/scripts/axis6-mode-selection-bias.mjs scripts/
