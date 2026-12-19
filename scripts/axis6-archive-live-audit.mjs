@@ -188,6 +188,7 @@ for(const q of Object.values(scoreAudit))console.log('AXIS_SCORE_BAND_ACTUAL '+J
 
  // Extended read-only coverage census; avoid expensive per-race prediction linking.
  const census=[];
+const patterns=new Map();
  for(let offset=4;offset<=90;offset++){
   const date=new Date(Date.now()+9*3600000-offset*86400000).toISOString().slice(0,10).replaceAll('-','');
   const raw=await kv.get('morning:'+date);
@@ -195,6 +196,15 @@ for(const q of Object.values(scoreAudit))console.log('AXIS_SCORE_BAND_ACTUAL '+J
   const index=await readArchiveIndex(kv,date);
   const slots=Object.values(index.venues).flatMap(v=>Object.values(v.races));
   const row={date,available:true,slots:slots.length,results:slots.filter(s=>s.result?.verified===true&&!s.exclusion).length,excluded:slots.filter(s=>s.exclusion).length,morning:slots.filter(s=>s.morning).length};
-  census.push(row);console.log('AXIS_EXTENDED_COVERAGE '+JSON.stringify(row));
+  for(const s of slots){
+ const m=s.morning,r=s.result,a=m?.rankedScores;
+ if(s.exclusion||r?.verified!==true||r.refundStatus==='yes'||!Array.isArray(r.finishOrder)||r.finishOrder.length!==6||new Set(r.finishOrder).size!==6||!r.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6)||!Array.isArray(a)||a.length!==6||new Set(a.map(x=>x.boat)).size!==6||!a.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))||!(Date.parse(m.capturedAt)<Date.parse(m.deadlineAt)))continue;
+ const b=a.slice().sort((x,y)=>y.score-x.score||x.boat-y.boat),gap=b[0].score-b[1].score,split=offset>=15?'older':'recent';
+ const keys=['all','leader:'+b[0].boat,'top2:'+b.slice(0,2).map(x=>x.boat).sort().join('-'),'gap:'+(gap<3?'0-3':gap<5?'3-5':gap<10?'5-10':gap<15?'10-15':'15+'),'top3:'+b.slice(0,3).map(x=>x.boat).sort().join('-')];
+ for(const k of keys){const id=split+':'+k,q=patterns.get(id)||{split,pattern:k,n:0,leaderWins:0,top2Wins:0,top3All:0,firstBoatWins:0};q.n++;q.leaderWins+=Number(r.finishOrder[0]===b[0].boat);q.top2Wins+=Number(b.slice(0,2).some(x=>x.boat===r.finishOrder[0]));q.top3All+=Number(r.finishOrder.slice(0,3).every(n=>b.slice(0,3).some(x=>x.boat===n)));q.firstBoatWins+=Number(r.finishOrder[0]===1);patterns.set(id,q);}
+ }
+ census.push(row);console.log('AXIS_EXTENDED_COVERAGE '+JSON.stringify(row));
  }
  console.log('AXIS_EXTENDED_TOTAL '+JSON.stringify({daysScanned:census.length,daysAvailable:census.filter(x=>x.available).length,results:census.reduce((n,x)=>n+(x.results||0),0),morning:census.reduce((n,x)=>n+(x.morning||0),0),scope:'days_4_to_90_read_only_coverage_not_complete_case_count'}));
+
+for(const q of patterns.values())console.log('AXIS_PATTERN_ACTUAL '+JSON.stringify({...q,leaderRate:100*q.leaderWins/q.n,top2Rate:100*q.top2Wins/q.n,top3AllRate:100*q.top3All/q.n}));
