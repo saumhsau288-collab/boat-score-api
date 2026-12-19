@@ -14,3 +14,9 @@ export function wideDiverse(ranking, stats, trainPair) {
   for(const t of sorted)put(t);
   return picks.length===10?picks:null;
 }
+
+const frozenModel = {"version":"axis6-wide-diverse-pair-v1","trainingDate":"20261218","n":145,"pairs":{"4-5":{"n":6,"third":{"1":2,"2":3,"3":1}},"2-3":{"n":3,"third":{"1":1,"6":2}},"2-1":{"n":12,"third":{"3":4,"4":4,"5":3,"6":1}},"1-4":{"n":15,"third":{"2":5,"3":3,"5":5,"6":2}},"1-6":{"n":7,"third":{"2":5,"3":1,"4":1}},"3-1":{"n":10,"third":{"2":4,"4":2,"5":2,"6":2}},"1-2":{"n":26,"third":{"3":10,"4":8,"5":4,"6":4}},"1-3":{"n":22,"third":{"2":11,"4":2,"5":5,"6":4}},"2-5":{"n":2,"third":{"6":2}},"1-5":{"n":10,"third":{"2":3,"3":3,"4":2,"6":2}},"2-6":{"n":3,"third":{"1":1,"4":2}},"5-1":{"n":4,"third":{"2":2,"3":1,"6":1}},"4-1":{"n":3,"third":{"2":2,"3":1}},"5-3":{"n":2,"third":{"1":1,"2":1}},"6-3":{"n":1,"third":{"1":1}},"3-2":{"n":3,"third":{"1":1,"4":2}},"4-3":{"n":3,"third":{"2":1,"5":2}},"4-2":{"n":4,"third":{"5":3,"6":1}},"3-4":{"n":3,"third":{"1":3}},"5-4":{"n":1,"third":{"3":1}},"4-6":{"n":1,"third":{"1":1}},"3-6":{"n":1,"third":{"5":1}},"2-4":{"n":1,"third":{"1":1}},"6-1":{"n":1,"third":{"2":1}},"3-5":{"n":1,"third":{"2":1}}}};
+export function wideDiverseFrozen(ranking, stats, raceDate) {
+  if (!/^\d{8}$/.test(String(raceDate)) || String(raceDate)<=frozenModel.trainingDate) return null;
+  return wideDiverse(ranking, stats, frozenModel.pairs);
+}
