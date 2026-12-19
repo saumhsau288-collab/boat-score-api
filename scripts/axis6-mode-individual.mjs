@@ -41,6 +41,27 @@ function inspect(c,b){
  const risk=course[0]!==1||(+slow + +weak + +behind)>=2;
  return {risk,course,slow,weak,behind};
 }
+// Exploratory decomposition. Convert each score table to a probability tree,
+// then replace a single conditional stage. Keep all 120 orders in the support.
+function stages(ranked){
+ const prep=field=>{
+  const max=Math.max(...ranked.map(x=>x[field])), m=new Map();
+  for(const x of ranked){
+   const p=Math.exp(x[field]-max);
+   for(let j=0;j<=3;j++){
+    const k=key(x.t.slice(0,j));m.set(k,(m.get(k)||0)+p);
+   }
+  }
+  return ranked.map(x=>[0,1,2].map(j=>Math.log(m.get(key(x.t.slice(0,j+1)))/m.get(key(x.t.slice(0,j))))));
+ };
+ const old=prep('s'),alt=prep('m');
+ const change=(mask)=>{
+  const out=ranked.map(({t,i})=>({t,i,s:old[i].reduce((z,v,j)=>z+((mask & (1<<j)) ? .45*v + .55*alt[i][j] : v),0)}));
+  assert(out.every(x=>Number.isFinite(x.s)));
+  return out.sort((a,b)=>b.s-a.s||a.i-b.i).slice(0,10).map(x=>x.t);
+ };
+ return {firstOnly:change(1),secondOnly:change(2),thirdOnly:change(4),pairOnly:change(3)};
+}
 function variants(c,b,am,{p,scores},model){
  const base=check(p.orders),favorite=check(p.favorite.orders);
  check(scores.map(x=>x.t),120);
@@ -64,7 +85,11 @@ function variants(c,b,am,{p,scores},model){
  const cut=new Set(base.filter(x=>x[0]===1).slice(-3).map(key));
  const partial=base.filter(x=>!cut.has(key(x)));
  for(const t of noOne){if(partial.length===10)break;if(!partial.some(x=>key(x)===key(t)))partial.push(t);}
+ const moved=course.some((x,i)=>x!==i+1);
  const tickets={am:am.orders,base,favorite,mix:all.slice(0,10),third,free:raw.slice(0,10),
+  ...stages(ranked),modelOnly:sort('m').slice(0,10),
+  combined:risk&&!moved?partial:all.slice(0,10),
+  targeted:moved?all.slice(0,10):risk?partial:base,
   conditional:risk?noOne.slice(0,10):base,trim:risk?partial:base,
   head1:raw.filter(t=>t[0]===1).slice(0,10),drop1:noOne.slice(0,10),
   selective:p.integration?base:all.slice(0,10),amFavorite:am.favorite.orders};
@@ -73,6 +98,20 @@ function variants(c,b,am,{p,scores},model){
   changed:course.some((x,i)=>x!==i+1)}};
 }
 const depth=(ts,y)=>ts.reduce((m,x)=>Math.max(m,x[0]!==y[0]?0:x[1]!==y[1]?1:x[2]!==y[2]?2:3),0);
+function changes(group,rs){
+ if(!rs.length)return;
+ const table={};
+ for(const {tickets:t,y} of rs){
+  const d=depth(t.base,y);
+  for(const name of ['trim','mix','combined','targeted','firstOnly','secondOnly','thirdOnly','pairOnly','modelOnly']){
+   const q=table[name]??={depth:[0,0,0,0],from:[0,0,0],to:[0,0,0],gainWinner:[0,0,0,0,0,0],lossWinner:[0,0,0,0,0,0]};
+   const next=depth(t[name],y);q.depth[next]++;
+   if(next===3&&d!==3){q.from[d]++;q.gainWinner[y[0]-1]++;}
+   if(next!==3&&d===3){q.to[next]++;q.lossWinner[y[0]-1]++;}
+  }
+ }
+ log('CHANGES',{group,n:rs.length,table});
+}
 function report(group,rs){
  if(!rs.length)return;
  const out={group,n:rs.length,venues:new Set(rs.map(x=>x.venue)).size,one:0,depth:[0,0,0,0],amDepth:[0,0,0,0],methods:{}};
@@ -166,6 +205,11 @@ async function audit(w,read,now){
    for(const val of [true,false])report(name+'_'+f+'_'+val,rows.filter(x=>x.flags[f]===val));
   }
  }
+ for(const [name,rs] of [['all',pool],['matched',common],['early',pool.filter(x=>x.date<'20261218')],['closed',pool.filter(x=>x.date<'20261219')]]){
+  changes(name,rs);
+  if(name==='closed')report(name,rs);
+ }
+ for(const date of new Set(pool.map(x=>x.date)))changes(date,pool.filter(x=>x.date===date));
  report('saved',frozen);report('matched',common);
  for(const date of new Set(frozen.map(x=>x.date)))report('saved_'+date,frozen.filter(x=>x.date===date));
  for(const venue of new Set(pool.map(x=>x.venue)))report('venue_'+venue,pool.filter(x=>x.venue===venue));
@@ -184,11 +228,13 @@ async function test(w){
  const train=live.scores.map(x=>({date:'20261213',actual:x.t,c,payout:100}));
  assert.throws(()=>fit([{...train[0],date:r.date}],0));
  const model=fit(train,0),q=variants(c,b,am,live,model);
+ assert.deepEqual(q.tickets.firstOnly.length,10);
+ assert.deepEqual(q.tickets.targeted,q.tickets.base);
  assert(!q.flags.risk);assert.deepEqual(q.tickets.base,q.tickets.trim);
  assert.equal(JSON.stringify([r,b]),orig);
  b.start.rows[0].course=2;b.start.rows[1].course=1;
  const z=variants(c,b,am,w.replay(r,b),model);
- assert(z.flags.risk);assert(z.tickets.conditional.every(t=>t[0]!==1));
+ assert(z.flags.risk);assert.deepEqual(z.tickets.targeted,z.tickets.mix);assert(z.tickets.conditional.every(t=>t[0]!==1));
  assert.deepEqual([[4,5,6],[1,5,6],[1,2,6],[1,2,3]].map(t=>depth([[1,2,3]],t)),[0,1,2,3]);
  log('TEST','ok');
 }
