@@ -82,6 +82,22 @@ async function run(read,now){
  const score=t=>{const key=t[0]+'-'+t[1],g=trainPair[key],v=local?trainVenuePair[venue+'|'+key]:null;const p=((g?.third[t[2]]||0)+shrink/4)/((g?.n||0)+shrink);const q=((v?.third[t[2]]||0)+shrink*p)/((v?.n||0)+shrink);return br.get(t.join(''))-strength*Math.log(q/.25);};
  variants['conditional_'+shrink+'_'+strength+'_'+Number(local)]=ranking.slice().sort((a,b)=>score(a)-score(b)||br.get(a.join(''))-br.get(b.join(''))).slice(0,10);
  }}
+ if(d==='20261219'){
+ const counts=new Map();for(const t of base.orders){const k=t.slice(0,2).join('-');counts.set(k,(counts.get(k)||0)+1);}
+ const br=new Map(ranking.map((t,i)=>[t.join(''),i]));
+ const rates=new Map(r.raceCard.statsByBoat.map(x=>[x.boat,Number(x.nationwide.thirdPlaceRate)]));
+ for(const strength of [0,1,3,6,10])for(const rate of [0,0.05,0.15,0.3]){
+ const picks=[];
+ for(const [key,n] of counts){
+ const g=trainPair[key];
+ const score=t=>br.get(t.join(''))-strength*Math.log(((g?.third[t[2]]||0)+2)/((g?.n||0)+8)/.25)-rate*rates.get(t[2]);
+ picks.push(...ranking.filter(t=>t.slice(0,2).join('-')===key).sort((a,b)=>score(a)-score(b)||br.get(a.join(''))-br.get(b.join(''))).slice(0,n));
+ }
+ assert(valid(picks));for(const [key,n] of counts)assert.equal(picks.filter(t=>t.slice(0,2).join('-')===key).length,n);
+ if(strength===0&&rate===0)assert.deepEqual(picks.map(t=>t.join('')).sort(),base.orders.map(t=>t.join('')).sort());
+ variants['fixedPairThird_'+strength+'_'+rate]=picks;
+ }
+ }
  const dv=(dailyVenue[d]??={})[venue]??={};
  for(const strength of [.25,.5,1,2])for(const type of [1,2,3,4,5,6]){
  const h=w.hybrid(r,[0,0,0,strength,type]);assert(h?.scenarioOrders?.length===120);
