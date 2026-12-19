@@ -68,6 +68,67 @@ const referenceTime=Date.parse('2026-12-19T02:29:22.785Z');
 const contains=(xs,t)=>xs.some(x=>key(x)===key(t));
 const samePair=(xs,t)=>xs.some(x=>x[0]===t[0]&&x[1]===t[1]);
 const guardNames=['consensus','single','pairOne','sameHead','pairAll','favoriteVote','strong','limitTwo','fullOne'];
+// Follow-up to the first retention audit. Compare ALL five second-place
+// boats, including their exposure (how many tickets were actually removed).
+// No result is consumed when creating the five alternative sets.
+const seconds=B.slice(1);
+function priority(t){
+ const data=t.base.filter(x=>x[0]===1&&!contains(t.combined,x));
+ const visible=seconds.map(b=>data.filter(x=>x[1]===b));
+ return {data,visible};
+}
+function byPair(t,flags,restore){
+ const {data,visible}=priority(t), alt={};
+ for(const [i,b] of seconds.entries()){
+  const choose=flags.course[0]===1?visible[i]:[];
+  alt['only1'+b]=restore(choose,1);
+  alt['first1'+b]=restore(choose.length?choose:flags.course[0]===1?data:[],1);
+ }
+ return alt;
+}
+function pairSummary(group,rows){
+ if(!rows.length)return;
+ const table=seconds.map(b=>({b,base:0,removed:0,races:0,loss:0,kept:0,attempts:0,restored:0,surrendered:0,first:0,firstRestore:0,firstGive:0,rank:[0,0,0,0]}));
+ let current=0,combined=0,single=0,allLost=0;
+ for(const {tickets:t,y} of rows){
+  const before=contains(t.base,y),hit=contains(t.combined,y);
+  current+=+before;combined+=+hit;single+=+contains(t.single,y);
+  allLost+=+(before&&!hit);
+  const {visible}=priority(t);
+  for(const [i,v] of table.entries()){
+   const {b}=v,removed=visible[i];
+   v.base+=t.base.filter(x=>x[0]===1&&x[1]===b).length;
+   v.removed+=removed.length;v.races+=+(removed.length>0);
+   if(y[0]===1&&y[1]===b&&before){
+    if(hit)v.kept++;
+    else {assert(contains(removed,y));v.loss++;v.rank[removed.findIndex(x=>key(x)===key(y))]++;}
+   }
+   const only=t['only1'+b],first=t['first1'+b],o=contains(only,y),f=contains(first,y);
+   v.attempts+=+(!equal(only,t.combined));v.restored+=+(!hit&&o);v.surrendered+=+(hit&&!o);
+   v.first+=+f;v.firstRestore+=+(!hit&&f);v.firstGive+=+(hit&&!f);
+  }
+ }
+ assert(table.reduce((s,v)=>s+v.loss,0)<=allLost);
+ for(const v of table)assert.equal(v.first,combined+v.firstRestore-v.firstGive);
+ log('PAIR',{group,n:rows.length,current,combined,single,table});
+}
+// Chronological diagnostic only. Do not use today's outcomes in choosing a pair.
+// At least one completed day required. Keep the default single restoration on ties.
+function walkPairs(rows){
+ const dates=[...new Set(rows.map(r=>r.date))].sort();
+ const names=['single',...seconds.map(b=>'first1'+b)];
+ const totals=Object.fromEntries(names.map(n=>[n,0]));
+ const byDay=[];let hits=0,n=0;
+ for(const date of dates){
+  const group=rows.filter(r=>r.date===date);
+  const pick=names.reduce((a,b)=>totals[b]>totals[a]?b:a);
+  const dayHits=Object.fromEntries(names.map(k=>[k,group.filter(r=>contains(r.tickets[k],r.y)).length]));
+  byDay.push({date,pick,n:group.length,hits:dayHits[pick],single:dayHits.single});
+  hits+=dayHits[pick];n+=group.length;
+  for(const k of names)totals[k]+=dayHits[k];
+ }
+ log('WALK',{n,hits,totals,byDay});
+}
 function protect(t,flags){
  const {base,combined,am,favorite}=t;
  const removed=base.filter(x=>x[0]===1&&!contains(combined,x));
@@ -88,6 +149,7 @@ function protect(t,flags){
  }
  // Primary: at most one former 1-X-Y, also held in the morning and still 1-X in the blend.
  const tests={
+  ...byPair(t,flags,restore),
   consensus:restore(agreed,1),
   single:restore(removed.filter(x=>inside),1),
   pairOne:restore(removed.filter(x=>inside&&pair(x)),1),
@@ -150,6 +212,13 @@ function checkReference(rows){
  const ok=equal(tally,expected)&&equal(winners,[11,9,10,0,2,0])&&equal(losers,[22,0,0,0,0,0]);
  log('REFERENCE',{ok,tally,winners,losers});
  guardReport(ok?'reference':'cutoffOnly',data);
+ pairSummary(ok?'reference':'cutoffOnly',data);walkPairs(data);
+ pairSummary('firstFour',data.filter(x=>x.date<'20261218'));
+ pairSummary('lastTwo',data.filter(x=>x.date>='20261218'));
+ pairSummary('risk',data.filter(x=>x.flags.risk&&!x.flags.changed));
+ pairSummary('other',data.filter(x=>!x.flags.risk||x.flags.changed));
+ for(const date of new Set(data.map(x=>x.date)))pairSummary(date,data.filter(x=>x.date===date));
+ pairSummary('extra',rows.filter(x=>x.date==='20261219'&&x.observed>referenceTime));
  guardReport('old14_17',data.filter(x=>x.date<'20261218'));
  guardReport('old18_19',data.filter(x=>x.date>='20261218'));
  guardReport('completeDays',data.filter(x=>x.date<'20261219'));
@@ -294,6 +363,7 @@ async function audit(w,read,now){
   if(test)log('DAY',cov);
  }
  checkReference(pool);
+ pairSummary('matched',common.filter(x=>x.date<'20261219'||x.observed<=referenceTime));
  guardReport('matchedBeforeCut',common.filter(x=>x.date<'20261219'||x.observed<=referenceTime));
  log('KEY','methods = [hits, gained vs before, lost vs before, changed sets]. depth = [no winner, no pair, no third, hit]');
  for(const date of new Set(pool.map(x=>x.date)))report(date,pool.filter(x=>x.date===date));
@@ -347,6 +417,13 @@ async function test(w){
  assert(contains(a.sameHead,[1,4,2])&&contains(a.sameHead,[2,1,3]));
  assert.deepEqual(protect({base,am:alt,favorite:base,combined:alt},{course:B,risk:false}).consensus,alt);
  assert.deepEqual(protect({base,am:base,favorite:base,combined:alt},{course:[2,1,3,4,5,6],risk:true}).consensus,alt);
+ const other=ten('123 124 125 126 132 134 135 142 145 213');
+ const y=protect({base,am:base,favorite:base,combined:other},{course:B,risk:false});
+ assert(contains(y.first13,[1,3,6])&&!contains(y.first13,[1,4,3]));
+ assert(contains(y.first14,[1,4,3])&&!contains(y.first14,[1,3,6]));
+ assert.deepEqual(y.only15,other);
+ assert.deepEqual(y.first15,y.single);
+ for(const b of seconds)assert.deepEqual(y['first1'+b].filter(t=>contains(base,t)).length,9);
  log('TEST','ok');
 }
 const w=await engine();
