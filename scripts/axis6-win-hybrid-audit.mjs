@@ -36,7 +36,11 @@ async function run(read,now){
  const base=w.axisNewResearchSaved(r.morningNewResearch,r,d,'morning',null,null,now),p=predict(r.raceCard?.statsByBoat);
  if(!base||!p){coverage.missing++;continue;}
  const h0=w.hybrid(r,0); if(!h0||JSON.stringify(h0.orders)!==JSON.stringify(base.orders)){coverage.missing++;continue;}
- const variants={base:base.orders}; for(const a of [0,.25,.5])for(const b of [0,.25,.5])for(const c of [0,.25,.5]){if(!a&&!b&&!c)continue;const h=w.hybrid(r,[a,b,c]);assert(h&&valid(h.orders));variants['w'+a+'_p'+b+'_q'+c]=h.orders;}
+ const variants={base:base.orders}; const ranking=h0.scenarioOrders; assert(Array.isArray(ranking)&&ranking.length===120);
+ const heads=[...new Set(p.independent.map(t=>t[0]))]; const winHeads=r.raceCard.statsByBoat.slice().sort((a,b)=>b.nationwide.winRate-a.nationwide.winRate||a.boat-b.boat).map(x=>x.boat);
+ for(const n of [1,2,3,4]){const chosen=winHeads.slice(0,n);variants['winTop'+n]=ranking.filter(t=>chosen.includes(t[0])).slice(0,10);}
+ variants.independentHeads=ranking.filter(t=>heads.includes(t[0])).slice(0,10);
+ const actualHead=q.actual[0]; console.log('HEAD_COVERAGE',JSON.stringify({d,base:[...new Set(base.orders.map(t=>t[0]))].length,independent:heads.length,actualInIndependent:heads.includes(actualHead)}));
  for(const [k,t] of Object.entries(variants)){add(day,k,t,q.actual,q.payout);add(total,k,t,q.actual,q.payout);}
  }
  console.log('PLACE_DAY',JSON.stringify({d,coverage,day}));
