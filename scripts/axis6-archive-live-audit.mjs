@@ -185,3 +185,16 @@ const venueProfile=venueProfiles(venueProfileIndices);
 for(const row of venueProfile.rows)console.log('AXIS_VENUE_PROFILE '+JSON.stringify({...row,scope:venueProfile.scope}));
 
 for(const q of Object.values(scoreAudit))console.log('AXIS_SCORE_BAND_ACTUAL '+JSON.stringify({...q,firstRate:100*q.first/q.n,secondRate:100*q.second/q.n,thirdRate:100*q.third/q.n,dates:auditDates,scope:'previous_three_jst_days_verified_archives_retrospective'}));
+
+ // Extended read-only coverage census; avoid expensive per-race prediction linking.
+ const census=[];
+ for(let offset=4;offset<=90;offset++){
+  const date=new Date(Date.now()+9*3600000-offset*86400000).toISOString().slice(0,10).replaceAll('-','');
+  const raw=await kv.get('morning:'+date);
+  if(!raw){census.push({date,available:false});continue;}
+  const index=await readArchiveIndex(kv,date);
+  const slots=Object.values(index.venues).flatMap(v=>Object.values(v.races));
+  const row={date,available:true,slots:slots.length,results:slots.filter(s=>s.result?.verified===true&&!s.exclusion).length,excluded:slots.filter(s=>s.exclusion).length,morning:slots.filter(s=>s.morning).length};
+  census.push(row);console.log('AXIS_EXTENDED_COVERAGE '+JSON.stringify(row));
+ }
+ console.log('AXIS_EXTENDED_TOTAL '+JSON.stringify({daysScanned:census.length,daysAvailable:census.filter(x=>x.available).length,results:census.reduce((n,x)=>n+(x.results||0),0),morning:census.reduce((n,x)=>n+(x.morning||0),0),scope:'days_4_to_90_read_only_coverage_not_complete_case_count'}));
