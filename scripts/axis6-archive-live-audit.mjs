@@ -216,9 +216,18 @@ const ten=new Map();
  const variants={rank:orders.slice().sort((u,v)=> merit(v)-merit(u)),inner:orders.slice().sort((u,v)=> merit(v,true)-merit(u,true)),neighbor:orders.slice().sort((u,v)=>merit(v,true,true)-merit(u,true,true))};
  function merit(o,inner=false,neighbor=false){const ranks=o.map(n=>b.findIndex(x=>x.boat===n));return -3*ranks[0]-2*ranks[1]-ranks[2]+(inner&&o[0]===1?8:0)+(neighbor&&Math.abs(o[1]-o[2])===1?2:0);}
  for(const k of keys.filter(k=>k==='all'||k.startsWith('candidate:')||k.startsWith('pairGap:')||k.startsWith('venuePair:')))for(const [method,list] of Object.entries(variants)){const id=split+':'+k+':'+method,q=ten.get(id)||{split,pattern:k,method,n:0,hits:0};q.n++;q.hits+=Number(list.slice(0,10).some(o=>o.join('-')===actual));ten.set(id,q);}
+ const total=b.reduce((n,x)=>n+x.score,0);
+ if(total>0&&b.every(x=>x.score>=0)){
+  const share=b.map(x=>100*x.score/total);
+  const band=(v,step)=>Math.floor(v/step)*step;
+  const inner=b.filter(x=>x.boat<=3).reduce((n,x)=>n+100*x.score/total,0);
+  const spread=Math.sqrt(share.reduce((n,x)=>n+(x-100/6)**2,0)/6);
+  keys.push('share:top1:'+band(share[0],5),'share:top2:'+band(share[0]+share[1],5),'share:top3:'+band(share[0]+share[1]+share[2],5),'share:gap12:'+band(share[0]-share[1],2),'share:gap16:'+band(share[0]-share[5],5),'share:inner:'+band(inner,5),'share:spread:'+band(spread,2),'share:pair:'+pair+':'+band(share[0]+share[1],5));
+  for(let k=0;k<5;k++)keys.push('share:adjacent:'+(k+1)+'-'+(k+2)+':'+band(100*Math.abs(byBoat[k].score-byBoat[k+1].score)/total,2));
+ }
  const rankOrder=r.finishOrder.slice(0,3).map(n=>b.findIndex(x=>x.boat===n)+1).join('-');
  const boatOrder=r.finishOrder.slice(0,3).join('-');
- for(const cohort of keys.filter(k=>k==='all'||k.startsWith('candidate:')||k.startsWith('pairGap:'))){
+ for(const cohort of keys.filter(k=>k==='all'||k.startsWith('candidate:')||k.startsWith('pairGap:')||k.startsWith('share:'))){
   for(const [mode,order] of [['rank',rankOrder],['boat',boatOrder]]){
    const id=cohort+'|'+mode;let q=finishModels.get(id);if(!q){q={older:new Map(),recent:new Map()};finishModels.set(id,q);}
    q[split].set(order,(q[split].get(order)||0)+1);
