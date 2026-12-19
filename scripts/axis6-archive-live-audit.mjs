@@ -277,3 +277,29 @@ for(const [id,q] of payoutModels){
   console.log('AXIS_PAYOUT_TYPE_HOLDOUT '+JSON.stringify({id,type,threshold,train:q.older.length,test:q.recent.length,trainTarget:q.older.filter(x=>x.yen>=threshold).length,testTarget:target.length,picks,hits:matched.length,targetHits,hitRate:100*matched.length/q.recent.length,targetHitRate:target.length?100*targetHits/target.length:null,stake:q.recent.length*1000,returned,returnRate:100*returned/(q.recent.length*1000)}));
  }
 }
+
+ // Compare distinct finish-position models on identical verified test races.
+ for(const [id,q] of payoutModels){
+  if(q.older.length<30||q.recent.length<30)continue;
+  for(const [type,threshold] of [['hole',2000],['chaos',3000]]){
+   const train=q.older.filter(x=>x.yen>=threshold);
+   if(train.length<20)continue;
+   const counts=new Map(),pos=Array.from({length:3},()=>new Map()),pairs=Array.from({length:2},()=>new Map());
+   for(const x of train){
+    const a=x.order.split('-');counts.set(x.order,(counts.get(x.order)||0)+1);
+    a.forEach((v,i)=>pos[i].set(v,(pos[i].get(v)||0)+1));
+    for(let i=0;i<2;i++){const k=a.slice(i,i+2).join('-');pairs[i].set(k,(pairs[i].get(k)||0)+1);}
+   }
+   const orders=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)orders.push([a,b,c].join('-'));
+   const marginal=o=>o.split('-').reduce((n,v,i)=>n*((pos[i].get(v)||0)+1),1);
+   const pair=o=>{const a=o.split('-');return ((pairs[0].get(a.slice(0,2).join('-'))||0)+1)*((pairs[1].get(a.slice(1).join('-'))||0)+1);};
+   const freq=o=>counts.get(o)||0;
+   const sort=(a,fn)=>a.slice().sort((x,y)=>fn(y)-fn(x)||x.localeCompare(y));
+   const wide=sort(orders,o=>marginal(o)*Math.sqrt(pair(o))).slice(0,20);
+   const models={frequency:sort(orders,freq),position:sort(orders,marginal),adjacentFinish:sort(orders,pair),combined:sort(orders,o=>marginal(o)*Math.sqrt(pair(o))),wide20to10:sort(wide,o=>(freq(o)+1)*Math.sqrt(marginal(o)))};
+   for(const [method,list] of Object.entries(models)){
+    const picks=list.slice(0,10),hits=q.recent.filter(x=>picks.includes(x.order)),targetHits=hits.filter(x=>x.yen>=threshold).length,returned=hits.reduce((n,x)=>n+x.yen,0);
+    console.log('AXIS_SPECIAL_FINISH_HOLDOUT '+JSON.stringify({id,type,method,train:train.length,test:q.recent.length,picks,hits:hits.length,targetHits,hitRate:100*hits.length/q.recent.length,returnRate:100*returned/(1000*q.recent.length),scope:'exploratory_same_period'}));
+   }
+  }
+ }
