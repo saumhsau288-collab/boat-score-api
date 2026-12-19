@@ -147,6 +147,22 @@ async function run(read,now){
  console.log('WIDE_MISS',JSON.stringify({date:d,venue,race:id(r),actual:q.actual,baseRank:ranking.findIndex(t=>key(t)===actual)+1,ranks,trainPair:g??null,chosen,removed:pool.filter(t=>!chosen.some(x=>key(x)===key(t))),payout:q.payout}));
  }
  }
+ if(d==='20261219'){
+ const pool=ranking.slice(0,20),br=new Map(ranking.map((t,i)=>[t.join(''),i]));
+ const stats=r.raceCard.statsByBoat;
+ const wr=new Map(stats.slice().sort((a,b)=>b.nationwide.winRate-a.nationwide.winRate||a.boat-b.boat).map((x,i)=>[x.boat,i]));
+ const score=t=>{const g=trainPair[t[0]+'-'+t[1]];return br.get(t.join(''))-3*Math.log(((g?.third[t[2]]||0)+2)/((g?.n||0)+8)/.25);};
+ const sorted=pool.slice().sort((a,b)=>score(a)-score(b)||br.get(a.join(''))-br.get(b.join('')));
+ for(const headLimit of [1,2,3])for(const maxRank of [1,2,3])for(const pairCap of [2,3,4]){
+ const picks=[],keys=new Set(),counts=new Map();
+ const addPick=t=>{if(!t||keys.has(t.join(''))||picks.length>=10)return;keys.add(t.join(''));picks.push(t);const k=t.slice(0,2).join('-');counts.set(k,(counts.get(k)||0)+1);};
+ const heads=[...new Set(sorted.map(t=>t[0]))].filter(b=>wr.get(b)<maxRank);
+ for(const h of heads)for(const t of sorted.filter(t=>t[0]===h).slice(0,headLimit))addPick(t);
+ for(const t of sorted)if((counts.get(t.slice(0,2).join('-'))||0)<pairCap)addPick(t);
+ for(const t of sorted)addPick(t);
+ assert(valid(picks));variants['wideDiverse_'+headLimit+'_'+maxRank+'_'+pairCap]=picks;
+ }
+ }
  const dv=(dailyVenue[d]??={})[venue]??={};
  for(const strength of [.25,.5,1,2])for(const type of [1,2,3,4,5,6]){
  const h=w.hybrid(r,[0,0,0,strength,type]);assert(h?.scenarioOrders?.length===120);
