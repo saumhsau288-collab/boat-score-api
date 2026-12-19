@@ -98,6 +98,22 @@ async function run(read,now){
  variants['fixedPairThird_'+strength+'_'+rate]=picks;
  }
  }
+ if(d==='20261219'){
+ const counts=new Map();for(const t of base.orders)counts.set(t[0],(counts.get(t[0])||0)+1);
+ const br=new Map(ranking.map((t,i)=>[t.join(''),i]));
+ const rates=new Map(r.raceCard.statsByBoat.map(x=>[x.boat,Number(x.nationwide.secondPlaceRate)]));
+ for(const second of [0,.05,.15,.3])for(const pairWeight of [0,1,3,6])for(const third of [0,3]){
+ const picks=[];
+ for(const [head,n] of counts){
+ const headN=Object.entries(trainPair).filter(([k])=>k.startsWith(head+'-')).reduce((s,[k,v])=>s+v.n,0);
+ const score=t=>{const g=trainPair[t[0]+'-'+t[1]];return br.get(t.join(''))-second*rates.get(t[1])-pairWeight*Math.log(((g?.n||0)+2)/(headN+10)/.2)-third*Math.log(((g?.third[t[2]]||0)+2)/((g?.n||0)+8)/.25);};
+ picks.push(...ranking.filter(t=>t[0]===head).sort((a,b)=>score(a)-score(b)||br.get(a.join(''))-br.get(b.join(''))).slice(0,n));
+ }
+ assert(valid(picks));for(const [head,n] of counts)assert.equal(picks.filter(t=>t[0]===head).length,n);
+ if(!second&&!pairWeight&&!third)assert.deepEqual(picks.map(t=>t.join('')).sort(),base.orders.map(t=>t.join('')).sort());
+ variants['fixedHeadSecond_'+second+'_'+pairWeight+'_'+third]=picks;
+ }
+ }
  const dv=(dailyVenue[d]??={})[venue]??={};
  for(const strength of [.25,.5,1,2])for(const type of [1,2,3,4,5,6]){
  const h=w.hybrid(r,[0,0,0,strength,type]);assert(h?.scenarioOrders?.length===120);
