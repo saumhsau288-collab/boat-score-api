@@ -286,6 +286,79 @@ function coverageAudit(period,chosen,rows){
  const changes=rows.filter(r=>r.coverage.combined.hit!==r.base).map(r=>[r.id,r.k,r.base?-1:1,r.yen]);
  console.log('AXIS_COVERAGE_TEST '+JSON.stringify({period,modes,days,groups,low:tally(low,'combined'),changes}));
 }
+// Exploratory Dec 20 trial. Compare against motorFlip + newBoat, not the live worker.
+function nextOrders({k,pts,a,w,rank,boats},p,b){
+ const out={};
+ const lead=pts?pts.indexOf(Math.max(...pts))+1:0;
+ const hasPair=t=>p.some(u=>u.slice(0,2)===t.slice(0,2));
+ const put=(name,t,j)=>{
+  const list=p.slice();
+  if(j>=0&&t&&!p.includes(t))list[j]=t;
+  out[name]=list;
+ };
+ if(k==='main'&&lead>=4){
+  // Reuse only the prior outside-head correction. Leave original consensus intact.
+  const j=p.findIndex(t=>!b.includes(t)&&+t[0]===lead);
+  const t=p.find(u=>u[0]==='1'&&'23'.includes(u[1]));
+  if(t){
+   const h=t[1];
+   put('innerCycle',h+t[2]+'1',j);
+   put('innerFlip',h+'1'+t[2],j);
+   put('innerRank',rank.find(u=>u[0]===h),j);
+   put('innerOuter',h+lead+'1',j);
+   put('innerRun',h+(+h+1)+(+h+2),j);
+   put('innerPosition',+h+2===lead?h+(+h+1)+lead:h+lead+'1',j);
+   put('innerStrength',pts[h-1]>pts[0]?h+(+h+1)+(+h+2):h+'1'+(+h+1),j);
+   put('innerNeighbor',h+'1'+(+h+1),j);
+  }
+ }
+ if(k==='chaos'){
+  const j=p.findLastIndex((u,i)=>i>=5&&b.includes(u)&&!(a.includes(u)&&w.includes(u))&&p.some((v,m)=>i!==m&&u[0]===v[0]));
+  const missing=t=>!hasPair(t)&&p.some(u=>u[0]===t[0]);
+  put('secondRank',rank.slice(0,20).find(missing),j);
+  put('secondWide',w.find(missing),j);
+  put('secondReverse',p.map(u=>u[0]+u[2]+u[1]).find(missing),j);
+  put('secondCycle',p.map(u=>u[1]+u[2]+u[0]).find(missing),j);
+  const adj=p.map(u=>u[1]+u[2]+u[0]).find(t=>missing(t)&&+t[1]===+t[0]+1);
+  put('secondAdjacent',adj,j);
+  // The outside neighbor is one slot beyond the leader in the zero-based points array.
+  const edge=rank.find(t=>missing(t)&&+t[0]===lead&&+t[1]===lead+1);
+  put('secondEdge',edge,j);
+  if(edge&&lead>1&&lead<6){
+   const ticket=''+lead+(lead+1)+'1';
+   const jj=p.findLastIndex((u,i)=>i>=5&&b.includes(u)&&!(a.includes(u)&&w.includes(u))&&p.some((v,m)=>i!==m&&u.slice(0,2)===v.slice(0,2)));
+   put('protectedEdge',ticket,jj);
+   if(p.includes('1'+lead+(lead+1)))put('cycleEdge',ticket,jj);
+   if(pts[lead]>=Math.max(...pts.filter((_,i)=>i!==0&&i!==lead-1)))put('strongEdge',ticket,jj);
+   if(pts[lead]>=pts[0])put('outerAboveOne',ticket,jj);
+  }
+  put('secondEdgeOne',edge&&lead>1?''+lead+(lead+1)+'1':null,j);
+ }
+ return out;
+}
+function auditInside(period,chosen,rows){
+ const summarize=(list,mode)=>list.reduce((s,r)=>{
+  const v=r.inside[mode];
+  const hit=v?.hit??r.coverage.combined.hit;
+  const base=r.coverage.combined.hit;
+  s.n++;s.changed+=+(v?.changed??false);s.hits+=+hit;s.base+=+base;
+  s.gain+=+(hit&&!base);s.loss+=+(!hit&&base);
+  if(hit)s.paid+=r.yen;
+  if(base)s.basePaid+=r.yen;
+  s.prefix[r.inside.prefix]++;
+  return s;
+ },{n:0,base:0,hits:0,changed:0,gain:0,loss:0,basePaid:0,paid:0,prefix:[0,0,0,0]});
+ const names=new Set(rows.flatMap(r=>Object.keys(r.inside)));
+ names.delete('prefix');names.add('joint');
+ const modes=Object.fromEntries([...names].map(m=>[m,summarize(rows,m)]));
+ const groups=Object.fromEntries(['main','chaos','hole'].map(k=>[k,summarize(rows.filter(r=>r.k===k),'joint')]));
+ const days=Object.fromEntries([...Map.groupBy(chosen,x=>x.day)].map(([day,list])=>
+  [day,{selected:list.length,...summarize(rows.filter(r=>r.day===day),'joint')}]));
+ const changes=rows.filter(r=>r.inside.joint.changed).map(r=>[r.id,r.inside.joint.drop,r.inside.joint.add,
+   +r.inside.joint.hit-Number(r.coverage.combined.hit)]);
+ assert.equal(modes.joint.hits,modes.joint.base+modes.joint.gain-modes.joint.loss);
+ console.log('AXIS_INSIDE_TRIAL '+JSON.stringify({period,modes,groups,days,changes}));
+}
 function reportStage(period,chosen,outcomes){
  const rows=chosen.flatMap(x=>{
   const y=outcomes.get(x.id);
@@ -319,9 +392,20 @@ function reportStage(period,chosen,outcomes){
    assert(added.length<=1);
    coverage[name]={hit:t.includes(actual),changed:added.length>0};
   }
+  const first=options.combined,orders2=nextOrders(input,first,b);
+  orders2.joint=orders2.innerPosition??orders2.outerAboveOne??first;
+  const inside={prefix:[1,2,3].find(i=>!first.some(u=>u.startsWith(actual.slice(0,i))))||0};
+  for(const [name,t] of Object.entries(orders2)){
+   assert.equal(t.length,10);
+   assert.equal(new Set(t).size,10);
+   assert(t.every(u=>/^[1-6]{3}$/.test(u)&&new Set(u).size===3));
+   const added=t.filter(u=>!first.includes(u));
+   assert(added.length<=1);
+   inside[name]={hit:t.includes(actual),changed:added.length>0,add:added[0],drop:first.find(u=>!t.includes(u))};
+  }
   const prefix=[1,2,3].find(i=>!n.some(u=>u.startsWith(actual.slice(0,i))))||0;
   assert.equal(prefix===0,variants.PSL.hit);
-  return [{...x,variants,hit:b.includes(actual),yen,coverage,prefix,base:variants.PSL.hit}];
+  return [{...x,inside,variants,hit:b.includes(actual),yen,coverage,prefix,base:variants.PSL.hit}];
  });
  const summarize=(list,mode)=>list.reduce((s,r)=>{
   const v=r.variants[mode];
@@ -335,6 +419,7 @@ function reportStage(period,chosen,outcomes){
  const modes=Object.fromEntries(['M','P','S','L','PSL'].map(m=>[m,summarize(rows,m)]));
  console.log('AXIS_STAGE_TRIAL '+JSON.stringify({period,modes,groups:by('k'),days:by('day')}));
  coverageAudit(period,chosen,rows);
+ auditInside(period,chosen,rows);
  return modes.PSL;
 }
 export function fixedComparison(period,chosen,outcomes){
