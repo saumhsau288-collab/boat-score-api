@@ -359,6 +359,98 @@ function auditInside(period,chosen,rows){
  assert.equal(modes.joint.hits,modes.joint.base+modes.joint.gain-modes.joint.loss);
  console.log('AXIS_INSIDE_TRIAL '+JSON.stringify({period,modes,groups,days,changes}));
 }
+// Freeze exploratory pair repairs separately from the prior inside trial.
+// Only morning ranks and tickets may enter this function.
+function placeTests({k,rank,a,w,pts},v){
+ const choices={};
+ if(k==='main'||!pts)return choices;
+ const same=(t,i)=>v.some(u=>u.slice(0,i)===t.slice(0,i));
+ const pool=rank.slice(0,20).filter(t=>!v.includes(t));
+ const missing=t=>same(t,1)&&!same(t,2);
+ const reverse=t=>t[0]+t[2]+t[1];
+ const support=t=>v.filter(u=>t[0]===u[0]&&t[2]===u[2]).length;
+ const top=pool.filter(missing);
+ const lead=pts.indexOf(Math.max(...pts))+1;
+ const outer=lead+1;
+ const inner=top.filter(t=>t[0]==='1'&&'23'.includes(t[1]));
+ const picks={
+  next:inner.find(t=>+t[2]===outer),
+  nextStrong:inner.find(t=>+t[2]===outer&&pts[outer-1]>=pts[+t[1]-1]),
+  nextOrLead:inner.find(t=>+t[2]===outer)??inner.find(t=>+t[2]===lead),
+  nextOrBest:inner.find(t=>+t[2]===outer)??inner[0],
+  bestOuter:inner.filter(t=>+t[2]>=4).sort((a,b)=>pts[b[2]-1]-pts[a[2]-1])[0],
+  reverseTop:rank.find(t=>missing(t)&&v.includes(reverse(t))&&t[2]==='1'&&+t[0]>1),
+  strongReverse:v.map(reverse).findLast(t=>missing(t)&&t[2]==='1'&&Math.max(pts[t[0]-1],pts[t[1]-1])>=pts[0]),
+  pair:top[0],third:pool.find(t=>same(t,2)),reverse:rank.filter(missing).find(t=>v.includes(reverse(t))),
+  consensus:top.find(t=>support(t)>=2),
+  strong:top.find(t=>+t[2]===pts.indexOf(Math.max(...pts))+1),
+  inside:top.find(t=>+t[1]<=3&&+t[2]>=4),
+  leader:pool.find(t=>t[0]==='1'&&same(t,2)),
+  highThird:pool.find(t=>same(t,2)&&rank.indexOf(t)<5),
+  innerReverse:v.map(reverse).find(t=>missing(t)&&+t[0]>1&&t[2]==='1'),
+  lastReverse:v.map(reverse).findLast(t=>missing(t)&&t[2]==='1')
+ };
+ const droppable=v.filter(t=>!(a.includes(t)&&w.includes(t))&&rank.indexOf(t)>=3);
+ const weak=list=>list.slice().sort((x,y)=>rank.indexOf(y)-rank.indexOf(x))[0];
+ const original=droppable.filter(t=>a.includes(t)||w.includes(t));
+ const drops={orig:weak(original.filter(t=>v.some(u=>t!==u&&t[0]===u[0]))),weak:weak(droppable),dup:weak(droppable.filter(t=>v.some(u=>u!==t&&u[0]===t[0]))),pair:weak(droppable.filter(t=>v.some(u=>u!==t&&u.slice(0,2)===t.slice(0,2))))};
+ for(const [name,add] of Object.entries(picks))for(const [label,drop] of Object.entries(drops)){
+  choices[name+'_'+label]=add&&drop?v.map(u=>u===drop?add:u):v;
+ }
+ return choices;
+}
+function evaluatePlaces(input,v,actual){
+ const options=placeTests(input,v);
+ const selected=input.k==='chaos'?options.nextStrong_pair:options.lastReverse_weak;
+ // Never remove the last ticket for a previously covered winner.
+ const joint=selected&&v.every(u=>selected.some(t=>t[0]===u[0]))?selected:v;
+ const prefix=list=>[1,2,3].find(i=>!list.some(t=>t.startsWith(actual.slice(0,i))))||0;
+ const variants={};
+ for(const [name,list] of Object.entries({...options,joint})){
+  assert.equal(list.length,10);
+  assert.equal(new Set(list).size,10);
+  assert(list.every(t=>/^[1-6]{3}$/.test(t)&&new Set(t).size===3));
+  const add=list.filter(t=>!v.includes(t));
+  assert(add.length<=1);
+  variants[name]={hit:list.includes(actual),add:add[0],drop:v.find(t=>!list.includes(t))};
+ }
+ return {before:prefix(v),after:prefix(joint),variants};
+}
+function reportPlaces(period,chosen,rows){
+ const stats=(list,name='joint')=>{
+  const s={n:list.length,changed:0,base:0,hits:0,gain:0,loss:0,basePaid:0,paid:0};
+  for(const r of list){
+   const base=r.inside.joint.hit,v=r.place.variants[name];
+   const hit=v?.hit??base;
+   s.changed+=Number(!!v?.add);s.base+=+base;s.hits+=+hit;
+   s.gain+=+(hit&&!base);s.loss+=+(!hit&&base);
+   if(hit)s.paid+=r.yen;
+   if(base)s.basePaid+=r.yen;
+  }
+  assert.equal(s.base+s.gain-s.loss,s.hits);
+  return s;
+ };
+ const groups={};
+ for(const k of ['main','chaos','hole']){
+  const list=rows.filter(r=>r.k===k);
+  const counts=key=>[0,1,2,3].map(i=>list.filter(r=>r.place[key]===i).length);
+  groups[k]={...stats(list),before:counts('before'),after:counts('after')};
+  const modes=[...new Set(list.flatMap(r=>Object.keys(r.place.variants)))];
+  // Compact controls: exchanged, gained, lost, payout delta.
+  const controls=Object.fromEntries(modes.map(name=>{
+   const s=stats(list,name);
+   return [name,[s.changed,s.gain,s.loss,s.paid-s.basePaid]];
+  }));
+  console.log('AXIS_PLACE_CONTROLS '+JSON.stringify({period,k,controls}));
+ }
+ const days=Object.fromEntries([...Map.groupBy(chosen,x=>x.day)].map(([day,list])=>
+  [day,{selected:list.length,...stats(rows.filter(r=>r.day===day))}]));
+ const changes=rows.filter(r=>r.place.variants.joint.add).map(r=>{
+  const v=r.place.variants.joint;
+  return [r.id,v.drop,v.add,+v.hit-Number(r.inside.joint.hit)];
+ });
+ console.log('AXIS_PLACE_TRIAL '+JSON.stringify({period,total:stats(rows),groups,days,changes}));
+}
 function reportStage(period,chosen,outcomes){
  const rows=chosen.flatMap(x=>{
   const y=outcomes.get(x.id);
@@ -405,7 +497,8 @@ function reportStage(period,chosen,outcomes){
   }
   const prefix=[1,2,3].find(i=>!n.some(u=>u.startsWith(actual.slice(0,i))))||0;
   assert.equal(prefix===0,variants.PSL.hit);
-  return [{...x,inside,variants,hit:b.includes(actual),yen,coverage,prefix,base:variants.PSL.hit}];
+  const place=evaluatePlaces(input,orders2.joint,actual);
+  return [{...x,place,inside,variants,hit:b.includes(actual),yen,coverage,prefix,base:variants.PSL.hit}];
  });
  const summarize=(list,mode)=>list.reduce((s,r)=>{
   const v=r.variants[mode];
@@ -420,6 +513,7 @@ function reportStage(period,chosen,outcomes){
  console.log('AXIS_STAGE_TRIAL '+JSON.stringify({period,modes,groups:by('k'),days:by('day')}));
  coverageAudit(period,chosen,rows);
  auditInside(period,chosen,rows);
+ reportPlaces(period,chosen,rows);
  return modes.PSL;
 }
 export function fixedComparison(period,chosen,outcomes){
