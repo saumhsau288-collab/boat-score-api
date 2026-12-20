@@ -38,7 +38,7 @@ export async function makePool(){
        new Date(Date.parse(m.capturedAt)+9*3600000).getUTCHours()!==8||
        w.axisStrictFavoriteLayout(w.axisFavoriteLayout(m))||seen.has(id(m)))continue;
     seen.add(id(m));
-    historical.push({day:d,venue:m.venue,race:m.race,rule,deadlineAt:m.deadlineAt});
+    historical.push({day:d,venue:m.venue,race:m.race,rule,deadline:Date.parse(m.deadlineAt),deadlineAt:m.deadlineAt});
    }
   }
   const morning=w.axisG2MorningRows(state.records,d,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
@@ -309,6 +309,7 @@ function daily(rows,test,sort){
  return [...Map.groupBy(rows.filter(test),r=>r.day).values()].flatMap(list=>list.sort(sort).slice(0,20));
 }
 function selectionStudy(favorites,pool,results,stats){
+ jointStudy(favorites,pool,results,stats);
  function report(category,band,candidates,period,ordersFor,sort){
   const floor={main:0,hole:2000,chaos:3000}[category];
   const selected=daily(candidates,r=>period(r.day),sort);
@@ -352,4 +353,49 @@ function selectionStudy(favorites,pool,results,stats){
    print('SELECT',{name,category,methods,rows:Object.entries(groups).map(([band,test])=>report(category,band,list.filter(r=>test(r.rule)),period,ordersFor,compare))});
   }
  }
+}
+
+// Recompute category priority before capping each independent experiment.
+// The primary pool has already excluded strict layouts, including all strict
+// main races in this archive. Additional layouts must be blocked explicitly.
+function jointStudy(favorites,pool,results,stats){
+ assert(pool.every(r=>Number.isFinite(r.deadline)));
+ const key=r=>r.day+':'+id(r);
+ for(const [name,period] of Object.entries({early:d=>d<'20261216',recent:d=>d>='20261216'&&d<'20261220',today:d=>d==='20261220'})){
+  for(const plan of ['current','orders','narrow','plusD','allSamples']){
+   const extra=plan==='allSamples'?['B','C','D']:plan==='plusD'?['D']:[];
+   const main=daily(favorites,r=>period(r.day)&&['15','25',...extra].includes(r.kind),priority);
+   const blocked=new Set(main.map(key)),summary={};
+   for(const category of ['main','hole','chaos']){
+    if(name==='early'&&category==='main')continue;
+    const hole=category==='hole',floor=category==='main'?0:hole?2000:3000;
+    const selected=category==='main'?main:daily(pool,r=>period(r.day)&&!blocked.has(key(r))&&
+     r.rule?.method===(hole?'single':'combined')&&(['current','orders'].includes(plan)||r.rule.gap<(hole?7:9)),compare);
+    if(category!=='main')for(const r of selected){assert(!blocked.has(key(r)));blocked.add(key(r));}
+    const sample=[];
+    for(const r of selected){
+     const tickets=category==='main'?r.tickets:alternatives(r.rule,stats[category]);
+     const chosen=category==='main'||plan==='current'?'base':hole?(plan==='orders'?'topSix':'base'):'keepTwo';
+     const row=results.get(key(r));
+     if(!row||category!=='main'&&r.day>='20261216'&&(!row.role||!row.g2))continue;
+     sample.push({...row,chosen:tickets[chosen]});
+    }
+    const score=a=>{
+     const x=evaluate(a,{source:'chosen'},floor);
+     return [x.n,x.h,x.pay,x.max,x.target,x.th,x.miss[hole?0:2]];
+    };
+    summary[category]={selected:selected.length,score:score(sample)};
+    if(name==='recent'&&['current','plusD'].includes(plan)){
+     for(const k of ['venue','day'])summary[category][k]=Object.fromEntries([...Map.groupBy(sample,r=>r[k])].map(([v,a])=>[v,score(a)]));
+    }
+   }
+   print('PLANS',{name,plan,summary});
+  }
+ }
+}
+if(process.argv.includes('--self-test')){
+ const rows=Array.from({length:24},(_,i)=>({day:'20261217',deadline:24-i,venue:1+Math.floor(i/12),race:i%12+1}));
+ const first=daily(rows,()=>true,compare);
+ assert.deepEqual(first.map(r=>r.deadline),Array.from({length:20},(_,i)=>i+1));
+ assert.equal(daily(rows,r=>r.deadline<5,compare).length,4);
 }
