@@ -222,6 +222,7 @@ export function reportRouting(rows,forward){
    return {...x,...route};
   });
   if(!scored.length)continue;
+  sixProfile(period,scored,model,dates);
   for(const key of Object.keys(scored[0].flags)){
    const list=scored.filter(x=>x.flags[key]);
    const methods={};
@@ -236,5 +237,46 @@ export function reportRouting(rows,forward){
    assert.equal(coverage[0],methods.base[0]);
    console.log('AXIS_ONE_ROUTE '+JSON.stringify({period,last,key,coverage,one,daily,methods}));
   }
+ }
+}
+
+// A rank-one six is a morning signal, not an instruction to bet on six.
+// Condition only on morning order, then read outcomes to diagnose ticket coverage.
+function sixProfile(period,scored,model,dates){
+ const selected=scored.filter(x=>x.flags.six).map(x=>{
+  const ordered=model.predict(x.rank,true).rank;
+  const plans={base:x.plans.base};
+  for(const [name,test] of Object.entries({
+   omitSix:t=>!t.includes('6'),useSix:t=>t.includes('6'),
+   tailSix:t=>t.slice(1).includes('6'),secondWins:t=>+t[0]===x.rank[1]
+  })){
+   const pick=ordered.filter(test).slice(0,10);
+   assert.equal(new Set(pick).size,10);
+   plans[name]=pick;
+  }
+  return {...x,plans};
+ });
+ const selectors={
+  all:()=>true,inner:r=>r[1]<=3,outer:r=>r[1]>3,
+  two:r=>r[1]===2,three:r=>r[1]===3,four:r=>r[1]===4,five:r=>r[1]===5,
+  innerPair:r=>r[1]<=3&&r[2]<=3,
+  innerFour:r=>r[1]<=3&&r[2]===4,innerFive:r=>r[1]<=3&&r[2]===5
+ };
+ const inner=selected.filter(x=>x.flags.sixInner);
+ assert(inner.every(x=>[2,3].includes(x.rank[1])&&x.rank[0]===6));
+ assert.equal(inner.length,selected.filter(x=>x.rank[1]<=3).length);
+ for(const [key,test] of Object.entries(selectors)){
+  const list=selected.filter(x=>test(x.rank));
+  const dist=fn=>[0,1,2].map(i=>boats.map(b=>list.filter(x=>fn(x)[i]===b).length));
+  const lane=dist(x=>x.actual),rank=dist(x=>encode(x.rank,x.actual));
+  const methods=Object.fromEntries(['base','omitSix','useSix','tailSix','secondWins'].map(k=>[k,gradeOrders(list,k)]));
+  const hits=list.filter(x=>x.plans.base.includes(x.actual.join('')));
+  assert.equal(hits.length,methods.base[1]);
+  const sixTickets=list.reduce((n,x)=>n+x.plans.base.filter(t=>t.includes('6')).length,0);
+  const miss=[1,2,3].map(i=>list.filter(x=>[1,2,3].find(n=>!x.plans.base.some(t=>t.startsWith(x.actual.slice(0,n).join(''))))===i).length);
+  assert.equal(miss.reduce((a,b)=>a+b,0)+hits.length,list.length);
+  const daily=dates.map(day=>gradeOrders(list.filter(x=>x.day===day),'base'));
+  const detail=key==='inner'?hits.map(x=>[x.day,x.venue,x.race,x.rank.join(''),x.actual.join(''),encode(x.rank,x.actual).join(''),x.yen]):undefined;
+  console.log('AXIS_SIX_POSITION '+JSON.stringify({period,key,lane,rank,methods,sixTickets,miss,daily,detail}));
  }
 }
