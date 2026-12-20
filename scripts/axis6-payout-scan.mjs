@@ -360,7 +360,7 @@ export function sixDailyReplay(rows,forward){
    const expanded=x.rank[1]<=3?expandSix(x.rank,x.payoutSignals,p,bridge.plans.mirror_pair,highOrder,priorOrder):null;
    const oneFirst=expanded?oneFirstPlans(x.rank,x.payoutSignals,expanded,highOrder,priorOrder):null;
    const cohort=x.rank[1]<=3?replay:outer;
-   cohort.push({...x,oneFirst,expanded,plans:{...p,...methods,...bridge.plans,...recovery.plans},swaps:Object.keys(methods),rest,bridge,recovery});
+   cohort.push({...x,lateOrder:{high:highOrder,prior:priorOrder},oneFirst,expanded,plans:{...p,...methods,...bridge.plans,...recovery.plans},swaps:Object.keys(methods),rest,bridge,recovery});
   }
  }
  const windows={mid:d=>d<'20261216',recent:d=>d>='20261216'&&d<'20261221',all:d=>d<'20261221',forward:d=>d>='20261221'};
@@ -875,6 +875,7 @@ export async function auditLate(kv,replay,archive){
    const chosen=byId.get([day,r.venue,r.race].join('/'));
    if(!chosen)continue;
    const plans=latePlans(chosen.oneFirst.refined.ref,chosen.expanded.pools.one30,chosen.oneFirst.methods,obs);
+   Object.assign(plans,advancedSix(plans.morning,obs,chosen.lateOrder.high,chosen.lateOrder.prior));
    all.push({...chosen,obs,plans});
   }
  }
@@ -885,6 +886,8 @@ export async function auditLate(kv,replay,archive){
   if(!rows.length)continue;
   lateAssociations(rows,period+'Selected');
   lateAssociations(observations.filter(r=>r.day>='20261206'&&filter(r.day)),period+'Archive');
+  const moved=rows.filter(x=>x.obs.complete&&x.obs.course[5]<6);
+  console.log('AXIS_SIX_MOVED '+JSON.stringify({period,rows:moved.map(x=>[x.day,x.venue,x.race,x.obs.course[5],x.actual.join(''),x.yen,+x.plans.morning.includes(x.actual.join(''))])}));
   const counts={};
   for(const x of rows){
    for(const k of ['time','start','course','tilt','weather','rough','complete'])if(x.obs[k])counts[k]=(counts[k]||0)+1;
@@ -977,4 +980,32 @@ function reportScenario(label,rows){
   groups[key]=[dist(ready.filter(r=>r.s[key]),boat),dist(ready.filter(r=>!r.s[key]),boat)];
  }
  console.log('AXIS_LATE_SCENARIO '+JSON.stringify({label,n:data.length,groups}));
+}
+
+// Exceptional late-only expansion beyond one30: allow boat six to win after moving in.
+// Only pre-race rankings and verified exhibition order are used.
+function advancedSix(base,obs,high,prior){
+ const active=obs.complete&&obs.course[5]<6;
+ const out={};
+ for(const kind of ['rank','prior','flip','course']){
+  const heads=prior.blend.filter(x=>x[0]==='6');
+  const byEntry=heads.slice().sort((a,b)=>obs.course?obs.course[a[1]-1]-obs.course[b[1]-1]||obs.course[a[2]-1]-obs.course[b[2]-1]:0);
+  const flip=base.filter(t=>t.includes('6')).map(t=>'6'+t.replace('6',''));
+  const ordered=kind==='flip'?[...new Set([...flip,...heads])]:kind==='course'?byEntry:kind==='rank'?high.rank.filter(x=>x[0]==='6'):heads;
+  for(const n of [1,2,3]){
+   const list=base.slice();
+   if(active)for(const add of ordered.slice(0,n)){
+    const cost=t=>prior.blend.indexOf(t)+high.rank.indexOf(t)+high.blend.indexOf(t);
+    const drop=list.filter(t=>t[0]!=='6'&&list.some(x=>x!==t&&x[0]===t[0])).sort((a,b)=>cost(b)-cost(a))[0];
+    assert(drop);
+    list[list.indexOf(drop)]=add;
+   }
+   assert.equal(new Set(list).size,10);
+   assert.equal(list.filter(t=>t[0]==='6').length,active?n:0);
+   assert(list.every(t=>/^[1-6]{3}$/.test(t)&&new Set(t).size===3));
+   if(!active)assert.deepEqual(list,base);
+   out['advanced_'+kind+n]=list;
+  }
+ }
+ return out;
 }
