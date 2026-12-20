@@ -6,7 +6,7 @@ import {focusRule,focusOrders,focusVersion,focusStart} from '../axis6-focused-or
 
 const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
 const file=new URL('../.axis-focus-test-'+randomUUID()+'.mjs',import.meta.url);
-writeFileSync(file,src+'\nexport {axisFavoriteSamples,axisMain15D,axisPairBatchSelect,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisFocusChoose,axisFocusRead,freezeAxisG2PayoutTrial,axisIndividualBatchRead,axisNewResearchAssignments,axisIndividualRaceFit,axisNewResearchSettlement,axisMotorPairEvidence,axisMotorPairRead};',{flag:'wx'});
+writeFileSync(file,src+'\nexport {axisSharedG2Cards,axisResearchForecastView,axisWideDiverseFrozen,freezeAxisPairBatch,axisPairBatchOverlay,axisFavoriteSamples,axisMain15D,axisPairBatchSelect,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisFocusChoose,axisFocusRead,freezeAxisG2PayoutTrial,axisIndividualBatchRead,axisNewResearchAssignments,axisIndividualRaceFit,axisNewResearchSettlement,axisMotorPairEvidence,axisMotorPairRead};',{flag:'wx'});
 let w;
 try{w=await import(file);}finally{unlinkSync(file);}
 const boats=[1,2,3,4,5,6],all=[];
@@ -158,4 +158,74 @@ for(const [first,second,third,ok] of [[2,1,3,true],[1,5,2,true],[5,1,4,true],[2,
   assert.deepEqual(picked[0].orders,main);
   assert(w.axisPairBatchRead({...pair,rows:picked},[m],date,at));
  }
+}
+
+// Round-trip every supplemental rule through the same paths used by the mobile view.
+{
+ const fixtures=[
+  ['mix80',[15,21,12,29,13,10],'combined'],
+  ['adjacent',[15,14,20,25,13,13],'combined'],
+  ['pair',[27,15,16,11,21,10],'single'],
+  ['fourOne',[21,13,15,27,14,10],'combined'],
+  ['twoOne',[22,25,15,10,14,14],'single'],
+  ['inside12',[20,20,20,20,10,10],'main'],
+  ['dedicated',[24,19,18,12,14,13],'single']
+ ];
+ const inputs=fixtures.map(([type,points],i)=>{
+  const m=record(i+1,scores(points));
+  m.raceCard={statsByBoat:boats.map(boat=>{
+   const v=type==='inside12'?(boat===1?3:boat===2?2:0):0;
+   return {boat,averageST:type==='inside12'?.18-v*.01:boat===4?.14:.16,
+    nationwide:{winRate:5+v,secondPlaceRate:20+v*5,thirdPlaceRate:40+v*5}};
+  })};
+  const f=m.morningNewResearch;
+  f.scenarioOrders=all;
+  m.morningWideDiverse={date,venue:1,race:i+1,capturedAt,trainingDate:'20261218',version:'axis6-wide-diverse-pair-v1',
+   orders:w.axisWideDiverseFrozen(all,m.raceCard.statsByBoat,date)};
+  return m;
+ });
+ const snapshot={date,records:inputs},db=new Map([['morning:'+date,JSON.stringify(snapshot)]]);
+ const local={MORNING_KV:{get:async k=>db.get(k),put:async(k,v)=>{assert(!db.has(k));db.set(k,v);}}};
+ const frozen=await w.freezeAxisPairBatch(local,date,()=>at);
+ assert.equal(await w.freezeAxisG2PayoutTrial(local,date,()=>at,frozen),'saved');
+ const stored=JSON.parse(db.get(key));
+ const displayed=w.axisFocusRead(stored,date,rows(inputs),frozen,inputs,after);
+ assert(displayed);
+ const view={g2PayoutTrial:displayed,g2PayoutTrialStatus:'verified'};
+ const assigned=w.axisNewResearchAssignments(date,inputs,null,view,after);
+ assigned.main=w.axisPairBatchOverlay(frozen,inputs,null,[],after);
+ const previousDocument=globalThis.document;
+ const element=tag=>({tag,style:{},dataset:{},children:[],append(...nodes){this.children.push(...nodes);},focus(){},select(){},setAttribute(){}});
+ const flatten=node=>[node,...node.children.flatMap(flatten)];
+ try{
+  Date.now=()=>after;
+  globalThis.document={createElement:element};
+  for(const [i,[type,,category]] of fixtures.entries()){
+   const m=inputs[i],fit=w.axisIndividualRaceFit(m,{...m.morningNewResearch,saved:true});
+   const a=assigned[category].find(x=>x.race===m.race);
+   assert(a,type);assert.equal(fit.recommendation?.type,type);
+   assert.equal(fit.recommendation.selectionLabel,a.selectionLabel);
+   assert.deepEqual(fit.recommendation.orders,a.morning.orders);
+   assert.equal(new Set(a.morning.orders.map(String)).size,10);
+   const archive={date,records:{['1:'+m.race]:result(m.race,a.morning.orders[0])}};
+   const batch=await w.axisIndividualBatchRead(local,date,1,m.race,snapshot,archive,null);
+   assert.equal(batch.groups.length,1);
+   const [g]=batch.groups;
+   assert.equal(g.category,category);assert.equal(g.selectionLabel,a.selectionLabel);
+   assert.deepEqual(g.morning.orders,a.morning.orders);assert.equal(g.morning.matched,true);
+   const host=element('div');
+   w.axisSharedG2Cards(host,{date,venue:1,race:m.race,batchAssignment:batch,newResearch:{morning:{...m.morningNewResearch,saved:true,raceFit:fit}}});
+   const nodes=flatten(host),buttons=nodes.filter(x=>x.tag==='button'&&x.textContent.includes(a.selectionLabel));
+   assert.equal(nodes.filter(x=>x.dataset.raceFit===category).length,1);
+   assert(nodes.some(x=>x.textContent?.includes('的中🎯')));
+   assert.equal(buttons.length,1);
+   await buttons[0].onclick();
+   assert.equal(flatten(host).find(x=>x.tag==='textarea')?.value,a.morning.orders.map(t=>t.join('-')).join('\n'));
+  }
+  const bad=structuredClone(inputs[0]);bad.morningWideDiverse.orders.reverse();
+  const fallback=w.axisIndividualRaceFit(bad,{...bad.morningNewResearch,saved:true});
+  assert.equal(fallback.recommendation.type,'dedicated');
+  assert.equal(w.axisFocusRead(stored,date,rows(inputs),frozen,[bad,...inputs.slice(1)],after),null);
+ }finally{Date.now=now;globalThis.document=previousDocument;}
+ console.log('Fusion: all seven routes agree across selection, storage, individual view, settlement and copy.');
 }

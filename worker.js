@@ -420,6 +420,13 @@ function axisKeepFour(rule,row){
 }
 // Frozen Dec 20. Keep the old selectors available for historical replay.
 const axisFusionStart='20261221';
+// Derive the display label from validated assignments. Do not change frozen KV records.
+function axisSelectionLabel(category,type){
+ const labels={inside12:'追加本命・評価順1→2 ／ 20→10点',adjacent:'追加荒れ・4号艇と隣艇 ／ 20→10点',
+  pair:'追加穴・上位1、5号艇 ／ 20→10点',fourOne:'追加荒れ・評価順4→1 ／ 融合50%',
+  twoOne:'追加穴・評価順2→1 ／ 専用10点',mix80:'厳選荒れ ／ 融合80%'};
+ return labels[type]||({main:'厳選本命',single:'厳選穴',combined:'厳選荒れ'})[category]+' ／ 専用10点';
+}
 function axisFusionWide(r,f){
  const w=r.morningWideDiverse;
  if(!w||w.version!=='axis6-wide-diverse-pair-v1'||w.trainingDate!=='20261218'||
@@ -2970,12 +2977,11 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
    button.onclick=()=>onSelect(p,button);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
    d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+(k==='main'?'本命10点':(p.category==='upset'?'穴':'荒れ')+'・'+p.threshold+'円以上の選定条件／参考G2穴10点')+'：'+axisCompactBatchTickets(tickets)+nl+'実着順 '+axisSharedMorningActual(p)+' ／ 払戻 '+axisSharedMorningPayout(p.payout)+(k==='main'?'':nl+'分類：'+(p.status==='excluded'?'対象外':Number.isSafeInteger(p.payout)&&p.payout>0?p.payout>=p.threshold?'一致':'不一致':'照合前'));
    if(assigned){const verdict=x=>!x?'未保存':(x.matched===true?'的中🎯':x.matched===false?'ハズレ':x.status==='upcoming'?'締切前':'照合待ち')+(x.status==='excluded'?'（集計対象外：'+(x.exclusionReason||'事故・返還')+'）':'');const fmt=x=>x?('予想着順（4〜6着は参考）'+nl+(axisSharedMorningOrderText(x.predictedOrder,6)==='未確認'?axisSharedMorningOrderText(x.order,3).replaceAll('-',String.fromCharCode(160))+nl+'4〜6着未確認':x.predictedOrder.join(String.fromCharCode(160)))+nl+'10通り：'+axisCompactBatchTickets(x.orders)+' ／ '+verdict(x)):'未保存';button.textContent+=' ／ '+verdict(a?.morning);d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+(k==='main'?(current?label+' 10点':pairMain?.assignmentVersion==='axis_role_rank_hypothesis_v2'?'統合着順別・本命（暫定）':pairMain?'配置別本命専用':'本命専用（暫定）'):'新規研究方式')+nl+(k==='main'&&pairMain?'上位艇 '+p.pair.join('・')+' ／ 評価点差 '+p.gap.toFixed(1)+(p.historyN?' ／ 配置別過去 '+p.historyHit+'/'+p.historyN+'R（参考）':'')+nl:'')+'朝10通り：'+fmt(a?.morning)+(k==='main'&&pairMain?'（枠順暫定）':'')+nl+'直前10通り：'+fmt(a?.before)+(k==='main'&&pairMain&&a?.before?'（展示進入確認）':'')+nl+'公式着順 '+(a?.morning?.actual?.join('-')||a?.before?.actual?.join('-')||axisSharedMorningActual(p))+' ／ 払戻金 '+axisSharedMorningPayout(a?.morning?.payout??a?.before?.payout??p.payout)+nl+(k==='main'&&pairMain?'元方式・補正前比較：':'既存G2比較：')+axisCompactBatchTickets(k==='main'&&pairMain?(p.morning?.baseline||[]):(k==='main'?p.main:p.referenceTickets)||[]);}
-   if(k==='main'&&a?.morning?.assignmentVersion==='inside12_wide_v1')d.textContent='追加・評価順1→2 ／ 20→10点'+nl+d.textContent;
-   if(a?.wideDiverse){const w=a.wideDiverse;d.textContent+=nl+'20→10点比較：'+axisCompactBatchTickets(w.orders)+' ／ '+(w.matched===true?'的中🎯':w.matched===false?'ハズレ':'照合待ち')+(w.status==='excluded'?'（集計対象外）':'');}
+   if(k==='main'&&a?.selectionLabel)d.textContent=a.selectionLabel+nl+d.textContent;
+   if(a?.wideDiverse&&JSON.stringify(a.wideDiverse.orders)!==JSON.stringify(a.morning?.orders)){const w=a.wideDiverse;d.textContent+=nl+'20→10点比較：'+axisCompactBatchTickets(w.orders)+' ／ '+(w.matched===true?'的中🎯':w.matched===false?'ハズレ':'照合待ち')+(w.status==='excluded'?'（集計対象外）':'');}
    if(focused&&k!=='main'){
     const r=p.rule;
-    const tag=({adjacent:'追加・4号艇と隣艇 ／ 20→10点',pair:'追加・上位1、5号艇 ／ 20→10点',fourOne:'追加・評価順4→1 ／ 融合50%',twoOne:'追加・評価順2→1 ／ 専用10点'})[r.reserve]||
-     (k==='combined'&&a?.wideDiverse?'厳選・融合80%':'厳選・専用10点');
+    const tag=a?.selectionLabel||'朝の方式未確認';
     d.textContent=tag+nl+r.pair.join('・')+'号艇の構成比差 '+r.gap.toFixed(2)+'ポイント'+nl+
      (assigned?d.textContent.replace('新規研究方式',label+' 朝10点').replace('直前10通り','直前比較10通り'):'朝の予想を確認できません');
    }
@@ -3227,7 +3233,7 @@ function axisSharedG2Cards(host,data){
    const box=document.createElement('div'),items=recommendation?.orders||fit.hole.orders;
    if(!extra)box.dataset.raceFit=choice;
    box.style.cssText='border:3px solid '+(extra?'#64748b':'#60a5fa')+';border-radius:9px;padding:8px;white-space:pre-wrap';
-   const method=({inside12:'追加本命 20→10点',adjacent:'追加荒れ 20→10点',pair:'追加穴 20→10点',fourOne:'追加荒れ 融合50%',twoOne:'追加穴 専用10点',mix80:'荒れ 融合80%'})[recommendation?.type]||({single:'穴',combined:'荒れ',main:'本命'})[individualChoice]+' 専用10点';
+   const method=recommendation?.selectionLabel||({single:'穴',combined:'荒れ',main:'本命'})[individualChoice]+' 専用10点';
    const nl=String.fromCharCode(10);
    box.textContent=method+' ／ '+phases.find(x=>x[0]===preferred)[1]+'（個別参考・未保存）'+nl+items.map(t=>t.join('-')).join(nl);
    if(recommendation?.predictedOrder)showOrder(box,recommendation);
@@ -3278,14 +3284,15 @@ function axisSharedG2Cards(host,data){
   const labels=data.date>='20261219'?{main:'厳選本命予想',single:'厳選穴狙い',combined:'厳選荒れ狙い'}:{main:'本命専用',single:'単独方式',combined:'総合方式'};
   for(const g of batch.groups){if(!labels[g.category])continue;
    if(g===savedChoice&&frozenFit){panel.dataset.raceFit=choice;panel.style.cssText+=';border:3px solid #60a5fa;order:-1';}
-   line(labels[g.category]+' ／ 朝の選定を維持');
+   const selectedLabel=g.selectionLabel||labels[g.category];
+   line(selectedLabel+' ／ 朝の選定を維持');
    for(const [key,label] of [['morning','朝10点'],['before',g.focused?'直前比較10点':'直前10点']]){
     const p=g[key];if(!p||!validList(p.orders)){line(label+'：未保存');continue;}
     line(label+'（4〜6着は参考）');showOrder(panel,p);
     line(data.date>='20261221'?p.orders.map(t=>t.join('-')).join(String.fromCharCode(10)):axisCompactBatchTickets(p.orders));
     if(p.actual){line('公式 '+orderText(p.actual,3)+' ／ 払戻 '+(Number.isSafeInteger(p.payout)?p.payout.toLocaleString('ja-JP')+'円':'未取得')+' ／ '+(p.matched===true?'的中🎯':p.matched===false?'ハズレ':'照合待ち')+(p.status==='excluded'?'（集計対象外）':''));}
     else if(p.status==='excluded')line('集計対象外（事故・返還）');
-    axisCopyControls(panel,[[labels[g.category]+' '+label,p.orders]]);
+    axisCopyControls(panel,[[(key==='morning'?selectedLabel:labels[g.category])+' '+label,p.orders]]);
    }
   }
   host.append(panel);
@@ -3908,10 +3915,11 @@ function axisIndividualRaceFit(row,phase=null){
      if(!selected&&!rule)rule=reserve('fourOne')||reserve('twoOne');
     }
     const visible=open||phase.reviewReference===true||phase.saved===true||!!phase.actual;
-    const wide=visible&&(rule||selected?.reserve)?axisWideDiverseFrozen(phase.scenarioOrders,row.raceCard?.statsByBoat,row.date):null;
+    const wide=visible&&(rule||selected?.reserve)?
+     (phase.saved&&phase.phase==='morning'?axisFusionWide(row,phase):axisWideDiverseFrozen(phase.scenarioOrders,row.raceCard?.statsByBoat,row.date)):null;
     const orders=!visible?null:selected?.reserve?wide:rule?axisMixForRule(rule,focusOrders(rule),wide):null;
     const type=selected?.reserve||rule?.reserve||(rule?.method==='combined'&&wide?'mix80':'dedicated');
-    const recommendation=orders?{type,orders,order:orders[0],predictedOrder:axisCompleteForecastOrder(orders[0],ranked?scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat):null)}:null;
+    const recommendation=orders?{type,selectionLabel:axisSelectionLabel(selected?'main':rule.method,type),orders,order:orders[0],predictedOrder:axisCompleteForecastOrder(orders[0],ranked?scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat):null)}:null;
     return {date:row.date,venue:row.venue,race:row.race,main:selected,
      hole:rule?{...rule,focused:true,...(orders?{orders}:{})}:null,recommendation,incomplete:!ranked||!layout};
    }
@@ -4096,7 +4104,7 @@ function axisPairBatchOverlay(saved,records,archive,beforeRows,now=Date.now(),ro
    // Strict 2-5 uses the original pair tickets in the morning. Before-race forecasts stay separate.
    m=p.reserve==='inside12'?{...legacy,assignmentVersion:'inside12_wide_v1'}:saved.selection==='strict15_25_v1'&&p.pair[0]===2?{...legacy,assignmentVersion:'strict25_pair_v1'}:role(q,saved.selection==='strict15_D_v1'?{orders:p.baseline}:legacy);b=role(v?axisNewResearchSettlement(v,r,archive,saved.date,now):null,legacyBefore);
   }
-  return {venue:p.venue,race:p.race,capturedAt:p.capturedAt,deadlineAt:p.deadlineAt,actual:legacy.actual?.join('-')??null,payout:legacy.payout??null,status:m?.status==='settled'?(m.matched?'hit':'miss'):m?.status||(legacy.status==='excluded'?'excluded':'pending'),pair:p.pair,gap:p.gap,historyHit:p.historyHit,historyN:p.historyN,morning:m,before:b};
+  return {...(saved.date>=axisFusionStart?{selectionLabel:axisSelectionLabel('main',p.reserve)}:{}),venue:p.venue,race:p.race,capturedAt:p.capturedAt,deadlineAt:p.deadlineAt,actual:legacy.actual?.join('-')??null,payout:legacy.payout??null,status:m?.status==='settled'?(m.matched?'hit':'miss'):m?.status||(legacy.status==='excluded'?'excluded':'pending'),pair:p.pair,gap:p.gap,historyHit:p.historyHit,historyN:p.historyN,morning:m,before:b};
  });
 }
 
@@ -4126,10 +4134,10 @@ async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=nu
   const targetId=venue+':'+race;
   const assignments=inMain?null:axisNewResearchAssignments(date,records,archive,view,now,targetId);
   const groups=[];
-  if(inMain){const a=axisPairBatchOverlay(pair,records,archive,before.g2PairBatchBeforeRows,now,before.g2NewResearchBeforeRows||[],targetId)?.find(p=>p.venue===venue&&p.race===race);if(a)groups.push({category:'main',savedAt:pair.savedAt,morning:a.morning,before:a.before});}
+  if(inMain){const a=axisPairBatchOverlay(pair,records,archive,before.g2PairBatchBeforeRows,now,before.g2NewResearchBeforeRows||[],targetId)?.find(p=>p.venue===venue&&p.race===race);if(a)groups.push({category:'main',...(a.selectionLabel?{selectionLabel:a.selectionLabel}:{}),savedAt:pair.savedAt,morning:a.morning,before:a.before});}
   else for(const k of ['single','combined'])if(isSelected(k)){
    const a=assignments?.[k]?.find(p=>p.venue===venue&&p.race===race);
-   if(a)groups.push({category:k,...(view.g2PayoutTrial.version===focusVersion?{focused:true}:view.g2PayoutTrial.version===AXIS_MOTOR_PAIR_VERSION?{motorPair:true}:{}),savedAt:view.g2PayoutTrial.savedAt,morning:a.morning,before:a.before});
+   if(a)groups.push({category:k,...(a.selectionLabel?{selectionLabel:a.selectionLabel}:{}),...(view.g2PayoutTrial.version===focusVersion?{focused:true}:view.g2PayoutTrial.version===AXIS_MOTOR_PAIR_VERSION?{motorPair:true}:{}),savedAt:view.g2PayoutTrial.savedAt,morning:a.morning,before:a.before});
   }
   return groups.length?{version:'axis_individual_batch_read_v1',date,venue,race,groups}:null;
  }catch(e){console.warn('individual_batch_read_unavailable',String(e?.name||'Error'));return null;}
@@ -4151,11 +4159,12 @@ function axisNewResearchAssignments(date,records,archive,view,now=Date.now(),tar
    const b=identity?before.get(k):null,revised=b&&b.capturedAt===r.capturedAt&&b.deadlineAt===r.deadlineAt?axisNewResearchSettlement(b,r,archive,date,now):null;
    const pack=q=>{if(!q)return null;const a=key==='main'?q.favorite:q;return {order:a.order,predictedOrder:axisResearchForecastView(a,r)?.predictedOrder??null,orders:a.orders,status:q.status,actual:q.actual,payout:q.payout,exclusionReason:q.exclusionReason,matched:q.actual?a.orders.some(o=>o.join('-')===q.actual.join('-')):null,coverage:q.coverage};};
    const w=identity?r.morningWideDiverse:null;
-   // The separate 20-to-10 comparison retains its own source and never supplies primary tickets.
+   // Verify the 20-to-10 source separately, even when it also contributes to the chosen tickets.
    const comparison=focused&&w?axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,now):morning;
    const expected=comparison&&w?axisWideDiverseFrozen(comparison.scenarioOrders,r.raceCard?.statsByBoat,date):null;
    const wide=expected&&w.version==='axis6-wide-diverse-pair-v1'&&w.trainingDate==='20261218'&&w.date===date&&w.venue===r.venue&&w.race===r.race&&w.capturedAt===r.capturedAt&&JSON.stringify(w.orders)===JSON.stringify(expected)?{version:w.version,orders:w.orders,order:w.orders[0],status:morning.status,actual:morning.actual,payout:morning.payout,exclusionReason:morning.exclusionReason,matched:morning.actual?w.orders.some(o=>o.join('-')===morning.actual.join('-')):null}:null;
-   return {venue:p.venue,race:p.race,morning:pack(morning),before:pack(revised),...(wide?{wideDiverse:wide}:{})};
+   const selectionLabel=focused&&morning?axisSelectionLabel(key,p.rule?.reserve||(key==='combined'&&wide?'mix80':'dedicated')):null;
+   return {...(selectionLabel?{selectionLabel}:{}),venue:p.venue,race:p.race,morning:pack(morning),before:pack(revised),...(wide?{wideDiverse:wide}:{})};
   });
  };
  const trial=view.g2PayoutTrial,limit=trial?.version&&trial.version===focusVersion?20:30;
