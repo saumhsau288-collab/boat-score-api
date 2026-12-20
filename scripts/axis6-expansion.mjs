@@ -1,7 +1,7 @@
 // Morning-only alternatives. Preserve every existing selection, even unsettled rows.
 // Fit third-place counts on the preceding day only. From Dec 19 use the actual frozen model.
 import assert from 'node:assert/strict';
-export function auditExpansion(base,focus,results,key,orders,cards,current){
+export function auditExpansion(base,focus,results,key,orders,cards,current,forwardOnly=false){
  const rows=new Map(focus.comparison.map(r=>[key(r),r]));
  const screen=new Set(focus.screen.map(key));
  const ids=new Set(Object.values(base).flat().map(key));
@@ -123,14 +123,14 @@ export function auditExpansion(base,focus,results,key,orders,cards,current){
   }
   console.log('AXIS_MIX '+JSON.stringify({k,label,count:list.length,weights,detail}));
  }
- compare('chaos',base.chaos,'base');
- compare('chaos',current.chaos,'partial');
+ if(!forwardOnly)compare('chaos',base.chaos,'base');
+ if(!forwardOnly)compare('chaos',current.chaos,'partial');
  // Explore additional morning-only screens after locking the original additions.
  const locked=new Set(ids);
  const fixed={};
  for(const [k,test] of [['chaos',plans.chaos.adjacent],['hole',plans.hole.pair]]){
   fixed[k]=supplement(k,r=>test(r)&&wide(r),locked);
-  compare(k,fixed[k],'reserve');
+  if(!forwardOnly)compare(k,fixed[k],'reserve');
  }
  const candidates={
   main:{
@@ -146,6 +146,60 @@ export function auditExpansion(base,focus,results,key,orders,cards,current){
   hole:{low:plans.hole.low,two:plans.hole.two,inner:plans.hole.inner,
    first:r=>r.rank[0]===1&&r.h>=4&&r.h<10}
  };
+ // Frozen Dec 20. Apply the same priorities in discovery and forward replay.
+ function joint(fixed,period){
+  const forward=period==='forward';
+  const pool=[...rows.values()].filter(r=>forward?r.day>'20261220':r.day<'20261220').sort(time);
+  const seen=new Set(Object.values(fixed).flat().map(key));
+  const lists=Object.fromEntries(methods.map(k=>[k,fixed[k].slice()]));
+  const daily={},stats={};
+  function grade(k,name,list,p){
+   let n=0,hits=0,paid=0,max=0;
+   for(const q of list){
+    const id=key(q),r=rows.get(id),y=results.get(id);
+    if(!r||!y||k!=='main'&&r.day>='20261216'&&(!y.role||!y.g2))continue;
+    const w=wide(r);
+    if(!w||forward&&!w.verified)continue;
+    const a=q.forecast?.orders??q.orders??(k==='main'?r.picks():orders(q.rule||{method:k==='chaos'?'combined':'single',rank:r.rank}));
+    if(!a)continue;
+    n++;
+    if(mix(a,w.picks,p).some(t=>String(t)===String(y.actual))){
+     hits++;paid+=y.yen;max=Math.max(max,y.yen);
+    }
+   }
+   stats[name]={selected:list.length,n,hits,paid,max};
+  }
+  for(const k of methods)grade(k,k,fixed[k],100);
+  grade('chaos','mix80',fixed.chaos,80);
+  for(const [k,name,test,p] of [
+   ['chaos','adjacent',plans.chaos.adjacent,0],
+   ['hole','pair',plans.hole.pair,0],
+   ['main','inside',candidates.main.inside,0],
+   ['chaos','fourOne',plans.chaos.one,50],
+   ['hole','twoOne',plans.hole.two,100]
+  ]){
+   const added=[];
+   for(const r of pool){
+    if(seen.has(key(r))||lists[k].filter(q=>q.day===r.day).length>=10||
+       (k==='main'?!r.rows||!r.picks():!r.rank)||!test(r))continue;
+    const w=wide(r);
+    if(!w||forward&&!w.verified)continue;
+    seen.add(key(r));lists[k].push(r);added.push(r);
+   }
+   grade(k,name,added,p);
+  }
+  assert.equal(seen.size,Object.values(lists).flat().length);
+  for(const day of new Set([...pool,...Object.values(lists).flat()].map(r=>r.day))){
+   daily[day]=methods.map(k=>lists[k].filter(q=>q.day===day).length);
+  }
+  console.log('AXIS_JOINT_FIXED '+JSON.stringify({period,stats,methods,daily}));
+ }
+ if(forwardOnly){
+  compare('chaos',current.chaos,'forward');
+  joint(current,'forward');
+  return;
+ }
+ joint(base,'research');
  for(const k of methods)for(const [name,test] of Object.entries(candidates[k])){
   const taken=[...base[k],...(fixed[k]||[])],list=[];
   for(const r of others){
