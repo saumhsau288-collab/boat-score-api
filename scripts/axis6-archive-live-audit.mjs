@@ -483,6 +483,7 @@ function cardAudit(focus,forwardOnly=false){
   });
   auditMinimum({main:chosen,hole:daily(hole),chaos:kept},focus,results,key,focusOrders);
   const {auditExpansion}=await import('./axis6-expansion.mjs');
+  console.log('AXIS_ORDER_DIAG_FIELDS day venue race firstFailedPrefix sameThree top20Position wide10Position dedicatedPosition dedicatedWeight payout');
   const morningGroups={main:chosen,hole:daily(hole),chaos:kept};
   const selection=Object.values(morningGroups).flat();
   if(new Set(selection.map(key)).size!==selection.length)throw Error('Duplicate morning shortlist input');

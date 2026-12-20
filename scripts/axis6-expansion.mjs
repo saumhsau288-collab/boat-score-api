@@ -23,6 +23,16 @@ function auditMorningShortlist(period,days,entries,outcomes){
   console.log('AXIS_MORNING_SHORTLIST '+JSON.stringify({period,mode,daily,groups,total:tally(picked)}));
  }
 }
+// Retrospective only. The first failed prefix and unordered coverage are separate axes.
+export function diagnoseOrders(actual,final,dedicated,w,percent,yen){
+ const pos=list=>list.findIndex(t=>String(t)===String(actual))+1;
+ const sameSet=final.some(t=>t.every(b=>actual.includes(b)));
+ const prefix=[1,2,3].find(n=>!final.some(t=>t.slice(0,n).every((b,i)=>b===actual[i])))||0;
+ assert.equal(prefix===0,!!pos(final));
+ const top=pos(w.top20),wide=pos(w.picks);
+ assert(!wide||top);
+ return [prefix,Number(sameSet),top,wide,pos(dedicated),percent,yen];
+}
 // Pre-race screens. Select first, then grade. Compare each change to agreement alone.
 export function auditCategoryScreens(period,entries,outcomes,days){
  const byTime=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
@@ -54,6 +64,14 @@ export function auditCategoryScreens(period,entries,outcomes,days){
    daily.push(list.length);chosen.push(...list);
   }
   assert.equal(new Set(chosen.map(x=>x.id)).size,chosen.length);
+  if(mode==='chaosAgree'){
+   for(const k of ['main','chaos','hole']){
+    const list=chosen.filter(x=>x.k===k&&outcomes.has(x.id));
+    const detail=list.map(x=>[x.day,x.venue,x.race,...outcomes.get(x.id).detail]);
+    assert.equal(detail.filter(d=>d[3]===0).length,stats(list)[2]);
+    console.log('AXIS_ORDER_DIAG '+JSON.stringify({period,k,detail}));
+   }
+  }
   const group=k=>stats(chosen.filter(x=>x.k===k));
   console.log('AXIS_CATEGORY_SCREEN '+JSON.stringify({period,mode,daily,total:stats(chosen),main:group('main'),chaos:group('chaos'),hole:group('hole'),removed:stats(removed)}));
  }
@@ -133,7 +151,7 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
   assert.equal(new Set(picks.map(String)).size,10);
   assert(picks.every(t=>ranking.slice(0,20).some(u=>String(t)===String(u))));
   const stored=r.stored;
-  return r.w={direct,picks,verified:stored?.capturedAt===r.capturedAt&&stored?.date===r.day&&stored.venue===r.venue&&stored.race===r.race&&
+  return r.w={top20:ranking.slice(0,20),direct,picks,verified:stored?.capturedAt===r.capturedAt&&stored?.date===r.day&&stored.venue===r.venue&&stored.race===r.race&&
    stored.version==='axis6-wide-diverse-pair-v1'&&stored.trainingDate==='20261218'&&JSON.stringify(stored.orders)===JSON.stringify(picks)};
  }
  function score(k,list,onlyStored=false){
@@ -239,8 +257,8 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
     const a=q.forecast?.orders??q.orders??(k==='main'?r.picks():orders(q.rule||{method:k==='chaos'?'combined':'single',rank:r.rank}));
     if(!a)continue;
     n++;
-    const hit=mix(a,w.picks,p).some(t=>String(t)===String(y.actual));
-    if(entry)outcomes.set(id,{hit,paid:hit?y.yen:0});
+    const final=mix(a,w.picks,p),hit=final.some(t=>String(t)===String(y.actual));
+    if(entry)outcomes.set(id,{hit,paid:hit?y.yen:0,detail:diagnoseOrders(y.actual,final,a,w,p,y.yen)});
     if(hit){
      hits++;paid+=y.yen;max=Math.max(max,y.yen);
     }
