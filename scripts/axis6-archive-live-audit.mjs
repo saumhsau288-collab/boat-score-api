@@ -49,6 +49,10 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  const pairedRows=await runPairedAudit(kv,focus);
  const {auditHole}=await import('./axis6-hole-screen.mjs');
  await runCards(pairedRows);
+ const {readForward}=await import('./axis6-paired-holdout.mjs');
+ const future=await makePool(),runForward=cardAudit(future,true);
+ const forwardRows=await readForward(kv,future);
+ if(future.comparison.length)await runForward(forwardRows);
  auditHole(focus.screen,pairedRows);
  replay(pairedRows,focus.pool,focus.historical,focus.favorites,focus.earlier);
  console.log('AXIS_FOCUS_COMPLETE '+JSON.stringify({through:'20261219',rows:pairedRows.filter(r=>r.day<'20261220').length,coverageThrough:'20261220_partial',venueComparison:'AXIS_FOCUS_VENUE_DELTA',jointPlans:'AXIS_FOCUS_PLANS',stability:'AXIS_FOCUS_EXTENDED',outerAudit:'AXIS_FOCUS_OUTER_CHECK',holeScreen:'AXIS_HOLE_REFIT',secondCoverage:true,morningShapes:'AXIS_PAIRED_SHAPES_TOTAL',recordedTechniques:'AXIS_PAIRED_SHAPES_TECH',scope:'retrospective_only',fusion:'AXIS_MIX',summary:'AXIS_FOCUS_TOTAL'}));
@@ -417,7 +421,7 @@ for(const [id,q] of payoutModels){
 }
 
 // Retrospective only: predictions are built from the morning card before joining outcomes.
-function cardAudit(focus){
+function cardAudit(focus,forwardOnly=false){
  const cards=new Map(),add=focus.add,states=[];
  const key=r=>[r.day??r.date,r.venue,r.race].join('/');
  focus.add=state=>{
@@ -450,10 +454,15 @@ function cardAudit(focus){
  return async outcomes=>{
   const {fit}=await import('./axis6-paired-holdout.mjs');
   const {focusOrders}=await import('../axis6-focused-orders.mjs');
-  const model=fit(outcomes.filter(r=>r.day<'20261206'&&r.tags.includes('23')),3000)
-   .models.find(m=>m.name==='rank-adjacentFinish');
   const results=new Map(outcomes.map(r=>[key(r),r]));
   const current=await replayIntegrated(states,results,key);
+  if(forwardOnly){
+   const {auditExpansion}=await import('./axis6-expansion.mjs');
+   auditExpansion({main:[],chaos:[],hole:[]},focus,results,key,focusOrders,cards,current,true);
+   return;
+  }
+  const model=fit(outcomes.filter(r=>r.day<'20261206'&&r.tags.includes('23')),3000)
+   .models.find(m=>m.name==='rank-adjacentFinish');
   const daily=a=>[...Map.groupBy(a.filter(r=>r.day>='20261206'&&r.day<'20261220'),r=>r.day).values()]
    .flatMap(g=>g.sort((a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race).slice(0,20));
   const main=[...focus.earlier,...focus.favorites],pool=[...focus.historical,...focus.pool];
