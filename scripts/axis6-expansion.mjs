@@ -703,6 +703,69 @@ export function chaosPairTests({a,w,rank,pts,boats},original,t){
  }
  return out;
 }
+export function chaosMidTests(input,p,z){
+ const {rank,a,w}=input;
+ const [pool,mid]=fortyPlans(input,p).mixedKeep;
+ const key=tripleKey;
+ const support=x=>Number(a.includes(x))+Number(w.includes(x));
+ const priority=x=>rank.indexOf(x)-12*support(x);
+ const open=mid.filter(x=>!z.includes(x)&&support(x)&&!p.includes(x)).sort((x,y)=>priority(x)-priority(y));
+ const options={
+  backed:open[0],
+  topTen:open.find(x=>rank.indexOf(x)<10),
+  flip:open.find(x=>z.includes(x[1]+x[0]+x[2])),
+  sameThree:open.find(x=>z.some(y=>key(x)===key(y))),
+  newTopPair:open.find(x=>rank.indexOf(x)<10&&!z.some(y=>x.slice(0,2)===y.slice(0,2))),
+  newPair:open.find(x=>!z.some(y=>x.slice(0,2)===y.slice(0,2))),
+ };
+ const out={};
+ for(const [mode,min,supportLimit] of [['pair',2,1],['winner',1,1],['single',2,2],['double',3,2]]){
+  const size=min===1?1:2;
+  const drops=z.filter(x=>p.includes(x)&&support(x)<supportLimit&&rank.indexOf(x)>=3&&
+   z.filter(y=>x.slice(0,size)===y.slice(0,size)).length>=Math.max(min,2)).sort((x,y)=>priority(y)-priority(x));
+  for(const [name,add] of Object.entries(options)){
+  const drop=drops[0];
+  out[mode+"_"+name]=add&&drop&&priority(add)<priority(drop)?z.map(x=>x===drop?add:x):z;
+ }
+ }
+ return {pool,mid,out};
+}
+function scoreMid(input,p,z,actual){
+ const {pool,mid,out}=chaosMidTests(input,p,z);
+ const miss=[1,2,3].find(n=>!z.some(x=>x.startsWith(actual.slice(0,n))))||0;
+ const stage=mid.includes(actual)?'mid':pool.includes(actual)?'poolOnly':'outside';
+ const results={};
+ for(const [name,t] of Object.entries(out)){
+  assert.equal(t.length,10);
+  assert.equal(new Set(t).size,10);
+  assert(t.every(x=>/^[1-6]{3}$/.test(x)&&new Set(x).size===3));
+  assert(t.filter(x=>!z.includes(x)).length<=1);
+  const add=t.find(x=>!z.includes(x)),drop=z.find(x=>!t.includes(x));
+  if(add)assert(mid.includes(add)&&p.includes(drop));
+  if(name.startsWith('double_')&&add){
+   assert(t.filter(x=>x.slice(0,2)===drop.slice(0,2)).length>=2);
+   assert(z.every(x=>t.some(y=>y.slice(0,2)===x.slice(0,2))));
+  }
+  results[name]={hit:t.includes(actual),add,drop};
+ }
+ return {miss,stage,results};
+}
+function reportChaosMid(period,rows){
+ const methods={},changes=[],miss=[0,0,0,0],stages={mid:0,poolOnly:0,outside:0};
+ for(const r of rows.filter(x=>x.k==='chaos')){
+  const item=r.depth.forty.signals.pairs?.mid;
+  if(!item)continue;
+  miss[item.miss]++;
+  if(item.miss)stages[item.stage]++;
+  for(const [name,v] of Object.entries(item.results)){
+   const s=methods[name]??=[0,0,0,0],d=+v.hit-Number(!item.miss);
+   s[0]+=Number(!!v.add);s[1]+=+(d>0);s[2]+=+(d<0);s[3]+=d*r.yen;
+   if(name==='double_newTopPair'&&d)changes.push([r.id,v.drop,v.add,d,r.yen]);
+  }
+ }
+ console.log('AXIS_CHAOS_MID '+JSON.stringify({period,reference:'attackMotor_keepSet',hit:miss[0],miss:miss.slice(1),
+  stages,fields:['changed','gain','loss','paidDelta'],methods,changes}));
+}
 function scorePairs(input,p,t,actual){
  const plans=chaosPairTests(input,p,t),results={};
  for(const [name,v] of Object.entries(plans)){
@@ -714,7 +777,7 @@ function scorePairs(input,p,t,actual){
   results[name]={hit:v.includes(actual),add:v.find(x=>!t.includes(x)),drop:t.find(x=>!v.includes(x))};
  }
  const miss=[1,2,3].find(i=>!t.some(x=>x.startsWith(actual.slice(0,i))))||0;
- return {miss,results};
+ return {miss,results,mid:scoreMid(input,p,plans.attackMotor_keepSet,actual)};
 }
 function reportChaosPairs(period,rows){
  const methods={},changes=[],miss=[0,0,0,0];
@@ -785,6 +848,7 @@ function reportForty(period,chosen,rows){
  reportReorders(period,rows);
  reportChaosSignals(period,rows);
  reportChaosPairs(period,rows);
+ reportChaosMid(period,rows);
  const stats=(list,name)=>list.reduce((s,r)=>{
   const {base,result}=r.depth.forty,v=result[name];
   s.n++;s.base+=+base;s.changed+=+(v.changes>0);s.swaps+=v.changes;
