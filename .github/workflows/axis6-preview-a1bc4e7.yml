@@ -1,0 +1,554 @@
+name: AXIS 6 authenticated preview a1bc4e7
+on:
+  push:
+    branches: ['fix-boat-score-2-syntax-20261115']
+    paths: ['.github/workflows/axis6-preview-a1bc4e7.yml']
+permissions:
+  contents: read
+concurrency:
+  group: boat-score-2-preview-deploy
+  cancel-in-progress: false
+jobs:
+  authenticated-deploy:
+    if: ${{ github.repository == 'saumhsau288-collab/boat-score-api' && github.event.before == 'a1bc4e7ef6e76ba3e683936af33b0d674d65897e' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix-boat-score-2-syntax-20261115
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact AXIS source and G2 integration before rollout
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = 'refs/heads/fix-boat-score-2-syntax-20261115'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --check worker.js
+          node --check axis6-public.js
+          (
+            trap 'rm -f .axis-ui-bundle-entry.js "$RUNNER_TEMP/axis-ui-bundle.mjs"' EXIT
+            cp worker.js .axis-ui-bundle-entry.js
+            printf '\nexport {axisMemberPage};\n' >> .axis-ui-bundle-entry.js
+            npx --yes esbuild@0.25.12 .axis-ui-bundle-entry.js --bundle --format=esm --platform=browser --target=es2022 --keep-names --outfile="$RUNNER_TEMP/axis-ui-bundle.mjs"
+            AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
+          )
+          node scripts/test-g2-inverse-integration.mjs
+          echo 'AXIS_G2_INTEGRATION_GATE passed'
+      - name: Test yellow prediction and beforeinfo lifecycle offline
+        run: node scripts/test-partial-beforeinfo-chain.mjs
+      - name: Test actual Worker access lifecycle offline
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {generateKeyPairSync,sign,createHash} from 'node:crypto';
+          import {pathToFileURL} from 'node:url';
+          const file='.axis-access-test-'+process.pid+'.mjs';
+          fs.copyFileSync('worker.js',file);
+          const originalFetch=globalThis.fetch;
+          try{
+            const {default:worker,AxisAccessDirectory}=await import(pathToFileURL(process.cwd()+'/'+file).href);
+            const issuer='https://fixture.cloudflareaccess.com',aud='test-audience',origin='https://axis.fixture.invalid';
+            const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+            const jwk={...publicKey.export({format:'jwk'}),kid:'test',alg:'RS256',use:'sig'};
+            globalThis.fetch=async url=>{assert.equal(url,issuer+'/cdn-cgi/access/certs');return Response.json({keys:[jwk]});};
+            const env={AXIS_ACCESS_REQUIRED:'1',AXIS_DIRECTORY_REQUIRED:'1',AXIS_ACCESS_ISSUER:issuer,AXIS_ACCESS_AUD:aud,AXIS_ADMIN_EMAILS:'owner@example.invalid'};
+            let saved=null;
+            const storage={get:async()=>saved,transaction:async fn=>fn({get:async()=>saved?structuredClone(saved):null,put:async(k,v)=>{saved=structuredClone(v);}})};
+            const directory=new AxisAccessDirectory({storage},env);
+            env.AXIS_ACCESS_DIRECTORY={idFromName:x=>x,get:()=>({fetch:(url,opts)=>directory.fetch(new Request(url,opts))})};
+            const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+            const token=email=>{const now=Math.floor(Date.now()/1000),d=enc({alg:'RS256',kid:'test'})+'.'+enc({iss:issuer,aud:[aud],sub:email,email,iat:now-1,exp:now+300});return d+'.'+sign('RSA-SHA256',Buffer.from(d),privateKey).toString('base64url');};
+            const owner='owner@example.invalid',trial='trial@example.invalid',unknown='unknown@example.invalid';
+            let cookie='';
+            const call=(path,email,options={})=>worker.fetch(new Request(origin+path,{...options,headers:{...(email?{'Cf-Access-Jwt-Assertion':token(email)}:{}),...(cookie?{Cookie:cookie}:{}),...options.headers}}),env);
+            const change=(email,action,revision)=>call('/api/access/users',owner,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({email,action,revision})});
+            for(const path of ['/','/api/version','/api/access/session','/admin/access','/api/morning/race-predictions'])assert.equal((await call(path)).status,401);
+            assert.equal((await call('/api/version',unknown)).status,403);
+            assert.equal((await change(trial,'trial',0)).status,200);
+            const first=await call('/',trial);assert.equal(first.status,303);cookie=first.headers.get('Set-Cookie').split(';')[0];assert.match(cookie,/^__Host-axis-browser=/);
+            const session=await call('/api/access/session',trial);assert.equal(session.status,200);const d=await session.json();assert.equal(d.role,'member');assert.ok(d.expiresAt-d.serverNow>86390000);
+            assert.equal((await call('/api/version',trial)).status,200);
+            assert.equal((await call('/admin/access',trial)).status,403);
+            assert.equal((await call('/api/access/users',trial)).status,403);
+            assert.equal((await call('/api/morning/race-predictions',trial,{method:'POST'})).status,403);
+            assert.equal((await call('/api/access/users',owner,{method:'POST',headers:{Origin:'https://other.invalid','Content-Type':'application/json'},body:'{}'})).status,403);
+            // A browser change must not extend the original 24-hour account deadline.
+            const originalCookie=cookie,originalExpiry=d.expiresAt;
+            assert.equal((await change(trial,'trial',saved.revision)).status,409);
+            const duplicate='second@example.invalid';
+            assert.equal((await change(duplicate,'trial',saved.revision)).status,200);
+            const review=await call('/api/access/session',duplicate);
+            assert.equal(review.status,403);assert.equal((await review.json()).reason,'review_required');
+            assert.equal(saved.entries.find(x=>x.email===duplicate).duplicateEmail,trial);
+            assert.equal(saved.entries.find(x=>x.email===duplicate).expiresAt,null);
+            assert.equal((await change(duplicate,'approve_device',saved.revision)).status,200);
+            const approved=await call('/api/access/session',duplicate);
+            assert.equal(approved.status,200);assert.ok(Number.isSafeInteger((await approved.json()).expiresAt));
+            cookie='';
+            const reset=await call('/',trial);assert.equal(reset.status,303);cookie=reset.headers.get('Set-Cookie').split(';')[0];
+            const resetSession=await call('/api/access/session',trial);assert.equal(resetSession.status,200);assert.equal((await resetSession.json()).expiresAt,originalExpiry);
+            cookie=originalCookie;
+            assert.equal((await change(duplicate,'block',saved.revision)).status,200);
+            assert.equal((await call('/api/access/session',duplicate)).status,403);
+            saved.entries.find(x=>x.email===trial).expiresAt=Date.now()-1;
+            cookie='';
+            const expiredWithoutCookie=await call('/',trial);
+            assert.equal(expiredWithoutCookie.status,403);assert.equal(expiredWithoutCookie.headers.get('Set-Cookie'),null);
+            assert.match(await expiredWithoutCookie.text(),/24時間のお試し利用が終了しました/);
+            const expiredApi=await call('/api/access/session',trial);
+            assert.equal(expiredApi.status,403);assert.equal((await expiredApi.json()).reason,'trial_expired');
+            cookie=originalCookie;
+            console.log('AXIS_TRIAL_DEADLINE_AND_DUPLICATE_FIXTURE passed');
+            const expired=await call('/api/version',trial);assert.equal(expired.status,403);assert.equal((await expired.json()).reason,'trial_expired');
+            const page=await call('/',trial);assert.equal(page.status,403);assert.match(await page.text(),/24時間のお試し利用が終了しました/);
+            assert.equal((await change(trial,'allow',saved.revision)).status,200);
+            const permanent=await call('/api/access/session',trial);assert.equal(permanent.status,200);assert.equal((await permanent.json()).expiresAt,null);
+            assert.equal((await change(trial,'block',saved.revision)).status,200);
+            assert.equal((await call('/api/version',trial)).status,403);
+            const admin=await call('/admin/access',owner);assert.equal(admin.status,200);
+            const html=await admin.text();assert.match(html,/showInviteQr/);
+            // Verify the actual browser drawing matches the independently decoded QR matrix.
+            {
+              const source=html.slice(html.indexOf("const inviteUrl=document.getElementById('inviteUrl')"),html.indexOf('add.onclick='));
+              const origin='https://boat-score-2-preview.saumh-sau-288.workers.dev',expected='https://axis6.saumh-sau-288.workers.dev/';
+              const make=host=>{
+                const cells=Array.from({length:37},()=>Array(37).fill('0'));
+                const context={fillStyle:'',fillRect(x,y,w,h){if(this.fillStyle==='#fff'){assert.deepEqual([x,y,w,h],[0,0,296,296]);return;}assert.equal(this.fillStyle,'#000');assert.equal(w,8);assert.equal(h,8);assert.ok(x%8===0&&y%8===0&&x>=0&&x<296&&y>=0&&y<296);cells[y/8][x/8]='1';}};
+                const elements={inviteUrl:{value:'',select(){}},showInviteQr:{disabled:true},inviteQr:{hidden:true,getContext:()=>context},inviteStatus:{textContent:''},copyInvite:{}};
+                const copied=[];
+                new Function('document','location','navigator',source)({getElementById:id=>elements[id]},{origin:host},{clipboard:{writeText:async value=>copied.push(value)}});
+                return {cells,elements,copied};
+              };
+              const q=make(origin);assert.equal(q.elements.inviteUrl.value,expected);assert.equal(q.elements.showInviteQr.disabled,false);q.elements.showInviteQr.onclick();assert.equal(q.elements.inviteQr.hidden,false);
+              const matrix=q.cells.map(row=>row.join('')).join(' ');
+              assert.equal(createHash('sha256').update(matrix).digest('hex'),'65a3659ef9b5ec8896a2712b889c3d9a541e6acfc85851a8534ce2ae3d2b79ed');
+              await q.elements.copyInvite.onclick();assert.deepEqual(q.copied,[expected]);
+              const other=make('https://fixture.invalid');assert.equal(other.elements.inviteUrl.value,expected);assert.equal(other.elements.showInviteQr.disabled,false);assert.equal(other.elements.inviteQr.hidden,true);
+              console.log('AXIS_INVITE_QR_FIXTURE passed');
+            }
+            for(const id of ['userSearch','userFilter','userCounts','userSearchResult','clearUserSearch'])assert.ok(html.includes('id="'+id+'"'));
+            const js=html.slice(html.indexOf('<script>')+8,html.indexOf('</script>'));
+            const searchSource=js.slice(js.indexOf('function userState('),js.indexOf('function controls('));
+            assert.ok(searchSource.includes('function matchingUsers('));
+            const {userState,matchingUsers}=new Function(searchSource+';return {userState,matchingUsers};')();
+            const now=Date.now(),users=[
+              {email:'owner@example.invalid',role:'admin',status:'allowed'},
+              {email:'Trial@example.invalid',role:'member',status:'allowed',trial:true,expiresAt:now+60000},
+              {email:'pending@example.invalid',role:'member',status:'allowed',trial:true,expiresAt:null},
+              {email:'expired@example.invalid',role:'member',status:'allowed',trial:true,expiresAt:now},
+              {email:'active@example.invalid',role:'member',status:'allowed',trial:false},
+              {email:'blocked@example.invalid',role:'member',status:'blocked',trial:true,expiresAt:now+60000},
+              {email:'unassigned@example.invalid',role:'unassigned',status:'allowed'}
+            ];
+            assert.deepEqual(users.map(u=>userState(u,now)),['admin','trial','pending','expired','active','blocked','unassigned']);
+            assert.deepEqual(matchingUsers(users,' TRIAL@EXAMPLE.INVALID ','all',now),[users[1]]);
+            assert.deepEqual(matchingUsers(users,'example','blocked',now),[users[5]]);
+            assert.equal(matchingUsers(users,'no-match','all',now).length,0);
+            assert.equal(matchingUsers(users,'','all',now).length,7);
+            assert.equal(matchingUsers(users,'trial','active',now).length,0);
+            assert.equal((await call('/api/access/users',unknown)).status,403);
+            const directoryResponse=await call('/api/access/users',owner);
+            assert.equal(directoryResponse.status,200);
+            assert.equal(directoryResponse.headers.get('cache-control'),'no-store');
+            assert.ok((await directoryResponse.json()).users.some(u=>u.email===trial&&u.status==='blocked'));
+            console.log('AXIS_ADMIN_EMAIL_SEARCH_FIXTURE passed');
+            // Run the actual G summary browser functions against synthetic archived data.
+            {
+              const code=fs.readFileSync('worker.js','utf8');
+              const ui=code.slice(code.indexOf('const yellowHistoricalCache=new Map();'),code.indexOf('function renderSavedMorningBlue(){'));
+              assert.ok(ui.includes('async function showFixedGThreeDays()'));
+              const el={fixedGDailySummary:{textContent:''},fixedGThreeDays:{textContent:''}};
+              let chosen='20261203';const requested=[];
+              const bucket=(eligible,saved,matched,mainHits,upsetHits,excluded=0,pending=0)=>({eligible,saved,absent:eligible-saved,invalid:0,matched,mainHits,upsetHits,eitherHits:mainHits+upsetHits,misses:matched-mainHits-upsetHits,excluded,pending});
+              const pair=(matched,gHits,leftHits,rightHits)=>({matched,gHits,leftHits,rightHits});
+              const day=(date,q,independent)=>({status:'ok',date,modes:[],researchG:{...q,venues:{21:q},independent}});
+              const open=bucket(2,2,0,0,0),closed=bucket(10,10,6,3,1,2,2);
+              const current=day('20261203',pair(5,3,2,1),{open,closed,venues:{21:{open,closed}}});
+              const data={'20261130':day('20261130',pair(0,0,0,0),null),'20261202':day('20261202',pair(3,2,1,2),{closed:bucket(4,4,4,2,1)}),'20261203':current};
+              const fetchFixture=async url=>{const date=new URL(url,'https://fixture.invalid').searchParams.get('date');requested.push(date);return data[date]?Response.json(data[date]):new Response(null,{status:503});};
+              const browser=new Function('document','dateCode','fetch',ui+';return {formatFixedGThreeDays,showFixedGThreeDays,showFixedGDailySummary};')({getElementById:id=>el[id]},()=>chosen,fetchFixture);
+              await browser.showFixedGDailySummary();
+              assert.match(el.fixedGDailySummary.textContent,/保存 12\/12件/);
+              assert.match(el.fixedGDailySummary.textContent,/事故等除外 2件／結果待ち 2件/);
+              assert.match(el.fixedGDailySummary.textContent,/不的中 2件/);
+              assert.match(el.fixedGDailySummary.textContent,/芦屋/);
+              requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,['20261130','20261201','20261202']);
+              assert.match(el.fixedGThreeDays.textContent,/取得 2\/3日／共通比較 1日／G独立 1日/);
+              assert.match(el.fixedGThreeDays.textContent,/取得不可（集計外）/);
+              assert.match(el.fixedGThreeDays.textContent,/共通 3R／G 2\/3（66\.7%）/);
+              assert.match(el.fixedGThreeDays.textContent,/G独立 3\/4（75\.0%）/);
+              const inconsistent=day('20261202',pair(3,2,1,2),null);inconsistent.researchG.venues={21:pair(2,1,1,1)};
+              assert.match(browser.formatFixedGThreeDays([{date:'20261202',data:inconsistent}]),/集計整合性未確認/);
+              chosen='20260301';requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,['20260226','20260227','20260228']);
+              chosen='20260230';requested.length=0;await browser.showFixedGThreeDays();
+              assert.deepEqual(requested,[]);assert.match(el.fixedGThreeDays.textContent,/日付を選択/);
+              console.log('AXIS_G_SUMMARY_UI_FIXTURE passed');
+            }
+            const source=fs.readFileSync('worker.js','utf8');
+            for(const label of ['<h2>AXIS TRACE</h2>','直近50走・成績傾向分析','TRACEデータ自動取得','AXIS TRACE取得・予想反映情報','<th>TRACE（直近50走）</th>','データ出典：外部提供データ','提供元との提携を示すものではありません'])assert.ok(source.includes(label),'Missing TRACE label: '+label);
+            assert.ok(!source.includes('近況データ自動取得'),'Old button label remains');
+            console.log('AXIS_TRACE_LABEL_FIXTURE passed');
+            // Exercise signed service claims through the actual worker, not a mocked authorization decision.
+            env.AXIS_SERVICE_CLIENT_ID='fixture.access';
+            const serviceToken=(claims={})=>{const now=Math.floor(Date.now()/1000),d=enc({alg:'RS256',kid:'test'})+'.'+enc({iss:issuer,aud:[aud],sub:'',common_name:'fixture.access',iat:now-1,exp:now+300,...claims});return d+'.'+sign('RSA-SHA256',Buffer.from(d),privateKey).toString('base64url');};
+            const machine=(path,claims={},method='GET')=>worker.fetch(new Request(origin+path,{method,headers:{'Cf-Access-Jwt-Assertion':serviceToken(claims)}}),env);
+            assert.equal((await machine('/api/version')).status,200);
+            let readCount=0;
+            env.MORNING_KV={get:async key=>{assert.equal(key,'before-archive:v1:20261203');readCount++;return JSON.stringify({records:{}});},put:async()=>{throw Error('Unexpected archive write');}};
+            const observationPath='/api/research/before-observations?date=20261203';
+            const observation=await machine(observationPath);
+            assert.equal(observation.status,200);assert.deepEqual((await observation.json()).records,[]);
+            assert.equal((await machine(observationPath,{},'POST')).status,403);
+            assert.equal((await machine(observationPath+'&refreshDeadlines=1')).status,403);
+            assert.equal((await machine(observationPath,{common_name:'other.access'})).status,403);
+            assert.equal((await call(observationPath,null)).status,401);
+            assert.equal(readCount,1);delete env.MORNING_KV;
+            console.log('AXIS_BEFORE_OBSERVATIONS_READONLY_FIXTURE passed');
+            // Audit both stores using only synthetic data, and ensure neither store is modified.
+            {
+              const {YellowRaceLock}=await import(pathToFileURL(process.cwd()+'/'+file).href);
+              const auditDate='20261203',capturedAt='2026-12-02T23:00:00.000Z',deadlineAt='2026-12-03T01:00:00.000Z',savedAt='2026-12-02T23:05:00.000Z';
+              const scores=Array.from({length:6},(_,i)=>({boat:i+1,score:60-i}));
+              const rows=[1,2,3,4].map(race=>({date:auditDate,venue:21,race,ready:true,officialVerified:true,statsVerified:true,capturedAt,deadlineAt,rankedScores:scores,predictedOrder:[1,2,3,4,5,6]}));
+              const tickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
+              const prediction={version:'fixed_20261202_gap5_10_4_v1',source:'morning_saved',trainingN:965,main:tickets.slice(0,10),upset:tickets.slice(10,14)};
+              const record=(race,changes={})=>({date:auditDate,venue:21,race,morningCapturedAt:capturedAt,deadlineAt,savedAt,prediction,...changes});
+              const pair=race=>({date:auditDate,venue:21,race,snapshots:[{...record(race),researchG:null}]});
+              const map=new Map([['morning:'+auditDate,JSON.stringify({date:auditDate,venues:[21],records:rows})],['research-g:v1:'+auditDate+':21:1',JSON.stringify(record(1))],['yellow-final:v2:'+auditDate+':21:1:pair',JSON.stringify(pair(1))],['research-g:v1:'+auditDate+':21:3',JSON.stringify(record(3,{savedAt:deadlineAt}))]]);
+              let reads=0,writes=0;
+              const denyWrite=async()=>{writes++;throw Error('Unexpected audit write');};
+              env.MORNING_KV={get:async k=>{reads++;return map.get(k)??null;},put:denyWrite,delete:denyWrite};
+              env.YELLOW_RACE_LOCK={idFromName:x=>x,get:id=>{
+                const race=Number(id.split(':').at(-1));assert.ok(race>=1&&race<=4);
+                const data=new Map();
+                if(race<=2)data.set('independentResearchG',record(race));
+                if(race===2)data.set('independentResearchGMirrorPending',true);
+                if(race===1)data.set('pair',JSON.stringify(pair(race)));
+                if(race===4)data.set('independentResearchG',record(race,{morningCapturedAt:'2026-12-02T23:01:00.000Z'}));
+                const lock=new YellowRaceLock({storage:{get:async k=>data.get(k),put:denyWrite,delete:denyWrite}},env);
+                return {fetch:req=>lock.fetch(req)};
+              }};
+              const auditPath='/api/research/g-storage-audit?date='+auditDate+'&venue=21';
+              const audit=await machine(auditPath);assert.equal(audit.status,200);assert.equal(audit.headers.get('cache-control'),'no-store');
+              const data=await audit.json();assert.equal(data.records.length,4);
+              assert.equal(data.records[0].independentDurable,'saved');assert.equal(data.records[0].independentKV,'saved');assert.equal(data.records[0].pairDurable,'noG');assert.equal(data.records[0].pairKV,'noG');
+              assert.equal(data.records[1].independentDurable,'saved');assert.equal(data.records[1].independentKV,'absent');assert.equal(data.records[1].independentMirrorPending,true);
+              assert.equal(data.records[2].independentKV,'invalid');assert.equal(data.records[3].independentDurable,'baseMismatch');
+              assert.equal((await machine(auditPath,{},'POST')).status,403);
+              assert.equal((await call(auditPath)).status,401);
+              assert.equal((await machine(auditPath,{common_name:'other.access'})).status,403);
+              assert.equal((await machine(auditPath.replace('venue=21','venue=25'))).status,400);
+              assert.equal((await machine(auditPath+'&refreshDeadlines=1')).status,403);
+              assert.equal(reads,9);assert.equal(writes,0);
+              delete env.MORNING_KV;delete env.YELLOW_RACE_LOCK;
+              console.log('AXIS_G_STORAGE_READONLY_FIXTURE passed');
+            }
+            // Exercise the real administrator-only retrospective route with immutable synthetic records.
+            {
+              const reviewDate='20261203',capturedAt='2026-12-02T23:00:00.000Z',deadlineAt='2026-12-03T01:00:00.000Z';
+              const scores=Array.from({length:6},(_,i)=>({boat:i+1,score:60-i}));
+              const row={date:reviewDate,venue:21,race:1,ready:true,officialVerified:true,statsVerified:true,capturedAt,deadlineAt,rankedScores:scores,predictedOrder:[1,2,3,4,5,6]};
+              const result={date:reviewDate,venue:21,race:1,verified:true,finishOrder:[1,2,3,4,5,6],payouts:[{combination:'1-2-3',yen:1200}]};
+              const map=new Map([['morning:'+reviewDate,JSON.stringify({date:reviewDate,records:[row]})],['result-archive:v1:'+reviewDate,JSON.stringify({date:reviewDate,records:{'21:1':result}})]]);
+              let reads=0,writes=0;
+              const deny=async()=>{writes++;throw Error('Unexpected review write');};
+              env.MORNING_KV={get:async k=>{reads++;return map.get(k)??null;},put:deny,delete:deny};
+              const path='/api/research/race-review?date='+reviewDate+'&venue=21&race=1';
+              const response=await call(path,owner);assert.equal(response.status,200);const data=await response.json();
+              assert.equal(data.ready,true);assert.equal(data.reviewOnly,true);assert.equal(data.actual,'1-2-3');assert.equal(data.payout,1200);
+              for(const p of [data.normal,data.plus]){
+                assert.equal(p.main.length,10);assert.equal(p.upset.length,4);
+                assert.equal(new Set([...p.main,...p.upset].map(t=>t.join('-'))).size,14);
+                assert.deepEqual(p.predictedOrder.slice().sort((a,b)=>a-b),[1,2,3,4,5,6]);
+              }
+              assert.equal((await call(path,owner,{method:'POST'})).status,405);
+              assert.equal((await call(path,null)).status,401);
+              assert.equal((await call(path,trial)).status,403);
+              assert.equal((await machine(path)).status,403);
+              assert.equal(reads,5);assert.equal(writes,0);
+              assert.equal(map.get('morning:'+reviewDate),JSON.stringify({date:reviewDate,records:[row]}));
+              delete env.MORNING_KV;
+              const code=fs.readFileSync('worker.js','utf8'),dueSource=code.match(/function raceReviewDue\([^\n]+/)[0];
+              const due=new Function(dueSource+';return raceReviewDue;')();
+              const now=Date.parse('2026-12-05T08:00:00Z');
+              assert.equal(due('20261204','20261205',null,now),true);
+              assert.equal(due('20261205','20261205','2026-12-05T07:59:00Z',now),true);
+              assert.equal(due('20261205','20261205','2026-12-05T08:01:00Z',now),false);
+              assert.equal(due('20261205','20261205',null,now),false);
+              assert.equal(due('20261206','20261205',null,now),false);
+              console.log('AXIS_RACE_REVIEW_READONLY_FIXTURE passed');
+            }
+            for(const p of ['/','/admin/access','/api/access/users','/api/access/session','/api/morning/snapshot?date=20261203&refreshDeadlines=1'])assert.equal((await machine(p)).status,403,p);
+            assert.equal((await machine('/api/version',{},'POST')).status,403);
+            assert.equal((await machine('/api/version',{common_name:'other.access'})).status,403);
+            assert.equal((await machine('/api/version',{aud:['wrong']})).status,401);
+            assert.equal((await machine('/api/version',{exp:Math.floor(Date.now()/1000)-1})).status,401);
+            delete env.AXIS_SERVICE_CLIENT_ID;
+            assert.equal((await machine('/api/version')).status,403);
+            assert.equal((await call('/admin/access',owner)).status,200);
+            console.log('AXIS_SERVICE_SCOPE_FIXTURE passed');
+            console.log('AXIS_ACTUAL_WORKER_ACCESS_LIFECYCLE passed');
+          }finally{globalThis.fetch=originalFetch;fs.unlinkSync(file);}
+          NODE
+
+      - name: Verify isolated diagnostic authentication before any main deployment
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const url='https://boat-score-2-auth-diagnostic.saumh-sau-288.workers.dev/verify';
+          const anonymous=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+          assert.ok([302,303,307,308,401,403].includes(anonymous.status));await anonymous.body?.cancel();
+          const svc=await fetch(url,{headers:{'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
+          assert.equal(svc.status,200);
+          const d=await svc.json();assert.equal(d.ok,true);assert.equal(d.role,'service');
+          console.log('AXIS_ISOLATED_AUTH_GATE passed');
+          NODE
+      - name: Prepare and validate authenticated configuration
+        env:
+          KV_NAMESPACE_ID: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_ACCESS_ADMIN_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AXIS_ACCESS_ISSUER: ${{ secrets.AXIS_ACCESS_ISSUER }}
+          AXIS_ADMIN_EMAILS: ${{ secrets.AXIS_ADMIN_EMAILS }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          cat > wrangler.toml <<'TOML'
+          name = "boat-score-2-preview"
+          main = "worker.js"
+          compatibility_date = "2026-11-01"
+          workers_dev = true
+          preview_urls = false
+          [vars]
+          AXIS_DEPLOYMENT_MODE = "preview"
+          AXIS_ACCESS_REQUIRED = "1"
+          AXIS_DIRECTORY_REQUIRED = "1"
+          AXIS_MEMBER_PILOT = "1"
+          AXIS_MEMBER_DATA_APPROVED = "0"
+          AXIS_MEMBER_MORNING_APPROVED = "1"
+          AXIS_MEMBER_OFFICIAL_CARD_APPROVED = "1"
+          AXIS_ACCESS_ISSUER = "__ISSUER__"
+          AXIS_ACCESS_AUD = "__AUDIENCE__"
+          [[durable_objects.bindings]]
+          name = "YELLOW_RACE_LOCK"
+          class_name = "YellowRaceLock"
+          [[migrations]]
+          tag = "yellow-race-lock-v1"
+          new_sqlite_classes = ["YellowRaceLock"]
+          [[durable_objects.bindings]]
+          name = "AXIS_ACCESS_DIRECTORY"
+          class_name = "AxisAccessDirectory"
+          [[migrations]]
+          tag = "axis-access-directory-v1"
+          new_sqlite_classes = ["AxisAccessDirectory"]
+          [triggers]
+          crons = ["*/5 23 * * *", "*/5 15-22 * * *", "*/5 0-14 * * *"]
+          TOML
+          printf '\n[[kv_namespaces]]\nbinding = "MORNING_KV"\nid = "%s"\n' "$KV_NAMESPACE_ID" >> wrangler.toml
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const e=process.env,host='boat-score-2-preview.saumh-sau-288.workers.dev';
+          assert.match(e.KV_NAMESPACE_ID||'',/^[a-f0-9]{32}$/i);
+          assert.match(e.CF_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
+          assert.ok(e.CF_API_TOKEN&&e.CF_ACCESS_CLIENT_SECRET&&e.CF_ACCESS_CLIENT_ID);
+          const issuer=new URL(e.AXIS_ACCESS_ISSUER);
+          assert.ok(issuer.protocol==='https:'&&issuer.hostname.endsWith('.cloudflareaccess.com')&&issuer.origin===e.AXIS_ACCESS_ISSUER);
+          const api=async path=>{const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+'/access/'+path,{headers:{Authorization:'Bearer '+e.CF_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});const d=await r.json();if(!r.ok||d.success!==true)throw Error('Access configuration lookup failed HTTP '+r.status);return d.result;};
+          const apps=(await api('apps?per_page=100&page=1')).filter(a=>a.domain===host&&a.type==='self_hosted'&&a.name==='boat-score-2-preview');
+          assert.equal(apps.length,1);
+          const app=apps[0];assert.match(app.aud,/^[a-f0-9]{64}$/i);
+          const policies=await api('apps/'+encodeURIComponent(app.id)+'/policies');
+           const trialPolicyValid=ps=>Array.isArray(ps)&&(ps.length===2||(ps.length===3&&ps.filter(p=>p.name==='AXIS6-Trial'&&p.decision==='allow'&&Array.isArray(p.include)&&p.include.length>0&&p.include.every(r=>r&&Object.keys(r).length===1&&r.email&&Object.keys(r.email).length===1&&typeof r.email.email==='string'&&/^[^\s@*,]+@[^\s@*,]+\.[^\s@*,]+$/.test(r.email.email))).length===1));
+          assert.ok(trialPolicyValid(policies),'Unexpected preview policies');
+          const admin=policies.find(p=>p.name==='AXIS6-Admin'&&p.decision==='allow');
+          const service=policies.find(p=>p.name==='AXIS6-GitHub'&&p.decision==='non_identity');
+          assert.equal(admin?.include?.length,1);
+          assert.ok(admin.include[0]?.email?.email?.toLowerCase()===e.AXIS_ADMIN_EMAILS.trim().toLowerCase(),'Administrator mismatch');
+          assert.equal(service?.include?.length,1);assert.ok(service.include[0]?.service_token?.token_id);
+          const keys=await fetch(issuer.origin+'/cdn-cgi/access/certs',{redirect:'error',signal:AbortSignal.timeout(10000)});
+          assert.ok(keys.ok&&Array.isArray((await keys.json()).keys),'Signing keys unavailable');
+          let config=fs.readFileSync('wrangler.toml','utf8').replace('__ISSUER__',issuer.origin).replace('__AUDIENCE__',app.aud);
+          assert.ok(config.includes('AXIS_ACCESS_REQUIRED = "1"')&&config.includes('AXIS_DIRECTORY_REQUIRED = "1"'));
+          assert.ok(config.includes('AXIS_MEMBER_PILOT = "1"')&&config.includes('AXIS_MEMBER_DATA_APPROVED = "0"'));
+          assert.ok(config.includes('AXIS_MEMBER_MORNING_APPROVED = "1"')&&config.includes('AXIS_MEMBER_OFFICIAL_CARD_APPROVED = "1"'));
+          const secrets={AXIS_ADMIN_EMAILS:e.AXIS_ADMIN_EMAILS.trim().toLowerCase(),AXIS_SERVICE_CLIENT_ID:e.CF_ACCESS_CLIENT_ID};
+          assert.ok(/^[^\s,@]+@[^\s,@]+$/.test(secrets.AXIS_ADMIN_EMAILS),'Invalid administrator email');
+          assert.ok(/^[a-zA-Z0-9.-]+\.access$/.test(secrets.AXIS_SERVICE_CLIENT_ID),'Unexpected service client identifier');
+          fs.writeFileSync('wrangler.toml',config,{mode:0o600});
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/axis-auth-secrets.json',JSON.stringify(secrets),{mode:0o600});
+          console.log('AXIS_AUTH_CONFIG_PREPARATION passed');
+          NODE
+      - name: Capture verified rollback target before deployment
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const e=process.env;
+          assert.match(e.CLOUDFLARE_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
+          const api='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/boat-score-2-preview/deployments';
+          const r=await fetch(api,{headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
+          const d=await r.json();assert.ok(r.ok&&d.success);
+          const v=d.result.deployments[0].versions;
+          assert.equal(v.length,1);assert.equal(v[0].percentage,100);
+          assert.match(v[0].version_id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
+          assert.ok(!v[0].version_id.startsWith('1d12024c'),'Previous unauthenticated version is active; stop');
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version';
+          const anon=await fetch(base,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+          assert.ok([302,303,307,308,401,403].includes(anon.status));await anon.body?.cancel();
+          let svc;
+          for(let attempt=1;attempt<=3;attempt++){
+            svc=await fetch(base,{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
+            console.log('AXIS_ROLLBACK_SERVICE_HTTP attempt='+attempt+' status='+svc.status);
+            if(![502,503,504].includes(svc.status)||attempt===3)break;
+            await svc.body?.cancel();
+            await new Promise(resolve=>setTimeout(resolve,attempt*2000));
+          }
+          assert.equal(svc.status,200);assert.ok((svc.headers.get('content-type')||'').includes('application/json'));
+          const identity=await svc.json();
+          assert.equal(identity.app,'AXIS 6 preview');
+          assert.equal(identity.sourceBranch,'fix-boat-score-2-syntax-20261115');
+          for(const path of ['/','/admin/access','/api/access/users']){
+            const deny=await fetch(new URL(path,base),{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
+            assert.equal(deny.status,403);await deny.body?.cancel();
+          }
+          const confirm=await fetch(api,{headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
+          const verified=await confirm.json();assert.ok(confirm.ok&&verified.success);
+          assert.deepEqual(verified.result.deployments[0].versions,v,'Active deployment changed during verification');
+          fs.writeFileSync(e.RUNNER_TEMP+'/axis-rollback-target.json',JSON.stringify({version_id:v[0].version_id}),{mode:0o600});
+          console.log('AXIS_ROLLBACK_TARGET verified '+v[0].version_id);
+          NODE
+      - name: Deploy authenticated preview with atomic secret bindings
+        id: authenticated_upload
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          grep -Fxq 'name = "boat-score-2-preview"' wrangler.toml
+          grep -Fxq 'AXIS_ACCESS_REQUIRED = "1"' wrangler.toml
+          grep -Fxq 'AXIS_DIRECTORY_REQUIRED = "1"' wrangler.toml
+          trap 'rm -f wrangler.toml "$RUNNER_TEMP/axis-auth-secrets.json" "$RUNNER_TEMP/axis-deploy.log"' EXIT
+          if ! npx --yes wrangler@4.169.1 deploy --config wrangler.toml --secrets-file "$RUNNER_TEMP/axis-auth-secrets.json" > "$RUNNER_TEMP/axis-deploy.log" 2>&1; then
+            echo "::error::Authenticated deployment failed; inspect deployment status before retrying."
+            exit 1
+          fi
+          echo "AXIS_AUTH_DEPLOY uploaded"
+      - name: Verify deployed version retains authentication and storage bindings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const e=process.env;
+          assert.match(e.CLOUDFLARE_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/boat-score-2-preview';
+          const get=async path=>{const r=await fetch(root+path,{headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});const d=await r.json();assert.ok(r.ok&&d.success,'Cloudflare API HTTP '+r.status);return d.result;};
+          const active=(await get('/deployments')).deployments[0].versions;
+          assert.equal(active.length,1);assert.equal(active[0].percentage,100);
+          const id=active[0].version_id;
+          const v=await get('/versions/'+id),b=v.resources?.bindings;
+          assert.ok(Array.isArray(b));
+          const required=['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED','AXIS_ACCESS_DIRECTORY','AXIS_ACCESS_ISSUER','AXIS_ACCESS_AUD','AXIS_ADMIN_EMAILS','AXIS_SERVICE_CLIENT_ID','MORNING_KV','YELLOW_RACE_LOCK'];
+          const missing=required.filter(n=>!b.some(x=>x.name===n));
+          assert.deepEqual(missing,[]);
+          for(const n of ['AXIS_ACCESS_REQUIRED','AXIS_DIRECTORY_REQUIRED'])assert.ok(b.some(x=>x.name===n&&x.text==='1'));
+          assert.ok(b.some(x=>x.name==='AXIS_MEMBER_PILOT'&&x.text==='1'),'Missing restricted member mode');
+          assert.ok(b.some(x=>x.name==='AXIS_MEMBER_DATA_APPROVED'&&x.text==='0'),'Member data approval must remain disabled');
+          for(const n of ['AXIS_MEMBER_MORNING_APPROVED','AXIS_MEMBER_OFFICIAL_CARD_APPROVED'])assert.ok(b.some(x=>x.name===n&&x.text==='1'),'Missing approved preview data binding '+n);
+          const confirm=(await get('/deployments')).deployments[0].versions;
+          assert.deepEqual(confirm,active,'Active deployment changed during inspection');
+          console.log('AXIS_DEPLOY_BINDINGS verified '+id);
+          NODE
+      - name: Verify authenticated preview service and administrator isolation
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
+          async function get(path,auth){const r=await fetch(base+path,{headers:auth?headers:{},redirect:'manual',signal:AbortSignal.timeout(15000)});const out={status:r.status,json:(r.headers.get('content-type')||'').includes('application/json')};await r.body?.cancel();return out;}
+          let anonymous,service,admin,users;
+          for(let i=0;i<6;i++){
+            anonymous=await get('/api/version',false);service=await get('/api/version',true);admin=await get('/admin/access',true);users=await get('/api/access/users',true);
+            if([302,303,307,308,401,403].includes(anonymous.status)&&service.status===200&&service.json&&admin.status===403&&users.status===403)break;
+            if(i<5)await new Promise(r=>setTimeout(r,10000));
+          }
+          console.log('AXIS_AUTH_DEPLOY_PROBE '+JSON.stringify({anonymous,service,admin,users}));
+          assert.ok([302,303,307,308,401,403].includes(anonymous.status));
+          assert.ok(service.status===200&&service.json);
+          assert.equal(admin.status,403);
+          assert.equal(users.status,403);
+          const observation=await get('/api/research/before-observations?date=invalid',true);
+          assert.equal(observation.status,400);assert.ok(observation.json);
+          console.log('AXIS_BEFORE_OBSERVATIONS_LIVE_SCOPE passed; invalid date rejected before KV access');
+          const storageAudit=await get('/api/research/g-storage-audit?date=invalid&venue=21',true);
+          assert.equal(storageAudit.status,400);assert.ok(storageAudit.json);
+          console.log('AXIS_G_STORAGE_LIVE_SCOPE passed; invalid date rejected before storage access');
+          console.log('AXIS_AUTH_DEPLOY_PROBE passed');
+          NODE
+      - name: Recover previous version if upload or verification fails
+        if: ${{ failure() && steps.authenticated_upload.outcome != 'skipped' && steps.authenticated_upload.outcome != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const e=process.env;
+          assert.match(e.CLOUDFLARE_ACCOUNT_ID||'',/^[a-f0-9]{32}$/i);
+          const target=JSON.parse(fs.readFileSync(e.RUNNER_TEMP+'/axis-rollback-target.json','utf8')).version_id;
+          assert.match(target,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
+          assert.ok(!target.startsWith('1d12024c'),'Refusing unauthenticated recovery target');
+          const api='https://api.cloudflare.com/client/v4/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/boat-score-2-preview/deployments';
+          const headers={Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'};
+          const get=async()=>{const r=await fetch(api,{headers,redirect:'error',signal:AbortSignal.timeout(15000)});const d=await r.json();assert.ok(r.ok&&d.success);return d.result.deployments[0].versions;};
+          const current=await get();
+          assert.equal(current.length,1);assert.equal(current[0].percentage,100);
+          if(current[0].version_id!==target){
+            const r=await fetch(api,{method:'POST',headers,redirect:'error',signal:AbortSignal.timeout(20000),body:JSON.stringify({strategy:'percentage',versions:[{version_id:target,percentage:100}]})});
+            const d=await r.json();if(!r.ok||!d.success)throw Error('Rollback refused; manual dashboard recovery required');
+          }
+          const restored=await get();assert.equal(restored.length,1);assert.equal(restored[0].version_id,target);assert.equal(restored[0].percentage,100);
+          const url='https://boat-score-2-preview.saumh-sau-288.workers.dev/api/version';
+          for(let i=0;i<6;i++){
+            const a=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+            const b=await fetch(url,{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
+            const ok=[302,303,307,308,401,403].includes(a.status)&&b.status===200&&(b.headers.get('content-type')||'').includes('application/json');
+            await a.body?.cancel();await b.body?.cancel();
+            if(ok){
+              for(const path of ['/','/admin/access','/api/access/users']){
+                const denied=await fetch(new URL(path,url),{headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(15000)});
+                assert.equal(denied.status,403);await denied.body?.cancel();
+              }
+              console.log('AXIS_ROLLBACK verified');process.exit(0);
+            }
+            if(i<5)await new Promise(r=>setTimeout(r,10000));
+          }
+          throw Error('Rollback traffic verification failed; manual inspection required');
+          NODE
+      - name: Remove temporary configuration
+        if: always()
+        run: rm -f wrangler.toml "$RUNNER_TEMP/axis-auth-secrets.json" "$RUNNER_TEMP/axis-deploy.log" "$RUNNER_TEMP/axis-rollback-target.json"
