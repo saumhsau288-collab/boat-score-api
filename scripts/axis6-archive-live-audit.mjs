@@ -423,7 +423,7 @@ function cardAudit(focus){
  focus.add=state=>{
   add(state);
   if(state.date>='20261219')states.push(state);
-  if(state.date<'20261206'||state.date>'20261219')return;
+  if(state.date<'20261206'||state.date>'20261220')return;
   for(const m of state.records){
    const k=key(m),a=m.raceCard?.statsByBoat,ts=Date.parse(m.capturedAt);
    if(cards.has(k)||m.date!==state.date||!Array.isArray(a)||a.length!==6||
@@ -467,6 +467,8 @@ function cardAudit(focus){
    return r.rule.rank[0]===4&&(!Number.isFinite(st?.[2])||!Number.isFinite(st?.[3])||st[3]-st[2]<2);
   });
   auditMinimum({main:chosen,hole:daily(hole),chaos:kept},focus,results,key,focusOrders);
+  const {auditExpansion}=await import('./axis6-expansion.mjs');
+  auditExpansion({main:chosen,hole:daily(hole),chaos:kept},focus,results,key,focusOrders,cards);
   const triples=[];
   for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)
    if(a!==b&&b!==c&&c!==a)triples.push([a,b,c]);
