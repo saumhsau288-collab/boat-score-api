@@ -14,11 +14,24 @@ async function loadWorker(){
 const id=r=>r.venue+':'+r.race;
 const compare=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
 export async function makePool(){
- const w=await loadWorker(),pool=[];
- return {pool,add(state){
+ const w=await loadWorker(),pool=[],historical=[];
+ return {pool,historical,add(state){
   const d=state.date;
   if(d<'20261206')return;
   const at=Date.parse('2026-12-'+d.slice(6)+'T09:00:00+09:00');
+  // Earlier archives lack the paired extension. Screen before joining outcomes.
+  if(d<'20261216'){
+   const seen=new Set();
+   for(const m of state.records){
+    const rule=focusRule(m.rankedScores);
+    if(m.date!==d||!rule||!m.ready||!m.officialVerified||!m.statsVerified||
+       !(Date.parse(m.capturedAt)<=at&&Date.parse(m.deadlineAt)>at+120000)||
+       new Date(Date.parse(m.capturedAt)+9*3600000).getUTCHours()!==8||
+       w.axisStrictFavoriteLayout(w.axisFavoriteLayout(m))||seen.has(id(m)))continue;
+    seen.add(id(m));
+    historical.push({day:d,venue:m.venue,race:m.race,rule,deadlineAt:m.deadlineAt});
+   }
+  }
   const morning=w.axisG2MorningRows(state.records,d,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
   const g2=new Set(morning.filter(p=>p.g2Saved).map(id)),main=[];
   for(const m of state.records){
@@ -79,7 +92,7 @@ const specs=[
 ];
 const summary=x=>[x.n,x.h,x.pay,x.target,x.th,x.max,...x.miss,x.order,x.one,x.capped];
 const print=(k,x)=>console.log('AXIS_FOCUS_'+k+' '+JSON.stringify(x));
-export function replay(allRows,allPool){
+export function replay(allRows,allPool,historical=[]){
  const rows=allRows.filter(r=>r.day<'20261220');
  const pool=allPool.filter(r=>r.day>='20261217'&&r.day<'20261220');
  const fitRows=rows.filter(r=>r.day<'20261206');
@@ -108,7 +121,7 @@ export function replay(allRows,allPool){
   }
   const compare=list=>Object.fromEntries(['proposed','original','role','g2'].map(source=>[source,evaluate(list,{source},floor)]));
   const outcome=compare(sample);
-  coverageAudit(method,allPool,results,stats[type]);
+  coverageAudit(method,[...historical,...allPool],results,stats[type]);
   totals.selected+=selected.length;
   for(const k of ['n','h','pay'])totals[k]+=outcome.proposed[k];
   print('JOINT',{method,selected:selected.length,...outcome,
@@ -173,6 +186,28 @@ function alternatives(rule,stats){
   out[mode]=base.slice(0,10-added.length).concat(added);
   assert.equal(new Set(out[mode].map(t=>t.join(''))).size,10);
  }
+ // Keep every boat already represented at each position. Prefer to
+ // remove the latest redundant ticket, or the weakest by training score.
+ for(const mode of hole?['keepOuter','keepSix','weakOuter','weakSix']:['keepThird','weakThird','keepTwo']){
+  const picks=base.slice();
+  for(let k=0;k<(mode==='keepTwo'?2:1);k++){
+   const candidates=ranked.filter(t=>!picks.some(a=>a[pos]===t[pos])&&(!mode.endsWith('Six')||t[0]===6));
+   const drop=base.slice().reverse().filter(t=>picks.includes(t));
+   if(mode.startsWith('weak'))drop.sort((a,b)=>score(a)-score(b));
+   let changed=false;
+   for(const old of drop){
+    const next=candidates.find(t=>old.every((b,i)=>t[i]===b||picks.some(a=>a!==old&&a[i]===b)));
+    if(!next)continue;
+    picks[picks.indexOf(old)]=next;
+    changed=true;
+    break;
+   }
+   if(!changed)break;
+  }
+  assert.equal(new Set(picks.map(t=>t.join(''))).size,10);
+  assert(base.every(t=>t.every((b,i)=>picks.some(a=>a[i]===b))));
+  out[mode]=picks;
+ }
  return out;
 }
 
@@ -183,7 +218,7 @@ function coverageAudit(method,pool,results,stats){
  for(const p of selected){
   const tickets=alternatives(p.rule,stats);
   const r=results.get(p.day+':'+id(p));
-  if(!r?.role||!r.g2)continue;
+  if(!r||(p.day>='20261216'&&(!r.role||!r.g2)))continue;
   assert.deepEqual(p.rule.rank,r.rank);
   paired.push({...r,...tickets});
  }
@@ -197,18 +232,18 @@ function coverageAudit(method,pool,results,stats){
  const prior=paired.filter(r=>r.day<'20261217');
  const venues={};
  for(const [v,list] of Map.groupBy(prior,r=>r.venue)){
-  const scores=modes.map(k=>[k,metrics(list,k)]);
+  const scores=modes.filter(k=>/^(base|keep|weak)/.test(k)).map(k=>[k,metrics(list,k)]);
   const best=scores.filter(([,x])=>x[0]>=10&&x[1]>=scores[0][1][1]&&x[3]>=2)
    .sort((a,b)=>b[1][10]-a[1][10])[0];
   venues[v]=[list.length,best?.[0]||'base'];
  }
  for(const r of paired)r.local=r[venues[r.venue]?.[1]||'base'];
- for(const [period,test] of [['06-16',d=>d<'20261217'],['17-19',d=>d>='20261217'&&d<'20261220'],['20',d=>d==='20261220']]){
+ for(const [period,test] of [['06-15_proxy',d=>d<'20261216'],['16',d=>d==='20261216'],['17-19',d=>d>='20261217'&&d<'20261220'],['20',d=>d==='20261220']]){
   const list=paired.filter(r=>test(r.day));
-  const sources=period==='06-16'?modes:[...modes,'local'];
+  const sources=period==='06-15_proxy'||period==='16'?modes:[...modes,'local'];
   print('COVER',{method,period,selected:selected.filter(r=>test(r.day)).length,
    scores:Object.fromEntries(sources.map(k=>[k,metrics(list,k)])),
-   venues:period==='06-16'?venues:Object.fromEntries([...Map.groupBy(list,r=>r.venue)].map(([v,a])=>[v,[venues[v]?.[1]||'base',...['base','local'].map(k=>metrics(a,k).slice(0,3))]]))});
+   venues:period==='06-15_proxy'||period==='16'?venues:Object.fromEntries([...Map.groupBy(list,r=>r.venue)].map(([v,a])=>[v,[venues[v]?.[1]||'base',...['base','local'].map(k=>metrics(a,k).slice(0,3))]]))});
  }
 }
 if(process.argv.includes('--self-test')){
