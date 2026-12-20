@@ -530,18 +530,59 @@ function cardAudit(focus){
     for(const a of Object.values(modes)){
      assert.equal(a.length,10);assert.equal(new Set(a.map(t=>t.join(''))).size,10);
     }
+    // Features use only the morning snapshot. Missing ST is neither fast nor slow.
+    const rank=r.rule?.rank,lead=rank?.[0],second=rank?.[1];
+    const gates=floor?{
+     high:r.rule.gap>=(floor===2000?7:9),
+     outside:lead>=4,oneTop2:lead===1||second===1,
+     adjacent:Math.abs(lead-second)===1,outerTop2:Math.max(lead,second)>=5,
+     slow:s?.[lead-1]?.[3]==null?null:s[lead-1][3]<0,
+     weakThree:s?s[lead-1][2]<0:null
+    }:{};
     const y=results.get(key(r));
     if(!y||floor&&r.day>='20261216'&&(!y.role||!y.g2))continue;
     const hit=Object.fromEntries(Object.entries(modes).map(([k,a])=>[k,a.some(t=>t.join('')===y.actual.join(''))]));
     const miss=base.find(t=>t[0]===y.actual[0])?
      (base.find(t=>t[0]===y.actual[0]&&t[1]===y.actual[1])?2:1):0;
-    samples.push({day:r.day,venue:r.venue,hit,miss,yen:y.yen});
+    samples.push({day:r.day,venue:r.venue,hit,miss,yen:y.yen,gates,
+     out:!y.actual.includes(lead),bothOut:!y.actual.includes(lead)&&!y.actual.includes(second)});
    }
    function stats(a,m){
     const hits=a.filter(x=>x.hit[m]),pay=hits.reduce((n,x)=>n+x.yen,0);
     return [a.length,hits.length,pay,Math.max(0,...hits.map(x=>x.yen)),hits.filter(x=>x.yen>=floor).length,
      hits.filter(x=>!x.hit.base).length,a.filter(x=>x.hit.base&&!x.hit[m]).length,
      hits.reduce((n,x)=>n+Math.min(10000,x.yen),0)];
+   }
+   // Filter already selected races without replacing skipped races.
+   if(['hole','outer','chaos'].includes(name)&&samples.length){
+    const sets=[samples.filter(x=>x.day<'20261211'),samples.filter(x=>x.day>='20261211'&&x.day<'20261216'),
+     samples.filter(x=>x.day>='20261216')];
+    const filters={all:()=>true};
+    for(const k of Object.keys(samples[0].gates)){
+     filters[k]=x=>x.gates[k]===true;
+     filters['not_'+k]=x=>x.gates[k]===false;
+    }
+    const summarize=a=>({base:stats(a,'base'),swap:floor===2000?stats(a,'boat2'):undefined,
+     out:a.filter(x=>x.out).length,bothOut:a.filter(x=>x.bothOut).length,
+     targets:a.filter(x=>x.yen>=floor).length});
+    const grid=Object.fromEntries(Object.entries(filters).map(([k,f])=>[k,sets.map(a=>summarize(a.filter(f)))]));
+    // For hole compare capped gain per original race. For chaos score capped yield on survivors.
+    function grade(k){
+     return Math.min(...[0,1].map(i=>{
+      const {base,swap}=grid[k][i];
+      if(base[0]<10)return -Infinity;
+      return swap?(swap[7]-base[7])/sets[i].length:base[7]/base[0];
+     }));
+    }
+    let gate=floor===2000?'none':'all';
+    for(const k of Object.keys(filters))if(grade(k)>(gate==='none'?0:grade(gate)))gate=k;
+    const use=filters[gate]||(()=>false);
+    const routed=sets.map(a=>{
+     if(floor!==2000)return stats(a.filter(use),'base');
+     for(const x of a)x.hit.switch=use(x)?x.hit.boat2:x.hit.base;
+     return stats(a,'switch');
+    });
+    console.log('AXIS_GATE '+JSON.stringify({name,gate,routed,grid}));
    }
    // Venue switch uses only prior blocks, with fallback to the base on small samples.
    for(const x of samples){
