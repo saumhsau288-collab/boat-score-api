@@ -85,13 +85,16 @@ export function replay(rows,pool){
   const chaos=method==='combined',floor=chaos?3000:2000,type=chaos?'chaos':'hole';
   const selected=[...Map.groupBy(pool,r=>r.day).values()].flatMap(a=>selectFocus(a)[method]);
   const sample=[];
+  const base=fit(fitRows.filter(r=>r.tags.includes(chaos?'23':'34')),floor).models.find(m=>m.name===(chaos?'rank-adjacentFinish':'boat-podium3Conditional'));
+  // Compare the original 17-model finalist on the same non-overlapping pool.
+  const original=r=>base.orders.map(t=>t.map(n=>chaos?r.rank[n-1]:n));
   for(const r of selected){
    const proposed=focusOrders(r.rule);
    assert.deepEqual(proposed,focus(r,stats[type],chaos,true));
    const found=results.get(r.day+':'+id(r));
-   if(found?.role&&found.g2)sample.push({...found,proposed});
+   if(found?.role&&found.g2)sample.push({...found,proposed,original:original(r)});
   }
-  const compare=list=>Object.fromEntries(['proposed','role','g2'].map(source=>[source,evaluate(list,{source},floor)]));
+  const compare=list=>Object.fromEntries(['proposed','original','role','g2'].map(source=>[source,evaluate(list,{source},floor)]));
   print('JOINT',{method,selected:selected.length,...compare(sample),
    days:Object.fromEntries([...Map.groupBy(sample,r=>r.day)].map(([d,v])=>[d,summary(evaluate(v,{source:'proposed'},floor))])),
    venues:Object.fromEntries([...Map.groupBy(sample,r=>r.venue)].map(([d,v])=>[d,summary(evaluate(v,{source:'proposed'},floor))]))});

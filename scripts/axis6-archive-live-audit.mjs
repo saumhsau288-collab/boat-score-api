@@ -43,7 +43,7 @@ const kv={async get(key){
 if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||process.argv.includes('--paired')) {
  const {runPairedAudit}=await import('./axis6-paired-holdout.mjs');
  const {makePool,replay}=await import('./axis6-focus-replay.mjs');
- // Apply the cap before resolving results, and compare both categories jointly.
+ // Apply the cap before resolving results, and compare each finalist on the joint selection.
  const focus=await makePool();
  replay(await runPairedAudit(kv,focus),focus.pool);
 } else {
