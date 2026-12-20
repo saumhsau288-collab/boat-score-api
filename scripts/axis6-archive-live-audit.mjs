@@ -473,7 +473,47 @@ function cardAudit(focus){
    const rank=t=>score(t)+(tail.includes(t) ? .4 : 0);
    return keep.concat([...tail,...rest].sort((a,b)=>rank(b)-rank(a)).slice(0,2));
   }
+  // Freeze all ticket weights before 6 Dec. Count boat and score-rank pairs separately.
+  function weights(floor){
+   const counts=new Map();
+   for(const r of outcomes){
+    if(r.day>='20261206'||r.yen<floor)continue;
+    for(const space of ['boat','rank']){
+     const t=space==='boat'?r.actual:r.actual.map(b=>r.rank.indexOf(b)+1);
+     for(const k of [t.join(''),t.slice(0,2).join(''),'s'+t.slice(1).join(''),'t'+t[2]]){
+      const id=space+k;
+      counts.set(id,(counts.get(id)||0)+1);
+     }
+    }
+   }
+   return (ticket,rank,space)=>{
+    const [a,b,c]=space==='boat'?ticket:ticket.map(n=>rank.indexOf(n)+1);
+    const count=k=>1+(counts.get(space+k)||0);
+    return Math.log(count(''+a+b)*count('s'+b+c)*count(''+a+b+c)*Math.sqrt(count('t'+c)));
+   };
+  }
+  const learned={2000:weights(2000),3000:weights(3000)};
+  function exchange(base,rank,floor,style,limit){
+   const pair=t=>10*t[0]+t[1],pairs=a=>new Set(a.map(pair));
+   const initial=pairs(base),hole=floor===2000;
+   const score=t=>learned[floor](t,rank,style);
+   const candidates=triples.filter(t=>!base.some(u=>u.join('')===t.join(''))&&
+    (hole?initial.has(pair(t)):!initial.has(pair(t)))).sort((a,b)=>score(b)-score(a));
+   const picks=base.slice();
+   for(let i=0;i<limit;i++){
+    const drop=base.filter(t=>picks.includes(t)&&picks.some(u=>u!==t&&pair(t)===pair(u)))
+     .sort((a,b)=>score(a)-score(b))[0];
+    if(!drop)break;
+    const next=candidates.find(t=>!picks.includes(t)&&(hole||!pairs(picks).has(pair(t))));
+    if(!next)break;
+    picks[picks.indexOf(drop)]=next;
+   }
+   assert([...initial].every(p=>pairs(picks).has(p)));
+   if(hole)assert.equal(pairs(picks).size,initial.size);
+   return picks;
+  }
   function study(name,list,floor,outer=false){
+   const variants=floor?['boat1','boat2','rank1','rank2']:[];
    const selected=daily(list),samples=[],missing=[0,0,0,0];
    let absent=0,complete=0;
    for(const r of selected){
@@ -485,6 +525,7 @@ function cardAudit(focus){
     if(!ref)continue;
     const base=outer?model.orders.map(t=>t.map(n=>r.rule.rank[n-1])):ref;
     const modes={ref,base};
+    for(const v of variants)modes[v]=exchange(base,r.rule.rank,floor,v.slice(0,-1),Number(v.at(-1)));
     for(const m of ['start','ability','both'])modes[m]=adjust(base,s,m);
     for(const a of Object.values(modes)){
      assert.equal(a.length,10);assert.equal(new Set(a.map(t=>t.join(''))).size,10);
@@ -512,10 +553,13 @@ function cardAudit(focus){
    // Each tuple: settled, hits, gross yen, peak, target hits, gains, losses, gross capped at 10k per hit.
    const blocks=[['06','10'],['11','15'],['16','19']].map(([l,h])=>{
     const a=samples.filter(x=>x.day>='202612'+l&&x.day<='202612'+h);
-    return {scores:Object.fromEntries(['ref','base','start','ability','both','venue'].map(m=>[m,stats(a,m)])),
+    return {scores:Object.fromEntries(['ref','base','start','ability','both','venue',...variants].map(m=>[m,stats(a,m)])),
      targets:a.filter(x=>x.yen>=floor).length,miss:[0,1,2].map(i=>a.filter(x=>!x.hit.base&&x.miss===i).length)};
    });
-   console.log('AXIS_CARD '+JSON.stringify({name,n:selected.length,complete,missing,absent,blocks}));
+   // Decide using the weaker of the two early capped returns, ties stay with base.
+   const worst=m=>Math.min(...blocks.slice(0,2).map(b=>b.scores[m][7]/Math.max(1,b.scores[m][0])));
+   const choice=variants.reduce((a,b)=>worst(b)>worst(a)?b:a,'base');
+   console.log('AXIS_CARD '+JSON.stringify({name,n:selected.length,complete,missing,absent,choice,blocks}));
   }
   study('15D',chosen,0);
   study('strict',main.filter(r=>['15','25'].includes(r.kind)),0);
