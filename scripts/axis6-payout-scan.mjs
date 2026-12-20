@@ -817,7 +817,7 @@ function lateFeatures(x,b){
  const start=timing?.every(Number.isFinite)?timing.map(v=>Math.round(v*300)):null;
  const weather=w?.verified===true&&Number.isFinite(w.windSpeed)&&w.windSpeed>=0&&Number.isFinite(w.waveHeight)&&w.waveHeight>=0;
  const styles=course&&st.every(v=>v.startStyleVerified===true&&['S','D'].includes(v.startStyle))?st.map(v=>v.startStyle):null;
- return {time,tilt,course,start,styles,weather,wind:weather?w.windSpeed>=5:null,wave:weather?w.waveHeight>=5:null,rough:weather&&(w.windSpeed>=5||w.waveHeight>=5),
+ return {avg300:m.avg.map(a=>Math.round(a*300)),time,tilt,course,start,styles,weather,wind:weather?w.windSpeed>=5:null,wave:weather?w.waveHeight>=5:null,rough:weather&&(w.windSpeed>=5||w.waveHeight>=5),
   complete:!!(time&&course&&start),minutes:(end-t)/60000};
 }
 function latePlans(base,pool,one,obs){
@@ -914,6 +914,7 @@ export async function auditLate(kv,replay,archive){
 // Descriptive checks: all eligible observations and the fixed morning cohort.
 function lateAssociations(rows,label){
  reportScenario(label,rows);
+ reportMiddle(label,rows);
  const valid=rows.filter(x=>x.obs.complete);
  const counts=l=>[l.length,l.filter(x=>x.actual[0]===1).length,l.filter(x=>x.actual.includes(6)).length,
   l.filter(x=>x.actual[0]===1&&!x.actual.includes(6)).length,
@@ -1008,4 +1009,74 @@ function advancedSix(base,obs,high,prior){
   }
  }
  return out;
+}
+
+function middleSignals(o,b){
+ if(!o.complete)return {};
+ const i=b-1,c=o.course[i],j=o.course.indexOf(c-1);
+ const fast=j>=0&&o.time[j]-o.time[i]>=3;
+ const quick=j>=0&&o.start[j]-o.start[i]>=6;
+ const up=o.avg300[i]-o.start[i]>=6;
+ return {inward:c<b,outward:c>b,up,fast,quick,both:fast&&quick,
+  strong:fast&&quick&&up,kado:lateScenario(o).kado===b&&fast&&quick};
+}
+function middleTickets(base,b,n,{high,prior}){
+ const head=String(b),list=base.slice();
+ const additions=high.rank.filter(t=>t[0]===head&&!base.includes(t)).slice(0,n);
+ const cost=t=>prior.blend.indexOf(t)+high.rank.indexOf(t)+high.blend.indexOf(t);
+ for(const t of additions){
+  const drop=list.filter(u=>u[0]!==head&&list.some(v=>v!==u&&u[0]===v[0])).sort((a,b)=>cost(b)-cost(a))[0];
+  if(!drop)break;
+  list[list.indexOf(drop)]=t;
+ }
+ assert.equal(new Set(list).size,10);
+ assert.equal(list.length,10);
+ assert(list.every(t=>/^[1-6]{3}$/.test(t)&&new Set(t).size===3));
+ return list;
+}
+function reportMiddle(label,rows){
+ const data=rows.filter(x=>x.obs.complete);
+ const stats={},selected=label.endsWith('Selected');
+ for(const b of [2,3,4,5]){
+  const samples=data.map(x=>({x,s:middleSignals(x.obs,b)}));
+  const count=l=>[l.length,l.filter(({x})=>x.actual[0]===b).length,l.filter(({x})=>x.actual.includes(b)).length];
+  for(const key of Object.keys(samples[0]?.s??{})){
+   const yes=samples.filter(r=>r.s[key]);
+   stats[b+'_'+key]=[count(yes),count(samples.filter(r=>!r.s[key]))];
+  }
+ }
+ console.log('AXIS_MIDDLE_STATS '+JSON.stringify({label,stats}));
+ if(!selected)return;
+ const summary={};
+ for(const x of rows){
+  const base=x.plans.morning;
+  x.middle={base,six:x.plans.advanced_rank3};
+  const signals=[2,3,4,5].map(b=>({b,s:middleSignals(x.obs,b)}));
+  for(const key of ['inward','up','both','strong','kado']){
+   const targets=signals.filter(v=>v.s[key]).sort((a,b)=>x.obs.course[a.b-1]-x.obs.course[b.b-1]);
+   for(const b of [0,2,3,4,5]){
+    const target=targets.find(t=>!b||t.b===b);
+    for(const n of [1,3]){
+     const id=key+b+'_'+n;
+     x.middle[id]=target?middleTickets(base,target.b,n,x.lateOrder):base;
+     if(!b)x.middle['six_'+id]=x.obs.complete&&x.obs.course[5]<6?x.middle.six:x.middle[id];
+    }
+   }
+  }
+ }
+ for(const k of Object.keys(rows[0].middle)){
+  const changed=rows.filter(x=>x.middle[k].some(t=>!x.middle.base.includes(t)));
+  if(!changed.length&&k!=='base')continue;
+  const changes=[];
+  for(const x of changed){
+   const hit=l=>+l.includes(x.actual.join(''));
+   const d=hit(x.middle[k])-hit(x.middle.base);
+   if(d)changes.push([x.day,x.venue,x.race,x.actual.join(''),x.yen*d]);
+  }
+  const g=gradeOrders(rows.map(x=>({actual:x.actual,yen:x.yen,plans:x.middle})),k);
+  assert.equal(g[4],gradeOrders(rows,'morning')[4]+changes.reduce((a,v)=>a+v[4],0));
+  summary[k]=[changed.length,g[1],g[4],changes.filter(v=>v[4]>0).length,changes.filter(v=>v[4]<0).length];
+  if(label==='allSelected'&&changes.length&&!k.startsWith('six'))summary[k].push(changes);
+ }
+ console.log('AXIS_MIDDLE_REPLAY '+JSON.stringify({label,summary}));
 }
