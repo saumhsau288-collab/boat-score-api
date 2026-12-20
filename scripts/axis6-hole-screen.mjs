@@ -1,7 +1,7 @@
 // Read-only hole screens. Strict favorites were removed by makePool.
 import assert from 'node:assert/strict';
 import {focusOrders,focusRule} from '../axis6-focused-orders.mjs';
-import {fit,project} from './axis6-paired-holdout.mjs';
+import {fit,project,evaluate} from './axis6-paired-holdout.mjs';
 
 const key=r=>[r.day,r.venue,r.race].join(':');
 function features(scores){
@@ -93,6 +93,38 @@ export function auditHole(pool,rows){
  const byQuality=(a,b)=>b.quality-a.quality||b.rate-a.rate;
  screens.sort((a,b)=>b.rate-a.rate);pairs.sort(byQuality);
  assert(screens.length&&pairs.length);
+ // Refit the order frequencies only on training races where boat 1
+ // is outside the top three. Keep the same selection and target for all methods.
+ const low=screens.find(s=>s.tag==='oneBelow3');
+ if(low){
+  const conditional=fit(rows.filter(r=>r.day<'20261206'&&r.rank.indexOf(1)>=3),2000);
+  const trials=conditional.models.map(model=>{
+   const first=low.blocks.slice(0,2).map(a=>score(a,model,results));
+   return {model,first,quality:worst(first,x=>x.capped)};
+  }).filter(o=>o.first.every(x=>x.th>=2)).sort((a,b)=>b.quality-a.quality);
+  const best=trials[0]?.model;
+  const current={mode:'boat',orders:focusOrders({method:'single'})};
+  const diagnostics=(a,m)=>{
+   const sample=a.map(r=>results.get(key(r))).filter(r=>r&&r.yen>=2000&&(r.day<'20261216'||r.role&&r.g2));
+   const x=evaluate(sample,m,2000);
+   const first=Array(6).fill(0);
+   for(const r of sample)first[r.actual[0]-1]++;
+   return {n:x.n,h:x.h,first,miss:x.miss,winnerMiss:x.missing[0].boat,order:x.order,one:x.one,more:x.more};
+  };
+  for(const m of [current,best].filter(Boolean)){
+   console.log('AXIS_HOLE_REFIT '+JSON.stringify({tag:low.tag,train:conditional.train,model:m.name||'current',
+    tickets:m.orders.map(t=>t.join('')),scores:low.blocks.map(a=>score(a,m,results)),
+    targets:low.blocks.map(a=>diagnostics(a,m))}));
+  }
+ }
+ const winners=[];
+ for(const p of pairs){
+  const summaries=p.blocks.slice(0,3).map(a=>score(a,p.model,results));
+  if(summaries.every(x=>x.pay>=1000*x.n))winners.push({tag:p.tag,model:p.model?.name||'current',
+   robust:summaries.every(x=>x.pay-x.max>=1000*x.n),summaries});
+ }
+ console.log('AXIS_HOLE_PASS '+JSON.stringify({total:winners.length,robust:winners.filter(w=>w.robust).length,
+  sample:winners.slice(0,2)}));
  const chosen=[screens.find(s=>s.tag==='current'),screens[0],pairs.find(p=>p.tag===screens[0].tag),pairs[0]].filter(Boolean);
  console.log('AXIS_HOLE_GRID '+JSON.stringify({train,models:models.length,eligible:screens.length,pairs:pairs.length,bestPair:[pairs[0].tag,pairs[0].model?.name||'current'],
   incidence:screens.map(s=>[s.tag,...s.base.map(x=>[x.n,x.target])])}));
