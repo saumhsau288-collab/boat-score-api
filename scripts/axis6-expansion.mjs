@@ -69,6 +69,42 @@ export function orderSwaps(k,final,a,w){
  }
  return out;
 }
+// Generate exact reversals from the frozen list without consulting the finish.
+export function chaosReversals(final,a,w,rank){
+ const has=(arr,t)=>arr.some(u=>String(u)===String(t));
+ const out={};
+ for(const i of [0,1]){
+  const pool=final.map((u,j)=>{
+   const t=u.slice();
+   [t[i],t[i+1]]=[t[i+1],t[i]];
+   return {t,j,x:t[i],y:t[i+1]};
+  }).filter(({t})=>!has(final,t));
+  const filters={
+   any:()=>true,better:({x,y})=>rank?.length===6&&rank.indexOf(x)<rank.indexOf(y),
+   inside:({x,y})=>x<y,outside:({x,y})=>x>y,
+   adjacent:({x,y})=>Math.abs(x-y)===1,
+   top20:({t})=>has(w.top20,t)
+  };
+  for(const [name,test] of Object.entries(filters)){
+   const next=final.slice(),locked=new Set();
+   const adds=pool.filter(test);
+   for(const n of [1,2]){
+    while(adds.length){
+     const {t,j}=adds.shift();
+     if(!has(next,final[j]))continue;
+     const drop=next.findLastIndex((u,h)=>h>=5&&h!==j&&!locked.has(h)&&
+      !(has(a,u)&&has(w.picks,u))&&[...next,t].some((v,m)=>h!==m&&v[0]===u[0]));
+     if(drop<0)continue;
+     locked.add(j);locked.add(drop);next[drop]=t;break;
+    }
+    assert.equal(next.length,10);
+    assert.equal(new Set(next.map(String)).size,10);
+    out[(i?'23':'12')+'_'+name+n]=next.slice();
+   }
+  }
+ }
+ return out;
+}
 function reportSwaps(period,k,list,outcomes){
  const rows={};
  for(const x of list){
@@ -119,6 +155,11 @@ export function auditCategoryScreens(period,entries,outcomes,days){
    for(const k of ['main','chaos','hole']){
     const list=chosen.filter(x=>x.k===k&&outcomes.has(x.id));
     reportSwaps(period,k,list,outcomes);
+    if(k==='chaos')console.log('AXIS_CHAOS_SPLIT '+JSON.stringify({period,rows:list.map(x=>{
+     const y=outcomes.get(x.id);
+     const changes=Object.keys(y.swaps).filter(n=>/^(12|23)_/.test(n)&&y.swaps[n][0]!==y.hit);
+     return [x.day,x.venue,x.race,y.ranking?.join(''),y.finish.join(''),+y.hit,changes];
+    })}));
     const detail=list.map(x=>[x.day,x.venue,x.race,...outcomes.get(x.id).detail]);
     assert.equal(detail.filter(d=>d[3]===0).length,stats(list)[2]);
     console.log('AXIS_ORDER_DIAG '+JSON.stringify({period,k,detail}));
@@ -313,10 +354,12 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
     const final=mix(a,w.picks,p),hit=final.some(t=>String(t)===String(y.actual));
     if(entry){
      const variants=orderSwaps(k,final,a,w);
+     const ranking=r.rank??q.rule?.rank;
+     if(k==='chaos')Object.assign(variants,chaosReversals(final,a,w,ranking));
      const swaps=Object.fromEntries(Object.entries(variants).map(([name,t])=>[name,[
       t.some(u=>String(u)===String(y.actual)),String(t)!==String(final)
      ]]));
-     outcomes.set(id,{hit,paid:hit?y.yen:0,detail:diagnoseOrders(y.actual,final,a,w,p,y.yen),swaps});
+     outcomes.set(id,{hit,paid:hit?y.yen:0,detail:diagnoseOrders(y.actual,final,a,w,p,y.yen),swaps,ranking,finish:y.actual});
     }
     if(hit){
      hits++;paid+=y.yen;max=Math.max(max,y.yen);
