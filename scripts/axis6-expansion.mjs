@@ -238,6 +238,54 @@ function refine({a,w,b,rank,k,pts,boats},mode){
  }
  return next;
 }
+// Exploratory comparisons against frozen PSL. Generate tickets before
+// grouping by low-hit days. Only morning features enter the exchange.
+function alternatives({a,w,b,rank,k,pts,boats},n){
+ const out={};
+ function swap(name,t){
+  const copy=n.slice();
+  const j=n.findLastIndex((u,i)=>i>=5&&b.includes(u)&&!(a.includes(u)&&w.includes(u))&&n.some((v,m)=>i!==m&&v[0]===u[0]));
+  if(j>=0&&t&&!n.includes(t))copy[j]=t;
+  out[name]=copy;
+ }
+ if(k==='main'&&n.every(t=>t[0]==='1')){
+  swap('rotate',n[0][2]+n[0].slice(0,2));
+  swap('flip',n[0][1]+n[0][0]+n[0][2]);
+  swap('rotateSecond',n[1][2]+n[1].slice(0,2));
+ }
+ if(k==='chaos'&&boats.length===6&&boats.every(x=>+x[3]>0)){
+  const [x,y,z]=boats.slice().sort((a,b)=>b[3]-a[3]||a[0]-b[0]).map(x=>String(x[0]));
+  swap('motor',x+y+z);
+  if(n.some(t=>t[0]===y))swap('motorFlip',y+x+z);
+ }
+ if(k==='hole'){
+  const pool=rank.slice(0,20).filter(t=>!n.includes(t)&&n.some(u=>u.slice(0,2)===t.slice(0,2)));
+  swap('third',pool[0]);
+  swap('wide',w.find(t=>pool.includes(t)));
+  swap('six',pool.find(t=>t[2]==='6'));
+  swap('newBoat',pool.find(t=>n.every(u=>!u.includes(t[2]))));
+ }
+ return out;
+}
+const coverageModes=['rotate','flip','rotateSecond','motor','motorFlip','third','wide','six','newBoat','combined'];
+function coverageAudit(period,chosen,rows){
+ const tally=(list,name)=>list.reduce((s,r)=>{
+  const v=r.coverage[name];
+  s.n++;s.base+=+r.base;s.hits+=+v.hit;s.changed+=+v.changed;
+  s.gain+=+(v.hit&&!r.base);s.loss+=+(!v.hit&&r.base);
+  if(r.base)s.basePaid+=r.yen;
+  if(v.hit)s.paid+=r.yen;
+  s.prefix[r.prefix]++;
+  return s;
+ },{n:0,base:0,hits:0,changed:0,gain:0,loss:0,basePaid:0,paid:0,prefix:[0,0,0,0]});
+ const modes=Object.fromEntries(coverageModes.map(m=>[m,tally(rows,m)]));
+ const days=Object.fromEntries([...Map.groupBy(chosen,x=>x.day)].map(([day,list])=>
+  [day,{selected:list.length,...tally(rows.filter(r=>r.day===day),'combined')}]));
+ const groups=Object.fromEntries(['main','chaos','hole'].map(k=>[k,tally(rows.filter(r=>r.k===k),'combined')]));
+ const low=rows.filter(r=>days[r.day].base*10<=6*days[r.day].n);
+ const changes=rows.filter(r=>r.coverage.combined.hit!==r.base).map(r=>[r.id,r.k,r.base?-1:1,r.yen]);
+ console.log('AXIS_COVERAGE_TEST '+JSON.stringify({period,modes,days,groups,low:tally(low,'combined'),changes}));
+}
 function reportStage(period,chosen,outcomes){
  const rows=chosen.flatMap(x=>{
   const y=outcomes.get(x.id);
@@ -259,7 +307,21 @@ function reportStage(period,chosen,outcomes){
    console.log('AXIS_STAGE_MISS '+JSON.stringify({id:x.id,k:x.k,actual,position:rank.indexOf(actual)+1,
     dedicated:a,narrow:w,deployed:f,frozen:b,trial:refine(input,'PSL'),pts,st:y.trace.st,boats}));
   }
-  return [{...x,variants,hit:b.includes(actual),yen}];
+  const n=refine(input,'PSL'),options=alternatives(input,n);
+  options.combined=options.motorFlip??options.newBoat??n;
+  const coverage={};
+  for(const name of coverageModes){
+   const t=options[name]??n;
+   assert.equal(t.length,10);
+   assert.equal(new Set(t).size,10);
+   assert(t.every(u=>/^[1-6]{3}$/.test(u)&&new Set(u).size===3));
+   const added=t.filter(u=>!n.includes(u));
+   assert(added.length<=1);
+   coverage[name]={hit:t.includes(actual),changed:added.length>0};
+  }
+  const prefix=[1,2,3].find(i=>!n.some(u=>u.startsWith(actual.slice(0,i))))||0;
+  assert.equal(prefix===0,variants.PSL.hit);
+  return [{...x,variants,hit:b.includes(actual),yen,coverage,prefix,base:variants.PSL.hit}];
  });
  const summarize=(list,mode)=>list.reduce((s,r)=>{
   const v=r.variants[mode];
@@ -272,6 +334,7 @@ function reportStage(period,chosen,outcomes){
   [v,{selected:list.length,...summarize(rows.filter(r=>r[key]===v),'PSL')}]));
  const modes=Object.fromEntries(['M','P','S','L','PSL'].map(m=>[m,summarize(rows,m)]));
  console.log('AXIS_STAGE_TRIAL '+JSON.stringify({period,modes,groups:by('k'),days:by('day')}));
+ coverageAudit(period,chosen,rows);
  return modes.PSL;
 }
 export function fixedComparison(period,chosen,outcomes){
