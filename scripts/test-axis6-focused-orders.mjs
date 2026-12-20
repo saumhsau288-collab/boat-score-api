@@ -6,13 +6,13 @@ import {focusRule,focusOrders,focusVersion,focusStart} from '../axis6-focused-or
 
 const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
 const file=new URL('../.axis-focus-test-'+randomUUID()+'.mjs',import.meta.url);
-writeFileSync(file,src+'\nexport {axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisFocusChoose,axisFocusRead,freezeAxisG2PayoutTrial,axisIndividualBatchRead,axisNewResearchAssignments,axisIndividualRaceFit,axisNewResearchSettlement,axisMotorPairEvidence,axisMotorPairRead};',{flag:'wx'});
+writeFileSync(file,src+'\nexport {axisMain15D,axisPairBatchSelect,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisFocusChoose,axisFocusRead,freezeAxisG2PayoutTrial,axisIndividualBatchRead,axisNewResearchAssignments,axisIndividualRaceFit,axisNewResearchSettlement,axisMotorPairEvidence,axisMotorPairRead};',{flag:'wx'});
 let w;
 try{w=await import(file);}finally{unlinkSync(file);}
 const boats=[1,2,3,4,5,6],all=[];
 for(const a of boats)for(const b of boats)for(const c of boats)if(a!==b&&b!==c&&a!==c)all.push([a,b,c]);
 const scores=values=>values.map((score,i)=>({boat:i+1,score}));
-const hole=scores([24,19,18,12,14,13]),chaos=scores([21,25,16,15,13,10]),none=scores([20,20,20,20,10,10]);
+const hole=scores([24,19,18,12,14,13]),chaos=scores([15,21,12,29,13,10]),none=scores([20,20,20,20,10,10]);
 assert.equal(focusRule(hole).method,'single');
 assert.equal(focusRule(chaos).method,'combined');
 assert.equal(focusRule(scores([20,24,16,10,15,15])).method,'combined'); // both
@@ -41,7 +41,7 @@ function record(race,rankedScores,venue=1){
    favorite:{version:'axis_favorite_head_hypothesis_v1',order:main[0],orders:main}}};
 }
 const records=[record(1,hole),record(2,chaos),record(3,none)],state={date,records};
-const pair={date,version:'axis_dominant_pair_rate_priority_v1',selection:'strict15_25_v1',savedAt:iso(9),rows:[]};
+const pair={date,version:'axis_dominant_pair_rate_priority_v1',selection:'strict15_D_v1',savedAt:iso(9),rows:[]};
 const key='g2-payout-trial:v1:'+date;
 const map=new Map([['morning:'+date,JSON.stringify(state)],['axis-pair-batch:v1:'+date,JSON.stringify(pair)]]);
 let writes=0;
@@ -62,7 +62,7 @@ assert.equal(choose([...records,records[0]]).groups.single.length,0);
 assert.equal(choose(Array.from({length:25},(_,i)=>record(i%12+1,hole,1+Math.floor(i/12)))).groups.single.length,20);
 // Both groups must cap independently even when all 25 chaos rows also
 // qualify for single. Never reassign the last five to fill a vacancy.
-const overlap=scores([20,24,16,10,15,15]);
+const overlap=scores([14,12,20,26,14,14]);
 const mixed=Array.from({length:50},(_,i)=>record(i%12+1,i<25?overlap:hole,1+Math.floor(i/12)));
 const capped=choose(mixed.slice().reverse()).groups;
 assert.equal(capped.combined.length,20);
@@ -121,7 +121,7 @@ console.log('Focused orders: 720 ranks, cap, overlap, cutoff, immutable storage,
 {
  const d='20261219',old=JSON.parse(JSON.stringify(record(1,scores([12,30,16,10,8,24]))).replaceAll('20261221',d).replaceAll('2026-12-20','2026-12-18').replaceAll('2026-12-21','2026-12-19'));
  old.raceCard={statsByBoat:boats.map(boat=>({boat,nationwide:{winRate:6,secondPlaceRate:30,thirdPlaceRate:50},motor:{secondPlaceRate:[2,6].includes(boat)?20:40}}))};
- const t=Date.parse('2026-12-19T00:01:00Z'),pairOld={...pair,date:d,savedAt:new Date(t).toISOString()};
+ const t=Date.parse('2026-12-19T00:01:00Z'),pairOld={...pair,selection:'strict15_25_v1',date:d,savedAt:new Date(t).toISOString()};
  const g=w.axisG2MorningRows([old],d,null,t).map(x=>({...x,g2Saved:true})),rule=w.axisMotorPairEvidence(old);
  const p={venue:1,race:1,capturedAt:old.capturedAt,deadlineAt:old.deadlineAt,referenceOrder:g[0].order,referenceTickets:g[0].upset,rule};
  const snap={date:d,version:'axis_motor_pair_26_45_v1',savedAt:pairOld.savedAt,mainSource:pairOld.version,mainSavedAt:pairOld.savedAt,eligible:1,groups:{single:[],combined:[],[rule.method]:[p]}};
@@ -129,4 +129,30 @@ console.log('Focused orders: 720 ranks, cap, overlap, cutoff, immutable storage,
  const prev=w.axisNewResearchAssignments(d,[old],null,{g2PayoutTrialStatus:'verified',g2PayoutTrial:trial},t);
  assert.deepEqual(prev[rule.method][0].morning.orders,role);
  assert.notDeepEqual(prev[rule.method][0].morning.orders,upset);
+}
+
+// The cap applies before the 4/ST gate. The 21st cannot replace a rejected row.
+const slow=structuredClone(mixed.slice(0,25));
+slow[0].raceCard={statsByBoat:[{boat:4,averageST:.17},{boat:3,averageST:.15}]};
+assert.equal(choose(slow).groups.combined.length,19);
+assert.equal(w.axisIndividualRaceFit(slow[0]).hole,null);
+slow[0].raceCard.statsByBoat[0].averageST=.16;
+assert.equal(choose(slow).groups.combined.length,20);
+assert.equal(w.axisIndividualRaceFit(slow[0]).hole.method,'combined');
+assert.equal(choose([record(1,scores([21,25,16,15,13,10]))]).groups.combined.length,0);
+for(const [first,second,third,ok] of [[2,1,3,true],[1,5,2,true],[5,1,4,true],[2,1,6,false],[1,2,3,false],[1,5,3,false]]){
+ const m=record(1,chaos);
+ m.raceCard={statsByBoat:boats.map(boat=>{
+  const n=boat===first?3:boat===second?2:boat===third?1:0;
+  return {boat,averageST:.18-n*.01,nationwide:{winRate:4+n,secondPlaceRate:20+n*5,thirdPlaceRate:40+n*5}};
+ })};
+ // Increase the 2-3 gap by tying the bottom four when testing a positive D.
+ if(first===2&&third===3)Object.assign(m.raceCard.statsByBoat[2],{averageST:.18,nationwide:m.raceCard.statsByBoat[3].nationwide});
+ const picked=w.axisPairBatchSelect([m],date,at);
+ assert.equal(picked.length,Number(ok),[first,second,third].join('-'));
+ assert.equal(!!w.axisIndividualRaceFit(m).main,ok);
+ if(ok){
+  assert.deepEqual(picked[0].orders,main);
+  assert(w.axisPairBatchRead({...pair,rows:picked},[m],date,at));
+ }
 }
