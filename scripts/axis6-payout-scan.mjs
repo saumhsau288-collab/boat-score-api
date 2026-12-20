@@ -223,6 +223,7 @@ export function reportRouting(rows,forward){
   });
   if(!scored.length)continue;
   sixProfile(period,scored,model,dates);
+  compareSixShortlists(period,scored,model,fitPayout(train,0),dates);
   for(const key of Object.keys(scored[0].flags)){
    const list=scored.filter(x=>x.flags[key]);
    const methods={};
@@ -278,5 +279,63 @@ function sixProfile(period,scored,model,dates){
   const daily=dates.map(day=>gradeOrders(list.filter(x=>x.day===day),'base'));
   const detail=key==='inner'?hits.map(x=>[x.day,x.venue,x.race,x.rank.join(''),x.actual.join(''),encode(x.rank,x.actual).join(''),x.yen]):undefined;
   console.log('AXIS_SIX_POSITION '+JSON.stringify({period,key,lane,rank,methods,sixTickets,miss,daily,detail}));
+ }
+}
+
+// Selection uses only the morning rank and models fitted strictly before the window.
+function sixShortlist(rank,high,prior){
+ const focus=new Set([1,rank[2],rank[3]].map(String));
+ const target=t=>focus.has(t[0]);
+ const tail=t=>t.slice(1).includes('6');
+ const ordered=high.rank.filter(t=>t[0]!=='6');
+ const priority=ordered.filter(target),six=priority.filter(tail);
+ const unique=xs=>[...new Set(xs)];
+ const cover=(list,n)=>unique([...focus].map(b=>list.find(t=>t[0]===b)).concat(list)).slice(0,n);
+ const direct=cover(six,10);
+ const strictPool=unique([...six,...ordered.filter(tail)]).slice(0,20);
+ const mixPool=unique([...direct,...priority.filter(t=>!tail(t))]).slice(0,20);
+ const consensus=pool=>pool.slice().sort((a,b)=>score(a)-score(b));
+ const score=t=>high.rank.indexOf(t)+high.blend.indexOf(t)+prior.blend.indexOf(t);
+ const tight=cover(consensus(strictPool).filter(target),10);
+ const flexible=cover(consensus(mixPool),10);
+ const fixed=cover(consensus(direct),6).concat(consensus(mixPool.filter(t=>!tail(t))).slice(0,4));
+ const plans={base:high.rank.slice(0,10),tail:ordered.filter(tail).slice(0,10),direct,tight,flexible,fixed};
+ for(const pool of [strictPool,mixPool]){
+  assert.equal(pool.length,20);assert.equal(new Set(pool).size,20);
+ }
+ for(const [name,list] of Object.entries(plans)){
+  assert.equal(list.length,10);assert.equal(new Set(list).size,10);
+  assert(list.every(t=>/^[1-6]{3}$/.test(t)&&new Set(t).size===3));
+  if(name==='base'||name==='tail')continue;
+  assert(list.every(target));
+  assert([...focus].every(b=>list.some(t=>t[0]===b)));
+  if(name==='tight'||name==='direct')assert(list.every(t=>tail(t)&&strictPool.includes(t)));
+  else assert(list.every(t=>mixPool.includes(t)));
+ }
+ assert.equal(fixed.filter(tail).length,6);
+ return {...plans,strictPool,mixPool};
+}
+function compareSixShortlists(period,scored,model,prior,dates){
+ const rows=scored.filter(r=>r.flags.sixInner).map(r=>{
+  const plans=sixShortlist(r.rank,model.predict(r.rank,true),prior.predict(r.rank,true));
+  assert.deepEqual(plans.base,r.plans.base);
+  return {...r,plans};
+ });
+ for(const second of [0,2,3]){
+  const list=rows.filter(r=>!second||r.rank[1]===second);
+  const methods={};
+  const hit=(r,k)=>r.plans[k].includes(r.actual.join(''));
+  for(const k of ['base','tail','direct','tight','flexible','fixed']){
+   const pool=k==='tight'||k==='direct'?'strictPool':k==='fixed'||k==='flexible'?'mixPool':null;
+   const gain=list.filter(r=>hit(r,k)&&!hit(r,'base')).length;
+   const loss=list.filter(r=>!hit(r,k)&&hit(r,'base')).length;
+   const grade=gradeOrders(list,k);
+   assert.equal(grade[1],gradeOrders(list,'base')[1]+gain-loss);
+   const daily=dates.map(d=>gradeOrders(list.filter(r=>r.day===d),k));
+   methods[k]={grade,gain,loss,poolHits:pool?list.filter(r=>hit(r,pool)).length:null,
+    positive:daily.filter(([n,,,,p])=>p>1000*n).length,
+    changes:second?undefined:list.filter(r=>hit(r,k)!==hit(r,'base')).map(r=>[r.day,r.venue,r.race,r.actual.join(''),hit(r,k)?r.yen:-r.yen])};
+  }
+  console.log('AXIS_SIX_SHORTLIST '+JSON.stringify({period,second,days:dates.length,methods}));
  }
 }

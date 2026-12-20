@@ -274,6 +274,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  const forwardRows=await readForward(kv,future);
  console.log('AXIS_ONE_ROUTE_FIELDS graded hits hit5000 hit10000 paid paidMinusBest positiveDays');
  console.log('AXIS_SIX_FIELDS lane/rank matrix rows=finish columns=1..6; detail=day venue race morningRank finish finishRank yen; methods=graded hits hit5000 hit10000 paid paidMinusBest');
+ console.log('AXIS_SIX_SHORTLIST_FIELDS second=0 includes both 2 and 3; grade=graded hits hit5000 hit10000 paid paidMinusBest; changes relative to rank5000; pools for coverage only');
  reportRouting(pairedRows,forwardRows);
  checkWeakOne(pairedRows);
  payoutOrders(pairedRows,forwardRows);
