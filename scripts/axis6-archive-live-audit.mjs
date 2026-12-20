@@ -265,13 +265,14 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  const focus=await makePool();
  const runCards=cardAudit(focus);
  const pairedRows=await runPairedAudit(kv,focus);
- const {reportPayouts}=await import('./axis6-payout-scan.mjs');
+ const {reportPayouts,payoutOrders}=await import('./axis6-payout-scan.mjs');
  reportPayouts(pairedRows);
  const {auditHole}=await import('./axis6-hole-screen.mjs');
  await runCards(pairedRows);
  const {readForward}=await import('./axis6-paired-holdout.mjs');
  const future=await makePool(),runForward=cardAudit(future,true);
  const forwardRows=await readForward(kv,future);
+ payoutOrders(pairedRows,forwardRows);
  // Never pool tuning days with the post-freeze replay.
  assert(future.comparison.every(r=>r.day>='20261221'&&r.day<='20261231'));
  assert(forwardRows.every(r=>r.day>='20261221'&&r.day<='20261231'));

@@ -57,3 +57,83 @@ export function reportPayouts(rows){
   log({period:period+'Venues',venues});
  }
 }
+
+// Retrospective only. Use the same 120 possible orders and unit stakes for each fit.
+const boats=[1,2,3,4,5,6];
+const triples=boats.flatMap(i=>boats.flatMap(j=>boats.filter(k=>i!==j&&i!==k&&j!==k).map(k=>[i,j,k])));
+assert.equal(triples.length,120);
+const position=(order,n)=>order.indexOf(n)+1;
+const encode=(rank,t)=>t.map(b=>position(rank,b));
+function shape(r,t){
+ const ranks=encode(r.rank,t);
+ return [t.join(''),ranks.join(''),...t.map((b,i)=>i+'-'+b+'-'+ranks[i]),
+  ...t.map((b,i)=>i+'-'+b),...ranks.map((v,i)=>i+'-'+v)];
+}
+function fitPayout(train,floor){
+ const freq=Array.from({length:11},()=>new Map());
+ const subset=train.filter(x=>x.yen>=floor);
+ for(const x of subset)shape(x,x.actual).forEach((v,i)=>freq[i].set(v,(freq[i].get(v)??0)+1));
+ return {n:subset.length,predict:rank=>{
+  const scored=triples.map(t=>{
+   const c=shape({rank},t).map((v,i)=>freq[i].get(v)??0);
+   const blended=c.slice(2,5).reduce((s,n,i)=>s+Math.log(n+1)+
+    0.5*Math.log((c[i+5]+1)*(c[i+8]+1)),0);
+   return {key:t.join(''),lane:c[0],rank:c[1],blend:blended};
+  });
+  const out={};
+  for(const method of ['lane','rank','blend']){
+   const list=scored.slice().sort((x,y)=>y[method]-x[method]||x.key.localeCompare(y.key)).slice(0,10).map(x=>x.key);
+   assert.equal(new Set(list).size,10);
+   out[method]=list;
+  }
+  return out;
+ }};
+}
+function gradeOrders(rows,name){
+ const eligible=rows.filter(r=>r.plans[name]);
+ const hits=eligible.filter(r=>r.plans[name].includes(r.actual.join('')));
+ const paid=hits.reduce((s,x)=>s+x.yen,0);
+ const max=hits.reduce((s,x)=>Math.max(s,x.yen),0);
+ return [eligible.length,hits.length,hits.filter(r=>r.yen>=5000).length,hits.filter(r=>r.yen>=10000).length,paid,paid-max];
+}
+function describeOrder(rows){
+ const dist=f=>boats.map(i=>rows.filter(r=>f(r)===i).length);
+ const count=f=>rows.filter(f).length;
+ const one=[1,2,3,0].map(i=>count(r=>position(r.actual,1)===i));
+ const pair=rows.filter(r=>r.actual.includes(4)&&r.actual.includes(5));
+ return {n:rows.length,one,winBoat:dist(r=>r.actual[0]),winRank:dist(r=>position(r.rank,r.actual[0])),
+  both45:pair.length,fourAhead:pair.filter(r=>r.actual.indexOf(4)<r.actual.indexOf(5)).length,
+  win45:count(r=>[4,5].includes(r.actual[0])),winNeighbor:count(r=>Math.abs(r.actual[0]-r.rank[0])===1)};
+}
+export function payoutOrders(rows,forward=[]){
+ const train=rows.filter(r=>r.day<'20261216');
+ const check=rows.filter(r=>r.day>='20261216');
+ assert(train.length&&train.every(r=>r.day<'20261216'));
+ const models=[0,5000,10000].map(floor=>[floor,fitPayout(train,floor)]);
+ const log=obj=>console.log('AXIS_PAYOUT_ORDER '+JSON.stringify(obj));
+ const groups={all:r=>true,low:r=>r.yen<5000,high:r=>r.yen>=5000,ten:r=>r.yen>=10000};
+ for(const [name,filter] of Object.entries(groups)){
+  const list=rows.filter(filter);
+  log({profile:name,...describeOrder(list),weakOne:describeOrder(list.filter(x=>x.payoutSignals.oneLow))});
+ }
+ for(const [period,test] of [['recent',check],['forward',forward]]){
+  if(!test.length)continue;
+  assert(test.every(r=>r.day>='20261216'&&(period==='forward'?r.day>='20261221':r.day<'20261221')));
+  const scored=test.map(r=>{
+   const plans={};
+   for(const [floor,m] of models)for(const [name,t] of Object.entries(m.predict(r.rank)))plans[name+floor]=t;
+   if(r.g2)plans.g2=r.g2.map(t=>t.join(''));
+   return {...r,plans};
+  });
+  const gates={all:()=>true,oneLow:x=>x.oneLow,outer:x=>x.outer,threeClose:x=>x.threeClose,
+   fourFive:x=>x.fourFive,weakFast:x=>x.weakFast};
+  const names=[...Object.keys(scored[0].plans).filter(k=>k!=='g2'),'g2'];
+  for(const [gate,fn] of Object.entries(gates)){
+   const list=scored.filter(r=>fn(r.payoutSignals));
+   const stats=l=>Object.fromEntries(names.map(n=>[n,gradeOrders(l,n)]));
+   log({period,gate,training:models.map(([f,m])=>[f,m.n]),coverage:counts(list),
+    fields:['graded','hits','hit5000','hit10000','paid','paidMinusBest'],methods:stats(list),
+    paired:stats(list.filter(r=>r.g2)),days:[...Map.groupBy(list,r=>r.day)].map(([d,l])=>[d,l.length,gradeOrders(l,'blend10000')])});
+  }
+ }
+}
