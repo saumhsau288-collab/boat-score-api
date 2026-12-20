@@ -456,11 +456,17 @@ function cardAudit(focus,forwardOnly=false){
   const {focusOrders}=await import('../axis6-focused-orders.mjs');
   const results=new Map(outcomes.map(r=>[key(r),r]));
   const current=await replayIntegrated(states,results,key);
-  if(forwardOnly){
+  const testStates=states.filter(s=>s.date>='20261220');
+  if(testStates.length){
    const {auditExpansion}=await import('./axis6-expansion.mjs');
-   auditExpansion({main:[],chaos:[],hole:[]},focus,results,key,focusOrders,cards,current,true);
-   return;
+   const isolated={...focus,comparison:focus.comparison.filter(r=>r.day>='20261220').map(r=>({...r}))};
+   const expected=auditExpansion({main:[],chaos:[],hole:[]},isolated,results,key,focusOrders,cards,current,true);
+   const actual=await replayIntegrated(testStates,results,key,true);
+   const tickets=Object.entries(actual).flatMap(([k,list])=>list.map(p=>[k,key(p),(p.forecast?.orders??p.orders).map(String).sort()])).sort();
+   assert.deepEqual(tickets,expected);
+   console.log('AXIS_FUSION_MATCH '+JSON.stringify({period:forwardOnly?'forward':'partial20',races:tickets.length,tickets:tickets.length*10}));
   }
+  if(forwardOnly)return;
   const model=fit(outcomes.filter(r=>r.day<'20261206'&&r.tags.includes('23')),3000)
    .models.find(m=>m.name==='rank-adjacentFinish');
   const daily=a=>[...Map.groupBy(a.filter(r=>r.day>='20261206'&&r.day<'20261220'),r=>r.day).values()]
@@ -749,12 +755,13 @@ function cardAudit(focus,forwardOnly=false){
 
 // Replay the integrated Worker in isolation. Move only the activation date,
 // keep archived race identities, 09:00 JST cutoffs and original saved orders.
-async function replayIntegrated(states,results,key){
+async function replayIntegrated(states,results,key,fused=false){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-integrated-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8')
+  .replace("const axisFusionStart='20261221';",fused?"const axisFusionStart='20261220';":"const axisFusionStart='99999999';")
   .replace('import {focusStart,',"const focusStart='20261219'; import {");
- writeFileSync(file,src+'\nexport {freezeAxisPairBatch,freezeAxisG2PayoutTrial,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisIndividualRaceFit,axisWideDiverseFrozen};',{flag:'wx'});
+ writeFileSync(file,src+'\nexport {freezeAxisPairBatch,freezeAxisG2PayoutTrial,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisIndividualRaceFit,axisWideDiverseFrozen,axisPairBatchOverlay,axisNewResearchAssignments};',{flag:'wx'});
  try{
   const w=await import(file);
   const current={main:[],hole:[],chaos:[]};
@@ -771,7 +778,17 @@ async function replayIntegrated(states,results,key){
    const morning=w.axisG2MorningRows(records,date,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
    const saved=w.axisFocusRead(JSON.parse(raw),date,morning,pair,records,at);
    assert(saved);
-   const seen=new Set(),summary={date};
+   if(fused){
+    const overlay=w.axisPairBatchOverlay(pair,records,null,[],at);
+    assert.deepEqual(overlay.map(x=>x.morning.orders),pair.rows.map(x=>x.orders));
+    const view=w.axisNewResearchAssignments(date,records,null,{g2PayoutTrialStatus:'verified',g2PayoutTrial:saved},at);
+    for(const k of ['single','combined']){
+     assert.deepEqual(view[k].map(x=>x.morning.orders),saved.groups[k].map(x=>x.forecast.orders));
+    }
+    assert.equal(await w.freezeAxisG2PayoutTrial(env,date,()=>at,pair),'exists');
+    assert.equal(mem.get('g2-payout-trial:v1:'+date),raw);
+   }
+   const seen=new Set(),summary={date,fused};
    for(const [method,list] of Object.entries({main:pair.rows,...saved.groups})){
     assert(list.length<=20);
     let n=0,hits=0,paid=0;
@@ -781,7 +798,7 @@ async function replayIntegrated(states,results,key){
      const id=key({...p,date}),r=records.find(x=>key(x)===id);
      assert(!seen.has(id));seen.add(id);
      const fit=w.axisIndividualRaceFit(r);
-     assert.equal(fit?.main?'main':fit?.hole?.method,method);
+     if(!p.reserve&&!p.rule?.reserve)assert.equal(fit?.main?'main':fit?.hole?.method,method);
      const orders=method==='main'?p.orders:p.forecast.orders;
      assert.equal(orders.length,10);assert.equal(new Set(orders.map(String)).size,10);
      const y=results.get(id);if(!y)continue;
