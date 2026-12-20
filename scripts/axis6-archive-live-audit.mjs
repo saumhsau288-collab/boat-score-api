@@ -670,6 +670,7 @@ function cardAudit(focus,forwardOnly=false){
    const actual=await replayIntegrated(testStates,results,key,true);
    const tickets=Object.entries(actual).flatMap(([k,list])=>list.map(p=>[k,key(p),(p.forecast?.orders??p.orders).map(String).sort()])).sort();
    assert.deepEqual(tickets,expected);
+   console.log('AXIS_ADJACENT_MATCH '+JSON.stringify({races:tickets.length,policy:'agreement2_adjacent_v2'}));
    const integrated=await replayIntegrated(testStates,results,key,true,true);
    const ids=groups=>Object.entries(groups).flatMap(([k,list])=>list.map(p=>k+'/'+key(p))).sort();
    assert.deepEqual(ids(integrated),ids(actual));
@@ -992,6 +993,7 @@ async function replayIntegrated(states,results,key,fused=false,policy=false){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-integrated-'+Number(fused)+'-'+Number(policy)+'-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8')
+  .replace("const axisAdjacentStart='20261221';","const axisAdjacentStart='20261220';")
   .replace("const axisTicketStart='20261221';",policy?"const axisTicketStart='20261220';":"const axisTicketStart='99999999';")
   .replace("const axisFusionStart='20261221';",fused?"const axisFusionStart='20261220';":"const axisFusionStart='99999999';")
   .replace('import {focusStart,',"const focusStart='20261219'; import {");
@@ -1030,6 +1032,9 @@ async function replayIntegrated(states,results,key,fused=false,policy=false){
     assert.deepEqual(again,pair);
    }
    if(fused){
+    assert.equal(saved.shortlist,'agreement2_adjacent_v2');
+    assert(w.axisFocusRead({...saved,shortlist:'agreement2_v1'},date,morning,pair,records,at));
+    assert.equal(w.axisFocusRead({...saved,shortlist:'unknown'},date,morning,pair,records,at),null);
     const overlay=w.axisPairBatchOverlay(pair,records,null,[],at);
     assert.deepEqual(overlay.map(x=>x.morning.orders),pair.rows.map(x=>x.orders));
     const view=w.axisNewResearchAssignments(date,records,null,{g2PayoutTrialStatus:'verified',g2PayoutTrial:saved},at);

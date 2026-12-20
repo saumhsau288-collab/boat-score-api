@@ -1250,6 +1250,22 @@ function auditSelection(period,chosen,entries,outcomes,days,byTime){
  const plans=selectionRosters(chosen,entries,days,byTime);
  const locked=plans.current.map(({day,list})=>reservePlans(list,entries.filter(x=>x.day===day&&x.k==='hole'&&x.common>=2&&!list.some(y=>y.id===x.id))
   .sort((a,b)=>b.common-a.common||byTime(a,b)),byTime));
+ const selected=locked.flatMap(d=>d.adjacent_guard.list);
+ for(const [i,{day}] of plans.current.entries()){
+  const d=locked[i],base=d.adjacent_guard.list;
+  const holes=entries.filter(x=>x.day===day&&x.k==='hole'&&x.common>=2&&x.adjacent&&x.spread>=5&&!base.some(y=>y.id===x.id))
+   .sort((a,b)=>b.common-a.common||byTime(a,b));
+  for(const k of ['main','chaos','both']){
+   for(const close of [true,false]){
+    const targets=base.filter(x=>x.k!=='hole'&&(k==='both'||k===x.k)&&x.adjacent===false&&(!close||x.spread<5)).sort(byTime);
+    const swaps=targets.slice(0,holes.length).map((x,j)=>[x,holes[j]]);
+    const replacements=new Map(swaps);
+    const list=base.map(x=>replacements.get(x)??x);
+    assert.equal(new Set(list.map(x=>x.id)).size,base.length);
+    d[k+(close?'Close':'Any')]={list,swaps};
+   }
+  }
+ }
  const cache=new Map(),ids=new Set(chosen.map(x=>x.id));
  function grade(x){
   if(!outcomes.has(x.id))return null;
@@ -1264,6 +1280,11 @@ function auditSelection(period,chosen,entries,outcomes,days,byTime){
   })];
  }
  reportReserves(period,locked,tally,grade);
+ for(const k of ['main','chaos']){
+  const group=selected.filter(x=>x.k===k);
+  console.log('AXIS_ADJACENT_GROUP '+JSON.stringify({period,k,adjacent:tally(group.filter(x=>x.adjacent===true)),
+   separate:tally(group.filter(x=>x.adjacent===false)),unknown:tally(group.filter(x=>x.adjacent==null))}));
+ }
  for(const [name,rosters] of Object.entries(plans)){
   const list=rosters.flatMap(x=>x.list),used=new Set(list.map(x=>x.id));
   const daily=rosters.map(x=>tally(x.list));
@@ -1274,6 +1295,7 @@ function auditSelection(period,chosen,entries,outcomes,days,byTime){
    removed:tally(chosen.filter(x=>!used.has(x.id))),added:tally(list.filter(x=>!ids.has(x.id))),
    ...Object.fromEntries(['main','chaos','hole'].map(k=>[k,tally(list.filter(x=>x.k===k))]))}));
  }
+ return selected;
 }
 export function auditCategoryScreens(period,entries,outcomes,days){
  const byTime=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
@@ -1307,13 +1329,13 @@ export function auditCategoryScreens(period,entries,outcomes,days){
   }
   assert.equal(new Set(chosen.map(x=>x.id)).size,chosen.length);
   if(mode==='chaosAgree'){
-   auditSelection(period,chosen,entries,outcomes,days,byTime);
+   const selected=auditSelection(period,chosen,entries,outcomes,days,byTime);
    mainScreenAudit(period,chosen,entries,outcomes,byTime);
    const benchmark=fixedComparison(period,chosen,outcomes);
    const trial=reportStage(period,chosen,outcomes);
    assert.equal(trial.fixed,benchmark.candidate);
    assert.equal(trial.n,benchmark.n);
-   for(const x of chosen)shortlist.add(x.id);
+   for(const x of (period==='partial20'||period==='forward'?selected:chosen))shortlist.add(x.id);
    for(const k of ['main','chaos','hole']){
     const list=chosen.filter(x=>x.k===k&&outcomes.has(x.id));
     reportSwaps(period,k,list,outcomes);
@@ -1508,7 +1530,7 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
       const sorted=scores.slice().sort((a,b)=>b-a);
       entry.spread=Math.round((sorted[0]-sorted[1])*100)/100;
      }
-     if(k==='hole')Object.assign(entry,reserveSignals(scores,r?.stats));
+     Object.assign(entry,reserveSignals(scores,r?.stats));
      entries.push(entry);
      if(k==='hole'&&r){
       const alt=wide(r),dedicated=q.forecast?.orders??q.orders??(r.rank?orders(q.rule||{method:'single',rank:r.rank}):null);

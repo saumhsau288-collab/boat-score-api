@@ -667,15 +667,35 @@ function axisMorningAgreement(p,r){
  const keys=new Set(wide.map(String));
  return focusOrders(p.rule).filter(t=>keys.has(String(t))).length;
 }
-function axisMorningShortlist(result,records,mainCount){
+const axisAdjacentStart='20261221';
+function axisAdjacentHoles(pool,slots,index){
+ const base=pool.slice(0,slots);
+ if(!slots||pool.length<=slots)return base;
+ const info=p=>{
+  const scores=index.get(p.venue+':'+p.race)?.rankedScores;
+  if(!Array.isArray(scores)||scores.length!==6||
+     !scores.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))||
+     new Set(scores.map(x=>x.boat)).size!==6)return null;
+  const [a,b]=scores.slice().sort((x,y)=>y.score-x.score||x.boat-y.boat);
+  return {gap:Math.round((a.score-b.score)*100)/100,adjacent:Math.abs(a.boat-b.boat)===1};
+ };
+ const targets=base.filter(p=>{const v=info(p);return v&&v.gap<5&&!v.adjacent;})
+  .sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race);
+ const reserves=pool.slice(slots).filter(p=>{const v=info(p);return v&&v.gap>=5&&v.adjacent;});
+ const replacements=new Map(targets.slice(0,reserves.length).map((p,i)=>[p,reserves[i]]));
+ return base.map(p=>replacements.get(p)??p);
+}
+function axisMorningShortlist(result,records,mainCount,date){
  const id=p=>p.venue+':'+p.race,index=new Map();
  for(const r of records)if(r)index.set(id(r),index.has(id(r))?null:r);
  const qualify=list=>list.map(p=>({...p,agreement:axisMorningAgreement(p,index.get(id(p)))})).filter(p=>p.agreement>=2);
  const combined=qualify(result.groups.combined);
  const slots=Math.max(0,10-mainCount-combined.length);
- const single=slots?qualify(result.groups.single).sort((a,b)=>b.agreement-a.agreement||
-  Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race).slice(0,slots):[];
- return {...result,shortlist:'agreement2_v1',groups:{single,combined}};
+ const pool=slots?qualify(result.groups.single).sort((a,b)=>b.agreement-a.agreement||
+  Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race):[];
+ const adjacent=date>=axisAdjacentStart;
+ const single=adjacent?axisAdjacentHoles(pool,slots,index):pool.slice(0,slots);
+ return {...result,shortlist:adjacent?'agreement2_adjacent_v2':'agreement2_v1',groups:{single,combined}};
 }
 function axisFocusRead(saved,date,rows,pair,records,now){
  const at=Date.parse(saved?.savedAt);
@@ -684,7 +704,8 @@ function axisFocusRead(saved,date,rows,pair,records,now){
     saved.mainSource!==pair.version||saved.mainSavedAt!==pair.savedAt||!(Date.parse(pair.savedAt)<=at&&at<=now)||
     !axisG2MorningFreezeWindow(date,at)||!Number.isInteger(saved.eligible)||saved.eligible<0||saved.eligible>288)return null;
  if(saved.ticketPolicy!==pair.ticketPolicy||saved.ticketPolicy!==undefined&&(saved.ticketPolicy!==axisTicketPolicy||date<axisTicketStart))return null;
- if(saved.shortlist!==undefined&&saved.shortlist!=='agreement2_v1')return null;
+ if(saved.shortlist!==undefined&&saved.shortlist!=='agreement2_v1'&&
+    !(saved.shortlist==='agreement2_adjacent_v2'&&date>=axisAdjacentStart))return null;
  const id=p=>p.venue+':'+p.race,seen=new Set(pair.rows.map(id)),source=new Map(),index=new Map(),groups={};
  for(const r of records)source.set(id(r),source.has(id(r))?null:r);
  for(const g of rows)index.set(id(g),index.has(id(g))?null:g);
@@ -725,7 +746,7 @@ async function freezeAxisG2PayoutTrial(env,date,clock=()=>Date.now(),pairMain=nu
  if(pair?.selection!=='strict15_D_v1')return 'pair_main_invalid';
  const rows=axisG2MorningRows(state.records,date,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
  const result=date>=axisFusionStart?
-  axisMorningShortlist(axisFusionPlan(state.records,rows,pair.rows,at,date,false),state.records,pair.rows.length):
+  axisMorningShortlist(axisFusionPlan(state.records,rows,pair.rows,at,date,false),state.records,pair.rows.length,date):
   axisFocusChoose(state.records,rows,pair.rows,at,date);
  if(pair.ticketPolicy===axisTicketPolicy){
   result.ticketPolicy=pair.ticketPolicy;
@@ -3079,7 +3100,7 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
  const current=focused||motorPair||view.g2PairMain?.selection==='strict15_25_v1'||String(view.date||s?.date||'')>='20261219';
  const titles=current?{main:'厳選本命予想',single:'厳選穴狙い',combined:'厳選荒れ狙い'}:{main:'本命予想',single:'単独方式',combined:'総合方式'};
  if(current)head.textContent='朝イチ一斉予想';
- note.textContent=s?.shortlist==='agreement2_v1'?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各レース10点。荒れ・穴は専用10点と20点から絞った10点が2点以上一致。 本命と荒れの合計が10R未満の日は、一致数が多い穴から10Rまで追加します。':focused?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各レース10点、各区分最大20R。厳選分を優先し、10R未満の区分は条件に合うレースだけ追加します。本命の追加は評価順1→2、2位と3位の差25点以上、1号艇の勝率が2号艇以上。荒れの融合は共通の買い目を残し、残りを専用と20→10点から選びます。直前は比較用です。':motorPair?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 本命を除く候補 '+s.eligible+'R。上位②⑥・④⑤で評価3・4位の平均モーター2連率が上位2艇を上回るレース。評価3位が4位より内なら穴狙い、外なら荒れ狙い。各最大30R。':s?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 選定対象 '+s.eligible+'R ／ 学習 '+s.trainingN+'R。単独・総合は条件適合のみ最大30R、重複は比較用に保持。本命専用・新規研究方式は暫定の独立検証。':(current?'穴狙い・荒れ狙い ':'単独・総合：')+({not_saved:'朝固定保存未確認',invalid:'保存検証不一致',unavailable:'取得不可'}[view.g2PayoutTrialStatus]||'未確認')+'。未保存分を後から選定しません。';
+ note.textContent=s?.shortlist==='agreement2_adjacent_v2'?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各レース10点。荒れ・穴は2方式で2点以上一致。本命と荒れで10R未満なら穴を追加。評価上位2艇が隣り合い、点差が5点以上の穴を優先します。':s?.shortlist==='agreement2_v1'?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各レース10点。荒れ・穴は専用10点と20点から絞った10点が2点以上一致。 本命と荒れの合計が10R未満の日は、一致数が多い穴から10Rまで追加します。':focused?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各レース10点、各区分最大20R。厳選分を優先し、10R未満の区分は条件に合うレースだけ追加します。本命の追加は評価順1→2、2位と3位の差25点以上、1号艇の勝率が2号艇以上。荒れの融合は共通の買い目を残し、残りを専用と20→10点から選びます。直前は比較用です。':motorPair?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 本命を除く候補 '+s.eligible+'R。上位②⑥・④⑤で評価3・4位の平均モーター2連率が上位2艇を上回るレース。評価3位が4位より内なら穴狙い、外なら荒れ狙い。各最大30R。':s?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 選定対象 '+s.eligible+'R ／ 学習 '+s.trainingN+'R。単独・総合は条件適合のみ最大30R、重複は比較用に保持。本命専用・新規研究方式は暫定の独立検証。':(current?'穴狙い・荒れ狙い ':'単独・総合：')+({not_saved:'朝固定保存未確認',invalid:'保存検証不一致',unavailable:'取得不可'}[view.g2PayoutTrialStatus]||'未確認')+'。未保存分を後から選定しません。';
  const audit=view.g2ResearchAudit;
  if(audit?.version==='axis_independent_quality_v1'){
   const panel=document.createElement('details'),title=document.createElement('summary'),desc=document.createElement('p');
