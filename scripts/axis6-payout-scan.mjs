@@ -73,7 +73,7 @@ function fitPayout(train,floor){
  const freq=Array.from({length:11},()=>new Map());
  const subset=train.filter(x=>x.yen>=floor);
  for(const x of subset)shape(x,x.actual).forEach((v,i)=>freq[i].set(v,(freq[i].get(v)??0)+1));
- return {n:subset.length,predict:rank=>{
+ return {n:subset.length,predict:(rank,full=false)=>{
   const scored=triples.map(t=>{
    const c=shape({rank},t).map((v,i)=>freq[i].get(v)??0);
    const blended=c.slice(2,5).reduce((s,n,i)=>s+Math.log(n+1)+
@@ -82,8 +82,8 @@ function fitPayout(train,floor){
   });
   const out={};
   for(const method of ['lane','rank','blend']){
-   const list=scored.slice().sort((x,y)=>y[method]-x[method]||x.key.localeCompare(y.key)).slice(0,10).map(x=>x.key);
-   assert.equal(new Set(list).size,10);
+   const list=scored.slice().sort((x,y)=>y[method]-x[method]||x.key.localeCompare(y.key)).slice(0,full?120:10).map(x=>x.key);
+   assert.equal(new Set(list).size,full?120:10);
    out[method]=list;
   }
   return out;
@@ -178,4 +178,63 @@ export function checkWeakOne(rows){
  assert(train.length&&test.every(r=>train.every(x=>x.day<r.day)));
  const scored=test.map(x=>({...x,plans:{rank5000:model.predict(x.rank).rank}}));
  screenWeakOne('earlierReplay',scored,[...new Set(test.map(x=>x.day))].sort());
+}
+
+// Morning-only routing. Never use the realized position of boat one to pick a plan.
+function routeOne(rank,signals,model){
+ const order=model.predict(rank,true).rank;
+ const keep=order.filter(t=>t.slice(1).includes('1')).slice(0,10);
+ const omit=order.filter(t=>!t.includes('1')).slice(0,10);
+ const base=order.slice(0,10);
+ const first=order.filter(t=>t[0]==='1').slice(0,10);
+ const plans={base,keep,omit,first,
+  switch6:rank[5]===1?omit:keep,
+  split:keep.slice(0,5).concat(omit.slice(0,5)),
+  light:rank[5]===1?omit:base,
+  balanced:first.slice(0,4).concat(keep.slice(0,3),omit.slice(0,3))};
+ for(const t of Object.values(plans)){
+  assert.equal(t.length,10);
+  assert.equal(new Set(t).size,10);
+  assert(t.every(x=>/^[1-6]{3}$/.test(x)&&new Set(x).size===3));
+ }
+ const no5=rank[0]!==5,six=rank[0]===6,st=signals.fourST===true;
+ const flags={all:true,no5,only5:!no5,six,sixInner:six&&rank[1]<=3,
+  sixOuter:six&&rank[1]>=4,sixWithFour:six&&rank.slice(1,3).includes(4),
+  fourST:st,fourBoth:st&&signals.fourMotor===true,fourSTOnly:st&&signals.fourMotor===false,
+  no5ST:no5&&st,no5Separate:no5&&!signals.adjacent,no5Either:no5&&(st||six),
+  no5Rank4:no5&&rank[3]===1,no5Rank5:no5&&rank[4]===1,no5Rank6:no5&&rank[5]===1};
+ return {plans,flags};
+}
+export function reportRouting(rows,forward){
+ const early=rows.filter(r=>r.day<'20261206');
+ const later=rows.filter(r=>r.day<'20261216');
+ const mid=rows.filter(r=>r.day>='20261206'&&r.day<'20261216');
+ const recent=rows.filter(r=>r.day>='20261216');
+ for(const [period,train,test] of [['mid',early,mid],['recent',later,recent],['frozenRecent',early,recent],['forward',later,forward]]){
+  if(!test.length)continue;
+  const last=train.map(x=>x.day).sort().at(-1);
+  assert(test.every(x=>x.day>last));
+  const model=fitPayout(train,5000);
+  const dates=[...new Set(test.map(x=>x.day))].sort();
+  const scored=test.filter(x=>x.payoutSignals.oneLow).map(x=>{
+   const route=routeOne(x.rank,x.payoutSignals,model);
+   assert.deepEqual(route.plans.base,model.predict(x.rank).rank);
+   return {...x,...route};
+  });
+  if(!scored.length)continue;
+  for(const key of Object.keys(scored[0].flags)){
+   const list=scored.filter(x=>x.flags[key]);
+   const methods={};
+   for(const name of Object.keys(scored[0].plans)){
+    const results=gradeOrders(list,name);
+    const daily=dates.map(d=>gradeOrders(list.filter(r=>r.day===d),name));
+    methods[name]=[...results,daily.filter(([n,,,,p])=>p>1000*n).length];
+   }
+   const daily=dates.map(d=>list.filter(x=>x.day===d).length);
+   const coverage=counts(list);
+   const one=[1,2,3,0].map(i=>list.filter(r=>position(r.actual,1)===i).length);
+   assert.equal(coverage[0],methods.base[0]);
+   console.log('AXIS_ONE_ROUTE '+JSON.stringify({period,last,key,coverage,one,daily,methods}));
+  }
+ }
 }
