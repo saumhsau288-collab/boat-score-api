@@ -3973,7 +3973,9 @@ function axisNewResearchAssignments(date,records,archive,view,now=Date.now(),tar
    const b=identity?before.get(k):null,revised=b&&b.capturedAt===r.capturedAt&&b.deadlineAt===r.deadlineAt?axisNewResearchSettlement(b,r,archive,date,now):null;
    const pack=q=>{if(!q)return null;const a=key==='main'?q.favorite:q;return {order:a.order,predictedOrder:axisResearchForecastView(a,r)?.predictedOrder??null,orders:a.orders,status:q.status,actual:q.actual,payout:q.payout,exclusionReason:q.exclusionReason,matched:q.actual?a.orders.some(o=>o.join('-')===q.actual.join('-')):null,coverage:q.coverage};};
    const w=identity?r.morningWideDiverse:null;
-   const expected=!focused&&morning&&w?axisWideDiverseFrozen(morning.scenarioOrders,r.raceCard?.statsByBoat,date):null;
+   // The separate 20-to-10 comparison retains its own source and never supplies primary tickets.
+   const comparison=focused&&w?axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,now):morning;
+   const expected=comparison&&w?axisWideDiverseFrozen(comparison.scenarioOrders,r.raceCard?.statsByBoat,date):null;
    const wide=expected&&w.version==='axis6-wide-diverse-pair-v1'&&w.trainingDate==='20261218'&&w.date===date&&w.venue===r.venue&&w.race===r.race&&w.capturedAt===r.capturedAt&&JSON.stringify(w.orders)===JSON.stringify(expected)?{version:w.version,orders:w.orders,order:w.orders[0],status:morning.status,actual:morning.actual,payout:morning.payout,exclusionReason:morning.exclusionReason,matched:morning.actual?w.orders.some(o=>o.join('-')===morning.actual.join('-')):null}:null;
    return {venue:p.venue,race:p.race,morning:pack(morning),before:pack(revised),...(wide?{wideDiverse:wide}:{})};
   });
@@ -4035,8 +4037,7 @@ async function axisG2MorningDisplaySelection(kv,date,morningG2,categories,boatOn
  const fallbackRows=rows=>(rows||[]).map(asG2).filter(p=>p.g2Saved).slice(0,20);
  return {g2Categories:selected.eligible?selected.categories:Object.fromEntries(['main','upset','chaos'].map(k=>[k,fallbackRows(categories[k])])),g2BoatOne:selected.eligible?selected.boatOne:fallbackRows(boatOneRanking),g2SelectionMethod:selected.eligible?selected.method:'legacy_screening',g2SelectionEligible:selected.eligible,g2SelectionSavedAt:fixed?.savedAt||null,...(date>=AXIS_PAYOUT_TRIAL_START?{g2PayoutTrialStatus:payoutTrialStatus,...(payoutTrial?{g2PayoutTrial:payoutTrial}:{})}:{}),...(date>='20261214'?{g2UnifiedCoverage:{status:unifiedStatus,morningSaved:g2Rows.filter(p=>p.g2Saved&&axisG2UnifiedOrdersValid(p.tenTrial,p)).length,morningBaseline:g2Rows.filter(p=>p.g2Saved).length,eligible:unifiedFixed?.eligible??null}}:{}),...(unifiedFixed?{g2UnifiedSelection:unifiedFixed}:{}),...(traceFixed?{g2TraceSelection:{categories:traceFixed.categories,eligible:traceFixed.eligible,savedAt:traceFixed.savedAt}}:{}),...(inverseFixed?{g2InverseSelection:{categories:inverseFixed.categories,eligible:inverseFixed.eligible,savedAt:inverseFixed.savedAt}}:{}),g2TenTrialRows:g2Rows.filter(p=>p.g2Saved&&p.tenTrial),g2TenTraceTrialRows:g2Rows.filter(p=>p.g2Saved&&p.traceComparison?.tenTrial?.version==='g2_ten_trace_sensitivity_v1').map(p=>({...p,...p.traceComparison,venue:p.venue,race:p.race,deadlineAt:p.deadlineAt})),g2SavedCount:g2Rows.filter(p=>p.g2Saved).length,g2OrderOnlyCount:g2Rows.filter(p=>!p.g2Saved).length};
 }
-// Read-only, same-day supplement candidates. Never change the frozen morning selection.
-// A single independent, complete supplement snapshot; no mutation of the morning cohort.
+// Read legacy pre-Dec 18 supplements only. Missing selections stay empty.
 async function axisG2ReadSupplement(kv,date,view,now=Date.now()){
  const keys=['main','upset','chaos'],id=p=>p.venue+':'+p.race;
  const baseline=view?.g2Categories;
@@ -4056,59 +4057,14 @@ async function axisG2ReadSupplement(kv,date,view,now=Date.now()){
  if(!all.length)return null;
  return {status:'fixed_supplement',shortfall,categories:Object.fromEntries(keys.map(k=>[k,saved.categories[k].map(p=>({...p,status:Date.parse(p.deadlineAt)>now?'upcoming':'pending'}))])),savedAt:saved.savedAt,candidateCount:all.length};
 }
-async function freezeAxisG2Supplement(env,date,clock=()=>Date.now()){
- const kv=env?.MORNING_KV,now=clock(),hour=new Date(now+9*3600000).getUTCHours();
- if(!kv||jstDateFromUtc(new Date(now))!==date||hour<9||hour>20)return 'outside_window';
- const key='g2-supplement:v1:'+date;
- if(await kv.get(key))return 'exists';
- const state=JSON.parse(await kv.get('morning:'+date)||'null');
- if(state?.date!==date||!Array.isArray(state.records))return 'morning_unavailable';
- const rows=axisG2MorningRows(state.records,date,null,now);
- const view=await axisG2MorningDisplaySelection(kv,date,rows,{main:[],upset:[],chaos:[]},[]);
- if(!view.g2SelectionSavedAt)return 'morning_selection_unavailable';
- const result=await axisG2SupplementView(kv,date,view,now);
- if(result.status!=='reference_only')return result.status;
- const keys=['main','upset','chaos'],all=keys.flatMap(k=>result.categories[k]);
- if(!all.length||!keys.every(k=>result.categories[k].length===result.shortfall[k]))return 'candidate_shortfall';
- const at=clock();
- if(jstDateFromUtc(new Date(at))!==date||all.some(p=>Date.parse(p.capturedAt)>at||Date.parse(p.deadlineAt)<=at))return 'deadline_changed';
- if(await kv.get(key))return 'exists';
- if(all.some(p=>Date.parse(p.deadlineAt)<=clock()))return 'deadline_changed';
- await kv.put(key,JSON.stringify({version:1,date,morningSelectionSavedAt:view.g2SelectionSavedAt,savedAt:new Date(at).toISOString(),categories:result.categories}),{expirationTtl:31536000});
- return 'saved';
-}
 async function axisG2SupplementView(kv,date,view,now=Date.now()){
  const keys=['main','upset','chaos'],empty=()=>({main:[],upset:[],chaos:[]});
  const categories=view?.g2Categories,shortfall=Object.fromEntries(keys.map(k=>[k,Math.max(0,20-(categories?.[k]?.length||0))]));
  const output={status:'unavailable',shortfall,categories:empty(),candidateCount:0,referenceAt:new Date(now).toISOString()};
  if(!kv||!view?.g2SelectionSavedAt||!keys.every(k=>Array.isArray(categories?.[k])))return output;
  if(!keys.some(k=>shortfall[k]>0))return {...output,status:'not_needed'};
- try{const fixed=await axisG2ReadSupplement(kv,date,view,now);if(fixed)return fixed;}catch{return output;}
- if(date!==jstDateFromUtc(new Date(now))||new Date(now+9*3600000).getUTCHours()<9)return output;
- try{
-  const [raw,originalRaw]=await Promise.all([kv.get('morning-recovery:v1:'+date),kv.get('morning:'+date)]);
-  const archive=JSON.parse(raw||'null'),original=JSON.parse(originalRaw||'null');
-  if(archive?.date!==date||archive.version!==1||!Array.isArray(archive.records)||original?.date!==date||!Array.isArray(original.records))return output;
-  const id=x=>x.venue+':'+x.race,used=new Set(keys.flatMap(k=>categories[k].map(id))),originalIds=new Set(original.records.filter(x=>validSavedMorningRecord(x,date)).map(id)),counts=new Map();
-  for(const row of archive.records)counts.set(id(row),(counts.get(id(row))||0)+1);
-  const pool=[];
-  for(const row of archive.records){
-   const key=id(row),capture=Date.parse(row.capturedAt),end=Date.parse(row.deadlineAt);
-   if(counts.get(key)!==1||used.has(key)||originalIds.has(key)||!validSavedMorningRecord(row,date)||row.collectionPhase!=='outside_morning_window'||!Number.isFinite(capture)||capture>now||new Date(capture+9*3600000).getUTCHours()<9||!Number.isFinite(end)||end<=now)continue;
-   const p=axisG2Projection({...row,collectionPhase:'interactive_reference'},date,null,null,false,false,false,true);
-   const triple=a=>Array.isArray(a)&&a.length===3&&new Set(a).size===3&&a.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
-   if(!p||!axisG2SelectionMetricsValid(p.selectionMetrics)||!triple(p.order)||p.main?.length!==10||p.upset?.length!==10||![...p.main,...p.upset].every(triple)||new Set([...p.main,...p.upset].map(a=>a.join('-'))).size!==20)continue;
-   pool.push({venue:row.venue,race:row.race,deadlineAt:row.deadlineAt,capturedAt:row.capturedAt,order:p.order,predictedOrder:p.evaluationOrder,g2PredictedOrder:p.predictedOrder,main:p.main,upset:p.upset,selectionMetrics:p.selectionMetrics,supplementReference:true,status:'upcoming'});
-  }
-  const score=(p,k)=>k==='chaos'?Math.max(0,1-p.selectionMetrics.main-p.selectionMetrics.upset):p.selectionMetrics[k];
-  const ranked=Object.fromEntries(keys.map(k=>[k,pool.slice().sort((a,b)=>score(b,k)-score(a,k)||a.venue-b.venue||a.race-b.race)]));
-  const picked=empty();
-  for(let i=0;i<20;i++)for(const k of keys)if(picked[k].length<shortfall[k]){
-   const p=ranked[k].find(x=>!used.has(id(x))&&Date.parse(x.deadlineAt)>Math.max(now,Date.now()));
-   if(p){used.add(id(p));picked[k].push(p);}
-  }
-  return {...output,status:'reference_only',categories:picked,candidateCount:pool.length,referenceAt:new Date().toISOString()};
- }catch{return output;}
+ if(date>='20261218')return output;
+ try{return await axisG2ReadSupplement(kv,date,view,now)||output;}catch{return output;}
 }
 // Interactive result lookup is read-only and limited to a verified saved pre-cutoff race.
 async function axisMorningLiveSettlement(request,env,date,key){
@@ -4790,7 +4746,6 @@ const workerHandler = {
           else status.resultArchive={status:'deferred',reason:status.beforeArchive.status};
           if(new Date(scheduledTime).getUTCMinutes()%15===0&&!['cooldown','access_denied'].includes(status.beforeArchive?.status)){
             try{status.morningRecovery=await runScheduledMorningRecovery(env,scheduledTime,shared);}catch(error){status.morningRecovery={status:'failed',error:String(error?.message||error).slice(0,160)};}
-            try{if(date<'20261218')status.g2Supplement=await freezeAxisG2Supplement(env,date);}catch(error){status.g2Supplement='failed';console.warn('g2_supplement_failed',String(error?.name||'Error'));}
           }
         }
         status.status='finished';
