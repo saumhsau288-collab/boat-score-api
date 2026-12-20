@@ -40,6 +40,7 @@ export function auditCategoryScreens(period,entries,outcomes,days){
   const g=list.map(x=>outcomes.get(x.id)).filter(Boolean);
   return [list.length,g.length,g.filter(y=>y.hit).length,g.reduce((s,y)=>s+y.paid,0)];
  };
+ const shortlist=new Set();
  const cuts={
   agreement:()=>true,
   mainGap:x=>x.k!=='main'||x.gap>=25,
@@ -65,6 +66,7 @@ export function auditCategoryScreens(period,entries,outcomes,days){
   }
   assert.equal(new Set(chosen.map(x=>x.id)).size,chosen.length);
   if(mode==='chaosAgree'){
+   for(const x of chosen)shortlist.add(x.id);
    for(const k of ['main','chaos','hole']){
     const list=chosen.filter(x=>x.k===k&&outcomes.has(x.id));
     const detail=list.map(x=>[x.day,x.venue,x.race,...outcomes.get(x.id).detail]);
@@ -75,6 +77,7 @@ export function auditCategoryScreens(period,entries,outcomes,days){
   const group=k=>stats(chosen.filter(x=>x.k===k));
   console.log('AXIS_CATEGORY_SCREEN '+JSON.stringify({period,mode,daily,total:stats(chosen),main:group('main'),chaos:group('chaos'),hole:group('hole'),removed:stats(removed)}));
  }
+ return shortlist;
 }
 export function auditExpansion(base,focus,results,key,orders,cards,current,forwardOnly=false,sample='forward',splitAt=null){
  const rows=new Map(focus.comparison.map(r=>[key(r),r]));
@@ -295,7 +298,14 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
   if(splitAt&&!forward){
    auditCategoryScreens('early',entries,outcomes,dates.filter(d=>d<splitAt));
    auditCategoryScreens('late',entries,outcomes,dates.filter(d=>d>=splitAt));
-  }else auditCategoryScreens(period,entries,outcomes,dates);
+  }else{
+   const shortlist=auditCategoryScreens(period,entries,outcomes,dates);
+   if(forward){
+    const screened=expected.filter(([,id])=>shortlist.has(id));
+    assert.equal(screened.length,shortlist.size);
+    return screened.sort();
+   }
+  }
   return expected.sort();
  }
  if(forwardOnly){

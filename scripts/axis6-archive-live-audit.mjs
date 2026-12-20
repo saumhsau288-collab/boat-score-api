@@ -460,6 +460,7 @@ function cardAudit(focus,forwardOnly=false){
   if(testStates.length){
    const {auditExpansion}=await import('./axis6-expansion.mjs');
    const isolated={...focus,comparison:focus.comparison.filter(r=>r.day>='20261220').map(r=>({...r}))};
+   // Compare the independently screened list including every unsettled race.
    const expected=auditExpansion({main:[],chaos:[],hole:[]},isolated,results,key,focusOrders,cards,current,true,forwardOnly?'forward':'partial20');
    const actual=await replayIntegrated(testStates,results,key,true);
    const tickets=Object.entries(actual).flatMap(([k,list])=>list.map(p=>[k,key(p),(p.forecast?.orders??p.orders).map(String).sort()])).sort();
