@@ -105,6 +105,47 @@ export function chaosReversals(final,a,w,rank){
  }
  return out;
 }
+// Keep the original ten where possible. Each floor is a minimum number of
+// tickets headed by the second and third evaluation ranks, not boat numbers.
+export function chaosHeadFloors(base,rank,ranking){
+ assert.equal(rank.slice().sort().join(''),'123456');
+ const heads=[rank[1],rank[2]],out={};
+ for(const [n,m] of [[3,2],[4,3],[5,3],[5,5],[6,4]]){
+  const floor=[n,m],next=base.slice();
+  const count=b=>next.filter(t=>t[0]===b).length;
+  for(const [i,b] of heads.entries()){
+   for(const t of ranking){
+    if(count(b)>=floor[i])break;
+    if(t[0]!==b||next.some(u=>String(u)===String(t)))continue;
+    const j=next.findLastIndex(u=>{
+     const k=heads.indexOf(u[0]);
+     return k<0||count(u[0])>floor[k];
+    });
+    assert(j>=0);
+    next[j]=t;
+   }
+  }
+  assert(heads.every((b,i)=>count(b)>=floor[i]));
+  assert.equal(next.length,10);
+  assert.equal(new Set(next.map(String)).size,10);
+  out[n+'_'+m]=next;
+ }
+ return out;
+}
+function reportHeadFloors(period,list,outcomes){
+ const rows={};
+ for(const x of list){
+  const y=outcomes.get(x.id);
+  for(const [name,[hit,changed]] of Object.entries(y.swaps)){
+   if(!name.startsWith('head_'))continue;
+   const s=rows[name]??=[0,0,0,0,0,0,0];
+   const ref=y.swaps['23_any1'][0];
+   s[0]+=+changed;s[1]+=+hit;s[2]+=+(hit&&!y.hit);s[3]+=+(!hit&&y.hit);
+   s[4]+=+(hit&&!ref);s[5]+=+(!hit&&ref);s[6]+=hit?y.detail[6]:0;
+  }
+ }
+ console.log('AXIS_HEAD_FLOORS '+JSON.stringify({period,n:list.length,rows}));
+}
 function reportSwaps(period,k,list,outcomes){
  const rows={};
  for(const x of list){
@@ -155,6 +196,7 @@ export function auditCategoryScreens(period,entries,outcomes,days){
    for(const k of ['main','chaos','hole']){
     const list=chosen.filter(x=>x.k===k&&outcomes.has(x.id));
     reportSwaps(period,k,list,outcomes);
+    if(k==='chaos')reportHeadFloors(period,list,outcomes);
     if(k==='chaos')console.log('AXIS_CHAOS_SPLIT '+JSON.stringify({period,rows:list.map(x=>{
      const y=outcomes.get(x.id);
      const changes=Object.keys(y.swaps).filter(n=>/^(12|23)_/.test(n)&&y.swaps[n][0]!==y.hit);
@@ -245,7 +287,7 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
   assert.equal(new Set(picks.map(String)).size,10);
   assert(picks.every(t=>ranking.slice(0,20).some(u=>String(t)===String(u))));
   const stored=r.stored;
-  return r.w={top20:ranking.slice(0,20),direct,picks,verified:stored?.capturedAt===r.capturedAt&&stored?.date===r.day&&stored.venue===r.venue&&stored.race===r.race&&
+  return r.w={ranking,top20:ranking.slice(0,20),direct,picks,verified:stored?.capturedAt===r.capturedAt&&stored?.date===r.day&&stored.venue===r.venue&&stored.race===r.race&&
    stored.version==='axis6-wide-diverse-pair-v1'&&stored.trainingDate==='20261218'&&JSON.stringify(stored.orders)===JSON.stringify(picks)};
  }
  function score(k,list,onlyStored=false){
@@ -356,6 +398,11 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
      const variants=orderSwaps(k,final,a,w);
      const ranking=r.rank??q.rule?.rank;
      if(k==='chaos')Object.assign(variants,chaosReversals(final,a,w,ranking));
+     if(k==='chaos'){
+      for(const [label,base] of [['current',final],['reverse',variants['23_any1']]]){
+       for(const [name,t] of Object.entries(chaosHeadFloors(base,ranking,w.ranking)))variants['head_'+label+'_'+name]=t;
+      }
+     }
      const swaps=Object.fromEntries(Object.entries(variants).map(([name,t])=>[name,[
       t.some(u=>String(u)===String(y.actual)),String(t)!==String(final)
      ]]));
