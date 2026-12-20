@@ -51,7 +51,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  await runCards(pairedRows);
  auditHole(focus.screen,pairedRows);
  replay(pairedRows,focus.pool,focus.historical,focus.favorites,focus.earlier);
- console.log('AXIS_FOCUS_COMPLETE '+JSON.stringify({through:'20261219',rows:pairedRows.filter(r=>r.day<'20261220').length,coverageThrough:'20261220_partial',venueComparison:'AXIS_FOCUS_VENUE_DELTA',jointPlans:'AXIS_FOCUS_PLANS',stability:'AXIS_FOCUS_EXTENDED',outerAudit:'AXIS_FOCUS_OUTER_CHECK',holeScreen:'AXIS_HOLE_REFIT',secondCoverage:true,morningShapes:'AXIS_PAIRED_SHAPES_TOTAL',recordedTechniques:'AXIS_PAIRED_SHAPES_TECH',scope:'retrospective_only',summary:'AXIS_FOCUS_TOTAL'}));
+ console.log('AXIS_FOCUS_COMPLETE '+JSON.stringify({through:'20261219',rows:pairedRows.filter(r=>r.day<'20261220').length,coverageThrough:'20261220_partial',venueComparison:'AXIS_FOCUS_VENUE_DELTA',jointPlans:'AXIS_FOCUS_PLANS',stability:'AXIS_FOCUS_EXTENDED',outerAudit:'AXIS_FOCUS_OUTER_CHECK',holeScreen:'AXIS_HOLE_REFIT',secondCoverage:true,morningShapes:'AXIS_PAIRED_SHAPES_TOTAL',recordedTechniques:'AXIS_PAIRED_SHAPES_TECH',scope:'retrospective_only',fusion:'AXIS_MIX',summary:'AXIS_FOCUS_TOTAL'}));
 } else {
 const scoreAudit={};
 const band=n=>n<30?'under30':n<40?'30to39':n<60?'40to59':'60plus';
@@ -423,7 +423,7 @@ function cardAudit(focus){
  focus.add=state=>{
   add(state);
   if(state.date>='20261219')states.push(state);
-  if(state.date<'20261206'||state.date>'20261220')return;
+  if(state.date<'20261206')return;
   for(const m of state.records){
    const k=key(m),a=m.raceCard?.statsByBoat,ts=Date.parse(m.capturedAt);
    if(cards.has(k)||m.date!==state.date||!Array.isArray(a)||a.length!==6||
@@ -768,7 +768,7 @@ async function replayIntegrated(states,results,key){
     let n=0,hits=0,paid=0;
     const paired={n:0,saved:0,hits:[0,0,0],yen:[0,0,0]};
     for(const p of list){
-     if(date==="20261220")current[({main:"main",single:"hole",combined:"chaos"})[method]].push({...p,day:date});
+     if(date>="20261220")current[({main:"main",single:"hole",combined:"chaos"})[method]].push({...p,day:date});
      const id=key({...p,date}),r=records.find(x=>key(x)===id);
      assert(!seen.has(id));seen.add(id);
      const fit=w.axisIndividualRaceFit(r);
