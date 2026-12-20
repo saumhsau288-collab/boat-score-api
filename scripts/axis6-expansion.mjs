@@ -23,7 +23,42 @@ function auditMorningShortlist(period,days,entries,outcomes){
   console.log('AXIS_MORNING_SHORTLIST '+JSON.stringify({period,mode,daily,groups,total:tally(picked)}));
  }
 }
-export function auditExpansion(base,focus,results,key,orders,cards,current,forwardOnly=false,sample='forward'){
+// Pre-race screens. Select first, then grade. Compare each change to agreement alone.
+export function auditCategoryScreens(period,entries,outcomes,days){
+ const byTime=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
+ const stats=list=>{
+  const g=list.map(x=>outcomes.get(x.id)).filter(Boolean);
+  return [list.length,g.length,g.filter(y=>y.hit).length,g.reduce((s,y)=>s+y.paid,0)];
+ };
+ const cuts={
+  agreement:()=>true,
+  mainGap:x=>x.k!=='main'||x.gap>=25,
+  chaosST:x=>x.k!=='chaos'||x.st>=1,
+  chaosAgree:x=>x.k!=='chaos'||x.overlap>=2,
+  holeAgree:x=>x.k!=='hole'||x.common>=3,
+  both:x=>(x.k!=='chaos'||x.st>=1)&&(x.k!=='hole'||x.common>=3),
+  cap10:()=>true
+ };
+ for(const [mode,keep] of Object.entries(cuts)){
+  const daily=[],chosen=[],removed=[];
+  for(const day of days){
+   const pool=entries.filter(x=>x.day===day);
+   const base=pool.filter(x=>x.k!=='hole').sort((a,b)=>Number(b.k==='main')-Number(a.k==='main')||byTime(a,b));
+   const holes=pool.filter(x=>x.k==='hole'&&x.common>=2).sort((a,b)=>b.common-a.common||byTime(a,b));
+   const top=fn=>{
+    const core=base.filter(fn);
+    return core.concat(holes.filter(fn).slice(0,Math.max(0,10-core.length)));
+   };
+   const list=top(keep).slice(0,mode==='cap10'?10:Infinity);
+   removed.push(...top(()=>true).filter(x=>!list.includes(x)));
+   daily.push(list.length);chosen.push(...list);
+  }
+  assert.equal(new Set(chosen.map(x=>x.id)).size,chosen.length);
+  const group=k=>stats(chosen.filter(x=>x.k===k));
+  console.log('AXIS_CATEGORY_SCREEN '+JSON.stringify({period,mode,daily,total:stats(chosen),main:group('main'),chaos:group('chaos'),hole:group('hole'),removed:stats(removed)}));
+ }
+}
+export function auditExpansion(base,focus,results,key,orders,cards,current,forwardOnly=false,sample='forward',splitAt=null){
  const rows=new Map(focus.comparison.map(r=>[key(r),r]));
  const screen=new Set(focus.screen.map(key));
  const ids=new Set(Object.values(base).flat().map(key));
@@ -189,6 +224,10 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
       if(alt&&(!forward||alt.verified)&&dedicated)entry.common=dedicated.filter(t=>alt.picks.some(u=>String(u)===String(t))).length;
      }
     }
+    if(entry&&k==='chaos'&&r){
+     const w=wide(r),a=q.forecast?.orders??q.orders??(r.rank?orders(q.rule||{method:'combined',rank:r.rank}):null);
+     if(w&&(!forward||w.verified)&&a)entry.overlap=a.filter(t=>w.picks.some(u=>String(u)===String(t))).length;
+    }
     if(forward&&name!=='chaos'){
      const a=q.forecast?.orders??q.orders??(k==='main'?r.picks():orders({method:k==='chaos'?'combined':'single',rank:r.rank}));
      const w=r&&wide(r);
@@ -234,6 +273,11 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
   console.log('AXIS_JOINT_FIXED '+JSON.stringify({period,stats,methods,daily}));
   assert.equal(entries.length,seen.size);
   auditMorningShortlist(period,Object.keys(daily).sort(),entries,outcomes);
+  const dates=Object.keys(daily).sort().filter(day=>forward||day>='20261206'&&day<'20261220');
+  if(splitAt&&!forward){
+   auditCategoryScreens('early',entries,outcomes,dates.filter(d=>d<splitAt));
+   auditCategoryScreens('late',entries,outcomes,dates.filter(d=>d>=splitAt));
+  }else auditCategoryScreens(period,entries,outcomes,dates);
   return expected.sort();
  }
  if(forwardOnly){
