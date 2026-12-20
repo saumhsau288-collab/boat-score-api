@@ -23,7 +23,7 @@ import {aggregateSaved} from './axis6-saved-aggregate.mjs';
 import {summarizeRacers} from './axis6-racer-stats.mjs';
 import {searchArchive} from './axis6-archive-search.mjs';
 import {readArchiveIndex,linkSavedPredictions} from './axis6-archive-index.mjs';
-import {chaosSignals} from './axis6-expansion.mjs';
+import {chaosSignals,chaosPairTests} from './axis6-expansion.mjs';
 import {focusOrders as savedSpecialist} from '../axis6-focused-orders.mjs';
 // Score only completed, verified races in a separate read-only comparison.
 function localThirdComparison(row,p,actual){
@@ -39,7 +39,10 @@ function localThirdComparison(row,p,actual){
  if(!trial)return null;
  assert.equal(new Set(trial).size,10);
  assert.deepEqual(trial.map(t=>t.slice(0,2)),base.map(t=>t.slice(0,2)));
- return {changed:trial.some((t,i)=>t!==base[i]),hit:trial.includes(actual.join(''))};
+ const pair=chaosPairTests(input,base,trial).attackMotor_keepSet;
+ assert.equal(pair.length,10);
+ assert.equal(new Set(pair).size,10);
+ return {pairHit:pair.includes(actual.join('')),pairChanged:pair!==trial,changed:trial.some((t,i)=>t!==base[i]),hit:trial.includes(actual.join(''))};
 }
 const {TOKEN,ACCOUNT,KV}=process.env;
 assert.ok(TOKEN);assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);
@@ -158,7 +161,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
    day.mainAt=pair.savedAt;day.groupsAt=saved.savedAt;
    day.total=empty();day.groups={};
    const misses=[],pairs=[];
-   const localThird={date,eligible:0,missing:0,changed:0,base:0,trial:0,gain:0,loss:0,paidDelta:0};
+   const localThird={date,attackMotor_keepSet:{changed:0,hits:0,gainVsTrial:0,lossVsTrial:0,paidDeltaVsTrial:0},eligible:0,missing:0,changed:0,base:0,trial:0,gain:0,loss:0,paidDelta:0};
    for(const [k,list] of Object.entries({main:pair.rows,chaos:saved.groups.combined,hole:saved.groups.single})){
     const group=day.groups[k]=empty();
     for(const p of list){
@@ -173,6 +176,10 @@ async function auditSavedCategory40(kv,now=Date.now()){
       const v=localThirdComparison(index.get(id),p,q.actual);
       if(!v)localThird.missing++;
       else{
+       const pair=localThird.attackMotor_keepSet;
+       pair.changed+=+v.pairChanged;pair.hits+=+v.pairHit;
+       pair.gainVsTrial+=+(v.pairHit&&!v.hit);pair.lossVsTrial+=+(!v.pairHit&&v.hit);
+       pair.paidDeltaVsTrial+=(Number(v.pairHit)-Number(v.hit))*q.payout;
        localThird.eligible++;localThird.changed+=+v.changed;
        localThird.base+=+matched;localThird.trial+=+v.hit;
        localThird.gain+=+(v.hit&&!matched);localThird.loss+=+(!v.hit&&matched);

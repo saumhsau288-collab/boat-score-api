@@ -654,10 +654,88 @@ export function chaosSignals({pts,boats,rank,a,w},p){
  }
  return out;
 }
+// Exploratory only. Never consult the finish order when selecting tickets.
+export function chaosPairTests({a,w,rank,pts,boats},original,t){
+ const out={};
+ const hasHead=h=>t.some(u=>u[0]===h);
+ const hasPair=x=>t.some(u=>u.slice(0,2)===x.slice(0,2));
+ const lead=String(pts.indexOf(Math.max(...pts))+1);
+ const next=String(+lead+1);
+ const stats=b=>boats.find(x=>String(x[0])===b)??[];
+ const order=rank.filter(u=>!hasPair(u));
+ const heads=order.filter(u=>!hasHead(u[0]));
+ const seconds=order.filter(u=>hasHead(u[0]));
+ const edge=seconds.filter(u=>u[0]===lead&&u[1]===next);
+ const reversed=x=>x[1]+x[0]+x[2];
+ const under=u=>t.includes(reversed(u));
+ const outer=seconds.filter(u=>u[0]===lead&&+u[1]>+lead);
+ const best=(list,i)=>list.filter(u=>+stats(u[1])[i]>0).sort((x,y)=>stats(y[1])[i]-stats(x[1])[i])[0];
+ const st=b=>stats(b)?.[4];
+ const inside=String(+lead-1);
+ const attack=st(inside)>0&&st(lead)>0&&Math.round(100*st(inside))-Math.round(100*st(lead))>=3;
+ const strong=stats(lead)?.[3]>0&&stats(next)?.[3]>0&&stats(lead)[3]>=stats(next)[3];
+ const follow=edge.find(u=>u[2]==='1');
+ const swap=heads.find(u=>u[0]===next&&u[1]===lead&&u[2]==='1');
+ const options={
+  attackFollow:attack&&follow,attackFlip:attack&&swap,
+  attackMotor:attack&&strong&&follow,
+  attackSplit:attack&&stats(lead)?.[3]>0&&stats(next)?.[3]>0&&(strong?follow:swap),
+  headRank:heads[0],headFlip:heads.find(under),
+  headAdjacent:heads.find(u=>Math.abs(+u[0]-lead)===1&&under(u)),
+  headNeighbor:heads.find(u=>u[0]===next&&u[1]===lead&&u[2]==='1'),
+  headInner:heads.find(u=>'23'.includes(u[0])&&u[1]==='1'&&under(u)),
+  pairRank:seconds[0],pairWide:w.find(u=>seconds.includes(u)),
+  edgeRank:edge[0],edgeOne:edge.find(u=>u[2]==='1'),
+  edgeThree:edge.find(u=>+u[2]===+lead-1),
+  edgeRun:outer.find(u=>u[2]===next),
+  edgeLocal:best(outer,2),edgeMotor:best(outer,3),
+  edgeReverse:edge.find(u=>t.includes(u[0]+u[2]+u[1]))
+ };
+ const canDrop=(u,i)=>original.includes(u)&&!(a.includes(u)&&w.includes(u))&&rank.indexOf(u)>=3&&
+  t.some((v,m)=>m!==i&&u.slice(0,2)===v.slice(0,2));
+ for(const [name,add] of Object.entries(options)){
+  const drops=t.filter(canDrop);
+  const key=tripleKey;
+  const safe=drops.filter(u=>add&&key(u)!==key(add)).sort((x,y)=>rank.indexOf(y)-rank.indexOf(x));
+  for(const [mode,drop] of [['keepSet',safe[0]],['tail',drops.at(-1)],['weak',drops.slice().sort((x,y)=>rank.indexOf(y)-rank.indexOf(x))[0]]]){
+   out[name+'_'+mode]=add&&drop?t.map(u=>u===drop?add:u):t;
+  }
+ }
+ return out;
+}
+function scorePairs(input,p,t,actual){
+ const plans=chaosPairTests(input,p,t),results={};
+ for(const [name,v] of Object.entries(plans)){
+  assert.equal(v.length,10);
+  assert.equal(new Set(v).size,10);
+  assert(v.every(x=>/^[1-6]{3}$/.test(x)&&new Set(x).size===3));
+  assert(t.every(x=>v.some(y=>x.slice(0,2)===y.slice(0,2))));
+  assert(v.filter(x=>!t.includes(x)).length<=1);
+  results[name]={hit:v.includes(actual),add:v.find(x=>!t.includes(x)),drop:t.find(x=>!v.includes(x))};
+ }
+ const miss=[1,2,3].find(i=>!t.some(x=>x.startsWith(actual.slice(0,i))))||0;
+ return {miss,results};
+}
+function reportChaosPairs(period,rows){
+ const methods={},changes=[],miss=[0,0,0,0];
+ for(const r of rows.filter(x=>x.k==='chaos')){
+  const pairs=r.depth.forty.signals.pairs;
+  if(!pairs)continue;
+  miss[pairs.miss]++;
+  for(const [name,v] of Object.entries(pairs.results)){
+   const s=methods[name]??=[0,0,0,0],d=+v.hit-Number(!pairs.miss);
+   s[0]+=+!!v.add;s[1]+=+(d>0);s[2]+=+(d<0);s[3]+=d*r.yen;
+   if(name==='attackMotor_keepSet'&&d)changes.push([r.id,v.drop,v.add,d,r.yen]);
+  }
+ }
+ console.log('AXIS_CHAOS_PAIRS '+JSON.stringify({period,reference:'direct_local',hit:miss[0],miss:miss.slice(1),
+  fields:['changed','gain','loss','paidDelta'],methods,changes}));
+}
 function scoreChaosSignals(input,p,actual){
  if(input.k!=='chaos')return null;
  const base=p.includes(actual),results={};
- for(const [name,t] of Object.entries(chaosSignals(input,p))){
+ const plans=chaosSignals(input,p);
+ for(const [name,t] of Object.entries(plans)){
   assert.equal(t.length,10);
   assert.equal(new Set(t).size,10);
   assert(t.every(u=>/^[1-6]{3}$/.test(u)&&new Set(u).size===3));
@@ -666,7 +744,7 @@ function scoreChaosSignals(input,p,actual){
   if(name.startsWith('direct_'))assert.deepEqual(t.map(u=>u.slice(0,2)),p.map(u=>u.slice(0,2)));
   results[name]={hit:t.includes(actual),add:diff[0],drop:p.find(u=>!t.includes(u))};
  }
- return {base,results};
+ return {base,results,pairs:plans.direct_local?scorePairs(input,p,plans.direct_local,actual):null};
 }
 function reportChaosSignals(period,rows){
  const list=rows.filter(r=>r.k==='chaos'),methods={},changes=[];
@@ -706,6 +784,7 @@ function fortyRow(input,base,actual){
 function reportForty(period,chosen,rows){
  reportReorders(period,rows);
  reportChaosSignals(period,rows);
+ reportChaosPairs(period,rows);
  const stats=(list,name)=>list.reduce((s,r)=>{
   const {base,result}=r.depth.forty,v=result[name];
   s.n++;s.base+=+base;s.changed+=+(v.changes>0);s.swaps+=v.changes;
