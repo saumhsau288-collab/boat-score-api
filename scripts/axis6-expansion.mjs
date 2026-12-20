@@ -132,6 +132,50 @@ export function chaosHeadFloors(base,rank,ranking){
  }
  return out;
 }
+// Only one replacement. Retain the 2-3 reversal baseline unless morning
+// features support another winner. No finish or payout is available here.
+export function headSwitches(base,rank,card,stats,a,w){
+ const lead=rank[0],rest=rank.slice(1,3);
+ const pt=b=>card?.points?.[b-1],st=b=>card?.st?.[b-1];
+ const rate=(b,k)=>{const n=Number(stats?.find(x=>x.boat===b)?.[k]?.winRate);return n>0&&n<=10?n:null;};
+ const fast=b=>st(b)!=null&&st(lead)!=null&&st(lead)-st(b)>=2;
+ const higher=(b,k)=>rate(b,k)!=null&&rate(lead,k)!=null&&Math.round(100*rate(b,k))-Math.round(100*rate(lead,k))>=50;
+ const close=b=>pt(lead)-pt(b)<=5;
+ const inside=b=>b<lead,adj=b=>lead===4&&Math.abs(b-lead)===1;
+ const rules={close,inside,outer:b=>b>lead,adjacent:adj,fast,
+  nation:b=>higher(b,'nationwide'),local:b=>higher(b,'local'),
+  innerClose:b=>inside(b)&&close(b),nearFast:b=>adj(b)&&fast(b),
+  twoSignals:b=>[close(b),inside(b),fast(b),higher(b,'nationwide'),higher(b,'local')].filter(Boolean).length>=2};
+ const has=(list,t)=>list.some(u=>String(u)===String(t));
+ const out={};
+ for(const [name,test] of Object.entries(rules)){
+  const b=rest.find(test);
+  for(const [src,source] of [['wide',w.picks],['rank',w.top20]]){
+   const next=base.slice(),t=source.find(u=>u[0]===b&&!has(base,u));
+   if(t){
+    const j=base.findLastIndex((u,i)=>i>=5&&u[0]!==b&&!(has(a,u)&&has(w.picks,u))&&base.some((v,m)=>m!==i&&v[0]===u[0]));
+    if(j>=0)next[j]=t;
+   }
+   assert.equal(next.length,10);assert.equal(new Set(next.map(String)).size,10);
+   out[name+'_'+src]={target:b,tickets:next};
+  }
+ }
+ return out;
+}
+function summarizeSwitch(period,list,outcomes){
+ const rows={};
+ for(const x of list){
+  const y=outcomes.get(x.id),ref=y.swaps['23_any1'][0];
+  for(const [name,[target,hit,changed]] of Object.entries(y.switches)){
+   const s=rows[name]??=[0,0,0,0,0,0,0];
+   s[0]+=+!!target;s[1]+=+changed;s[2]+=+(target===y.finish[0]);s[3]+=+hit;
+   s[4]+=+(hit&&!ref);s[5]+=+(!hit&&ref);s[6]+=hit?y.detail[6]:0;
+  }
+ }
+ const ref=list.filter(x=>outcomes.get(x.id).swaps['23_any1'][0]).length;
+ for(const s of Object.values(rows))assert.equal(s[3],ref+s[4]-s[5]);
+ console.log('AXIS_HEAD_SWITCH '+JSON.stringify({period,n:list.length,ref,rows}));
+}
 function reportHeadFloors(period,list,outcomes){
  const rows={};
  for(const x of list){
@@ -196,6 +240,7 @@ export function auditCategoryScreens(period,entries,outcomes,days){
    for(const k of ['main','chaos','hole']){
     const list=chosen.filter(x=>x.k===k&&outcomes.has(x.id));
     reportSwaps(period,k,list,outcomes);
+    if(k==='chaos')summarizeSwitch(period,list,outcomes);
     if(k==='chaos')reportHeadFloors(period,list,outcomes);
     if(k==='chaos')console.log('AXIS_CHAOS_SPLIT '+JSON.stringify({period,rows:list.map(x=>{
      const y=outcomes.get(x.id);
@@ -406,7 +451,14 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
      const swaps=Object.fromEntries(Object.entries(variants).map(([name,t])=>[name,[
       t.some(u=>String(u)===String(y.actual)),String(t)!==String(final)
      ]]));
-     outcomes.set(id,{hit,paid:hit?y.yen:0,detail:diagnoseOrders(y.actual,final,a,w,p,y.yen),swaps,ranking,finish:y.actual});
+     const switches={};
+     if(k==='chaos'){
+      const base=variants['23_any1'];
+      for(const [name,{target,tickets}] of Object.entries(headSwitches(base,ranking,cards.get(id),r.stats,a,w))){
+       switches[name]=[target,tickets.some(t=>String(t)===String(y.actual)),String(base)!==String(tickets)];
+      }
+     }
+     outcomes.set(id,{hit,switches,paid:hit?y.yen:0,detail:diagnoseOrders(y.actual,final,a,w,p,y.yen),swaps,ranking,finish:y.actual});
     }
     if(hit){
      hits++;paid+=y.yen;max=Math.max(max,y.yen);
