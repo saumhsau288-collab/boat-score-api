@@ -339,3 +339,45 @@ function compareSixShortlists(period,scored,model,prior,dates){
   console.log('AXIS_SIX_SHORTLIST '+JSON.stringify({period,second,days:dates.length,methods}));
  }
 }
+
+// Expanding replay, starting December 6. No same-day result may reach either model.
+export function sixDailyReplay(rows,forward){
+ const history=rows.concat(forward);
+ const days=[...new Set(history.map(x=>x.day))].sort().filter(d=>d>='20261206');
+ const replay=[];
+ for(const day of days){
+  const train=history.filter(x=>x.day<day);
+  assert(train.length&&train.every(x=>x.day<day));
+  const high=fitPayout(train,5000),prior=fitPayout(train,0);
+  for(const x of history.filter(x=>x.day===day&&x.payoutSignals.oneLow&&x.rank[0]===6&&[2,3].includes(x.rank[1]))){
+   const p=sixShortlist(x.rank,high.predict(x.rank,true),prior.predict(x.rank,true));
+   p.route=x.rank[1]===2?p.flexible:p.base;
+   replay.push({...x,plans:p});
+  }
+ }
+ const windows={mid:d=>d<'20261216',recent:d=>d>='20261216'&&d<'20261221',all:d=>d<'20261221',forward:d=>d>='20261221'};
+ for(const [period,accept] of Object.entries(windows)){
+  const dates=days.filter(accept);
+  if(!dates.length)continue;
+  for(const second of [0,2,3]){
+   const list=replay.filter(r=>accept(r.day)&&(!second||r.rank[1]===second));
+   const methods={};
+   for(const name of ['base','direct','tight','flexible','fixed','route']){
+    const grade=gradeOrders(list,name);
+    const daily=dates.map(d=>gradeOrders(list.filter(x=>x.day===d),name));
+    const best=daily.slice().sort((a,b)=>(b[4]-1000*b[0])-(a[4]-1000*a[0]))[0];
+    const hit=(r,k)=>r.plans[k].includes(r.actual.join(''));
+    const gain=list.filter(x=>hit(x,name)&&!hit(x,'base')).length;
+    const loss=list.filter(x=>!hit(x,name)&&hit(x,'base')).length;
+    const pool=name==='tight'||name==='direct'?'strictPool':name==='fixed'||name==='flexible'?'mixPool':null;
+    const trimmed=pool?list.filter(x=>hit(x,pool)&&!hit(x,name)):null;
+    assert.equal(grade[1],gradeOrders(list,'base')[1]+gain-loss);
+    methods[name]={grade,gain,loss,positive:daily.filter(d=>d[4]>1000*d[0]).length,
+     minusBestDay:[grade[0]-best[0],grade[4]-best[4]],
+     trimmed:trimmed?.length,trimmedHigh:trimmed?.filter(x=>x.yen>=5000).length,
+     daily:second===0&&period==='all'?daily.map(d=>[d[0],d[1],d[4]]):undefined};
+   }
+   console.log('AXIS_SIX_DAILY '+JSON.stringify({period,second,dates,methods}));
+  }
+ }
+}

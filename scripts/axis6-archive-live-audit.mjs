@@ -265,7 +265,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  const focus=await makePool();
  const runCards=cardAudit(focus);
  const pairedRows=await runPairedAudit(kv,focus);
- const {reportPayouts,payoutOrders,checkWeakOne,reportRouting}=await import('./axis6-payout-scan.mjs');
+ const {reportPayouts,payoutOrders,checkWeakOne,reportRouting,sixDailyReplay}=await import('./axis6-payout-scan.mjs');
  reportPayouts(pairedRows);
  const {auditHole}=await import('./axis6-hole-screen.mjs');
  await runCards(pairedRows);
@@ -276,6 +276,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  console.log('AXIS_SIX_FIELDS lane/rank matrix rows=finish columns=1..6; detail=day venue race morningRank finish finishRank yen; methods=graded hits hit5000 hit10000 paid paidMinusBest');
  console.log('AXIS_SIX_SHORTLIST_FIELDS second=0 includes both 2 and 3; grade=graded hits hit5000 hit10000 paid paidMinusBest; changes relative to rank5000; pools for coverage only');
  reportRouting(pairedRows,forwardRows);
+ sixDailyReplay(pairedRows,forwardRows);
  checkWeakOne(pairedRows);
  payoutOrders(pairedRows,forwardRows);
  // Never pool tuning days with the post-freeze replay.
