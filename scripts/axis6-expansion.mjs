@@ -490,9 +490,93 @@ function depthOptions({k,rank,a,w},p){
  }
  return out;
 }
+// 40 -> 20 -> 10 research. Strict starts from raw ranks, specialist includes
+// both pre-existing lists, mixed additionally protects the prior band orders.
+// Keep variants are filters of that benchmark, not independent forecasts.
+function fortyPlans({rank,a,w},base){
+ const unique=list=>[...new Set(list)];
+ const top=rank.slice(0,40);
+ const specialist=unique([...a,...w,...rank]).slice(0,40);
+ const mixed=unique([...base,...a,...w,...rank]).slice(0,40);
+ // Keep the best ticket per first-second pair, then fill by support.
+ const pair=t=>t.slice(0,2);
+ // Fixed exploratory rank bonus per supporting list; no outcomes in selection.
+ const priority=t=>rank.indexOf(t)-12*Number(a.includes(t))-12*Number(w.includes(t));
+ function reduce(pool,seed){
+  const sorted=pool.slice().sort((x,y)=>priority(x)-priority(y));
+  const reps=sorted.filter((t,i)=>sorted.findIndex(u=>pair(u)===pair(t))===i);
+  return unique([...seed,...reps,...sorted]).slice(0,20);
+ }
+ const out={};
+ for(const [key,pool] of Object.entries({strict:top,specialist,mixed})){
+  const anchors=base.filter(t=>pool.includes(t));
+  const supported=pool.filter(t=>a.includes(t)||w.includes(t)).sort((x,y)=>priority(x)-priority(y));
+  const backed=reduce(pool,supported);
+  out[key+'Support']=[pool,backed,backed.slice().sort((x,y)=>priority(x)-priority(y)).slice(0,10)];
+  const mid=reduce(pool,[]);
+  const sorted=mid.slice().sort((x,y)=>priority(x)-priority(y));
+  out[key+'Score']=[pool,mid,sorted.slice(0,10)];
+  if(key==='specialist')continue;
+  const wide=reduce(pool,anchors);
+  const rest=wide.filter(t=>!anchors.includes(t)).sort((x,y)=>priority(x)-priority(y));
+  out[key+'Keep']=[pool,wide,anchors.concat(rest).slice(0,10)];
+  // At most one exchange in the mixed pool. Keep all prior winner lanes.
+  const drop=anchors.findLast(t=>!(a.includes(t)&&w.includes(t))&&rank.indexOf(t)>=3&&
+   anchors.some(u=>u!==t&&pair(u)===pair(t)));
+  const swap=t=>anchors.length===10&&drop&&t?anchors.map(u=>u===drop?t:u):anchors.concat(rest).slice(0,10);
+  const available=rest.filter(t=>anchors.some(u=>u[0]===t[0])&&!anchors.some(u=>pair(u)===pair(t)));
+  out[key+'Pair']=[pool,wide,swap(available[0])];
+  out[key+'Reverse']=[pool,wide,swap(available.find(t=>anchors.includes(t[0]+t[2]+t[1])))];
+  out[key+'Third']=[pool,wide,swap(rest.find(t=>anchors.some(u=>pair(u)===pair(t))&&w.includes(t)))];
+ }
+ return out;
+}
+function fortyRow(input,base,actual){
+ const plans=fortyPlans(input,base);
+ plans.holeOnly=input.k==='hole'?plans.strictKeep:plans.mixedKeep;
+ const result={};
+ for(const [name,stages] of Object.entries(plans)){
+  for(const [i,list] of stages.entries()){
+   assert.equal(list.length,[40,20,10][i]);
+   assert.equal(new Set(list).size,list.length);
+   assert(list.every(t=>/^[1-6]{3}$/.test(t)&&new Set(t).size===3));
+   if(i)assert(list.every(t=>stages[i-1].includes(t)));
+  }
+  const [pool,mid,final]=stages;
+  if(name==='mixedKeep')assert.deepEqual(final,base);
+  result[name]={pool:pool.includes(actual),mid:mid.includes(actual),hit:final.includes(actual),
+   changes:final.filter(t=>!base.includes(t)).length};
+ }
+ return {base:base.includes(actual),result};
+}
+function reportForty(period,chosen,rows){
+ const stats=(list,name)=>list.reduce((s,r)=>{
+  const {base,result}=r.depth.forty,v=result[name];
+  s.n++;s.base+=+base;s.changed+=+(v.changes>0);s.swaps+=v.changes;
+  s.pool+=+v.pool;s.mid+=+v.mid;s.hits+=+v.hit;
+  s.gain+=+(v.hit&&!base);s.loss+=+(!v.hit&&base);
+  if(v.hit)s.paid+=r.yen;
+  if(base)s.basePaid+=r.yen;
+  return s;
+ },{n:0,base:0,changed:0,swaps:0,pool:0,mid:0,hits:0,gain:0,loss:0,paid:0,basePaid:0});
+ const methods=Object.fromEntries(Object.keys(rows[0]?.depth.forty.result??{}).map(name=>[name,stats(rows,name)]));
+ for(const s of Object.values(methods)){
+  assert(s.pool>=s.mid&&s.mid>=s.hits);
+  assert.equal(s.hits,s.base+s.gain-s.loss);
+ }
+ const groups=Object.fromEntries(['main','chaos','hole'].map(k=>[k,stats(rows.filter(r=>r.k===k),'strictKeep')]));
+ const days=Object.fromEntries([...Map.groupBy(chosen,x=>x.day)].map(([day,list])=>
+  [day,{selected:list.length,...stats(rows.filter(r=>r.day===day),'holeOnly')}]));
+ const changes=rows.filter(r=>r.depth.forty.base!==r.depth.forty.result.strictKeep.hit)
+  .map(r=>[r.id,r.k,r.depth.pos,r.depth.forty.base?-1:1,r.yen]);
+ console.log('AXIS_FORTY '+JSON.stringify({period,methods,groups,days,changes}));
+}
 function depthRow(input,p,actual){
  const variants={};
- for(const [name,list] of Object.entries(depthOptions(input,p))){
+ const options=depthOptions(input,p);
+ const base=(input.k==='chaos'?options.bandFlip1:options.bandReverse1)??p;
+ const forty=fortyRow(input,base,actual);
+ for(const [name,list] of Object.entries(options)){
   assert.equal(list.length,10);
   assert.equal(new Set(list).size,10);
   assert(list.every(t=>/^[1-6]{3}$/.test(t)&&new Set(t).size===3));
@@ -504,7 +588,7 @@ function depthRow(input,p,actual){
  }
  const pos=input.rank.indexOf(actual)+1;
  const key=t=>[...t].sort().join('');
- return {pos,narrow:input.w.includes(actual),dedicated:input.a.includes(actual),
+ return {forty,pos,narrow:input.w.includes(actual),dedicated:input.a.includes(actual),
   unordered:p.some(t=>key(t)===key(actual)),variants};
 }
 function reportDepth(period,chosen,rows){
@@ -619,6 +703,7 @@ function reportStage(period,chosen,outcomes){
  auditInside(period,chosen,rows);
  reportPlaces(period,chosen,rows);
  reportDepth(period,chosen,rows);
+ reportForty(period,chosen,rows);
  return modes.PSL;
 }
 export function fixedComparison(period,chosen,outcomes){
