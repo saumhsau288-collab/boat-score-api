@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {classify,evaluate,fit,project} from './axis6-paired-holdout.mjs';
+import {focusOrders,focusRule,selectFocus} from '../axis6-focused-orders.mjs';
+import {classify,evaluate,fit} from './axis6-paired-holdout.mjs';
 
 async function loadWorker(){
  const file=new URL('../.axis-focus-'+randomUUID()+'.mjs',import.meta.url);
@@ -27,7 +28,7 @@ export async function makePool(){
    const x=classify(m.rankedScores);
    const motor=w.axisMotorPairEvidence(m);
    if(motor)x.tags.push(motor.method);
-   pool.push({...x,day:d,venue:m.venue,race:m.race,deadline:Date.parse(m.deadlineAt)});
+   pool.push({...x,rule:focusRule(m.rankedScores),deadlineAt:m.deadlineAt,day:d,venue:m.venue,race:m.race,deadline:Date.parse(m.deadlineAt)});
   }
  }};
 }
@@ -77,6 +78,23 @@ export function replay(rows,pool){
   const high=fitRows.filter(r=>r.yen>=(type==='hole'?2000:3000));
   stats[type]=strength(high);
   print('STRENGTH',{type,...stats[type]});
+ }
+ // Joint check uses the exact proposed Worker code. Verify its frozen weights
+ // against independently computed historical training counts on each live candidate.
+ for(const method of ['single','combined']){
+  const chaos=method==='combined',floor=chaos?3000:2000,type=chaos?'chaos':'hole';
+  const selected=[...Map.groupBy(pool,r=>r.day).values()].flatMap(a=>selectFocus(a)[method]);
+  const sample=[];
+  for(const r of selected){
+   const proposed=focusOrders(r.rule);
+   assert.deepEqual(proposed,focus(r,stats[type],chaos,true));
+   const found=results.get(r.day+':'+id(r));
+   if(found?.role&&found.g2)sample.push({...found,proposed});
+  }
+  const compare=list=>Object.fromEntries(['proposed','role','g2'].map(source=>[source,evaluate(list,{source},floor)]));
+  print('JOINT',{method,selected:selected.length,...compare(sample),
+   days:Object.fromEntries([...Map.groupBy(sample,r=>r.day)].map(([d,v])=>[d,summary(evaluate(v,{source:'proposed'},floor))])),
+   venues:Object.fromEntries([...Map.groupBy(sample,r=>r.venue)].map(([d,v])=>[d,summary(evaluate(v,{source:'proposed'},floor))]))});
  }
  for(const [type,tag,name] of specs){
   const chaos=type==='chaos',floor=chaos?3000:2000;
