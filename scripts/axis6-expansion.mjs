@@ -360,6 +360,110 @@ export function fixedComparison(period,chosen,outcomes){
  console.log('AXIS_FIXED_704 '+JSON.stringify({period,total,groups,days,missing}));
  return total;
 }
+// Research only. Freeze replacements before consulting the result map.
+// Keep all original slots, including excluded and ungraded selections.
+function mainTests({pts,rank,n,a,w}){
+ const lead=pts?.indexOf(Math.max(...pts))+1;
+ const out={};
+ const add=(key,t)=>{
+  const list=n.slice();
+  const i=n.findLastIndex((v,j)=>j>=5&&!(a.includes(v)&&w.includes(v))&&n.some((u,m)=>m!==j&&u[0]===v[0]));
+  if(t&&i>=0&&!list.includes(t))list[i]=t;
+  out[key]=list;
+ };
+ const pool=rank.slice(0,20).filter(t=>!n.includes(t));
+ add('corner',pool.find(t=>t==='145'));
+ add('adjacent',pool.find(t=>t[0]==='1'&&+t[1]>=3&&+t[2]===+t[1]+1));
+ add('pair',pool.find(t=>n.some(u=>u[0]===t[0]&&u[1]===t[2]&&u[2]===t[1])));
+ if(lead===5){
+  const top=n[0];
+  add('swap',top[1]+top[0]+top[2]);
+  add('cycle',top[1]+top[2]+top[0]);
+  add('reverse',top[2]+top[1]+top[0]);
+ }
+ return out;
+}
+function mainScreenAudit(period,chosen,entries,outcomes,byTime){
+ const rules={
+  five:x=>x.lead===5,
+  outer:x=>x.lead>=4,
+  fiveFast:x=>x.lead===5&&x.faster,
+  fiveClear:x=>x.lead===5&&x.margin>=10,
+  fiveClose:x=>x.lead===5&&x.margin<10,
+  fiveWeakGap:x=>x.lead===5&&x.gap<25,
+  faster:x=>x.lead>1&&x.faster,
+  gap:x=>x.gap<25
+ };
+ const used=new Set(chosen.map(x=>x.id));
+ const plans={};
+ for(const [day,list] of Map.groupBy(chosen,x=>x.day)){
+  const reserves=entries.filter(x=>x.day===day&&x.k==='hole'&&x.common>=2&&!used.has(x.id))
+   .sort((a,b)=>b.common-a.common||byTime(a,b));
+  for(const [name,test] of Object.entries(rules)){
+   const flagged=list.filter(x=>x.k==='main'&&test(x)).sort(byTime);
+   const pairs=flagged.slice(0,reserves.length).map((x,i)=>[x,reserves[i]]);
+   const next=list.map(x=>pairs.find(([u])=>u===x)?.[1]??x);
+   assert.equal(new Set(next.map(x=>x.id)).size,list.length);
+   (plans[name]??=[]).push({day,flagged:flagged.length,pairs,next});
+  }
+ }
+ const cache=new Map();
+ function grade(x){
+  if(cache.has(x.id))return cache.get(x.id);
+  const y=outcomes.get(x.id);
+  if(!y)return null;
+  const {orders,pts,boats,actual,yen}=y.trace;
+  const [a,w,,b,rank]=orders.map(l=>l.split(' '));
+  const input={a,w,b,rank,k:x.k,pts,boats};
+  const n=refine(input,'PSL'),alt=alternatives(input,n);
+  const picks=alt.motorFlip??alt.newBoat??n;
+  const tests=x.k==='main'?mainTests({...input,n}):{};
+  for(const t of [picks,...Object.values(tests)]){
+   assert.equal(t.length,10);
+   assert.equal(new Set(t).size,10);
+   assert(t.every(u=>/^[1-6]{3}$/.test(u)&&new Set(u).size===3));
+  }
+  const g={hit:picks.includes(actual),yen,actual,tests,picks};
+  cache.set(x.id,g);return g;
+ }
+ function tally(list,method){
+  const s={selected:list.length,n:0,h:0,paid:0};
+  for(const x of list){
+   const g=grade(x);
+   if(!g)continue;
+   s.n++;
+   if((g.tests[method]??g.picks).includes(g.actual)){s.h++;s.paid+=g.yen;}
+  }
+  return s;
+ }
+ const base=tally(chosen),screens={},tickets={};
+ for(const [name,days] of Object.entries(plans)){
+  const pairs=days.flatMap(d=>d.pairs);
+  const result=tally(days.flatMap(d=>d.next));
+  const counts={gain:0,loss:0,unpaired:0};
+  for(const [x,y] of pairs){
+   const a=grade(x),b=grade(y);
+   if(!a||!b)counts.unpaired++;
+   else if(a.hit!==b.hit)counts[b.hit?'gain':'loss']++;
+  }
+  screens[name]={...result,flagged:days.reduce((s,d)=>s+d.flagged,0),exchanged:pairs.length,...counts,
+   dec8:days.find(d=>d.day==='20261208')?.next.map(x=>grade(x)?+grade(x).hit:null)};
+ }
+ for(const m of ['corner','adjacent','pair','swap','cycle','reverse']){
+  const s=tally(chosen,m);
+  let changed=0,gain=0,loss=0;
+  for(const x of chosen){
+   const g=grade(x),t=g?.tests[m];
+   if(!t||String(t)===String(g.picks))continue;
+   changed++;
+   if(g.hit!==t.includes(g.actual)){if(g.hit)loss++;else gain++;}
+  }
+  tickets[m]={...s,changed,gain,loss};
+ }
+ console.log('AXIS_MAIN_SCREEN '+JSON.stringify({period,base,screens,tickets,
+  minSelected:chosen.length?Math.min(...[...Map.groupBy(chosen,x=>x.day).values()].map(l=>l.length)):0,
+  five:chosen.filter(x=>x.k==='main'&&x.lead===5).map(x=>[x.id,x.margin,x.faster,x.gap,grade(x)?.hit])}));
+}
 export function auditCategoryScreens(period,entries,outcomes,days){
  const byTime=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
  const stats=list=>{
@@ -392,6 +496,7 @@ export function auditCategoryScreens(period,entries,outcomes,days){
   }
   assert.equal(new Set(chosen.map(x=>x.id)).size,chosen.length);
   if(mode==='chaosAgree'){
+   mainScreenAudit(period,chosen,entries,outcomes,byTime);
    const benchmark=fixedComparison(period,chosen,outcomes);
    const trial=reportStage(period,chosen,outcomes);
    assert.equal(trial.fixed,benchmark.candidate);
@@ -577,6 +682,15 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
     // The deployed chaos list uses mix80. Skip its dedicated-only comparison.
     if(name!=='chaos'){
      entry={id,k,day:q.day,venue:q.venue,race:q.race,deadline:r?.deadline??q.deadline,gap:r?.gap,st:r?.st,common:0};
+     if(k==='main'){
+      const {points,st}=cards.get(id)??{};
+      if(points){
+       const lead=points.indexOf(Math.max(...points));
+       entry.lead=lead+1;
+       entry.margin=Math.round((points[lead]-points[0])*100)/100;
+       entry.faster=st?.[lead]!=null&&st[0]!=null&&st[lead]<st[0];
+      }
+     }
      entries.push(entry);
      if(k==='hole'&&r){
       const alt=wide(r),dedicated=q.forecast?.orders??q.orders??(r.rank?orders(q.rule||{method:'single',rank:r.rank}):null);
