@@ -135,6 +135,27 @@ async function auditSavedCategory40(kv,now=Date.now()){
   assert.deepEqual(savedTarget({selected:10,graded:10,hits:7}),{tenSelected:true,hit70:true});
   const complete=empty(),groups={main:empty(),chaos:empty(),hole:empty()};
   const missTotals={main:[0,0,0],chaos:[0,0,0],hole:[0,0,0]};
+  // Group only settled historical snapshots by their stored selection policy.
+  function byShortlist(days){
+   const out={};
+   for(const [policy,list] of Map.groupBy(days.filter(d=>d.status==='complete'),d=>d.shortlist)){
+    const sum=rows=>{
+     const total=empty();
+     for(const s of rows)for(const k of Object.keys(total))total[k]+=s[k];
+     return savedMetrics(total);
+    };
+    const targets=list.map(d=>savedTarget(d.total));
+    out[policy]={days:list.length,tenSelected:targets.filter(t=>t.tenSelected).length,
+     hit70:targets.filter(t=>t.hit70).length,gradedDays:targets.filter(t=>t.hit70!==null).length,
+     total:sum(list.map(d=>d.total)),groups:Object.fromEntries(Object.keys(groups).map(k=>[k,sum(list.map(d=>d.groups[k]))]))};
+   }
+   return out;
+  }
+  const sampleDay={status:'complete',total:fixture,groups:{main:empty(),chaos:empty(),hole:fixture}};
+  const demo=byShortlist([{...sampleDay,shortlist:'agreement2_v1'},{...sampleDay,shortlist:'agreement2_adjacent_v2'},
+   {...sampleDay,shortlist:'agreement2_adjacent_v2',status:'in_progress'}]);
+  assert.equal(demo.agreement2_v1.days,1);
+  assert.equal(demo.agreement2_adjacent_v2.groups.hole.graded,fixture.graded);
   const shadow=[];
   const daily=[];
   for(let d=21;d<=31;d++){
@@ -162,6 +183,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
    if(!saved){day.status='invalid_groups';continue;}
    const archive=await get('result-archive:v1:'+date);
    const index=new Map(records.map(r=>[r.venue+':'+r.race,r])),seen=new Set();
+   day.shortlist=saved.shortlist??'legacy';
    day.mainAt=pair.savedAt;day.groupsAt=saved.savedAt;
    day.total=empty();day.groups={};
    const misses=[],pairs=[];
@@ -207,7 +229,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
    assert.equal(misses.length,day.total.misses);
    const target=savedTarget(day.total);
    const dayGroups=Object.fromEntries(Object.entries(day.groups).map(([k,s])=>[k,savedMetrics(s)]));
-   console.log('AXIS_SAVED_DAY '+JSON.stringify({date,status:day.status,total:savedMetrics(day.total),groups:dayGroups,
+   console.log('AXIS_SAVED_DAY '+JSON.stringify({date,shortlist:day.shortlist,status:day.status,total:savedMetrics(day.total),groups:dayGroups,
     tenSelected:target.tenSelected,hit70:day.status==='complete'?target.hit70:null,misses,settlements:pairs}));
    if(day.status==='complete'){
     assert.equal(localThird.eligible+localThird.missing,day.groups.chaos.graded);
@@ -223,6 +245,9 @@ async function auditSavedCategory40(kv,now=Date.now()){
   console.log('AXIS_CHAOS_LOCAL_SHADOW '+JSON.stringify({source:'complete-saved-only',days:shadow}));
   report.completedDays=report.days.filter(d=>d.status==='complete').length;
   report.complete=savedMetrics(complete);
+  const policies=byShortlist(report.days);
+  for(const k of Object.keys(complete))assert.equal(Object.values(policies).reduce((n,p)=>n+p.total[k],0),complete[k]);
+  console.log('AXIS_SAVED_SELECTION '+JSON.stringify({today,policies}));
   const totals=Object.fromEntries(Object.entries(groups).map(([k,s])=>[k,savedMetrics(s)]));
   assert.equal(complete.misses,Object.values(missTotals).flat().reduce((s,v)=>s+v,0));
   console.log('AXIS_SAVED_TOTALS '+JSON.stringify({today,completedDays:daily.length,gradedDays:daily.filter(x=>x.hit70!==null).length,
