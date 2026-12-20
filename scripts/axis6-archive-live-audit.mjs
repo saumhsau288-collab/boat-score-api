@@ -39,8 +39,94 @@ const kv={async get(key){
   }
  }
 }};
+// Read the actual post-deployment snapshots. No freeze, selection, repair or KV writes.
+async function auditSavedCategory40(kv,now=Date.now()){
+ const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
+ const file=new URL('../.axis-saved40-'+process.pid+'.mjs',import.meta.url);
+ const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
+ writeFileSync(file,src+'\nexport {axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
+ try{
+  const w=await import(file);
+  const get=async key=>JSON.parse(await kv.get(key)||'null');
+  const local=new Date(now+9*3600000),today=local.toISOString().slice(0,10).replaceAll('-','');
+  const report={source:'saved-only',today,days:[]};
+  const empty=()=>({selected:0,graded:0,hits:0,misses:0,excluded:0,pending:0,paid:0});
+  const tally=(s,status,matched,paid)=>{
+   s.selected++;
+   if(status==='excluded')s.excluded++;
+   else if(status!=='settled')s.pending++;
+   else{
+    s.graded++;
+    if(matched){s.hits++;s.paid+=paid;}else s.misses++;
+   }
+   assert.equal(s.graded,s.hits+s.misses);
+   assert.equal(s.selected,s.graded+s.pending+s.excluded);
+  };
+  const fixture=empty();
+  for(const status of ['upcoming','pending','excluded','settled','settled'])tally(fixture,status,fixture.graded===0,1230);
+  assert.deepEqual(fixture,{selected:5,graded:2,hits:1,misses:1,excluded:1,pending:2,paid:1230});
+  // Exercise the worker's actual result reader, including a hit on ticket ten.
+  const row={date:'20261221',venue:1,race:1,deadlineAt:'2026-12-21T01:00:00Z'};
+  const pred={order:[1,2,3],orders:['123','124','125','126','132','134','135','136','142','143'].map(t=>Array.from(t,Number))};
+  const result={...row,verified:true,refundStatus:'none',finishOrder:[1,4,3,2,5,6],payouts:[{combination:'1-4-3',yen:1230}]};
+  const settle=r=>w.axisNewResearchSettlement(pred,row,{date:row.date,records:{'1:1':r}},row.date,Date.parse(row.deadlineAt)+60000);
+  const hit=settle(result);
+  assert.equal(hit.status,'settled');
+  assert.equal(pred.orders.findIndex(t=>String(t)===String(hit.actual)),9);
+  assert.equal(hit.payout,1230);
+  assert.equal(settle({...result,refundStatus:'yes'}).status,'excluded');
+  assert.equal(settle({...result,verified:false}).status,'pending');
+  const complete=empty();
+  for(let d=21;d<=31;d++){
+   const date='202612'+d;
+   if(date>today)break;
+   const day={date};
+   report.days.push(day);
+   const [state,pairRaw,trialRaw]=await Promise.all(['morning:','axis-pair-batch:v1:','g2-payout-trial:v1:'].map(prefix=>get(prefix+date)));
+   day.records=Array.isArray(state?.records)?state.records.length:0;
+   day.mainSaved=!!pairRaw;day.groupsSaved=!!trialRaw;
+   if(!pairRaw||!trialRaw){
+    day.status=date===today&&local.getUTCHours()*60+local.getUTCMinutes()<555?'before_freeze_end':'missing_snapshot';
+    continue;
+   }
+   if(state?.date!==date||!Array.isArray(state.records)){day.status='missing_card';continue;}
+   if(pairRaw.ticketPolicy!=='axis6_category40_v1'||trialRaw.ticketPolicy!==pairRaw.ticketPolicy){
+    day.status='other_or_mixed_policy';continue;
+   }
+   const records=state.records;
+   const pair=w.axisPairBatchRead(pairRaw,records,date,now);
+   if(!pair){day.status='invalid_main';continue;}
+   const morning=w.axisG2MorningRows(records,date,null,now).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
+   const saved=w.axisFocusRead(trialRaw,date,morning,pair,records,now);
+   if(!saved){day.status='invalid_groups';continue;}
+   const archive=await get('result-archive:v1:'+date);
+   const index=new Map(records.map(r=>[r.venue+':'+r.race,r])),seen=new Set();
+   day.mainAt=pair.savedAt;day.groupsAt=saved.savedAt;
+   day.total=empty();day.groups={};
+   for(const [k,list] of Object.entries({main:pair.rows,chaos:saved.groups.combined,hole:saved.groups.single})){
+    const group=day.groups[k]=empty();
+    for(const p of list){
+     const id=p.venue+':'+p.race;
+     assert(!seen.has(id));seen.add(id);
+     const pred=k==='main'?p:p.forecast;
+     assert.equal(pred.orders.length,10);
+     assert.equal(new Set(pred.orders.map(String)).size,10);
+     const q=w.axisNewResearchSettlement(pred,index.get(id),archive,date,now);
+     const matched=!!q.actual&&pred.orders.some(t=>String(t)===String(q.actual));
+     for(const s of [group,day.total])tally(s,q.status,matched,q.payout);
+    }
+   }
+   day.status=day.total.selected===0?'empty':date===today?'in_progress':day.total.pending?'pending':'complete';
+   if(day.status==='complete')for(const key of Object.keys(complete))complete[key]+=day.total[key];
+  }
+  report.completedDays=report.days.filter(d=>d.status==='complete').length;
+  report.complete=complete;
+  console.log('AXIS_CATEGORY40_SAVED '+JSON.stringify(report));
+ }finally{unlinkSync(file);}
+}
 // Keep push logs small enough to retrieve. Manual runs retain the full exploration.
 if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||process.argv.includes('--paired')) {
+ await auditSavedCategory40(kv);
  const {runPairedAudit}=await import('./axis6-paired-holdout.mjs');
  const {makePool,replay}=await import('./axis6-focus-replay.mjs');
  // Check the Worker selection against the replay before looking up results.
