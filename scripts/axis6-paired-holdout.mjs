@@ -37,7 +37,8 @@ function extract(s){
  const role=m.morningNewResearch,g=m.morningG2;
  const saved=role?.date===m.date&&role.venue===m.venue&&role.race===m.race&&role.phase==='morning'&&
   role.manual===false&&role.capturedAt===m.capturedAt&&role.deadlineAt===m.deadlineAt&&valid(role.orders);
- return {...classify(a),payoutSignals:morningSignals(m),day:s.date,race:s.race,venue:s.venue,actual:r.finishOrder.slice(0,3),yen:pay.yen,
+ return {...classify(a),payoutSignals:morningSignals(m),preRace:{capturedAt:m.capturedAt,deadlineAt:m.deadlineAt,
+   avg:[1,2,3,4,5,6].map(n=>Number(m.raceCard?.statsByBoat?.find(b=>b.boat===n)?.averageST)||null)},day:s.date,race:s.race,venue:s.venue,actual:r.finishOrder.slice(0,3),yen:pay.yen,
   role:saved?role.orders:null,g2:g?.capturedAt===m.capturedAt&&valid(g.upset)?g.upset:null};
 }
 

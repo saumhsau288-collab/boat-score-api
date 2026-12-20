@@ -394,6 +394,7 @@ export function sixDailyReplay(rows,forward){
    console.log('AXIS_SIX_DAILY '+JSON.stringify({period,second,dates,methods}));
   }
  }
+ return replay;
 }
 
 // Exchange one ticket at most. Candidate selection never sees results.
@@ -792,4 +793,107 @@ function reportOneRefine(period,list,dates){
    minusDay:[grade[0]-best[0],grade[4]-best[4]],change:period==='all'||period==='forward'?change:undefined};
  }
  console.log('AXIS_ONE_REFINE '+JSON.stringify({period,detail,methods}));
+}
+
+// Late observations are joined only after morning tickets are fixed.
+function lateFeatures(x,b){
+ const m=x.preRace;
+ if(!b)return {reason:'absent'};
+ if(b.date!==x.day||b.venue!==x.venue||b.race!==x.race)return {reason:'identity'};
+ const t=Date.parse(b.capturedAt),end=Date.parse(m.deadlineAt);
+ if(!(end===Date.parse(b.deadlineAt)&&Date.parse(m.capturedAt)<t&&t<end&&end-t<=900000))return {reason:'time'};
+ const sorted=a=>a?.verified===true&&Array.isArray(a.rows)&&a.rows.length===6&&
+  a.rows.map(v=>v.boat).sort().join('')==='123456'?a.rows.slice().sort((i,j)=>i.boat-j.boat):null;
+ const ex=sorted(b.exhibition),st=sorted(b.start),w=b.weather;
+ const time=ex?.every(v=>Number.isFinite(v.exhibitionTime)&&v.exhibitionTime>=5&&v.exhibitionTime<=9)?ex.map(v=>Math.round(100*v.exhibitionTime)):null;
+ const tilt=ex?.every(v=>Number.isFinite(v.tilt)&&v.tilt>=-2&&v.tilt<=3)?ex.map(v=>v.tilt):null;
+ const course=st?.map(v=>v.course).sort().join('')==='123456'?st.map(v=>Number(v.course)):null;
+ const timing=st?.map((v,i)=>{
+  const a=m.avg[i],z=v.startTiming;
+  if(!(a>0&&a<=.50))return null;
+  if(typeof z==='string'&&/^F/.test(z))return a;
+  return Number.isFinite(z)&&z>=0&&z<=.50?(2*a+z)/3:null;
+ });
+ const start=timing?.every(Number.isFinite)?timing.map(v=>Math.round(v*300)):null;
+ const weather=w?.verified===true&&Number.isFinite(w.windSpeed)&&w.windSpeed>=0&&Number.isFinite(w.waveHeight)&&w.waveHeight>=0;
+ return {time,tilt,course,start,weather,rough:weather&&(w.windSpeed>=5||w.waveHeight>=5),
+  complete:!!(time&&course&&start),minutes:(end-t)/60000};
+}
+function latePlans(base,pool,one,obs){
+ const methods={morning:base};
+ const {time,start,course,tilt,rough,complete}=obs;
+ const signals=(a,b)=>{
+  const ex=time?time[b]-time[a]:0,st=start?start[b]-start[a]:0;
+  const movement=course?(a+1-course[a])-(b+1-course[b]):0;
+  const inside=course?course[b]-course[a]:0;
+  const edge=(ex>=3?1:ex<=-3?-1:0)+(st>=6?1:st<=-6?-1:0)+Math.sign(movement);
+  return {ex,st,inside,movement,edge};
+ };
+ const ranks=[];
+ for(const drop of base)for(const add of pool){
+  if(drop.slice(0,2)!==add.slice(0,2)||base.includes(add))continue;
+  const a=+add[2]-1,b=+drop[2]-1;
+  ranks.push({add,drop,...signals(a,b),level:tilt&&Math.abs(tilt[a])<=Math.abs(tilt[b])});
+ }
+ function exchange(key,score){
+  const pick=ranks.filter(x=>score(x)>0).sort((a,b)=>score(b)-score(a))[0];
+  methods[key]=pick?base.map(t=>t===pick.drop?pick.add:t):base;
+  assert.deepEqual(methods[key].map(t=>t.slice(0,2)),base.map(t=>t.slice(0,2)));
+ }
+ exchange('time',x=>time&&x.ex>=3?x.ex:0);
+ exchange('start',x=>start&&x.st>=6?x.st:0);
+ exchange('course',x=>course&&x.movement>0?x.movement:0);
+ exchange('two',x=>complete&&x.edge>=2?x.edge:0);
+ exchange('tiltGuard',x=>complete&&x.level&&x.edge>=2?x.edge:0);
+ exchange('weatherGuard',x=>complete&&obs.weather&&x.edge>=2&&(!rough||x.inside>0)?x.edge:0);
+ const duel=signals(0,5);
+ const escape=complete&&course[0]===1&&duel.ex>=3&&duel.st>=6;
+ const six=complete&&duel.ex<=-3&&duel.st<=-6;
+ methods.escape=escape?one.always3:base;
+ methods.six=six?one.seed:base;
+ methods.duel=escape?one.always3:six?one.seed:base;
+ methods.duelCalm=obs.weather&&!rough?methods.duel:base;
+ for(const t of Object.values(methods)){
+  assert.equal(t.length,10);assert.equal(new Set(t).size,10);
+  assert(t.every(u=>pool.includes(u)));
+ }
+ return methods;
+}
+export async function auditLate(kv,replay){
+ const all=[];
+ for(const [day,list] of Map.groupBy(replay,r=>r.day)){
+  const raw=await kv.get('before-archive:v1:'+day);
+  const state=raw?JSON.parse(raw):null;
+  if(state)assert.equal(state.date,day);
+  for(const r of list){
+   const id=r.venue+':'+r.race;
+   const obs=lateFeatures(r,state?.records?.[id]??state?.partialRecords?.[id]);
+   const plans=latePlans(r.oneFirst.refined.ref,r.expanded.pools.one30,r.oneFirst.methods,obs);
+   all.push({...r,obs,plans});
+  }
+ }
+ for(const [period,filter] of Object.entries({mid:d=>d<'20261216',recent:d=>d>='20261216'&&d<'20261221',all:d=>d<'20261221',forward:d=>d>='20261221'})){
+  const rows=all.filter(r=>filter(r.day));
+  if(!rows.length)continue;
+  const counts={};
+  for(const x of rows){
+   for(const k of ['time','start','course','tilt','weather','rough','complete'])if(x.obs[k])counts[k]=(counts[k]||0)+1;
+   const status=x.obs.reason??(x.obs.complete?'ready':'partial');
+   counts['status_'+status]=(counts['status_'+status]||0)+1;
+  }
+  const methods={},hit=(r,k)=>r.plans[k].includes(r.actual.join(''));
+  for(const k of Object.keys(rows[0].plans)){
+   const changed=rows.filter(r=>r.plans[k].some(t=>!r.plans.morning.includes(t)));
+   const changes=changed.filter(r=>hit(r,k)!==hit(r,'morning')).map(r=>[r.day,r.venue,r.race,r.actual.join(''),hit(r,k)?r.yen:-r.yen]);
+   const before=gradeOrders(rows,'morning'),after=gradeOrders(rows,k);
+   assert.equal(before[4]+changes.reduce((n,c)=>n+c[4],0),after[4]);
+   methods[k]={after,changed:changed.length,gain:changes.filter(c=>c[4]>0).length,loss:changes.filter(c=>c[4]<0).length,changes:period==='all'?changes:undefined};
+  }
+  const strata={};
+  for(const [name,fn] of Object.entries({complete:o=>o.complete,calm:o=>o.weather&&!o.rough,rough:o=>o.rough})){
+   const part=rows.filter(x=>fn(x.obs));
+   strata[name]=[gradeOrders(part,'morning'),gradeOrders(part,'two'),gradeOrders(part,'duel')];
+  }
+  console.log('AXIS_LATE_COMPARE '+JSON.stringify({period,counts,strata,methods}));
+ }
 }

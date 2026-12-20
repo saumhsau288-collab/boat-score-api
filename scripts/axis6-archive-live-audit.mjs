@@ -265,7 +265,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  const focus=await makePool();
  const runCards=cardAudit(focus);
  const pairedRows=await runPairedAudit(kv,focus);
- const {reportPayouts,payoutOrders,checkWeakOne,reportRouting,sixDailyReplay}=await import('./axis6-payout-scan.mjs');
+ const {reportPayouts,payoutOrders,checkWeakOne,reportRouting,sixDailyReplay,auditLate}=await import('./axis6-payout-scan.mjs');
  reportPayouts(pairedRows);
  const {auditHole}=await import('./axis6-hole-screen.mjs');
  await runCards(pairedRows);
@@ -282,7 +282,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  console.log('AXIS_SIX_EXPAND_FIELDS n hits hit5000 hit10000 paid paidMinusBest gain loss outside20 positiveDays; all ticket plans cost 1000 per graded race');
  console.log('AXIS_ONE_FIRST_FIELDS signals=n oneWinsSixOut sixIn eventIn30; methods=n hits high tenK paid paidMinusBest gain loss eventGain positiveDays lostHigh; ref=without30_weak');
  console.log('AXIS_ONE_REFINE_FIELDS ref=weak2; detail=day venue race actual payout firstMissingPrefix weak; grade=n hits high tenK paid paidMinusBest');
- sixDailyReplay(pairedRows,forwardRows);
+ await auditLate(kv,sixDailyReplay(pairedRows,forwardRows));
  checkWeakOne(pairedRows);
  payoutOrders(pairedRows,forwardRows);
  // Never pool tuning days with the post-freeze replay.
