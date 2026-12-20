@@ -57,7 +57,8 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  assert(forwardRows.every(r=>r.day>='20261221'&&r.day<='20261231'));
  console.log('AXIS_STAGE_FORWARD '+JSON.stringify({
   source:'morning-replay',days:[...new Set(future.comparison.map(r=>r.day))].sort(),
-  results:forwardRows.length,trial:'PSL',reference:'704'
+  results:forwardRows.length,trial:'PSL',reference:'704',
+  coverageTrial:['motorFlip','newBoat'],coverageReference:'PSL'
  }));
  if(future.comparison.length)await runForward(forwardRows);
  auditHole(focus.screen,pairedRows);
