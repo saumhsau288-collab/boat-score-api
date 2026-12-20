@@ -40,6 +40,23 @@ const kv={async get(key){
  }
 }};
 // Read the actual post-deployment snapshots. No freeze, selection, repair or KV writes.
+// Only grade exact ordered triples. Rank is the raw morning order, not the
+// category-specific 40/20 candidate set. Never infer a cut from raw rank.
+function missedPlace(orders,actual,ranking){
+ const same=(t,n)=>t.slice(0,n).every((b,i)=>b===actual[i]);
+ const first=[1,2,3].find(n=>!orders.some(t=>same(t,n)))??0;
+ if(!first)return null;
+ const rank=Array.isArray(ranking)&&ranking.length===120?ranking.findIndex(t=>same(t,3))+1:0;
+ return {first,sameBoats:orders.some(t=>t.every(b=>actual.includes(b))),rawRank:rank||null};
+}
+function savedMetrics(s){
+ const pct=(n,d)=>d?Math.round(n*1000/d)/10:null;
+ const stake=s.graded*1000;
+ return {...s,stake,hitPct:pct(s.hits,s.graded),returnPct:pct(s.paid,stake)};
+}
+function savedTarget(s){
+ return {tenSelected:s.selected>=10,hit70:s.graded?10*s.hits>=7*s.graded:null};
+}
 async function auditSavedCategory40(kv,now=Date.now()){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-saved40-'+process.pid+'.mjs',import.meta.url);
@@ -76,7 +93,16 @@ async function auditSavedCategory40(kv,now=Date.now()){
   assert.equal(hit.payout,1230);
   assert.equal(settle({...result,refundStatus:'yes'}).status,'excluded');
   assert.equal(settle({...result,verified:false}).status,'pending');
-  const complete=empty();
+  assert.equal(missedPlace(pred.orders,hit.actual),null);
+  assert.deepEqual(missedPlace(pred.orders,[2,1,3]),{first:1,sameBoats:true,rawRank:null});
+  assert.equal(missedPlace(pred.orders,[1,5,6]).first,2);
+  assert.equal(missedPlace(pred.orders,[1,4,6]).first,3);
+  assert.equal(savedMetrics(empty()).hitPct,null);
+  assert.equal(savedMetrics(fixture).returnPct,61.5);
+  assert.deepEqual(savedTarget({selected:10,graded:10,hits:7}),{tenSelected:true,hit70:true});
+  const complete=empty(),groups={main:empty(),chaos:empty(),hole:empty()};
+  const missTotals={main:[0,0,0],chaos:[0,0,0],hole:[0,0,0]};
+  const daily=[];
   for(let d=21;d<=31;d++){
    const date='202612'+d;
    if(date>today)break;
@@ -86,7 +112,8 @@ async function auditSavedCategory40(kv,now=Date.now()){
    day.records=Array.isArray(state?.records)?state.records.length:0;
    day.mainSaved=!!pairRaw;day.groupsSaved=!!trialRaw;
    if(!pairRaw||!trialRaw){
-    day.status=date===today&&local.getUTCHours()*60+local.getUTCMinutes()<555?'before_freeze_end':'missing_snapshot';
+    const minute=local.getUTCHours()*60+local.getUTCMinutes();
+    day.status=date!==today||minute>=555?'missing_snapshot':minute<480?'before_collection':minute<540?'collecting':'freezing';
     continue;
    }
    if(state?.date!==date||!Array.isArray(state.records)){day.status='missing_card';continue;}
@@ -103,6 +130,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
    const index=new Map(records.map(r=>[r.venue+':'+r.race,r])),seen=new Set();
    day.mainAt=pair.savedAt;day.groupsAt=saved.savedAt;
    day.total=empty();day.groups={};
+   const misses=[],pairs=[];
    for(const [k,list] of Object.entries({main:pair.rows,chaos:saved.groups.combined,hole:saved.groups.single})){
     const group=day.groups[k]=empty();
     for(const p of list){
@@ -113,14 +141,37 @@ async function auditSavedCategory40(kv,now=Date.now()){
      assert.equal(new Set(pred.orders.map(String)).size,10);
      const q=w.axisNewResearchSettlement(pred,index.get(id),archive,date,now);
      const matched=!!q.actual&&pred.orders.some(t=>String(t)===String(q.actual));
+     if(q.status==='settled'&&!matched){
+      const cause=missedPlace(pred.orders,q.actual,index.get(id)?.morningNewResearch?.scenarioOrders);
+      assert(cause);
+      misses.push({id,k,finish:q.actual.join('-'),...cause});
+     }
+     if(q.status!=='upcoming')pairs.push({id,k,status:q.status,hit:q.status==='settled'?matched:null});
      for(const s of [group,day.total])tally(s,q.status,matched,q.payout);
     }
    }
    day.status=day.total.selected===0?'empty':date===today?'in_progress':day.total.pending?'pending':'complete';
-   if(day.status==='complete')for(const key of Object.keys(complete))complete[key]+=day.total[key];
+   assert.equal(misses.length,day.total.misses);
+   const target=savedTarget(day.total);
+   const dayGroups=Object.fromEntries(Object.entries(day.groups).map(([k,s])=>[k,savedMetrics(s)]));
+   console.log('AXIS_SAVED_DAY '+JSON.stringify({date,status:day.status,total:savedMetrics(day.total),groups:dayGroups,
+    tenSelected:target.tenSelected,hit70:day.status==='complete'?target.hit70:null,misses,settlements:pairs}));
+   if(day.status==='complete'){
+    daily.push(target);
+    for(const key of Object.keys(complete)){
+     complete[key]+=day.total[key];
+     for(const k of Object.keys(groups))groups[k][key]+=day.groups[k][key];
+    }
+    for(const m of misses)missTotals[m.k][m.first-1]++;
+   }
   }
   report.completedDays=report.days.filter(d=>d.status==='complete').length;
-  report.complete=complete;
+  report.complete=savedMetrics(complete);
+  const totals=Object.fromEntries(Object.entries(groups).map(([k,s])=>[k,savedMetrics(s)]));
+  assert.equal(complete.misses,Object.values(missTotals).flat().reduce((s,v)=>s+v,0));
+  console.log('AXIS_SAVED_TOTALS '+JSON.stringify({today,completedDays:daily.length,gradedDays:daily.filter(x=>x.hit70!==null).length,
+   tenSelectedDays:daily.filter(x=>x.tenSelected).length,hit70Days:daily.filter(x=>x.hit70).length,
+   overall:report.complete,groups:totals,missByFirstUncoveredPlace:missTotals}));
   console.log('AXIS_CATEGORY40_SAVED '+JSON.stringify(report));
  }finally{unlinkSync(file);}
 }
@@ -953,6 +1004,11 @@ async function replayIntegrated(states,results,key,fused=false,policy=false){
      }
      assert.equal(orders.length,10);assert.equal(new Set(orders.map(String)).size,10);
      const y=results.get(id);if(!y)continue;
+     if(policy){
+      const diagnosis=missedPlace(orders,y.actual,r.morningNewResearch?.scenarioOrders);
+      assert.equal(!diagnosis,orders.some(t=>String(t)===String(y.actual)));
+      if(diagnosis)console.log('AXIS_REPLAY_MISS '+JSON.stringify({id,method,...diagnosis}));
+     }
      n++;
      if(orders.some(t=>String(t)===String(y.actual))){hits++;paid+=y.yen;}
      const rank=r.morningNewResearch?.scenarioOrders;
