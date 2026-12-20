@@ -6,7 +6,7 @@ import {focusRule,focusOrders,focusVersion,focusStart} from '../axis6-focused-or
 
 const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
 const file=new URL('../.axis-focus-test-'+randomUUID()+'.mjs',import.meta.url);
-writeFileSync(file,src+'\nexport {axisMorningShortlist,axisFusionPlan,axisSharedG2Cards,axisResearchForecastView,axisWideDiverseFrozen,freezeAxisPairBatch,axisPairBatchOverlay,axisFavoriteSamples,axisMain15D,axisPairBatchSelect,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisFocusChoose,axisFocusRead,freezeAxisG2PayoutTrial,axisIndividualBatchRead,axisNewResearchAssignments,axisIndividualRaceFit,axisNewResearchSettlement,axisMotorPairEvidence,axisMotorPairRead};',{flag:'wx'});
+writeFileSync(file,src+'\nexport {axisAdjacentHoles,axisMorningShortlist,axisFusionPlan,axisSharedG2Cards,axisResearchForecastView,axisWideDiverseFrozen,freezeAxisPairBatch,axisPairBatchOverlay,axisFavoriteSamples,axisMain15D,axisPairBatchSelect,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisFocusChoose,axisFocusRead,freezeAxisG2PayoutTrial,axisIndividualBatchRead,axisNewResearchAssignments,axisIndividualRaceFit,axisNewResearchSettlement,axisMotorPairEvidence,axisMotorPairRead};',{flag:'wx'});
 let w;
 try{w=await import(file);}finally{unlinkSync(file);}
 const boats=[1,2,3,4,5,6],all=[];
@@ -52,7 +52,7 @@ assert.equal(await freeze(()=>after),'outside_window');
 assert.equal(await freeze(()=>at),'saved');
 assert.equal(await freeze(()=>at+1),'exists');
 const missing=JSON.parse(map.get(key));
-assert.equal(missing.shortlist,'agreement2_v1');
+assert.equal(missing.shortlist,'agreement2_adjacent_v2');
 assert.deepEqual(missing.groups,{single:[],combined:[]});
 // Already frozen legacy snapshots remain readable without wide data.
 const legacy=w.axisFocusChoose(records,w.axisG2MorningRows(records,date,null,at).map(g=>({...g,g2Saved:true})),[],at,date);
@@ -199,12 +199,27 @@ for(const [first,second,third,ok] of [[2,1,3,true],[1,5,2,true],[5,1,4,true],[2,
  const stored=JSON.parse(db.get(key));
  const displayed=w.axisFocusRead(stored,date,rows(inputs),frozen,inputs,after);
  assert(displayed);
- assert.equal(stored.shortlist,'agreement2_v1');
+ assert.equal(stored.shortlist,'agreement2_adjacent_v2');
  const pool=w.axisFusionPlan(inputs,rows(inputs),frozen.rows,at,date,false);
- const clipped=w.axisMorningShortlist(pool,inputs,6);
+ assert(w.axisFocusRead({...stored,shortlist:'agreement2_v1'},date,rows(inputs),frozen,inputs,after));
+ assert.equal(w.axisFocusRead({...stored,shortlist:'unknown'},date,rows(inputs),frozen,inputs,after),null);
+ const clipped=w.axisMorningShortlist(pool,inputs,6,date);
+ assert.equal(clipped.shortlist,'agreement2_adjacent_v2');
+ assert.equal(w.axisMorningShortlist(pool,inputs,6,'20261220').shortlist,'agreement2_v1');
+ {
+  const candidates=[1,2,3,4].map(race=>({venue:1,race,deadlineAt:iso(10+race)}));
+  const source=new Map([[10,1,9],[10,9,0],[10,5,1],[10,1,5]].map((pts,i)=>['1:'+(i+1),
+   {rankedScores:pts.concat([0,0,0]).map((score,k)=>({score,boat:k+1}))}]));
+  const pick=n=>w.axisAdjacentHoles(candidates,n,source).map(x=>x.race);
+  assert.deepEqual(pick(0),[]);
+  assert.deepEqual(pick(2),[3,2]);
+  assert.deepEqual(pick(4),[1,2,3,4]);
+  source.delete('1:3');
+  assert.deepEqual(pick(2),[1,2]);
+ }
  assert.equal(clipped.groups.combined.length,3);
  assert.equal(clipped.groups.single.length,1);
- assert.equal(w.axisMorningShortlist(pool,inputs,8).groups.single.length,0);
+ assert.equal(w.axisMorningShortlist(pool,inputs,8,date).groups.single.length,0);
  assert.equal(stored.groups.single.length,3);
  for(const p of Object.values(stored.groups).flat())assert(p.agreement>=2);
  const altered=structuredClone(stored);altered.groups.single[0].agreement++;
