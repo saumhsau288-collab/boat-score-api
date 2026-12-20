@@ -585,6 +585,106 @@ function reportReorders(period,rows){
  }
  console.log('AXIS_REORDER '+JSON.stringify({period,n:rows.length,misses,fields:['changed','gain','loss','paidDelta'],results}));
 }
+// Dec 21 exploratory trials. Select at most one change using morning data.
+// Zero/missing ST, motor or rate cannot establish an advantage.
+export function chaosSignals({pts,boats,rank,a,w},p){
+ const by=new Map(boats.map(x=>[String(x[0]),x]));
+ const gap=(x,y,i)=>{
+  const u=Number(by.get(x)?.[i]),v=Number(by.get(y)?.[i]);
+  if(!(u>0&&v>0))return 0;
+  return i===4?Math.round(v*100)-Math.round(u*100):Math.round((u-v)*100)/100;
+ };
+ const tests={
+  points:(x,y)=>pts[x-1]-pts[y-1]>=5,
+  start:(x,y)=>gap(x,y,4)>=2,
+  motor:(x,y)=>gap(x,y,3)>=5,
+  national:(x,y)=>gap(x,y,1)>=0.5,
+  local:(x,y)=>gap(x,y,2)>=0.5
+ };
+ if(!Array.isArray(pts)||pts.length!==6||!pts.every(Number.isFinite))return {};
+ const candidates=[];
+ for(const t of p)for(const [i,j] of [[0,1],[1,2],[0,2]]){
+  const x=t[j],y=t[i],u=t.split('');
+  u[i]=x;u[j]=y;
+  const add=u.join('');
+  if(p.includes(add))continue;
+  const votes=Object.keys(tests).filter(key=>tests[key](x,y));
+  candidates.push({t,add,votes,adjacent:Math.abs(x-y)===1});
+ }
+ candidates.sort((a,b)=>b.votes.length-a.votes.length||rank.indexOf(a.add)-rank.indexOf(b.add));
+ const rules={};
+ for(const key of Object.keys(tests))rules[key]=c=>c.votes.includes(key);
+ rules.majority=c=>c.votes.length>=3;
+ rules.adjacent=c=>c.adjacent&&c.votes.length>=2;
+ rules.backed=c=>c.votes.length>=2&&(a.includes(c.add)||w.includes(c.add));
+ const out={};
+ for(const [name,test] of Object.entries(rules)){
+  const c=candidates.find(test);
+  for(const mode of ['rotate','cover']){
+   const drop=c&&(mode==='rotate'?c.t:p.findLast((t,i)=>i>=5&&t!==c.t&&!(a.includes(t)&&w.includes(t))&&
+    p.some(u=>u!==t&&u[0]===t[0])&&p.some(u=>u!==t&&tripleKey(u)===tripleKey(t))));
+   out[name+'_'+mode]=drop?p.map(t=>t===drop?c.add:t):p;
+  }
+ }
+ // Retain every winner and ordered pair when adding a new combination.
+ const pair=t=>t.slice(0,2),hasPair=t=>p.some(u=>pair(u)===pair(t));
+ const lead=pts.indexOf(Math.max(...pts))+1;
+ const addOne=(key,t)=>{
+  const drop=t&&p.findLast((u,i)=>i>=5&&!(a.includes(u)&&w.includes(u))&&
+    p.some(v=>v!==u&&pair(v)===pair(u)));
+  out[key]=drop?p.map(u=>u===drop?t:u):p;
+ };
+ const fresh=rank.filter(t=>!p.some(u=>tripleKey(t)===tripleKey(u)));
+ const third=fresh.filter(t=>hasPair(t));
+ const edge=fresh.filter(t=>+t[0]===lead&&+t[1]===lead+1&&p.some(u=>u[0]===t[0]));
+ addOne('rankThird',third[0]);
+ addOne('wideThird',third.find(t=>w.includes(t)));
+ addOne('nearThird',third.find(t=>Math.abs(t[1]-t[2])===1));
+ addOne('edgeSecond',edge[0]);
+ addOne('edgeInside',edge.find(t=>+t[2]===lead-1));
+ for(const [name,test] of Object.entries(tests)){
+  const better=third.find(t=>p.filter(u=>pair(u)===pair(t)).every(u=>test(t[2],u[2])));
+  addOne('third_'+name,better);
+  // Replace a weaker third only within the same ordered pair.
+  const remove=better&&p.findLast(u=>pair(u)===pair(better)&&!(a.includes(u)&&w.includes(u)));
+  out['direct_'+name]=remove?p.map(u=>u===remove?better:u):p;
+  const extra=better&&p.filter(u=>pair(u)===pair(better)).length>=2;
+  out['duplicate_'+name]=extra?out['direct_'+name]:p;
+  addOne('edge_'+name,edge.find(t=>p.filter(u=>u[0]===t[0]).some(u=>test(t[1],u[1]))));
+ }
+ return out;
+}
+function scoreChaosSignals(input,p,actual){
+ if(input.k!=='chaos')return null;
+ const base=p.includes(actual),results={};
+ for(const [name,t] of Object.entries(chaosSignals(input,p))){
+  assert.equal(t.length,10);
+  assert.equal(new Set(t).size,10);
+  assert(t.every(u=>/^[1-6]{3}$/.test(u)&&new Set(u).size===3));
+  const diff=t.filter(u=>!p.includes(u));
+  assert(diff.length<=1);
+  if(name.startsWith('direct_'))assert.deepEqual(t.map(u=>u.slice(0,2)),p.map(u=>u.slice(0,2)));
+  results[name]={hit:t.includes(actual),add:diff[0],drop:p.find(u=>!t.includes(u))};
+ }
+ return {base,results};
+}
+function reportChaosSignals(period,rows){
+ const list=rows.filter(r=>r.k==='chaos'),methods={},changes=[];
+ let hits=0,paid=0;
+ for(const r of list){
+  const {base,results}=r.depth.forty.signals;
+  assert.equal(base,r.depth.forty.result.holeOnly.hit);
+  if(base){hits++;paid+=r.yen;}
+  for(const [name,v] of Object.entries(results)){
+   const s=methods[name]??=[0,0,0,0];
+   const d=Number(v.hit)-Number(base);
+   s[0]+=Number(!!v.add);s[1]+=Number(d>0);s[2]+=Number(d<0);s[3]+=d*r.yen;
+   if(name==='direct_local'&&d)changes.push([r.id,v.drop,v.add,d,r.yen]);
+  }
+ }
+ console.log('AXIS_CHAOS_SIGNALS '+JSON.stringify({period,n:list.length,hits,paid,
+  fields:['changed','gain','loss','paidDelta'],methods,changes}));
+}
 function fortyRow(input,base,actual){
  const plans=fortyPlans(input,base);
  plans.holeOnly=input.k==='hole'?plans.strictKeep:plans.mixedKeep;
@@ -601,10 +701,11 @@ function fortyRow(input,base,actual){
   result[name]={pool:pool.includes(actual),mid:mid.includes(actual),hit:final.includes(actual),
    changes:final.filter(t=>!base.includes(t)).length};
  }
- return {base:base.includes(actual),result,reorder:reorderAnalysis(input,plans.holeOnly[2],actual)};
+ return {signals:scoreChaosSignals(input,plans.holeOnly[2],actual),base:base.includes(actual),result,reorder:reorderAnalysis(input,plans.holeOnly[2],actual)};
 }
 function reportForty(period,chosen,rows){
  reportReorders(period,rows);
+ reportChaosSignals(period,rows);
  const stats=(list,name)=>list.reduce((s,r)=>{
   const {base,result}=r.depth.forty,v=result[name];
   s.n++;s.base+=+base;s.changed+=+(v.changes>0);s.swaps+=v.changes;

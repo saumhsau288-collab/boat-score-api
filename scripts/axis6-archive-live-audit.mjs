@@ -23,6 +23,24 @@ import {aggregateSaved} from './axis6-saved-aggregate.mjs';
 import {summarizeRacers} from './axis6-racer-stats.mjs';
 import {searchArchive} from './axis6-archive-search.mjs';
 import {readArchiveIndex,linkSavedPredictions} from './axis6-archive-index.mjs';
+import {chaosSignals} from './axis6-expansion.mjs';
+import {focusOrders as savedSpecialist} from '../axis6-focused-orders.mjs';
+// Score only completed, verified races in a separate read-only comparison.
+function localThirdComparison(row,p,actual){
+ const rank=row.morningNewResearch?.scenarioOrders,wide=row.morningWideDiverse?.orders;
+ const stats=row.raceCard?.statsByBoat,points=row.rankedScores;
+ if(rank?.length!==120||wide?.length!==10||stats?.length!==6||points?.length!==6)return null;
+ const keys=list=>list.map(t=>t.join(''));
+ const input={rank:keys(rank),w:keys(wide),a:keys(savedSpecialist(p.rule)),
+  pts:points.slice().sort((a,b)=>a.boat-b.boat).map(x=>x.score),
+  boats:stats.map(x=>[x.boat,x.nationwide?.winRate,x.local?.winRate,x.motor?.secondPlaceRate,x.averageST])};
+ const base=keys(p.forecast.orders);
+ const trial=chaosSignals(input,base).direct_local;
+ if(!trial)return null;
+ assert.equal(new Set(trial).size,10);
+ assert.deepEqual(trial.map(t=>t.slice(0,2)),base.map(t=>t.slice(0,2)));
+ return {changed:trial.some((t,i)=>t!==base[i]),hit:trial.includes(actual.join(''))};
+}
 const {TOKEN,ACCOUNT,KV}=process.env;
 assert.ok(TOKEN);assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);
 const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
@@ -110,6 +128,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
   assert.deepEqual(savedTarget({selected:10,graded:10,hits:7}),{tenSelected:true,hit70:true});
   const complete=empty(),groups={main:empty(),chaos:empty(),hole:empty()};
   const missTotals={main:[0,0,0],chaos:[0,0,0],hole:[0,0,0]};
+  const shadow=[];
   const daily=[];
   for(let d=21;d<=31;d++){
    const date='202612'+d;
@@ -139,6 +158,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
    day.mainAt=pair.savedAt;day.groupsAt=saved.savedAt;
    day.total=empty();day.groups={};
    const misses=[],pairs=[];
+   const localThird={date,eligible:0,missing:0,changed:0,base:0,trial:0,gain:0,loss:0,paidDelta:0};
    for(const [k,list] of Object.entries({main:pair.rows,chaos:saved.groups.combined,hole:saved.groups.single})){
     const group=day.groups[k]=empty();
     for(const p of list){
@@ -149,6 +169,16 @@ async function auditSavedCategory40(kv,now=Date.now()){
      assert.equal(new Set(pred.orders.map(String)).size,10);
      const q=w.axisNewResearchSettlement(pred,index.get(id),archive,date,now);
      const matched=!!q.actual&&pred.orders.some(t=>String(t)===String(q.actual));
+     if(k==='chaos'&&q.status==='settled'){
+      const v=localThirdComparison(index.get(id),p,q.actual);
+      if(!v)localThird.missing++;
+      else{
+       localThird.eligible++;localThird.changed+=+v.changed;
+       localThird.base+=+matched;localThird.trial+=+v.hit;
+       localThird.gain+=+(v.hit&&!matched);localThird.loss+=+(!v.hit&&matched);
+       localThird.paidDelta+=(Number(v.hit)-Number(matched))*q.payout;
+      }
+     }
      if(q.status==='settled'&&!matched){
       const cause=missedPlace(pred.orders,q.actual,index.get(id)?.morningNewResearch?.scenarioOrders);
       assert(cause);
@@ -165,6 +195,8 @@ async function auditSavedCategory40(kv,now=Date.now()){
    console.log('AXIS_SAVED_DAY '+JSON.stringify({date,status:day.status,total:savedMetrics(day.total),groups:dayGroups,
     tenSelected:target.tenSelected,hit70:day.status==='complete'?target.hit70:null,misses,settlements:pairs}));
    if(day.status==='complete'){
+    assert.equal(localThird.eligible+localThird.missing,day.groups.chaos.graded);
+    shadow.push(localThird);
     daily.push(target);
     for(const key of Object.keys(complete)){
      complete[key]+=day.total[key];
@@ -173,6 +205,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
     for(const m of misses)missTotals[m.k][m.first-1]++;
    }
   }
+  console.log('AXIS_CHAOS_LOCAL_SHADOW '+JSON.stringify({source:'complete-saved-only',days:shadow}));
   report.completedDays=report.days.filter(d=>d.status==='complete').length;
   report.complete=savedMetrics(complete);
   const totals=Object.fromEntries(Object.entries(groups).map(([k,s])=>[k,savedMetrics(s)]));
@@ -1013,6 +1046,11 @@ async function replayIntegrated(states,results,key,fused=false,policy=false){
      assert.equal(orders.length,10);assert.equal(new Set(orders.map(String)).size,10);
      const y=results.get(id);if(!y)continue;
      if(policy){
+      if(method==='combined'){
+       const v=localThirdComparison(r,p,y.actual);
+       assert(v);
+       if(date==='20261220')assert.equal(v.hit,orders.some(t=>String(t)===String(y.actual)));
+      }
       const diagnosis=missedPlace(orders,y.actual,r.morningNewResearch?.scenarioOrders);
       assert.equal(!diagnosis,orders.some(t=>String(t)===String(y.actual)));
       if(diagnosis)console.log('AXIS_REPLAY_MISS '+JSON.stringify({id,method,...diagnosis}));
