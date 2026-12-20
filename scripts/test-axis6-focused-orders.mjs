@@ -6,7 +6,7 @@ import {focusRule,focusOrders,focusVersion,focusStart} from '../axis6-focused-or
 
 const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
 const file=new URL('../.axis-focus-test-'+randomUUID()+'.mjs',import.meta.url);
-writeFileSync(file,src+'\nexport {axisSharedG2Cards,axisResearchForecastView,axisWideDiverseFrozen,freezeAxisPairBatch,axisPairBatchOverlay,axisFavoriteSamples,axisMain15D,axisPairBatchSelect,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisFocusChoose,axisFocusRead,freezeAxisG2PayoutTrial,axisIndividualBatchRead,axisNewResearchAssignments,axisIndividualRaceFit,axisNewResearchSettlement,axisMotorPairEvidence,axisMotorPairRead};',{flag:'wx'});
+writeFileSync(file,src+'\nexport {axisMorningShortlist,axisFusionPlan,axisSharedG2Cards,axisResearchForecastView,axisWideDiverseFrozen,freezeAxisPairBatch,axisPairBatchOverlay,axisFavoriteSamples,axisMain15D,axisPairBatchSelect,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisFocusChoose,axisFocusRead,freezeAxisG2PayoutTrial,axisIndividualBatchRead,axisNewResearchAssignments,axisIndividualRaceFit,axisNewResearchSettlement,axisMotorPairEvidence,axisMotorPairRead};',{flag:'wx'});
 let w;
 try{w=await import(file);}finally{unlinkSync(file);}
 const boats=[1,2,3,4,5,6],all=[];
@@ -51,7 +51,14 @@ const freeze=clock=>w.freezeAxisG2PayoutTrial(env,date,clock,pair);
 assert.equal(await freeze(()=>after),'outside_window');
 assert.equal(await freeze(()=>at),'saved');
 assert.equal(await freeze(()=>at+1),'exists');
-const original=map.get(key),saved=JSON.parse(original);
+const missing=JSON.parse(map.get(key));
+assert.equal(missing.shortlist,'agreement2_v1');
+assert.deepEqual(missing.groups,{single:[],combined:[]});
+// Already frozen legacy snapshots remain readable without wide data.
+const legacy=w.axisFocusChoose(records,w.axisG2MorningRows(records,date,null,at).map(g=>({...g,g2Saved:true})),[],at,date);
+const {shortlist,...metadata}=missing;
+const original=JSON.stringify({...metadata,...legacy}),saved=JSON.parse(original);
+map.set(key,original);
 assert.equal(saved.version,focusVersion);assert.equal(saved.eligible,3);
 assert.deepEqual(Object.values(saved.groups).map(a=>a.length),[1,1]);
 assert.notDeepEqual(saved.groups.single[0].forecast.orders,saved.groups.combined[0].forecast.orders);
@@ -179,9 +186,10 @@ for(const [first,second,third,ok] of [[2,1,3,true],[1,5,2,true],[5,1,4,true],[2,
     nationwide:{winRate:5+v,secondPlaceRate:20+v*5,thirdPlaceRate:40+v*5}};
   })};
   const f=m.morningNewResearch;
-  f.scenarioOrders=all;
+  const lead=type==='inside12'?[]:focusOrders({method:fixtures[i][2],rank:m.predictedOrder});
+  f.scenarioOrders=lead.concat(all.filter(t=>!lead.some(a=>String(a)===String(t))));
   m.morningWideDiverse={date,venue:1,race:i+1,capturedAt,trainingDate:'20261218',version:'axis6-wide-diverse-pair-v1',
-   orders:w.axisWideDiverseFrozen(all,m.raceCard.statsByBoat,date)};
+   orders:w.axisWideDiverseFrozen(f.scenarioOrders,m.raceCard.statsByBoat,date)};
   return m;
  });
  const snapshot={date,records:inputs},db=new Map([['morning:'+date,JSON.stringify(snapshot)]]);
@@ -191,6 +199,16 @@ for(const [first,second,third,ok] of [[2,1,3,true],[1,5,2,true],[5,1,4,true],[2,
  const stored=JSON.parse(db.get(key));
  const displayed=w.axisFocusRead(stored,date,rows(inputs),frozen,inputs,after);
  assert(displayed);
+ assert.equal(stored.shortlist,'agreement2_v1');
+ const pool=w.axisFusionPlan(inputs,rows(inputs),frozen.rows,at,date,false);
+ const clipped=w.axisMorningShortlist(pool,inputs,6);
+ assert.equal(clipped.groups.combined.length,3);
+ assert.equal(clipped.groups.single.length,1);
+ assert.equal(w.axisMorningShortlist(pool,inputs,8).groups.single.length,0);
+ assert.equal(stored.groups.single.length,3);
+ for(const p of Object.values(stored.groups).flat())assert(p.agreement>=2);
+ const altered=structuredClone(stored);altered.groups.single[0].agreement++;
+ assert.equal(w.axisFocusRead(altered,date,rows(inputs),frozen,inputs,after),null);
  const view={g2PayoutTrial:displayed,g2PayoutTrialStatus:'verified'};
  const assigned=w.axisNewResearchAssignments(date,inputs,null,view,after);
  assigned.main=w.axisPairBatchOverlay(frozen,inputs,null,[],after);
