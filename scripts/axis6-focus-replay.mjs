@@ -17,7 +17,7 @@ export async function makePool(){
  const w=await loadWorker(),pool=[];
  return {pool,add(state){
   const d=state.date;
-  if(d<'20261217')return;
+  if(d<'20261206')return;
   const at=Date.parse('2026-12-'+d.slice(6)+'T09:00:00+09:00');
   const morning=w.axisG2MorningRows(state.records,d,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
   const g2=new Set(morning.filter(p=>p.g2Saved).map(id)),main=[];
@@ -79,9 +79,11 @@ const specs=[
 ];
 const summary=x=>[x.n,x.h,x.pay,x.target,x.th,x.max,...x.miss,x.order,x.one,x.capped];
 const print=(k,x)=>console.log('AXIS_FOCUS_'+k+' '+JSON.stringify(x));
-export function replay(rows,pool){
+export function replay(allRows,allPool){
+ const rows=allRows.filter(r=>r.day<'20261220');
+ const pool=allPool.filter(r=>r.day>='20261217'&&r.day<'20261220');
  const fitRows=rows.filter(r=>r.day<'20261206');
- const results=new Map(rows.map(r=>[r.day+':'+id(r),r]));
+ const results=new Map(allRows.map(r=>[r.day+':'+id(r),r]));
  const stats={};
  for(const type of ['hole','chaos']){
   const high=fitRows.filter(r=>r.yen>=(type==='hole'?2000:3000));
@@ -106,6 +108,7 @@ export function replay(rows,pool){
   }
   const compare=list=>Object.fromEntries(['proposed','original','role','g2'].map(source=>[source,evaluate(list,{source},floor)]));
   const outcome=compare(sample);
+  coverageAudit(method,allPool,results,stats[type]);
   totals.selected+=selected.length;
   for(const k of ['n','h','pay'])totals[k]+=outcome.proposed[k];
   print('JOINT',{method,selected:selected.length,...outcome,
@@ -143,4 +146,76 @@ if(process.argv.includes('--self-test')){
   const picks=focus({rank},s,chaos,cover);assert.equal(new Set(picks.map(x=>x.join(''))).size,10);
  }
  console.log('Focus replay passed');
+}
+
+// Research only. Never pass outcomes into ticket construction.
+function alternatives(rule,stats){
+ const base=focusOrders(rule),hole=rule.method==='single';
+ const pos=hole?0:2;
+ const score=t=>t.reduce((w,b,i)=>{
+  const n=stats.boat[i][b-1]*stats.rank[i][rule.rank.indexOf(b)];
+  return w*(i===0||!hole&&i===1?n:Math.sqrt(n));
+ },1);
+ const ranked=orders.map(t=>({t,w:score(t)})).sort((a,b)=>b.w-a.w).map(x=>x.t);
+ const out={base};
+ for(const mode of hole?['outer','six','outerTwo']:['third','pair','thirdTwo']){
+  const n=mode.endsWith('Two')?2:1;
+  // Retain the first nine/eight. Require the added boat to be absent even
+  // from the original ten. Never drop a ticket if no alternative qualifies.
+  const added=[];
+  for(let k=0;k<n;k++){
+   const eligible=ranked.filter(t=>![...base,...added].some(a=>a[pos]===t[pos]));
+   let t=eligible[0];
+   if(mode==='six')t=eligible.find(a=>a[0]===6);
+   if(mode==='pair')t=eligible.find(a=>base.slice(0,9).some(b=>a[0]===b[0]&&a[1]===b[1]));
+   if(t)added.push(t);
+  }
+  out[mode]=base.slice(0,10-added.length).concat(added);
+  assert.equal(new Set(out[mode].map(t=>t.join(''))).size,10);
+ }
+ return out;
+}
+
+function coverageAudit(method,pool,results,stats){
+ const floor=method==='single'?2000:3000;
+ const selected=[...Map.groupBy(pool,r=>r.day).values()].flatMap(a=>selectFocus(a)[method]);
+ const paired=[];
+ for(const p of selected){
+  const tickets=alternatives(p.rule,stats);
+  const r=results.get(p.day+':'+id(p));
+  if(!r?.role||!r.g2)continue;
+  assert.deepEqual(p.rule.rank,r.rank);
+  paired.push({...r,...tickets});
+ }
+ const modes=Object.keys(alternatives({method,rank:[1,2,3,4,5,6]},stats));
+ const metrics=(list,source)=>{
+  const x=evaluate(list,{source},floor);
+  const hit=(r,k)=>r[k].some(t=>t.join('')===r.actual.join(''));
+  const gain=list.filter(r=>hit(r,source)&&!hit(r,'base')).length;
+  return [x.n,x.h,x.pay,x.th,x.max,...x.miss,gain,gain+evaluate(list,{source:'base'},floor).h-x.h,x.capped];
+ };
+ const prior=paired.filter(r=>r.day<'20261217');
+ const venues={};
+ for(const [v,list] of Map.groupBy(prior,r=>r.venue)){
+  const scores=modes.map(k=>[k,metrics(list,k)]);
+  const best=scores.filter(([,x])=>x[0]>=10&&x[1]>=scores[0][1][1]&&x[3]>=2)
+   .sort((a,b)=>b[1][10]-a[1][10])[0];
+  venues[v]=[list.length,best?.[0]||'base'];
+ }
+ for(const r of paired)r.local=r[venues[r.venue]?.[1]||'base'];
+ for(const [period,test] of [['06-16',d=>d<'20261217'],['17-19',d=>d>='20261217'&&d<'20261220'],['20',d=>d==='20261220']]){
+  const list=paired.filter(r=>test(r.day));
+  const sources=period==='06-16'?modes:[...modes,'local'];
+  print('COVER',{method,period,selected:selected.filter(r=>test(r.day)).length,
+   scores:Object.fromEntries(sources.map(k=>[k,metrics(list,k)])),
+   venues:period==='06-16'?venues:Object.fromEntries([...Map.groupBy(list,r=>r.venue)].map(([v,a])=>[v,[venues[v]?.[1]||'base',...['base','local'].map(k=>metrics(a,k).slice(0,3))]]))});
+ }
+}
+if(process.argv.includes('--self-test')){
+ const s=strength([]);
+ function check(rank,left){
+  if(!left.length)for(const method of ['single','combined'])alternatives({rank,method},s);
+  for(const b of left)check([...rank,b],left.filter(x=>x!==b));
+ }
+ check([],[1,2,3,4,5,6]);
 }

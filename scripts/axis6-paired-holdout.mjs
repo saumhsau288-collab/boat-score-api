@@ -127,7 +127,7 @@ export function report(rows){
 export {fit,evaluate,project};
 export async function runPairedAudit(kv,focus=null){
  const rows=[];
- for(let i=1;i<=90;i++){
+ for(let i=0;i<=90;i++){
   const d=new Date(Date.UTC(2026,11,20-i)).toISOString().slice(0,10).replaceAll('-','');
   const morning=await kv.get('morning:'+d);
   if(!morning)continue;
@@ -141,7 +141,7 @@ export async function runPairedAudit(kv,focus=null){
   }
  }
  assert(rows.length>0,'No verified races');
- report(rows);
+ report(rows.filter(r=>r.day<'20261220'));
  return rows;
 }
 if(process.argv.includes('--self-test')){
