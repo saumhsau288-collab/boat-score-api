@@ -27,7 +27,7 @@ export async function makePool(){
   const d=state.date;
   if(d<'20261206')return;
   const at=Date.parse('2026-12-'+d.slice(6)+'T09:00:00+09:00');
-  if(d>='20261216')collectMain(w,state,at,favorites);
+  if(d>='20261216'&&d<'20261221')collectMain(w,state,at,favorites);
   const unique=Map.groupBy(state.records,id);
   // Reserve favorites ordered by boat 1 rank, then by its margin over the best rival.
   for(const [m,...others] of unique.values()){
@@ -90,6 +90,7 @@ export async function makePool(){
    if(motor)x.tags.push(motor.method);
    pool.push({...x,rule:focusRule(m.rankedScores),deadlineAt:m.deadlineAt,day:d,venue:m.venue,race:m.race,deadline:Date.parse(m.deadlineAt)});
   }
+  if(d>='20261221')return; // Later dates use the integrated joint audit.
   assert(main.length<=20);
   const live=w.axisFocusChoose(state.records,morning,main,at,d);
   const independent=selectFocus(pool.filter(r=>r.day===d));
