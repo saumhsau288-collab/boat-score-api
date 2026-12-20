@@ -745,7 +745,7 @@ async function replayIntegrated(states,results,key){
  const file=new URL('../.axis-integrated-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8')
   .replace('import {focusStart,',"const focusStart='20261219'; import {");
- writeFileSync(file,src+'\nexport {freezeAxisPairBatch,freezeAxisG2PayoutTrial,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisIndividualRaceFit};',{flag:'wx'});
+ writeFileSync(file,src+'\nexport {freezeAxisPairBatch,freezeAxisG2PayoutTrial,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisIndividualRaceFit,axisWideDiverseFrozen};',{flag:'wx'});
  try{
   const w=await import(file);
   for(const state of states){
@@ -765,6 +765,7 @@ async function replayIntegrated(states,results,key){
    for(const [method,list] of Object.entries({main:pair.rows,...saved.groups})){
     assert(list.length<=20);
     let n=0,hits=0,paid=0;
+    const paired={n:0,saved:0,hits:[0,0,0],yen:[0,0,0]};
     for(const p of list){
      const id=key({...p,date}),r=records.find(x=>key(x)===id);
      assert(!seen.has(id));seen.add(id);
@@ -775,8 +776,20 @@ async function replayIntegrated(states,results,key){
      const y=results.get(id);if(!y)continue;
      n++;
      if(orders.some(t=>String(t)===String(y.actual))){hits++;paid+=y.yen;}
+     const rank=r.morningNewResearch?.scenarioOrders;
+     const wide=w.axisWideDiverseFrozen(rank,r.raceCard?.statsByBoat,date);
+     if(!wide)continue;
+     const old=r.morningWideDiverse;
+     paired.n++;
+     if(old?.date===date&&old.venue===p.venue&&old.race===p.race&&old.capturedAt===r.capturedAt&&
+        old.trainingDate==='20261218'&&old.version==='axis6-wide-diverse-pair-v1'&&
+        JSON.stringify(old.orders)===JSON.stringify(wide))paired.saved++;
+     // Current category / common direct ten / common twenty reduced to ten.
+     [orders,rank.slice(0,10),wide].forEach((a,i)=>{
+      if(a.some(t=>String(t)===String(y.actual))){paired.hits[i]++;paired.yen[i]+=y.yen;}
+     });
     }
-    summary[method]={selected:list.length,n,hits,paid};
+    summary[method]={selected:list.length,n,hits,paid,paired};
    }
    console.log('AXIS_INTEGRATED '+JSON.stringify(summary));
   }
