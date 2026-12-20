@@ -1,7 +1,7 @@
 // Morning-only alternatives. Preserve every existing selection, even unsettled rows.
 // Fit third-place counts on the preceding day only. From Dec 19 use the actual frozen model.
 import assert from 'node:assert/strict';
-export function auditExpansion(base,focus,results,key,orders,cards,current,forwardOnly=false){
+export function auditExpansion(base,focus,results,key,orders,cards,current,forwardOnly=false,sample='forward'){
  const rows=new Map(focus.comparison.map(r=>[key(r),r]));
  const screen=new Set(focus.screen.map(key));
  const ids=new Set(Object.values(base).flat().map(key));
@@ -148,7 +148,7 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
  };
  // Frozen Dec 20. Apply the same priorities in discovery and forward replay.
  function joint(fixed,period){
-  const forward=period==='forward';
+  const forward=period!=='research';
   const pool=[...rows.values()].filter(r=>forward?r.day>='20261220':r.day<'20261220').sort(time);
   const seen=new Set(Object.values(fixed).flat().map(key));
   const lists=Object.fromEntries(methods.map(k=>[k,fixed[k].slice()]));
@@ -201,8 +201,8 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
   return expected.sort();
  }
  if(forwardOnly){
-  compare('chaos',current.chaos,'forward');
-  return joint(current,'forward');
+  compare('chaos',current.chaos,sample);
+  return joint(current,sample);
  }
  joint(base,'research');
  for(const k of methods)for(const [name,test] of Object.entries(candidates[k])){
