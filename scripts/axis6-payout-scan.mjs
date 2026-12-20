@@ -859,22 +859,30 @@ function latePlans(base,pool,one,obs){
  }
  return methods;
 }
-export async function auditLate(kv,replay){
- const all=[];
- for(const [day,list] of Map.groupBy(replay,r=>r.day)){
+export async function auditLate(kv,replay,archive){
+ const all=[],observations=[];
+ const byId=new Map(replay.map(x=>[[x.day,x.venue,x.race].join('/'),x]));
+ for(const [day,list] of Map.groupBy(archive,r=>r.day)){
   const raw=await kv.get('before-archive:v1:'+day);
   const state=raw?JSON.parse(raw):null;
   if(state)assert.equal(state.date,day);
   for(const r of list){
    const id=r.venue+':'+r.race;
    const obs=lateFeatures(r,state?.records?.[id]??state?.partialRecords?.[id]);
-   const plans=latePlans(r.oneFirst.refined.ref,r.expanded.pools.one30,r.oneFirst.methods,obs);
-   all.push({...r,obs,plans});
+   observations.push({day,obs,actual:r.actual,yen:r.yen});
+   const chosen=byId.get([day,r.venue,r.race].join('/'));
+   if(!chosen)continue;
+   const plans=latePlans(chosen.oneFirst.refined.ref,chosen.expanded.pools.one30,chosen.oneFirst.methods,obs);
+   all.push({...chosen,obs,plans});
   }
  }
+ assert.equal(all.length,replay.length);
+ lateAssociations(observations.filter(x=>x.day<'20261221'),'archive');
  for(const [period,filter] of Object.entries({mid:d=>d<'20261216',recent:d=>d>='20261216'&&d<'20261221',all:d=>d<'20261221',forward:d=>d>='20261221'})){
   const rows=all.filter(r=>filter(r.day));
   if(!rows.length)continue;
+  lateAssociations(rows,period+'Selected');
+  lateAssociations(observations.filter(r=>r.day>='20261206'&&filter(r.day)),period+'Archive');
   const counts={};
   for(const x of rows){
    for(const k of ['time','start','course','tilt','weather','rough','complete'])if(x.obs[k])counts[k]=(counts[k]||0)+1;
@@ -896,4 +904,28 @@ export async function auditLate(kv,replay){
   }
   console.log('AXIS_LATE_COMPARE '+JSON.stringify({period,counts,strata,methods}));
  }
+}
+
+// Descriptive checks: all eligible observations and the fixed morning cohort.
+function lateAssociations(rows,label){
+ const valid=rows.filter(x=>x.obs.complete);
+ const counts=l=>[l.length,l.filter(x=>x.actual[0]===1).length,l.filter(x=>x.actual.includes(6)).length,
+  l.filter(x=>x.actual[0]===1&&!x.actual.includes(6)).length,
+  l.filter(x=>x.yen>=5000).length];
+ const gates={
+  oneFast:o=>o.time[5]-o.time[0]>=3,
+  sixFast:o=>o.time[0]-o.time[5]>=3,
+  oneStart:o=>o.start[5]-o.start[0]>=6,
+  sixStart:o=>o.start[0]-o.start[5]>=6,
+  oneBoth:o=>o.course[0]===1&&o.time[5]-o.time[0]>=3&&o.start[5]-o.start[0]>=6,
+  sixBoth:o=>o.time[0]-o.time[5]>=3&&o.start[0]-o.start[5]>=6,
+  sixIn:o=>o.course[5]<6,
+  rough:o=>o.weather?o.rough:null
+ };
+ const groups={};
+ for(const [name,test] of Object.entries(gates)){
+  const yes=valid.filter(r=>test(r.obs)===true),no=valid.filter(r=>test(r.obs)===false);
+  groups[name]=[counts(yes),counts(no)];
+ }
+ console.log('AXIS_LATE_ASSOC '+JSON.stringify({label,n:rows.length,complete:counts(valid),groups}));
 }
