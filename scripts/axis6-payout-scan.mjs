@@ -358,8 +358,9 @@ export function sixDailyReplay(rows,forward){
    const bridge=rankBridge(x.rank,p,methods,highOrder,priorOrder);
    const recovery=sixRecovery(p,methods,bridge,highOrder,priorOrder);
    const expanded=x.rank[1]<=3?expandSix(x.rank,x.payoutSignals,p,bridge.plans.mirror_pair,highOrder,priorOrder):null;
+   const oneFirst=expanded?oneFirstPlans(x.rank,x.payoutSignals,expanded,highOrder,priorOrder):null;
    const cohort=x.rank[1]<=3?replay:outer;
-   cohort.push({...x,expanded,plans:{...p,...methods,...bridge.plans,...recovery.plans},swaps:Object.keys(methods),rest,bridge,recovery});
+   cohort.push({...x,oneFirst,expanded,plans:{...p,...methods,...bridge.plans,...recovery.plans},swaps:Object.keys(methods),rest,bridge,recovery});
   }
  }
  const windows={mid:d=>d<'20261216',recent:d=>d>='20261216'&&d<'20261221',all:d=>d<'20261221',forward:d=>d>='20261221'};
@@ -367,6 +368,7 @@ export function sixDailyReplay(rows,forward){
   const dates=days.filter(accept);
   if(!dates.length)continue;
   reportExpandedSix(period,replay.filter(x=>accept(x.day)),dates);
+  reportOneFirst(period,replay.filter(x=>accept(x.day)),dates);
   reportRecovery(period+'Inner',replay.filter(x=>accept(x.day)));
   reportRecovery(period+'Outer',outer.filter(x=>accept(x.day)));
   for(const second of [0,2,3]){
@@ -665,4 +667,63 @@ function reportExpandedSix(period,rows,dates){
   cuts[name]={grade:gradeOrders(list,'reference'),days10:dates.filter(d=>list.filter(x=>x.day===d).length>=10).length};
  }
  console.log('AXIS_SIX_EXPAND '+JSON.stringify({period,days:dates.length,miss,pools,cuts,methods}));
+}
+
+// The 30-ticket one-first pool differs from the previous unconstrained non-six pool.
+// Compare them on identical races, without injecting results into the selection function.
+function oneFirstPlans(rank,s,expanded,high,prior){
+ const {pools,plans}=expanded;
+ const seed=plans.reference;
+ const one=pools.one30.slice(20);
+ assert.equal(one.length,10);
+ assert(one.every(t=>t[0]==='1'&&!t.includes('6')));
+ const weak=s.fast===false&&s.power===false;
+ const flags={always:true,weak,close:s.close,rank4:rank[3]===1,
+  notFaster:s.fast===false,notStronger:s.power===false,
+  innerTwo:rank[1]===2,innerThree:rank[1]===3,
+  majority:[s.fast===false,s.power===false,s.close,rank[3]===1].filter(Boolean).length>=3};
+ const methods={previous:plans.without30_weak,seed};
+ const cost=t=>high.rank.indexOf(t)+high.blend.indexOf(t)+prior.blend.indexOf(t);
+ // Cover likely second boats using full-history rank/boat estimates before adding duplicates.
+ const byPrior=one.slice().sort((a,b)=>prior.blend.indexOf(a)-prior.blend.indexOf(b));
+ const distinct=byPrior.filter((t,i)=>byPrior.findIndex(u=>u[1]===t[1])===i);
+ const additions=[...new Set(distinct.concat(byPrior))];
+ for(const n of [1,2,3]){
+  const next=seed.slice();
+  for(const add of additions.slice(0,n)){
+   const drop=next.filter(t=>seed.includes(t)&&[...next,add].some(u=>u!==t&&u[0]===t[0]))
+    .sort((a,b)=>cost(b)-cost(a))[0];
+   assert(drop);
+   next[next.indexOf(drop)]=add;
+  }
+  assert.equal(new Set(next).size,10);
+  assert(next.every(t=>pools.one30.includes(t)));
+  assert(seed.every(t=>next.some(u=>u[0]===t[0])));
+  assert.equal(next.filter(t=>!t.includes('6')).length,n);
+  for(const [name,pass] of Object.entries(flags))methods[name+n]=pass?next:seed;
+ }
+ return {flags,methods};
+}
+function reportOneFirst(period,list,dates){
+ if(!list.length)return;
+ const rows=list.map(r=>({...r,plans:r.oneFirst.methods}));
+ const hit=(r,k)=>r.plans[k].includes(r.actual.join(''));
+ const event=r=>r.actual[0]===1&&!r.actual.includes(6);
+ const signals={},methods={};
+ for(const k of Object.keys(rows[0].oneFirst.flags)){
+  const chosen=rows.filter(r=>r.oneFirst.flags[k]);
+  signals[k]=[chosen.length,chosen.filter(event).length,chosen.filter(r=>r.actual.includes(6)).length,
+   chosen.filter(r=>event(r)&&r.expanded.pools.one30.includes(r.actual.join(''))).length];
+ }
+ const ref=gradeOrders(rows,'previous');
+ for(const name of Object.keys(rows[0].plans)){
+  const grade=gradeOrders(rows,name);
+  const gained=rows.filter(x=>hit(x,name)&&!hit(x,'previous'));
+  const lost=rows.filter(x=>!hit(x,name)&&hit(x,'previous'));
+  assert.equal(grade[1],ref[1]+gained.length-lost.length);
+  const daily=dates.map(d=>gradeOrders(rows.filter(x=>x.day===d),name));
+  methods[name]=[...grade,gained.length,lost.length,gained.filter(event).length,
+   daily.filter(d=>d[4]>1000*d[0]).length,lost.filter(r=>r.yen>=5000).length];
+ }
+ console.log('AXIS_ONE_FIRST '+JSON.stringify({period,signals,methods}));
 }

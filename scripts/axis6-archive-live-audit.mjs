@@ -280,6 +280,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  console.log('AXIS_RANK_BRIDGE_FIELDS reference=reverse_head other=exclude discovery race; position is consensus order among 20; parts=highRank highBlend allBlend (1-based)');
  console.log('AXIS_SIX_RECOVERY_FIELDS ref=mirror_pair; diagnostic day venue race ranks finish yen consensusPosition firstMissingPrefix tightHit reverseHit finalTickets; outer is separate sensitivity only; sameHead preserves all ten winner slots');
  console.log('AXIS_SIX_EXPAND_FIELDS n hits hit5000 hit10000 paid paidMinusBest gain loss outside20 positiveDays; all ticket plans cost 1000 per graded race');
+ console.log('AXIS_ONE_FIRST_FIELDS signals=n oneWinsSixOut sixIn eventIn30; methods=n hits high tenK paid paidMinusBest gain loss eventGain positiveDays lostHigh; ref=without30_weak');
  sixDailyReplay(pairedRows,forwardRows);
  checkWeakOne(pairedRows);
  payoutOrders(pairedRows,forwardRows);
