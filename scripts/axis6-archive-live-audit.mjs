@@ -575,6 +575,7 @@ function cardAudit(focus){
     const ref=floor?focusOrders(r.rule):r.tickets?.favorite;
     if(!ref)continue;
     const base=outer?model.orders.map(t=>t.map(n=>r.rule.rank[n-1])):ref;
+    const rank=r.rule?.rank,lead=rank?.[0],second=rank?.[1];
     const st34=lead===4&&card?.st?.slice(2,4).every(Number.isFinite)?card.st[2]-card.st[3]:null;
     const modes={ref,base};
     if(name==='chaos'&&r.rule.rank[0]>=4)Object.assign(modes,outsideOrders(r.rule.rank,base,st34));
@@ -584,7 +585,6 @@ function cardAudit(focus){
      assert.equal(a.length,10);assert.equal(new Set(a.map(t=>t.join(''))).size,10);
     }
     // Features use only the morning snapshot. Missing ST is neither fast nor slow.
-    const rank=r.rule?.rank,lead=rank?.[0],second=rank?.[1];
     const gates=floor?{
      high:r.rule.gap>=(floor===2000?7:9),
      outside:lead>=4,oneTop2:lead===1||second===1,
