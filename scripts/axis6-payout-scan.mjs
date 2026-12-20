@@ -369,6 +369,7 @@ export function sixDailyReplay(rows,forward){
   if(!dates.length)continue;
   reportExpandedSix(period,replay.filter(x=>accept(x.day)),dates);
   reportOneFirst(period,replay.filter(x=>accept(x.day)),dates);
+  reportOneRefine(period,replay.filter(x=>accept(x.day)),dates);
   reportRecovery(period+'Inner',replay.filter(x=>accept(x.day)));
   reportRecovery(period+'Outer',outer.filter(x=>accept(x.day)));
   for(const second of [0,2,3]){
@@ -688,7 +689,7 @@ function oneFirstPlans(rank,s,expanded,high,prior){
  const byPrior=one.slice().sort((a,b)=>prior.blend.indexOf(a)-prior.blend.indexOf(b));
  const distinct=byPrior.filter((t,i)=>byPrior.findIndex(u=>u[1]===t[1])===i);
  const additions=[...new Set(distinct.concat(byPrior))];
- for(const n of [1,2,3]){
+ for(const n of [1,2,3,4]){
   const next=seed.slice();
   for(const add of additions.slice(0,n)){
    const drop=next.filter(t=>seed.includes(t)&&[...next,add].some(u=>u!==t&&u[0]===t[0]))
@@ -702,7 +703,8 @@ function oneFirstPlans(rank,s,expanded,high,prior){
   assert.equal(next.filter(t=>!t.includes('6')).length,n);
   for(const [name,pass] of Object.entries(flags))methods[name+n]=pass?next:seed;
  }
- return {flags,methods};
+ const refined=oneRefine(rank,flags,pools.one30,methods,additions,cost,prior);
+ return {flags,methods,refined};
 }
 function reportOneFirst(period,list,dates){
  if(!list.length)return;
@@ -726,4 +728,68 @@ function reportOneFirst(period,list,dates){
    daily.filter(d=>d[4]>1000*d[0]).length,lost.filter(r=>r.yen>=5000).length];
  }
  console.log('AXIS_ONE_FIRST '+JSON.stringify({period,signals,methods}));
+}
+
+// Keep the same one30 pool for every comparison. No settlement input.
+function oneRefine(rank,flags,pool,plans,additions,cost,prior){
+ const ref=plans.weak2;
+ const out={ref};
+ const pair=x=>x.slice(0,2);
+ const spare=pool.filter(x=>!ref.includes(x));
+ const byScore=spare.slice().sort((a,b)=>cost(a)-cost(b));
+ const byPrior=spare.slice().sort((a,b)=>prior.blend.indexOf(a)-prior.blend.indexOf(b));
+ const extra=additions.filter(t=>!ref.includes(t));
+ const oneOnly=additions.slice();
+ const gates={weak:flags.weak,weakClose:flags.weak&&flags.close,
+  weakRank4:flags.weak&&flags.rank4,weakThree:flags.weak&&rank[1]===3};
+ for(const [name,pass] of Object.entries(gates)){
+  for(const n of [3,4,10])out[name+n]=pass?(n===10?oneOnly:plans['weak'+n]):ref;
+ }
+ // One exchange, keeping the last ticket of each existing winner.
+ const hasHead=t=>ref.some(x=>x[0]===t[0]);
+ const hasPair=t=>ref.some(x=>pair(x)===pair(t));
+ const options={
+  win23:byScore.find(t=>'23'.includes(t[0])&&!hasHead(t)),
+  win23Tail:byScore.find(t=>'23'.includes(t[0])&&t[2]==='6'),
+  win23Prior:byPrior.find(t=>'23'.includes(t[0])),
+  third:byScore.find(hasPair),thirdPrior:byPrior.find(hasPair),
+  thirdOne:extra.find(hasPair),
+  newSecond:byPrior.find(t=>hasHead(t)&&!hasPair(t)),
+  oneWhenStrong:!flags.weak&&extra[0]
+ };
+ for(const [name,add] of Object.entries(options)){
+  for(const size of [1,2]){
+   const drop=add&&ref.filter(t=>t.includes('6')&&[...ref,add].some(u=>t!==u&&t.slice(0,size)===u.slice(0,size)))
+    .sort((a,b)=>cost(b)-cost(a))[0];
+   out[name+size]=drop?ref.map(t=>t===drop?add:t):ref;
+  }
+ }
+ for(const [name,t] of Object.entries(out)){
+  assert.equal(t.length,10);assert.equal(new Set(t).size,10);
+  assert(t.every(x=>pool.includes(x)&&/^[1-6]{3}$/.test(x)&&new Set(x).size===3));
+  if(!name.endsWith('10'))assert(ref.every(x=>t.some(y=>x[0]===y[0])));
+ }
+ return out;
+}
+function reportOneRefine(period,list,dates){
+ if(!list.length)return;
+ const rows=list.map(r=>({...r,plans:r.oneFirst.refined}));
+ const hit=(x,k)=>x.plans[k].includes(x.actual.join(''));
+ const misses=rows.filter(r=>r.expanded.pools.one30.includes(r.actual.join(''))&&!hit(r,'ref'));
+ const detail=misses.map(r=>[r.day,r.venue,r.race,r.actual.join(''),r.yen,
+  [1,2,3].find(n=>!r.plans.ref.some(t=>t.startsWith(r.actual.slice(0,n).join('')))),+r.oneFirst.flags.weak]);
+ const methods={},base=gradeOrders(rows,'ref');
+ for(const k of Object.keys(rows[0].plans)){
+  const grade=gradeOrders(rows,k);
+  const change=rows.filter(x=>hit(x,k)!==hit(x,'ref')).map(x=>[x.day,x.venue,x.race,x.actual.join(''),hit(x,k)?x.yen:-x.yen]);
+  const gain=change.filter(x=>x[4]>0).length,loss=change.length-gain;
+  const altered=rows.filter(x=>x.plans[k].some(t=>!x.plans.ref.includes(t))).length;
+  assert.equal(grade[1],base[1]+gain-loss);
+  assert.equal(grade[4],base[4]+change.reduce((n,x)=>n+x[4],0));
+  const daily=dates.map(d=>gradeOrders(rows.filter(x=>x.day===d),k));
+  const best=daily.slice().sort((a,b)=>(b[4]-1000*b[0])-(a[4]-1000*a[0]))[0];
+  methods[k]={grade,gain,loss,altered,positive:daily.filter(x=>x[4]>1000*x[0]).length,
+   minusDay:[grade[0]-best[0],grade[4]-best[4]],change:period==='all'||period==='forward'?change:undefined};
+ }
+ console.log('AXIS_ONE_REFINE '+JSON.stringify({period,detail,methods}));
 }
