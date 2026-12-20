@@ -206,6 +206,74 @@ function reportSwaps(period,k,list,outcomes){
 // Pre-race screens. Select first, then grade. Compare each change to agreement alone.
 // Freeze the Dec 20 research candidate. Compare on identical races, never fill
 // a vacant slot after a missing result, and keep each JST day separate.
+// Exploratory Dec 20 rules, frozen separately from 704. No results enter refine.
+// P: protect top-three reversals corroborated by the specialist.
+// S: consider a missing national and local leader by reversing first and second.
+// L: back an uncovered score leader with local win rate then motor top-two rate.
+// M: control using the highest ranked ticket for that same score leader.
+function refine({a,w,b,rank,k,pts,boats},mode){
+ const next=b.slice(),flip=t=>t[1]+t[0]+t[2],rev=t=>t[0]+t[2]+t[1];
+ const put=t=>{
+  if(!t||next.includes(t)||next.some(u=>!b.includes(u)))return;
+  const j=next.findLastIndex((u,i)=>i>=5&&!w.slice(0,3).includes(u)&&!(a.includes(u)&&w.includes(u))&&next.some((v,m)=>i!==m&&v[0]===u[0]));
+  if(j>=0)next[j]=t;
+ };
+ if(k==='chaos'&&mode.includes('P'))put(w.slice(0,3).find(t=>!b.includes(t)&&rank.slice(0,3).includes(t)&&b.includes(rev(t))&&a.includes(flip(t))));
+ if(k==='chaos'&&mode.includes('S')){
+  const top=i=>boats.filter(x=>+x[i]>0).sort((a,b)=>b[i]-a[i])[0]?.[0];
+  const h=top(1);
+  if(h&&h===top(2)&&!b.some(t=>+t[0]===h))put(b.map(flip).find(t=>+t[0]===h));
+ }
+ if(k==='main'&&pts&&mode.includes('M')){
+  const h=pts.indexOf(Math.max(...pts))+1;
+  if(!b.some(t=>+t[0]===h))put(rank.find(t=>+t[0]===h));
+ }
+ if(k==='main'&&pts&&mode.includes('L')){
+  const h=pts.indexOf(Math.max(...pts))+1;
+  if(!b.some(t=>+t[0]===h)){
+   const best=(i,exclude)=>boats.filter(x=>!exclude.includes(x[0])&&+x[i]>0).sort((a,b)=>b[i]-a[i])[0]?.[0];
+   const second=best(2,[h]),third=best(3,[h,second]);
+   if(second&&third)put(''+h+second+third);
+  }
+ }
+ return next;
+}
+function reportStage(period,chosen,outcomes){
+ const rows=chosen.flatMap(x=>{
+  const y=outcomes.get(x.id);
+  if(!y)return [];
+  const {orders,pts,boats,actual,yen}=y.trace;
+  const [a,w,f,b,rank]=orders.map(l=>l.split(' '));
+  const input={a,w,b,rank,k:x.k,pts,boats};
+  const variants={};
+  for(const mode of ['M','P','S','L','PSL']){
+   const tickets=refine(input,mode);
+   assert.equal(tickets.length,10);
+   assert.equal(new Set(tickets).size,10);
+   assert(tickets.every(t=>/^[1-6]{3}$/.test(t)&&new Set(t).size===3));
+   const added=tickets.filter(t=>!b.includes(t));
+   assert(added.length<=1);
+   variants[mode]={hit:tickets.includes(actual),changed:added.length};
+  }
+  if(period==='partial20'&&!b.includes(actual)){
+   console.log('AXIS_STAGE_MISS '+JSON.stringify({id:x.id,k:x.k,actual,position:rank.indexOf(actual)+1,
+    dedicated:a,narrow:w,deployed:f,frozen:b,trial:refine(input,'PSL'),pts,st:y.trace.st,boats}));
+  }
+  return [{...x,variants,hit:b.includes(actual),yen}];
+ });
+ const summarize=(list,mode)=>list.reduce((s,r)=>{
+  const v=r.variants[mode];
+  s.n++;s.changed+=v.changed;s.fixed+=+r.hit;s.hits+=+v.hit;
+  s.gain+=+(v.hit&&!r.hit);s.loss+=+(!v.hit&&r.hit);
+  if(v.hit)s.paid+=r.yen;
+  return s;
+ },{n:0,changed:0,fixed:0,hits:0,gain:0,loss:0,paid:0});
+ const by=key=>Object.fromEntries([...Map.groupBy(chosen,x=>x[key])].map(([v,list])=>
+  [v,{selected:list.length,...summarize(rows.filter(r=>r[key]===v),'PSL')}]));
+ const modes=Object.fromEntries(['M','P','S','L','PSL'].map(m=>[m,summarize(rows,m)]));
+ console.log('AXIS_STAGE_TRIAL '+JSON.stringify({period,modes,groups:by('k'),days:by('day')}));
+ return modes.PSL;
+}
 export function fixedComparison(period,chosen,outcomes){
  const summary=list=>{
   const s={selected:list.length,n:0,base:0,candidate:0,gain:0,loss:0,basePaid:0,candidatePaid:0};
@@ -261,11 +329,10 @@ export function auditCategoryScreens(period,entries,outcomes,days){
   }
   assert.equal(new Set(chosen.map(x=>x.id)).size,chosen.length);
   if(mode==='chaosAgree'){
-   fixedComparison(period,chosen,outcomes);
-   for(const x of chosen){
-    const y=outcomes.get(x.id);
-    if(y?.trace)console.log('AXIS_STAGE '+JSON.stringify({id:x.id,k:x.k,...y.trace}));
-   }
+   const benchmark=fixedComparison(period,chosen,outcomes);
+   const trial=reportStage(period,chosen,outcomes);
+   assert.equal(trial.fixed,benchmark.candidate);
+   assert.equal(trial.n,benchmark.n);
    for(const x of chosen)shortlist.add(x.id);
    for(const k of ['main','chaos','hole']){
     const list=chosen.filter(x=>x.k===k&&outcomes.has(x.id));
@@ -497,7 +564,6 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
       orders:[a,w.picks,final,frozen,w.ranking].map(list=>list.map(t=>t.join('')).join(' ')),
       actual:y.actual.join(''),yen:y.yen
      };
-     if(id.startsWith('20261220/')&&k==='main')trace.fields=Object.keys(r.stats[0]);
      outcomes.set(id,{trace,hit,switches,paid:hit?y.yen:0,detail:diagnoseOrders(y.actual,final,a,w,p,y.yen),swaps,ranking,finish:y.actual});
     }
     if(hit){
