@@ -142,7 +142,7 @@ export async function runPairedAudit(kv,focus=null){
    const at=Date.parse(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6)+'T09:00:00+09:00');
    const m=s.morning,r=s.result;
    if(!(Date.parse(m.capturedAt)<=at&&Date.parse(m.deadlineAt)>at+120000))continue;
-   const move=r.kimarite??r.winningTechnique??r.winningMove??r['決まり手'];
+   const move=String(r.raceTraits?.kimarite??'').normalize('NFKC').replace(/\s/g,'').replace('捲り','まくり');
    shapes.push({...row,move:['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(move)?move:'unknown'});
   }
  }
@@ -183,6 +183,15 @@ function auditShapes(data){
   return {n:rows.length,shape:freq(rows,finishClass),boat:freq(rows,r=>key(r.actual)),
    rank:freq(rows,r=>asRanks(r.rank,r.actual))};
  }
+ const technique=r=>{
+  const [w]=r.actual;
+  if(r.move==='unknown')return '?';
+  if(w===1&&r.move==='逃げ')return finishClass(r);
+  if([2,3].includes(w)&&r.move==='差し')return 'C';
+  if([3,4].includes(w)&&r.move==='まくり')return 'D';
+  if(w>=4&&r.move==='まくり差し')return 'E';
+  return 'other';
+ };
  const ref=data.filter(r=>r.day<'20261206');
  print('SHAPES_INPUT',{n:data.length,days:freq(data,r=>r.day),moves:freq(data,r=>r.move),train:ref.length});
  if(!ref.length)return;
@@ -202,9 +211,22 @@ function auditShapes(data){
   const routed=pick(t=>blend(t)*p[labels.indexOf(finishClass({actual:t,rank}))]);
   return {cell,p,best,group:top>=0.45?best:'G',plain,conditional,routed};
  }
+ const known=ref.filter(r=>technique(r)!=='?');
+ const common=rs=>Object.entries(freq(rs,technique)).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]?.[0];
+ const defaultMove=common(known);
+ const moveByCell=new Map([...cells.keys()].map(k=>{
+  const subset=known.filter(r=>morningCell(r.rank)===k);
+  return [k,subset.length>=30?common(subset):defaultMove];
+ }));
+ print('SHAPES_TECH_TRAIN',{n:known.length,classes:freq(known,technique),defaultMove});
  const majority=labels.slice().sort((a,b)=>(base.shape[b]||0)-(base.shape[a]||0))[0];
  for(const [from,to] of [['20261206','20261216'],['20261216','20261220']]){
   const rows=data.filter(r=>r.day>=from&&r.day<to).map(r=>({...r,...predict(r.rank),truth:finishClass(r)}));
+  const checked=rows.filter(r=>technique(r)!=='?');
+  const forecast=r=>moveByCell.get(r.cell)??defaultMove;
+  print('SHAPES_TECH',{from,n:checked.length,actual:freq(checked,technique),predicted:freq(checked,forecast),
+   correct:count(checked,r=>forecast(r)===technique(r)),baseline:count(checked,r=>defaultMove===technique(r)),
+   confusion:freq(checked,r=>forecast(r)+'>'+technique(r))});
   function summarize(rs){
    const tally=k=>{
     const hits=rs.filter(r=>r[k].includes(key(r.actual)));
