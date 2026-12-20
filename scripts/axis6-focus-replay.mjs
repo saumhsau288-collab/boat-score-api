@@ -492,6 +492,23 @@ function stability(main,pool,results,stats,fitRows){
   const pass=trim=>tests.filter(o=>[...o.train,o.late].every(x=>clears(x,trim))).map(o=>[o.band,o.method]);
   const focus15D=new Set(daily(main,r=>['15','D'].includes(r.kind),compare).map(key));
   const disjoint=daily(source,r=>!focus15D.has(key(r))&&groups[stable.band](r.rule),compare);
+  // Exploratory follow-up. Keep this diagnostic out of model selection.
+  if(!hole){
+   const candidate=tests.find(o=>o.band==='outer'&&o.method==='rank-adjacentFinish');
+   assert(candidate);
+   const combined=daily(source,r=>!focus15D.has(key(r))&&groups.outer(r.rule),compare);
+   for(const [i] of blocks.entries()){
+    const rows=block(candidate.selected,i);
+    const split=k=>Object.fromEntries([...Map.groupBy(rows,r=>r[k])].map(([v,a])=>[v,compactStats(a)]));
+    function compactStats(a){
+     const x=measure(a,candidate.method,category);
+     return [x.n,x.h,x.pay,x.max,x.th];
+    }
+    print('OUTER_CHECK',{i,summary:measure(rows,candidate.method,category),
+     sameRacesBase:measure(rows,'base',category),with15D:measure(block(combined,i),candidate.method,category),
+     byDay:split('day'),byVenue:split('venue')});
+   }
+  }
   print('EXTENDED',{category,models:models.length,options:tests.length,eligible:eligibleGrid.length,
    choice:[stable.band,stable.method],train:stable.train,late:measure(block(stable.selected,2),stable.method,category),
    disjoint:measure(block(disjoint,2),stable.method,category),today:measure(block(disjoint,3),stable.method,category),
