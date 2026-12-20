@@ -36,7 +36,7 @@ function extract(s){
  const role=m.morningNewResearch,g=m.morningG2;
  const saved=role?.date===m.date&&role.venue===m.venue&&role.race===m.race&&role.phase==='morning'&&
   role.manual===false&&role.capturedAt===m.capturedAt&&role.deadlineAt===m.deadlineAt&&valid(role.orders);
- return {...classify(a),day:s.date,venue:s.venue,actual:r.finishOrder.slice(0,3),yen:pay.yen,
+ return {...classify(a),day:s.date,race:s.race,venue:s.venue,actual:r.finishOrder.slice(0,3),yen:pay.yen,
   role:saved?role.orders:null,g2:g?.capturedAt===m.capturedAt&&valid(g.upset)?g.upset:null};
 }
 
@@ -124,21 +124,25 @@ export function report(rows){
  }
 }
 
-export async function runPairedAudit(kv){
+export {fit,evaluate,project};
+export async function runPairedAudit(kv,focus=null){
  const rows=[];
  for(let i=1;i<=90;i++){
   const d=new Date(Date.UTC(2026,11,20-i)).toISOString().slice(0,10).replaceAll('-','');
   const morning=await kv.get('morning:'+d);
   if(!morning)continue;
+  const state=JSON.parse(morning);
+  focus?.add(state);
   const results=await kv.get('result-archive:v1:'+d);
   if(!results)continue;
-  const index=buildArchiveIndex(d,JSON.parse(morning),null,JSON.parse(results));
+  const index=buildArchiveIndex(d,state,null,JSON.parse(results));
   for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
    const row=extract(s);if(row)rows.push(row);
   }
  }
  assert(rows.length>0,'No verified races');
  report(rows);
+ return rows;
 }
 if(process.argv.includes('--self-test')){
  const a=[30,30,15,9,12,4].map((score,i)=>({score,boat:i+1}));

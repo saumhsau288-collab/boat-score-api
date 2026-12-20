@@ -42,7 +42,9 @@ const kv={async get(key){
 // Keep push logs small enough to retrieve. Manual runs retain the full exploration.
 if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||process.argv.includes('--paired')) {
  const {runPairedAudit}=await import('./axis6-paired-holdout.mjs');
- await runPairedAudit(kv);
+ const {makePool,replay}=await import('./axis6-focus-replay.mjs');
+ const focus=await makePool();
+ replay(await runPairedAudit(kv,focus),focus.pool);
 } else {
 const scoreAudit={};
 const band=n=>n<30?'under30':n<40?'30to39':n<60?'40to59':'60plus';
