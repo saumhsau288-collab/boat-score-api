@@ -90,6 +90,7 @@ export function replay(rows,pool){
  }
  // Joint check uses the exact proposed Worker code. Verify its frozen weights
  // against independently computed historical training counts on each live candidate.
+ const totals={selected:0,n:0,h:0,pay:0};
  for(const method of ['single','combined']){
   const chaos=method==='combined',floor=chaos?3000:2000,type=chaos?'chaos':'hole';
   const selected=[...Map.groupBy(pool,r=>r.day).values()].flatMap(a=>selectFocus(a)[method]);
@@ -104,10 +105,15 @@ export function replay(rows,pool){
    if(found?.role&&found.g2)sample.push({...found,proposed,original:original(r)});
   }
   const compare=list=>Object.fromEntries(['proposed','original','role','g2'].map(source=>[source,evaluate(list,{source},floor)]));
-  print('JOINT',{method,selected:selected.length,...compare(sample),
+  const outcome=compare(sample);
+  totals.selected+=selected.length;
+  for(const k of ['n','h','pay'])totals[k]+=outcome.proposed[k];
+  print('JOINT',{method,selected:selected.length,...outcome,
    days:Object.fromEntries([...Map.groupBy(sample,r=>r.day)].map(([d,v])=>[d,summary(evaluate(v,{source:'proposed'},floor))])),
    venues:Object.fromEntries([...Map.groupBy(sample,r=>r.venue)].map(([d,v])=>[d,summary(evaluate(v,{source:'proposed'},floor))]))});
  }
+ assert(totals.n>0&&totals.h<=totals.n&&totals.n<=totals.selected);
+ print('TOTAL',{...totals,stake:1000*totals.n,hitRate:100*totals.h/totals.n,returnRate:totals.pay/(10*totals.n)});
  for(const [type,tag,name] of specs){
   const chaos=type==='chaos',floor=chaos?3000:2000;
   const match=r=>r.tags.includes(tag);
