@@ -449,6 +449,13 @@ function cardAudit(focus,forwardOnly=false){
    const points=scores.length===6&&scores.every((x,i)=>x.boat===i+1&&Number.isFinite(x.score))?scores.map(x=>x.score):null;
    const st=a.slice().sort((x,y)=>x.boat-y.boat).map((x,i)=>x.boat===i+1&&+x.averageST>0&&+x.averageST<=.5?Math.round(100*x.averageST):null);
    cards.set(k,{strength,missing,points,st});
+   if(state.date==='20261220'&&['24/2','6/11'].includes([+m.venue,+m.race].join('/'))){
+    console.log('AXIS_MAIN_CARD '+JSON.stringify({k,points,st,boats:a.map(b=>({
+     boat:b.boat,national:b.nationwide?.winRate,local:b.local?.winRate,
+     motor:b.motor?.secondPlaceRate??b.motor2Rate??b.motorRate??null,
+     motorFields:Object.keys(b).filter(x=>/motor/i.test(x))
+    }))}));
+   }
   }
  };
  return async outcomes=>{
