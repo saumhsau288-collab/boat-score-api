@@ -262,6 +262,10 @@ export function auditCategoryScreens(period,entries,outcomes,days){
   assert.equal(new Set(chosen.map(x=>x.id)).size,chosen.length);
   if(mode==='chaosAgree'){
    fixedComparison(period,chosen,outcomes);
+   for(const x of chosen){
+    const y=outcomes.get(x.id);
+    if(y?.trace)console.log('AXIS_STAGE '+JSON.stringify({id:x.id,k:x.k,...y.trace}));
+   }
    for(const x of chosen)shortlist.add(x.id);
    for(const k of ['main','chaos','hole']){
     const list=chosen.filter(x=>x.k===k&&outcomes.has(x.id));
@@ -477,14 +481,24 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
      const swaps=Object.fromEntries(Object.entries(variants).map(([name,t])=>[name,[
       t.some(u=>String(u)===String(y.actual)),String(t)!==String(final)
      ]]));
+     let frozen=k==='hole'?variants.dedicated1:final;
      const switches={};
      if(k==='chaos'){
       const base=variants['23_any1'];
       for(const [name,{target,tickets}] of Object.entries(headSwitches(base,ranking,cards.get(id),r.stats,a,w))){
+       if(name==='innerClose_rank')frozen=tickets;
        switches[name]=[target,tickets.some(t=>String(t)===String(y.actual)),String(base)!==String(tickets)];
       }
      }
-     outcomes.set(id,{hit,switches,paid:hit?y.yen:0,detail:diagnoseOrders(y.actual,final,a,w,p,y.yen),swaps,ranking,finish:y.actual});
+     const card=cards.get(id);
+     const trace={
+      p,pts:card?.points,st:card?.st,
+      boats:r.stats.map(b=>[b.boat,b.nationwide?.winRate,b.local?.winRate,b.motor?.secondPlaceRate,b.averageST]),
+      orders:[a,w.picks,final,frozen,w.ranking].map(list=>list.map(t=>t.join('')).join(' ')),
+      actual:y.actual.join(''),yen:y.yen
+     };
+     if(id.startsWith('20261220/')&&k==='main')trace.fields=Object.keys(r.stats[0]);
+     outcomes.set(id,{trace,hit,switches,paid:hit?y.yen:0,detail:diagnoseOrders(y.actual,final,a,w,p,y.yen),swaps,ranking,finish:y.actual});
     }
     if(hit){
      hits++;paid+=y.yen;max=Math.max(max,y.yen);
