@@ -111,7 +111,21 @@ export function auditHole(pool,rows){
    for(const r of sample)first[r.actual[0]-1]++;
    return {n:x.n,h:x.h,first,miss:x.miss,winnerMiss:x.missing[0].boat,order:x.order,one:x.one,more:x.more};
   };
-  for(const m of [current,best].filter(Boolean)){
+  // Keep the first and third positions represented while adding missing
+  // runners-up in baseline ticket order. Each step costs one redundant ticket.
+  const swaps=[];
+  if(best?.mode==='boat'){
+   const picks=best.orders.slice();
+   for(const t of current.orders){
+    if(picks.some(a=>a[1]===t[1]))continue;
+    const old=picks.slice().reverse().find(a=>a.every((b,i)=>t[i]===b||picks.some(q=>q!==a&&q[i]===b)));
+    if(!old)continue;
+    picks[picks.indexOf(old)]=t;
+    assert(best.orders.every(a=>a.every((b,i)=>picks.some(q=>q[i]===b))));
+    swaps.push({name:'coverSecond'+(swaps.length+1),mode:'boat',orders:picks.slice()});
+   }
+  }
+  for(const m of [current,best,...swaps].filter(Boolean)){
    console.log('AXIS_HOLE_REFIT '+JSON.stringify({tag:low.tag,train:conditional.train,model:m.name||'current',
     tickets:m.orders.map(t=>t.join('')),scores:low.blocks.map(a=>score(a,m,results)),
     targets:low.blocks.map(a=>diagnostics(a,m))}));
