@@ -149,14 +149,19 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
  // Frozen Dec 20. Apply the same priorities in discovery and forward replay.
  function joint(fixed,period){
   const forward=period==='forward';
-  const pool=[...rows.values()].filter(r=>forward?r.day>'20261220':r.day<'20261220').sort(time);
+  const pool=[...rows.values()].filter(r=>forward?r.day>='20261220':r.day<'20261220').sort(time);
   const seen=new Set(Object.values(fixed).flat().map(key));
   const lists=Object.fromEntries(methods.map(k=>[k,fixed[k].slice()]));
-  const daily={},stats={};
+  const daily={},stats={},expected=[];
   function grade(k,name,list,p){
    let n=0,hits=0,paid=0,max=0;
    for(const q of list){
     const id=key(q),r=rows.get(id),y=results.get(id);
+    if(forward&&name!=='chaos'){
+     const a=q.forecast?.orders??q.orders??(k==='main'?r.picks():orders({method:k==='chaos'?'combined':'single',rank:r.rank}));
+     const w=r&&wide(r);
+     expected.push([k,id,(w?.verified?mix(a,w.picks,p):a).map(String).sort()]);
+    }
     if(!r||!y||k!=='main'&&r.day>='20261216'&&(!y.role||!y.g2))continue;
     const w=wide(r);
     if(!w||forward&&!w.verified)continue;
@@ -193,11 +198,11 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
    daily[day]=methods.map(k=>lists[k].filter(q=>q.day===day).length);
   }
   console.log('AXIS_JOINT_FIXED '+JSON.stringify({period,stats,methods,daily}));
+  return expected.sort();
  }
  if(forwardOnly){
   compare('chaos',current.chaos,'forward');
-  joint(current,'forward');
-  return;
+  return joint(current,'forward');
  }
  joint(base,'research');
  for(const k of methods)for(const [name,test] of Object.entries(candidates[k])){
