@@ -414,7 +414,7 @@ function evaluatePlaces(input,v,actual){
   assert(add.length<=1);
   variants[name]={hit:list.includes(actual),add:add[0],drop:v.find(t=>!list.includes(t))};
  }
- return {before:prefix(v),after:prefix(joint),variants};
+ return {before:prefix(v),after:prefix(joint),variants,orders:joint};
 }
 function reportPlaces(period,chosen,rows){
  const stats=(list,name='joint')=>{
@@ -450,6 +450,109 @@ function reportPlaces(period,chosen,rows){
   return [r.id,v.drop,v.add,+v.hit-Number(r.inside.joint.hit)];
  });
  console.log('AXIS_PLACE_TRIAL '+JSON.stringify({period,total:stats(rows),groups,days,changes}));
+}
+// Diagnostic only. Decide all exchanges before grouping days by realized accuracy.
+// Suffix 1 retains each winner, suffix 2 retains each ordered first-second pair.
+function depthOptions({k,rank,a,w},p){
+ const out={};
+ if(k==='main')return out;
+ const has=(t,n)=>p.some(u=>u.slice(0,n)===t.slice(0,n));
+ const flip=t=>t[1]+t[0]+t[2];
+ const heads=t=>'23'.includes(t[0])&&t[1]==='1'&&!has(t,1);
+ const third=t=>!p.includes(t)&&has(t,2);
+ const band=rank.slice(20,40).filter(t=>!p.includes(t));
+ const adds={
+  bandFlip:band.find(t=>heads(t)&&p.includes(flip(t))),
+  bandHead:band.find(heads),
+  bandThird:band.find(third),
+  bandPair:band.find(t=>has(t,1)&&!has(t,2)),
+  bandBacked:band.find(t=>a.includes(t)),
+  bandReverse:band.find(t=>p.includes(t[0]+t[2]+t[1])),
+  bandMiddle:band.find(t=>t[0]==='2'&&has(t,1)&&!has(t,2)),
+  specialist:a.find(t=>!p.includes(t)),
+  restore:a.find(t=>!p.includes(t)&&p.includes(flip(t))),
+  rotate:a.find(t=>!p.includes(t)&&p.some(u=>[...u].sort().join('')===[...t].sort().join(''))),
+  flip:p.map(flip).find(heads),
+  rankedFlip:rank.find(t=>heads(t)&&p.includes(flip(t))),
+  inside:rank.find(heads),
+  wideThird:w.find(third),
+  topThird:rank.slice(0,10).find(third),
+  bothThird:rank.slice(0,10).find(t=>third(t)&&w.includes(t)),
+  topThree:rank.slice(0,3).find(t=>third(t)&&w.includes(t))
+ };
+ const candidates=p.filter(t=>!(a.includes(t)&&w.includes(t))&&rank.indexOf(t)>=3);
+ for(const [key,add] of Object.entries(adds)){
+  for(const size of [1,2]){
+   const possible=candidates.filter(t=>p.some(u=>u!==t&&u.slice(0,size)===t.slice(0,size)));
+   const drop=possible.sort((x,y)=>rank.indexOf(y)-rank.indexOf(x))[0];
+   out[key+size]=add&&drop?p.map(t=>t===drop?add:t):p;
+  }
+ }
+ return out;
+}
+function depthRow(input,p,actual){
+ const variants={};
+ for(const [name,list] of Object.entries(depthOptions(input,p))){
+  assert.equal(list.length,10);
+  assert.equal(new Set(list).size,10);
+  assert(list.every(t=>/^[1-6]{3}$/.test(t)&&new Set(t).size===3));
+  const size=Number(name.at(-1));
+  assert(p.every(t=>list.some(u=>u.slice(0,size)===t.slice(0,size))));
+  const added=list.filter(t=>!p.includes(t));
+  assert(added.length<=1);
+  variants[name]={changed:added.length,hit:list.includes(actual)};
+ }
+ const pos=input.rank.indexOf(actual)+1;
+ const key=t=>[...t].sort().join('');
+ return {pos,narrow:input.w.includes(actual),dedicated:input.a.includes(actual),
+  unordered:p.some(t=>key(t)===key(actual)),variants};
+}
+function reportDepth(period,chosen,rows){
+ const stats=list=>{
+  const misses=list.filter(r=>r.place.after!==0);
+  const count=fn=>misses.filter(r=>fn(r.depth)).length;
+  const outside=count(d=>d.pos>20||!d.pos);
+  const narrow=count(d=>d.narrow);
+  const cut=count(d=>d.pos>0&&d.pos<=20&&!d.narrow);
+  assert.equal(outside+narrow+cut,misses.length);
+  return {n:list.length,hits:list.length-misses.length,
+   firstMiss:[1,2,3].map(i=>misses.filter(r=>r.place.after===i).length),
+   outside,cut,narrow,unranked:count(d=>!d.pos),
+   within:[20,30,40,60].map(i=>count(d=>d.pos>0&&d.pos<=i)),
+   sameBoats:count(d=>d.unordered),dedicated:count(d=>d.dedicated)};
+ };
+ const byKind=list=>Object.fromEntries(['main','chaos','hole'].map(k=>[k,stats(list.filter(r=>r.k===k))]));
+ const days=Object.fromEntries([...Map.groupBy(chosen,r=>r.day)].map(([day,list])=>
+  [day,{selected:list.length,...stats(rows.filter(r=>r.day===day))}]));
+ // Exploratory combination, selected on these historical data. Keep the
+ // previous benchmark unchanged for independent future comparisons.
+ const trial=list=>list.reduce((s,r)=>{
+  const v=r.depth.variants[r.k==='chaos'?'bandFlip1':'bandReverse1'];
+  const base=r.place.after===0,hit=v?.hit??base;
+  s.n++;s.changed+=v?.changed??0;s.hits+=+hit;s.base+=+base;
+  s.gain+=+(hit&&!base);s.loss+=+(!hit&&base);
+  if(hit)s.paid+=r.yen;
+  if(hit!==base)s.changes.push([r.id,hit?1:-1,r.yen]);
+  return s;
+ },{n:0,base:0,hits:0,gain:0,loss:0,changed:0,paid:0,changes:[]});
+ const byDay=Object.fromEntries(Object.keys(days).map(d=>[d,trial(rows.filter(r=>r.day===d))]));
+ console.log('AXIS_BAND_TRIAL '+JSON.stringify({period,total:trial(rows),byDay}));
+ const low=rows.filter(r=>days[r.day].hits*10<days[r.day].n*7);
+ const rest=rows.filter(r=>days[r.day].hits*10>=days[r.day].n*7);
+ for(const k of ['chaos','hole']){
+  const controls={};
+  for(const r of rows.filter(r=>r.k===k)){
+   for(const [name,v] of Object.entries(r.depth.variants)){
+    const a=controls[name]??=[0,0,0,0];
+    const delta=Number(v.hit)-Number(r.place.after===0);
+    a[0]+=v.changed;a[1]+=+(delta>0);a[2]+=+(delta<0);a[3]+=delta*r.yen;
+   }
+  }
+  console.log('AXIS_DEPTH_CONTROLS '+JSON.stringify({period,k,fields:['changed','gain','loss','paidDelta'],controls}));
+ }
+ console.log('AXIS_DEPTH '+JSON.stringify({period,total:stats(rows),groups:byKind(rows),days,
+  low:stats(low),lowGroups:byKind(low),rest:stats(rest),restGroups:byKind(rest),
+  misses:rows.filter(r=>r.place.after).map(r=>[r.id,r.k,r.place.after,r.depth.pos,r.depth.narrow,r.depth.dedicated,r.depth.unordered])}));
 }
 function reportStage(period,chosen,outcomes){
  const rows=chosen.flatMap(x=>{
@@ -498,7 +601,8 @@ function reportStage(period,chosen,outcomes){
   const prefix=[1,2,3].find(i=>!n.some(u=>u.startsWith(actual.slice(0,i))))||0;
   assert.equal(prefix===0,variants.PSL.hit);
   const place=evaluatePlaces(input,orders2.joint,actual);
-  return [{...x,place,inside,variants,hit:b.includes(actual),yen,coverage,prefix,base:variants.PSL.hit}];
+  const depth=depthRow(input,place.orders,actual);
+  return [{...x,depth,place,inside,variants,hit:b.includes(actual),yen,coverage,prefix,base:variants.PSL.hit}];
  });
  const summarize=(list,mode)=>list.reduce((s,r)=>{
   const v=r.variants[mode];
@@ -514,6 +618,7 @@ function reportStage(period,chosen,outcomes){
  coverageAudit(period,chosen,rows);
  auditInside(period,chosen,rows);
  reportPlaces(period,chosen,rows);
+ reportDepth(period,chosen,rows);
  return modes.PSL;
 }
 export function fixedComparison(period,chosen,outcomes){
