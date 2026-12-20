@@ -342,6 +342,7 @@ function compareSixShortlists(period,scored,model,prior,dates){
 
 // Expanding replay, starting December 6. No same-day result may reach either model.
 export function sixDailyReplay(rows,forward){
+ const outer=[];
  const history=rows.concat(forward);
  const days=[...new Set(history.map(x=>x.day))].sort().filter(d=>d>='20261206');
  const replay=[];
@@ -349,19 +350,23 @@ export function sixDailyReplay(rows,forward){
   const train=history.filter(x=>x.day<day);
   assert(train.length&&train.every(x=>x.day<day));
   const high=fitPayout(train,5000),prior=fitPayout(train,0);
-  for(const x of history.filter(x=>x.day===day&&x.payoutSignals.oneLow&&x.rank[0]===6&&[2,3].includes(x.rank[1]))){
+  for(const x of history.filter(x=>x.day===day&&x.payoutSignals.oneLow&&x.rank[0]===6&&[2,3,4,5].includes(x.rank[1]))){
    const highOrder=high.predict(x.rank,true),priorOrder=prior.predict(x.rank,true);
    const p=sixShortlist(x.rank,highOrder,priorOrder);
    const {methods,rest}=sixSwaps(x.rank,p,highOrder,priorOrder);
    p.route=x.rank[1]===2?p.flexible:p.base;
    const bridge=rankBridge(x.rank,p,methods,highOrder,priorOrder);
-   replay.push({...x,plans:{...p,...methods,...bridge.plans},swaps:Object.keys(methods),rest,bridge});
+   const recovery=sixRecovery(p,methods,bridge,highOrder,priorOrder);
+   const cohort=x.rank[1]<=3?replay:outer;
+   cohort.push({...x,plans:{...p,...methods,...bridge.plans,...recovery.plans},swaps:Object.keys(methods),rest,bridge,recovery});
   }
  }
  const windows={mid:d=>d<'20261216',recent:d=>d>='20261216'&&d<'20261221',all:d=>d<'20261221',forward:d=>d>='20261221'};
  for(const [period,accept] of Object.entries(windows)){
   const dates=days.filter(accept);
   if(!dates.length)continue;
+  reportRecovery(period+'Inner',replay.filter(x=>accept(x.day)));
+  reportRecovery(period+'Outer',outer.filter(x=>accept(x.day)));
   for(const second of [0,2,3]){
    const list=replay.filter(r=>accept(r.day)&&(!second||r.rank[1]===second));
    if(!second){reportSixSwaps(period,list);reportBridge(period,list);}
@@ -501,4 +506,67 @@ function reportBridge(period,list){
   methods[k]={grade,changed:list.filter(x=>x.plans[k]!==x.plans[ref]).length,gain,loss,changes,other:gradeOrders(other,k)};
  }
  console.log('AXIS_RANK_BRIDGE '+JSON.stringify({period,base,details,other:gradeOrders(other,ref),methods}));
+}
+
+// One additional exchange after mirror_pair. Apply identical logic to a separate
+// outer-runner-up cohort, without using that cohort to construct the tickets.
+function sixRecovery(p,previous,bridge,high,prior){
+ const base=bridge.plans.mirror_pair;
+ const score=t=>high.rank.indexOf(t)+high.blend.indexOf(t)+prior.blend.indexOf(t);
+ const pool=p.strictPool.slice().sort((a,b)=>score(a)-score(b));
+ const candidates=pool.filter(t=>!base.includes(t));
+ const flip=t=>t[0]+t[2]+t[1],pair=t=>t.slice(0,2);
+ const missing=t=>!base.some(u=>t[0]===u[0]);
+ const options={
+  restore:candidates.find(t=>p.tight.includes(t)&&!previous.reverse_head.includes(t)),
+  restoreOne:candidates.find(t=>p.tight.includes(t)&&!previous.reverse_head.includes(t)&&t.includes('1')),
+  runner:candidates.find(missing),
+  runnerTail:candidates.find(t=>missing(t)&&t[2]==='6'),
+  swapTail:candidates.find(t=>base.includes(flip(t))),
+  laneOne:candidates.find(t=>t[0]==='1'&&base.includes(flip(t))),
+  openPair:candidates.find(t=>!missing(t)&&!base.some(u=>pair(t)===pair(u))),
+  newSet:candidates.find(t=>!missing(t)&&!base.includes(flip(t))&&t[2]==='6')
+ };
+ const plans={};
+ for(const [name,add] of Object.entries(options)){
+  for(const mode of ['head','pair']){
+   const size=mode==='head'?1:2;
+   const drop=add&&pool.filter(t=>base.includes(t)&&p.tight.includes(t)&&t!==flip(add)&&
+    t!==bridge.target&&t!==bridge.mirror&&
+    [...base,add].some(u=>u!==t&&u.slice(0,size)===t.slice(0,size))).at(-1);
+   const list=drop?base.map(t=>t===drop?add:t):base;
+   assert.equal(list.length,10);
+   assert.equal(new Set(list).size,10);
+   assert(list.every(t=>pool.includes(t)&&t.slice(1).includes('6')));
+   assert(list.filter(t=>!base.includes(t)).length<=1);
+   assert(base.every(t=>list.some(u=>u.slice(0,size)===t.slice(0,size))));
+   plans[name+'_'+mode]=list;
+  }
+ }
+ return {pool,plans};
+}
+function reportRecovery(group,list){
+ if(!list.length)return;
+ const ref='mirror_pair',hit=(x,k)=>x.plans[k].includes(x.actual.join(''));
+ const base=gradeOrders(list,ref);
+ const missed=list.filter(x=>hit(x,'strictPool')&&!hit(x,ref));
+ const diagnostic=missed.map(x=>{
+  const t=x.actual.join(''),ten=x.plans[ref];
+  return [x.day,x.venue,x.race,x.rank.join(''),t,x.yen,x.recovery.pool.indexOf(t)+1,
+   [1,2,3].find(n=>!ten.some(u=>u.startsWith(t.slice(0,n)))),
+   +hit(x,'tight'),+hit(x,'reverse_head'),ten];
+ });
+ const methods={};
+ for(const name of Object.keys(list[0].recovery.plans)){
+  const changes=list.filter(x=>hit(x,name)!==hit(x,ref)).map(x=>{
+   const a=x.plans[name],b=x.plans[ref];
+   return [x.day,x.venue,x.race,b.find(t=>!a.includes(t)),a.find(t=>!b.includes(t)),hit(x,name)?x.yen:-x.yen];
+  });
+  const grade=gradeOrders(list,name),gain=changes.filter(x=>x[5]>0).length,loss=changes.length-gain;
+  assert.equal(grade[1],base[1]+gain-loss);
+  assert.equal(grade[4],base[4]+changes.reduce((s,c)=>s+c[5],0));
+  const changed=list.filter(x=>x.plans[name]!==x.plans[ref]).length;
+  methods[name]={grade,gain,loss,changed,changes};
+ }
+ console.log('AXIS_SIX_RECOVERY '+JSON.stringify({group,base,diagnostic,methods}));
 }
