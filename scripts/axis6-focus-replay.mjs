@@ -188,11 +188,19 @@ function alternatives(rule,stats){
  }
  // Keep every boat already represented at each position. Prefer to
  // remove the latest redundant ticket, or the weakest by training score.
- for(const mode of hole?['keepOuter','keepSix','weakOuter','weakSix']:['keepThird','weakThird','keepTwo']){
+ for(const mode of hole?['keepOuter','keepSix','weakOuter','weakSix','topSix','topOuter']:['keepThird','weakThird','keepTwo']){
   const picks=base.slice();
   for(let k=0;k<(mode==='keepTwo'?2:1);k++){
    const candidates=ranked.filter(t=>!picks.some(a=>a[pos]===t[pos])&&(!mode.endsWith('Six')||t[0]===6));
    const drop=base.slice().reverse().filter(t=>picks.includes(t));
+   if(mode.startsWith('top')){
+    // Only trade a boat-one winner when the outer challenger is ranked top two.
+    const next=candidates.find(t=>rule.rank.indexOf(t[0])<2);
+    if(!next)break;
+    const old=drop.find(a=>a[0]===1&&a.every((b,i)=>next[i]===b||picks.some(t=>t!==a&&t[i]===b)));
+    if(old)picks[picks.indexOf(old)]=next;
+    break;
+   }
    if(mode.startsWith('weak'))drop.sort((a,b)=>score(a)-score(b));
    let changed=false;
    for(const old of drop){
@@ -232,7 +240,7 @@ function coverageAudit(method,pool,results,stats){
  const prior=paired.filter(r=>r.day<'20261217');
  const venues={};
  for(const [v,list] of Map.groupBy(prior,r=>r.venue)){
-  const scores=modes.filter(k=>/^(base|keep|weak)/.test(k)).map(k=>[k,metrics(list,k)]);
+  const scores=modes.filter(k=>/^(base|keep|weak|top)/.test(k)).map(k=>[k,metrics(list,k)]);
   const best=scores.filter(([,x])=>x[0]>=10&&x[1]>=scores[0][1][1]&&x[3]>=2)
    .sort((a,b)=>b[1][10]-a[1][10])[0];
   venues[v]=[list.length,best?.[0]||'base'];
@@ -241,6 +249,11 @@ function coverageAudit(method,pool,results,stats){
  for(const [period,test] of [['06-15_proxy',d=>d<'20261216'],['16',d=>d==='20261216'],['17-19',d=>d>='20261217'&&d<'20261220'],['20',d=>d==='20261220']]){
   const list=paired.filter(r=>test(r.day));
   const sources=period==='06-15_proxy'||period==='16'?modes:[...modes,'local'];
+  if(period==='17-19'){
+   const variant=method==='single'?'topSix':'keepThird';
+   const delta=a=>{const x=metrics(a,'base'),y=metrics(a,variant);return [x[0],y[1]-x[1],y[2]-x[2],y[method==='single'?5:7]-x[method==='single'?5:7]];};
+   print('VENUE_DELTA',{method,variant,venues:Object.fromEntries([...Map.groupBy(list,r=>r.venue)].map(([v,a])=>[v,[delta(prior.filter(r=>r.venue===v)),delta(a)]]))});
+  }
   print('COVER',{method,period,selected:selected.filter(r=>test(r.day)).length,
    scores:Object.fromEntries(sources.map(k=>[k,metrics(list,k)])),
    venues:period==='06-15_proxy'||period==='16'?venues:Object.fromEntries([...Map.groupBy(list,r=>r.venue)].map(([v,a])=>[v,[venues[v]?.[1]||'base',...['base','local'].map(k=>metrics(a,k).slice(0,3))]]))});

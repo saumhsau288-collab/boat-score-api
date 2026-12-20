@@ -60,6 +60,16 @@ const choose=(rs,blocked=[])=>w.axisFocusChoose(rs,rows(rs),blocked,at,date);
 assert.equal(choose(records,[records[0]]).groups.single.length,0);
 assert.equal(choose([...records,records[0]]).groups.single.length,0);
 assert.equal(choose(Array.from({length:25},(_,i)=>record(i%12+1,hole,1+Math.floor(i/12)))).groups.single.length,20);
+// Both groups must cap independently even when all 25 chaos rows also
+// qualify for single. Never reassign the last five to fill a vacancy.
+const overlap=scores([20,24,16,10,15,15]);
+const mixed=Array.from({length:50},(_,i)=>record(i%12+1,i<25?overlap:hole,1+Math.floor(i/12)));
+const capped=choose(mixed.slice().reverse()).groups;
+assert.equal(capped.combined.length,20);
+assert.equal(capped.single.length,20);
+assert.equal(new Set(Object.values(capped).flat().map(x=>x.venue+':'+x.race)).size,40);
+assert.equal(choose(mixed.slice(0,26)).groups.single.length,1);
+assert.deepEqual(choose(mixed).groups,capped);
 const expired=record(1,hole);expired.deadlineAt=expired.morningNewResearch.deadlineAt=iso(9,3);
 assert.equal(choose([expired]).groups.single.length,0);
 const read=x=>w.axisFocusRead(x,date,rows(records),pair,records,after);
@@ -76,6 +86,11 @@ const now=Date.now;
 try{
  Date.now=()=>at;
  assert.deepEqual(w.axisIndividualRaceFit(records[0]).hole.orders,saved.groups.single[0].forecast.orders);
+ assert.deepEqual(w.axisIndividualRaceFit(records[1]).hole.orders,saved.groups.combined[0].forecast.orders);
+ assert.equal(w.axisIndividualRaceFit(records[2]).hole,null);
+ Date.now=()=>Date.parse(deadlineAt);
+ for(const r of records.slice(0,2))assert.equal(w.axisIndividualRaceFit(r).hole.orders,undefined);
+ Date.now=()=>at;
  assert.equal(w.axisNewResearchSettlement(saved.groups.single[0].forecast,records[0],archive,date).actual,null);
  Date.now=()=>after;
  assert.equal(w.axisIndividualRaceFit(records[0]).hole.orders,undefined);
