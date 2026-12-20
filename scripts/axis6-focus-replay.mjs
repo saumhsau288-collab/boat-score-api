@@ -125,7 +125,7 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
   print('STRENGTH',{type,...stats[type]});
  }
  selectionStudy(favorites,[...historical,...allPool],results,stats);
- stability([...earlier,...favorites],[...historical,...allPool],results,stats);
+ stability([...earlier,...favorites],[...historical,...allPool],results,stats,fitRows);
  // Joint check uses the exact proposed Worker code. Verify its frozen weights
  // against independently computed historical training counts on each live candidate.
  const totals={selected:0,n:0,h:0,pay:0};
@@ -415,7 +415,7 @@ if(process.argv.includes('--self-test')){
 
 // Historic sensitivity only. Take the lower of two pre-cutoff block scores.
 // No later-day metrics enter the ranking, including the eligibility checks.
-function stability(main,pool,results,stats){
+function stability(main,pool,results,stats,fitRows){
  const key=r=>r.day+':'+id(r);
  const blocks=[['06','10'],['11','15'],['16','19'],['20','20']];
  const block=(rows,i)=>rows.filter(r=>r.day>='202612'+blocks[i][0]&&r.day<='202612'+blocks[i][1]);
@@ -442,8 +442,8 @@ function stability(main,pool,results,stats){
  const fixed=daily(main,r=>['15','25'].includes(r.kind),compare);
  const expanded=daily(main,()=>true,compare);
  const extras=new Set(expanded.map(key));
- for(const kind of ['15','25','B','C','D','strict','expanded']){
-  const selected=kind==='strict'?fixed:kind==='expanded'?expanded:daily(main,r=>r.kind===kind,compare);
+ for(const kind of ['15','25','B','C','D','strict','expanded','15D']){
+  const selected=kind==='strict'?fixed:kind==='expanded'?expanded:daily(main,r=>kind==='15D'?['15','D'].includes(r.kind):r.kind===kind,compare);
   print('MAIN_BLOCKS',{kind,blocks:blocks.map((_,i)=>{
    const a=block(selected,i);
    return Object.fromEntries((i<2?['favorite','common']:['favorite','common','base']).map(k=>{
@@ -467,6 +467,35 @@ function stability(main,pool,results,stats){
   }
   const eligible=options.filter(o=>o.train.every(x=>x.n>=8&&x.days>=3&&x.th>=1));
   const best=eligible.sort((a,b)=>b.worst-a.worst||b.train[0].n+b.train[1].n-a.train[0].n-a.train[1].n)[0]||options[0];
+  // Refit only on the original pre-Dec 6 data. Split by band after
+  // selecting training races, never use the evaluation payouts to fit.
+  const floor=hole?2000:3000;
+  const models=fit(fitRows.filter(r=>r.tags.includes(hole?'34':'23')),floor).models;
+  assert.equal(models.length,34);
+  for(const r of source){
+   const a=cache.get(r)||alternatives(r.rule,stats[category]);
+   for(const m of models)a[m.name]=m.orders.map(t=>t.map(b=>m.mode==='boat'?b:r.rule.rank[b-1]));
+   cache.set(r,a);
+  }
+  const expandedOptions=options.slice();
+  for(const o of options.filter(o=>o.method==='base')){
+   for(const {name:method} of models){
+    const train=[0,1].map(i=>measure(block(o.selected,i),method,category));
+    expandedOptions.push({...o,method,train,worst:Math.min(...train.map(x=>x.quality))});
+   }
+  }
+  const eligibleGrid=expandedOptions.filter(o=>o.train.every(x=>x.n>=8&&x.days>=3&&x.th>=1));
+  const stable=eligibleGrid.sort((a,b)=>b.worst-a.worst||b.train[0].n+b.train[1].n-a.train[0].n-a.train[1].n)[0]||options[0];
+  // Set aside the top-scoring choice before summarizing consistency across all dates.
+  const tests=expandedOptions.map(o=>({...o,late:measure(block(o.selected,2),o.method,category)}));
+  const clears=(x,trim)=>x.n>0&&x.pay-(trim?x.max:0)>=1000*x.n;
+  const pass=trim=>tests.filter(o=>[...o.train,o.late].every(x=>clears(x,trim))).map(o=>[o.band,o.method]);
+  const focus15D=new Set(daily(main,r=>['15','D'].includes(r.kind),compare).map(key));
+  const disjoint=daily(source,r=>!focus15D.has(key(r))&&groups[stable.band](r.rule),compare);
+  print('EXTENDED',{category,models:models.length,options:tests.length,eligible:eligibleGrid.length,
+   choice:[stable.band,stable.method],train:stable.train,late:measure(block(stable.selected,2),stable.method,category),
+   disjoint:measure(block(disjoint,2),stable.method,category),today:measure(block(disjoint,3),stable.method,category),
+   positive:pass(false),trimmed:pass(true)});
   const compact=x=>[x.n,x.h,x.pay,x.max,x.th,x.capped];
   print('STABILITY',{category,eligible:eligible.length,choice:[best.band,best.method],
    grid:options.map(o=>[o.band,o.method,...o.train.map(compact),compact(measure(block(o.selected,2),o.method,category))]),

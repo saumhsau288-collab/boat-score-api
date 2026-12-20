@@ -47,7 +47,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  const focus=await makePool();
  const pairedRows=await runPairedAudit(kv,focus);
  replay(pairedRows,focus.pool,focus.historical,focus.favorites,focus.earlier);
- console.log('AXIS_FOCUS_COMPLETE '+JSON.stringify({through:'20261219',rows:pairedRows.filter(r=>r.day<'20261220').length,coverageThrough:'20261220_partial',venueComparison:'AXIS_FOCUS_VENUE_DELTA',jointPlans:'AXIS_FOCUS_PLANS',scope:'retrospective_only',summary:'AXIS_FOCUS_TOTAL'}));
+ console.log('AXIS_FOCUS_COMPLETE '+JSON.stringify({through:'20261219',rows:pairedRows.filter(r=>r.day<'20261220').length,coverageThrough:'20261220_partial',venueComparison:'AXIS_FOCUS_VENUE_DELTA',jointPlans:'AXIS_FOCUS_PLANS',stability:'AXIS_FOCUS_EXTENDED',scope:'retrospective_only',summary:'AXIS_FOCUS_TOTAL'}));
 } else {
 const scoreAudit={};
 const band=n=>n<30?'under30':n<40?'30to39':n<60?'40to59':'60plus';
