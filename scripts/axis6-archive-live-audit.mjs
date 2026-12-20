@@ -59,6 +59,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
   source:'morning-replay',days:[...new Set(future.comparison.map(r=>r.day))].sort(),
   results:forwardRows.length,trial:'PSL',reference:'704',
   coverageTrial:['motorFlip','newBoat'],coverageReference:'PSL',
+  fortyTrial:'holeOnly',fortyReference:'bandFlip1+bandReverse1',
   depthTrial:['bandFlip1','bandReverse1'],depthReference:'nextStrong_pair+lastReverse_weak',
   placeTrial:['nextStrong_pair','lastReverse_weak'],placeReference:'innerPosition+outerAboveOne',
   insideTrial:['innerPosition','outerAboveOne'],insideReference:'motorFlip+newBoat',
