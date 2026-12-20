@@ -204,6 +204,31 @@ function reportSwaps(period,k,list,outcomes){
  console.log('AXIS_ORDER_SWAPS '+JSON.stringify({period,k,n:list.length,rows}));
 }
 // Pre-race screens. Select first, then grade. Compare each change to agreement alone.
+// Freeze the Dec 20 research candidate. Compare on identical races, never fill
+// a vacant slot after a missing result, and keep each JST day separate.
+export function fixedComparison(period,chosen,outcomes){
+ const summary=list=>{
+  const s={selected:list.length,n:0,base:0,candidate:0,gain:0,loss:0,basePaid:0,candidatePaid:0};
+  for(const x of list){
+   const y=outcomes.get(x.id);
+   if(!y)continue;
+   const hit=x.k==='main'?y.hit:x.k==='hole'?y.swaps.dedicated1[0]:y.switches.innerClose_rank[1];
+   assert.equal(typeof hit,'boolean');
+   s.n++;s.base+=+y.hit;s.candidate+=+hit;s.gain+=+(hit&&!y.hit);s.loss+=+(!hit&&y.hit);
+   if(y.hit)s.basePaid+=y.detail[6];
+   if(hit)s.candidatePaid+=y.detail[6];
+  }
+  assert.equal(s.base+s.gain-s.loss,s.candidate);
+  return s;
+ };
+ const groups=Object.fromEntries(['main','chaos','hole'].map(k=>[k,summary(chosen.filter(x=>x.k===k))]));
+ const days=Object.fromEntries([...Map.groupBy(chosen,x=>x.day)].map(([d,list])=>[d,summary(list)]));
+ const missing=chosen.filter(x=>!outcomes.has(x.id)).map(x=>x.id);
+ const total=summary(chosen);
+ assert.equal(total.n+missing.length,total.selected);
+ console.log('AXIS_FIXED_704 '+JSON.stringify({period,total,groups,days,missing}));
+ return total;
+}
 export function auditCategoryScreens(period,entries,outcomes,days){
  const byTime=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
  const stats=list=>{
@@ -236,6 +261,7 @@ export function auditCategoryScreens(period,entries,outcomes,days){
   }
   assert.equal(new Set(chosen.map(x=>x.id)).size,chosen.length);
   if(mode==='chaosAgree'){
+   fixedComparison(period,chosen,outcomes);
    for(const x of chosen)shortlist.add(x.id);
    for(const k of ['main','chaos','hole']){
     const list=chosen.filter(x=>x.k===k&&outcomes.has(x.id));

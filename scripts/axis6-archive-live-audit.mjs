@@ -465,6 +465,19 @@ function cardAudit(focus,forwardOnly=false){
    const actual=await replayIntegrated(testStates,results,key,true);
    const tickets=Object.entries(actual).flatMap(([k,list])=>list.map(p=>[k,key(p),(p.forecast?.orders??p.orders).map(String).sort()])).sort();
    assert.deepEqual(tickets,expected);
+   // Diagnose ungraded Dec 20 selections without using this second read to change scores.
+   if(!forwardOnly){
+    const raw=JSON.parse(await kv.get('result-archive:v1:20261220')||'null');
+    for(const [k,id] of tickets){
+     const [day,venue,race]=id.split('/'),slot=venue+':'+race;
+     const y=results.get(id);
+     if(day!=='20261220'||(y&&(k==='main'||y.role&&y.g2)))continue;
+     const rec=raw?.records?.[slot],exc=raw?.exclusions?.[slot];
+     const reason=exc||rec?.excluded||rec?.excludedBoats?.length||rec?.refundStatus==='refund'?'excluded':
+      !rec?'no_record':!rec.verified?'unverified':!y?'not_eligible':'missing_role_or_g2';
+     console.log('AXIS_DEC20_STATUS '+JSON.stringify({k,id,reason}));
+    }
+   }
    console.log('AXIS_FUSION_MATCH '+JSON.stringify({period:forwardOnly?'forward':'partial20',races:tickets.length,tickets:tickets.length*10}));
   }
   if(forwardOnly)return;
