@@ -45,8 +45,10 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  const {makePool,replay}=await import('./axis6-focus-replay.mjs');
  // Check the Worker selection against the replay before looking up results.
  const focus=await makePool();
+ const runCards=cardAudit(focus);
  const pairedRows=await runPairedAudit(kv,focus);
  const {auditHole}=await import('./axis6-hole-screen.mjs');
+ await runCards(pairedRows);
  auditHole(focus.screen,pairedRows);
  replay(pairedRows,focus.pool,focus.historical,focus.favorites,focus.earlier);
  console.log('AXIS_FOCUS_COMPLETE '+JSON.stringify({through:'20261219',rows:pairedRows.filter(r=>r.day<'20261220').length,coverageThrough:'20261220_partial',venueComparison:'AXIS_FOCUS_VENUE_DELTA',jointPlans:'AXIS_FOCUS_PLANS',stability:'AXIS_FOCUS_EXTENDED',outerAudit:'AXIS_FOCUS_OUTER_CHECK',holeScreen:'AXIS_HOLE_REFIT',secondCoverage:true,morningShapes:'AXIS_PAIRED_SHAPES_TOTAL',recordedTechniques:'AXIS_PAIRED_SHAPES_TECH',scope:'retrospective_only',summary:'AXIS_FOCUS_TOTAL'}));
@@ -412,4 +414,112 @@ for(const [id,q] of payoutModels){
    for(const method of studyMethods)console.log('AXIS_FINISH_STUDY '+JSON.stringify({id:spec.id,type:spec.type,threshold:spec.threshold,split,method,...tallyFinishStudy(spec,fit,rows,method),scope:'matched_complete_predeadline_races_research_only'}));
   }
  }
+}
+
+// Retrospective only: predictions are built from the morning card before joining outcomes.
+function cardAudit(focus){
+ const cards=new Map(),add=focus.add;
+ const key=r=>[r.day??r.date,r.venue,r.race].join('/');
+ focus.add=state=>{
+  add(state);
+  if(state.date<'20261206'||state.date>'20261219')return;
+  for(const m of state.records){
+   const k=key(m),a=m.raceCard?.statsByBoat,ts=Date.parse(m.capturedAt);
+   if(cards.has(k)||m.date!==state.date||!Array.isArray(a)||a.length!==6||
+      new Date(ts+9*3600000).getUTCHours()!==8||!(Date.parse(m.deadlineAt)>ts+120000)){
+    cards.set(k,null);continue;
+   }
+   const rows=a.slice().sort((x,y)=>x.boat-y.boat).map(x=>
+    [x.nationwide?.winRate,x.nationwide?.secondPlaceRate,x.nationwide?.thirdPlaceRate,x.averageST]);
+   const missing=[0,1,2,3].map(i=>rows.some(r=>{
+    const v=r[i];
+    return !['string','number'].includes(typeof v)||String(v).trim()===''||
+     !(Number(v)>=[.01,0,0,.001][i]&&Number(v)<=[10,100,100,.5][i]);
+   }));
+   const valid=!missing.some(Boolean)&&rows.every(r=>+r[1]<=+r[2])&&
+    a.map(x=>x.boat).sort().join('')==='123456';
+   const strength=valid?rows.map(r=>r.map((v,i)=>rows.reduce((n,t)=>
+    n+Math.sign(v-t[i])*(i===3?-1:1),0)/5)):null;
+   cards.set(k,{strength,missing});
+  }
+ };
+ return async outcomes=>{
+  const {fit}=await import('./axis6-paired-holdout.mjs');
+  const {focusOrders}=await import('../axis6-focused-orders.mjs');
+  const model=fit(outcomes.filter(r=>r.day<'20261206'&&r.tags.includes('23')),3000)
+   .models.find(m=>m.name==='rank-adjacentFinish');
+  const results=new Map(outcomes.map(r=>[key(r),r]));
+  const daily=a=>[...Map.groupBy(a.filter(r=>r.day>='20261206'&&r.day<'20261220'),r=>r.day).values()]
+   .flatMap(g=>g.sort((a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race).slice(0,20));
+  const main=[...focus.earlier,...focus.favorites],pool=[...focus.historical,...focus.pool];
+  const chosen=daily(main.filter(r=>['15','D'].includes(r.kind)));
+  const used=new Set(chosen.map(key));
+  const hole=pool.filter(r=>r.rule?.method==='single'&&!used.has(key(r)));
+  const chaos=pool.filter(r=>r.rule?.method==='combined'&&!used.has(key(r)));
+  const triples=[];
+  for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)
+   if(a!==b&&b!==c&&c!==a)triples.push([a,b,c]);
+  function adjust(base,s,mode){
+   if(!s)return base;
+   const score=t=>{
+    const [a,b,c]=t.map(n=>s[n-1]);
+    if(mode==='start')return a[3];
+    if(mode==='ability')return a[0]+b[1]+c[2];
+    return (a[0]+a[3])/2+b[1]+c[2];
+   };
+   const keep=base.slice(0,8),tail=base.slice(8);
+   const rest=triples.filter(t=>!base.some(u=>u.join('')===t.join(''))&&
+    base.some(u=>u.filter((b,i)=>b===t[i]).length===2));
+   const rank=t=>score(t)+(tail.includes(t) ? .4 : 0);
+   return keep.concat([...tail,...rest].sort((a,b)=>rank(b)-rank(a)).slice(0,2));
+  }
+  function study(name,list,floor,outer=false){
+   const selected=daily(list),samples=[],missing=[0,0,0,0];
+   let absent=0,complete=0;
+   for(const r of selected){
+    const card=cards.get(key(r)),s=card?.strength;
+    if(!card)absent++;
+    else card.missing.forEach((v,i)=>missing[i]+=Number(v));
+    if(s)complete++;
+    const ref=floor?focusOrders(r.rule):r.tickets?.favorite;
+    if(!ref)continue;
+    const base=outer?model.orders.map(t=>t.map(n=>r.rule.rank[n-1])):ref;
+    const modes={ref,base};
+    for(const m of ['start','ability','both'])modes[m]=adjust(base,s,m);
+    for(const a of Object.values(modes)){
+     assert.equal(a.length,10);assert.equal(new Set(a.map(t=>t.join(''))).size,10);
+    }
+    const y=results.get(key(r));
+    if(!y||floor&&r.day>='20261216'&&(!y.role||!y.g2))continue;
+    const hit=Object.fromEntries(Object.entries(modes).map(([k,a])=>[k,a.some(t=>t.join('')===y.actual.join(''))]));
+    const miss=base.find(t=>t[0]===y.actual[0])?
+     (base.find(t=>t[0]===y.actual[0]&&t[1]===y.actual[1])?2:1):0;
+    samples.push({day:r.day,venue:r.venue,hit,miss,yen:y.yen});
+   }
+   function stats(a,m){
+    const hits=a.filter(x=>x.hit[m]),pay=hits.reduce((n,x)=>n+x.yen,0);
+    return [a.length,hits.length,pay,Math.max(0,...hits.map(x=>x.yen)),hits.filter(x=>x.yen>=floor).length,
+     hits.filter(x=>!x.hit.base).length,a.filter(x=>x.hit.base&&!x.hit[m]).length];
+   }
+   // Venue switch uses only prior blocks, with fallback to the base on small samples.
+   for(const x of samples){
+    const cutoff=x.day<'20261211'?'20261206':x.day<'20261216'?'20261211':'20261216';
+    const prior=samples.filter(t=>t.venue===x.venue&&t.day<cutoff);
+    const value=m=>prior.reduce((n,t)=>n+(t.hit[m]?(floor?Math.min(10000,t.yen):1):0),0);
+    x.hit.venue=prior.length>=5&&value('both')>value('base')?x.hit.both:x.hit.base;
+   }
+   const blocks=[['06','10'],['11','15'],['16','19']].map(([l,h])=>{
+    const a=samples.filter(x=>x.day>='202612'+l&&x.day<='202612'+h);
+    return {scores:Object.fromEntries(['ref','base','start','ability','both','venue'].map(m=>[m,stats(a,m)])),
+     targets:a.filter(x=>x.yen>=floor).length,miss:[0,1,2].map(i=>a.filter(x=>!x.hit.base&&x.miss===i).length)};
+   });
+   console.log('AXIS_CARD '+JSON.stringify({name,n:selected.length,complete,missing,absent,blocks}));
+  }
+  study('15D',chosen,0);
+  study('strict',main.filter(r=>['15','25'].includes(r.kind)),0);
+  study('hole',hole,2000);
+  study('holeLow',hole.filter(r=>r.rule.gap<7),2000);
+  study('chaos',chaos,3000);
+  study('outer',chaos.filter(r=>r.rule.rank.slice(0,2).some(b=>b>=5)),3000,true);
+ };
 }
