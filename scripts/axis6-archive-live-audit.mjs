@@ -714,6 +714,7 @@ function cardAudit(focus,forwardOnly=false){
   const morningGroups={main:chosen,hole:daily(hole),chaos:kept};
   const selection=Object.values(morningGroups).flat();
   if(new Set(selection.map(key)).size!==selection.length)throw Error('Duplicate morning shortlist input');
+  console.log('AXIS_SELECTION_FIELDS selected graded appHits appPaid trialHits trialPaid; Cut removes without replacement, other plans preserve daily volume; completed historical grades only');
   auditExpansion(morningGroups,focus,results,key,focusOrders,cards,current,false,'research','20261216');
   const triples=[];
   for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)

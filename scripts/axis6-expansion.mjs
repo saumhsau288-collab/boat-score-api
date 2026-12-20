@@ -1132,6 +1132,95 @@ function mainScreenAudit(period,chosen,entries,outcomes,byTime){
   minSelected:chosen.length?Math.min(...[...Map.groupBy(chosen,x=>x.day).values()].map(l=>l.length)):0,
   five:chosen.filter(x=>x.k==='main'&&x.lead===5).map(x=>[x.id,x.margin,x.faster,x.gap,grade(x)?.hit])}));
 }
+// Make each daily roster from morning fields only. Outcomes enter after all rosters are locked.
+function selectionRosters(chosen,entries,days,byTime){
+ const plans={};
+ const rules={
+  current:()=>false,
+  mainGap:x=>x.k==='main'&&x.gap<25,
+  mainOuter:x=>x.k==='main'&&x.lead>=4,
+  mainFastOuter:x=>x.k==='main'&&x.lead>=4&&x.faster,
+  chaosOverlap:x=>x.k==='chaos'&&x.overlap===2,
+  chaosSlow:x=>x.k==='chaos'&&x.st!=null&&x.st<0,
+  chaosNoEdge:x=>x.k==='chaos'&&x.st!=null&&x.st<=0,
+  chaosClose:x=>x.k==='chaos'&&x.spread!=null&&x.spread<5,
+  holeClose:x=>x.k==='hole'&&x.spread!=null&&x.spread<5,
+  holeClear:x=>x.k==='hole'&&x.spread>=10
+ };
+ for(const day of days){
+  const base=chosen.filter(x=>x.day===day);
+  const holes=entries.filter(x=>x.day===day&&x.k==='hole'&&x.common>=2&&!base.some(y=>x.id===y.id))
+   .sort((a,b)=>b.common-a.common||byTime(a,b));
+  function save(name,list){
+   assert.equal(new Set(list.map(x=>x.id)).size,list.length);
+   (plans[name]??=[]).push({day,list});
+  }
+  for(const [name,flag] of Object.entries(rules)){
+   const flagged=base.filter(flag).sort(byTime);
+   if(name!=='current')save(name+'Cut',base.filter(x=>!flag(x)));
+   const reserves=holes.filter(x=>!flag(x));
+   const replacements=new Map(flagged.slice(0,reserves.length).map((x,i)=>[x,reserves[i]]));
+   save(name,base.map(x=>replacements.get(x)??x));
+  }
+  const slots=base.filter(x=>x.k==='hole');
+  const pool=slots.concat(holes);
+  for(const sign of [1,-1]){
+   const ranked=pool.slice().sort((a,b)=>b.common-a.common||
+    (a.spread!=null&&b.spread!=null?sign*(a.spread-b.spread):Number(b.spread!=null)-Number(a.spread!=null))||byTime(a,b));
+   save(sign===1?'holeCloseTie':'holeClearTie',base.filter(x=>x.k!=='hole').concat(ranked.slice(0,slots.length)));
+  }
+  save('extraAgree3',base.concat(holes.filter(x=>x.common>=3).slice(0,1)));
+ }
+ return plans;
+}
+function selectionGrade(k,{orders,pts,boats,actual,yen}){
+ const [a,w,,b,rank]=orders.map(l=>l.split(' '));
+ const input={a,w,b,rank,k,pts,boats};
+ const n=refine(input,'PSL'),alt=alternatives(input,n);
+ const first=alt.motorFlip??alt.newBoat??n,second=nextOrders(input,first,b);
+ const v=second.innerPosition??second.outerAboveOne??first;
+ const place=evaluatePlaces(input,v,actual).orders;
+ const d=depthOptions(input,place);
+ const base=(k==='chaos'?d.bandFlip1:d.bandReverse1)??place;
+ const app=k==='hole'?fortyPlans(input,base).strictKeep[2]:base;
+ let trial=app;
+ if(k==='chaos'){
+  const local=chaosSignals(input,app).direct_local??app;
+  const pair=chaosPairTests(input,app,local).attackMotor_keepSet;
+  trial=chaosMidTests(input,app,pair).out.double_newTopPair;
+ }
+ for(const t of [app,trial]){
+  assert.equal(t.length,10);assert.equal(new Set(t).size,10);
+  assert(t.every(x=>/^[1-6]{3}$/.test(x)&&new Set(x).size===3));
+ }
+ return {app:app.includes(actual),trial:trial.includes(actual),yen};
+}
+function auditSelection(period,chosen,entries,outcomes,days,byTime){
+ const plans=selectionRosters(chosen,entries,days,byTime);
+ const cache=new Map(),ids=new Set(chosen.map(x=>x.id));
+ function grade(x){
+  if(!outcomes.has(x.id))return null;
+  if(!cache.has(x.id))cache.set(x.id,selectionGrade(x.k,outcomes.get(x.id).trace));
+  return cache.get(x.id);
+ }
+ function tally(list){
+  const g=list.map(grade).filter(Boolean);
+  return [list.length,g.length,...['app','trial'].flatMap(key=>{
+   const wins=g.filter(x=>x[key]);
+   return [wins.length,wins.reduce((s,x)=>s+x.yen,0)];
+  })];
+ }
+ for(const [name,rosters] of Object.entries(plans)){
+  const list=rosters.flatMap(x=>x.list),used=new Set(list.map(x=>x.id));
+  const daily=rosters.map(x=>tally(x.list));
+  assert.equal(used.size,list.length);
+  if(!name.endsWith('Cut'))assert(rosters.every((r,i)=>r.list.length>=plans.current[i].list.length));
+  console.log('AXIS_SELECTION_FIXED '+JSON.stringify({period,name,total:tally(list),days10:daily.filter(d=>d[0]>=10).length,
+   days70:daily.filter(d=>d[1]&&10*d[4]>=7*d[1]).length,
+   removed:tally(chosen.filter(x=>!used.has(x.id))),added:tally(list.filter(x=>!ids.has(x.id))),
+   ...Object.fromEntries(['main','chaos','hole'].map(k=>[k,tally(list.filter(x=>x.k===k))]))}));
+ }
+}
 export function auditCategoryScreens(period,entries,outcomes,days){
  const byTime=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
  const stats=list=>{
@@ -1164,6 +1253,7 @@ export function auditCategoryScreens(period,entries,outcomes,days){
   }
   assert.equal(new Set(chosen.map(x=>x.id)).size,chosen.length);
   if(mode==='chaosAgree'){
+   auditSelection(period,chosen,entries,outcomes,days,byTime);
    mainScreenAudit(period,chosen,entries,outcomes,byTime);
    const benchmark=fixedComparison(period,chosen,outcomes);
    const trial=reportStage(period,chosen,outcomes);
@@ -1358,6 +1448,11 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
        entry.margin=Math.round((points[lead]-points[0])*100)/100;
        entry.faster=st?.[lead]!=null&&st[0]!=null&&st[lead]<st[0];
       }
+     }
+     const scores=cards.get(id)?.points;
+     if(scores?.length===6&&scores.every(Number.isFinite)){
+      const sorted=scores.slice().sort((a,b)=>b-a);
+      entry.spread=Math.round((sorted[0]-sorted[1])*100)/100;
      }
      entries.push(entry);
      if(k==='hole'&&r){
