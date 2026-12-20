@@ -402,6 +402,22 @@ function axisMotorPairRead(saved,date,rows,pair,records,now){
  return groups.single.length+groups.combined.length<=saved.eligible?{...saved,groups}:null;
 }
 // New writes only. Existing payout and motor snapshots keep their original readers.
+// Match the replay pool: legacy strict 2-5 races stay out of both payout bands.
+function axisBandRule(row){
+ return axisStrictFavoriteLayout(axisFavoriteLayout(row))?null:focusRule(row.rankedScores);
+}
+function axisKeepFour(rule,row){
+ if(rule?.method!=='combined')return true;
+ if(rule.rank[0]!==4)return false;
+ const stats=row.raceCard?.statsByBoat;
+ const st=n=>{
+  const v=Array.isArray(stats)?stats.find(x=>x?.boat===n)?.averageST:null;
+  return +v>0&&+v<=.5?Math.round(100*v):null;
+ };
+ const a=st(3),b=st(4);
+ // Missing ST is not evidence of a slow start (same convention as cardAudit).
+ return a===null||b===null||b-a<2;
+}
 function axisFocusChoose(records,rows,main,at,date){
  const id=p=>p.venue+':'+p.race,blocked=new Set(main.map(id)),index=new Map(),pool=[];
  for(const r of records)index.set(id(r),index.has(id(r))?null:r);
@@ -410,9 +426,11 @@ function axisFocusChoose(records,rows,main,at,date){
   if(!r||blocked.has(k)||!g.g2Saved||g.capturedAt!==r.capturedAt||g.deadlineAt!==r.deadlineAt||
      !(Date.parse(r.deadlineAt)>at+120000)||!axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at))continue;
   blocked.add(k);
-  pool.push({venue:r.venue,race:r.race,capturedAt:r.capturedAt,deadlineAt:r.deadlineAt,rule:focusRule(r.rankedScores)});
+  pool.push({venue:r.venue,race:r.race,capturedAt:r.capturedAt,deadlineAt:r.deadlineAt,rule:date>=focusStart?axisBandRule(r):focusRule(r.rankedScores)});
  }
  const groups=selectFocus(pool);
+ // Preserve the original daily cap before filtering. No backfill or reassignment.
+ if(date>=focusStart)groups.combined=groups.combined.filter(p=>axisKeepFour(p.rule,index.get(id(p))));
  for(const p of Object.values(groups).flat()){
   const orders=focusOrders(p.rule);
   p.forecast={order:orders[0],orders};
@@ -422,7 +440,7 @@ function axisFocusChoose(records,rows,main,at,date){
 function axisFocusRead(saved,date,rows,pair,records,now){
  const at=Date.parse(saved?.savedAt);
  if(saved?.version!==focusVersion||date<focusStart||saved.date!==date||!Array.isArray(records)||
-    !pair||pair.date!==date||pair.selection!=='strict15_25_v1'||pair.version!==AXIS_PAIR_BATCH_VERSION||
+    !pair||pair.date!==date||pair.selection!=='strict15_D_v1'||pair.version!==AXIS_PAIR_BATCH_VERSION||
     saved.mainSource!==pair.version||saved.mainSavedAt!==pair.savedAt||!(Date.parse(pair.savedAt)<=at&&at<=now)||
     !axisG2MorningFreezeWindow(date,at)||!Number.isInteger(saved.eligible)||saved.eligible<0||saved.eligible>288)return null;
  const id=p=>p.venue+':'+p.race,seen=new Set(pair.rows.map(id)),source=new Map(),index=new Map(),groups={};
@@ -437,7 +455,8 @@ function axisFocusRead(saved,date,rows,pair,records,now){
    if(seen.has(k)||!r||!g?.g2Saved||p.capturedAt!==r.capturedAt||p.deadlineAt!==r.deadlineAt||
       p.capturedAt!==g.capturedAt||p.deadlineAt!==g.deadlineAt||!(Date.parse(p.deadlineAt)>at+120000)||
       !axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at))return null;
-   const rule=focusRule(r.rankedScores);
+   const rule=axisBandRule(r);
+   if(!axisKeepFour(rule,r))return null;
    if(rule?.method!==method||JSON.stringify(p.rule)!==JSON.stringify(rule))return null;
    // Check integrity against the frozen algorithm. Never repair, reselect or write on read.
    const expected=focusOrders(rule);
@@ -456,7 +475,7 @@ async function freezeAxisG2PayoutTrial(env,date,clock=()=>Date.now(),pairMain=nu
  const state=JSON.parse(await kv.get('morning:'+date)||'null'),at=clock();
  if(state?.date!==date||!Array.isArray(state.records))return 'morning_unavailable';
  const pair=axisPairBatchRead(pairMain,state.records,date,at);
- if(pair?.selection!=='strict15_25_v1')return 'pair_main_invalid';
+ if(pair?.selection!=='strict15_D_v1')return 'pair_main_invalid';
  const rows=axisG2MorningRows(state.records,date,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
  const result=axisFocusChoose(state.records,rows,pair.rows,at,date);
  if(await kv.get(key)!=null)return 'exists';
@@ -2802,7 +2821,7 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
  const current=focused||motorPair||view.g2PairMain?.selection==='strict15_25_v1'||String(view.date||s?.date||'')>='20261219';
  const titles=current?{main:'厳選本命予想',single:'厳選穴狙い',combined:'厳選荒れ狙い'}:{main:'本命予想',single:'単独方式',combined:'総合方式'};
  if(current)head.textContent='朝イチ一斉予想';
- note.textContent=focused?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各最大20R。穴は3・4号艇の評価構成比差6以上8未満、荒れは2・3号艇の差8以上10未満（ポイント）。重複時は本命、荒れ、穴の順。穴は同条件で共通の艇番10点。荒れは評価順位で変動。直前は共通方式の比較用。':motorPair?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 本命を除く候補 '+s.eligible+'R。上位②⑥・④⑤で評価3・4位の平均モーター2連率が上位2艇を上回るレース。評価3位が4位より内なら穴狙い、外なら荒れ狙い。各最大30R。':s?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 選定対象 '+s.eligible+'R ／ 学習 '+s.trainingN+'R。単独・総合は条件適合のみ最大30R、重複は比較用に保持。本命専用・新規研究方式は暫定の独立検証。':(current?'穴狙い・荒れ狙い ':'単独・総合：')+({not_saved:'朝固定保存未確認',invalid:'保存検証不一致',unavailable:'取得不可'}[view.g2PayoutTrialStatus]||'未確認')+'。未保存分を後から選定しません。';
+ note.textContent=focused?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各最大20R。本命は1・5型またはD型（評価順2→1、3位は6号艇以外）。ともに2位と3位の差20点以上。穴は3・4号艇の評価構成比差6以上8未満、荒れは2・3号艇の差8以上10未満（ポイント）。重複時は本命、荒れ、穴の順。穴は同条件で共通の艇番10点。荒れは候補20Rのうち評価1位が4号艇で、平均STが3号艇より0.02秒以上遅い場合を除外。直前は共通方式の比較用。':motorPair?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 本命を除く候補 '+s.eligible+'R。上位②⑥・④⑤で評価3・4位の平均モーター2連率が上位2艇を上回るレース。評価3位が4位より内なら穴狙い、外なら荒れ狙い。各最大30R。':s?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 選定対象 '+s.eligible+'R ／ 学習 '+s.trainingN+'R。単独・総合は条件適合のみ最大30R、重複は比較用に保持。本命専用・新規研究方式は暫定の独立検証。':(current?'穴狙い・荒れ狙い ':'単独・総合：')+({not_saved:'朝固定保存未確認',invalid:'保存検証不一致',unavailable:'取得不可'}[view.g2PayoutTrialStatus]||'未確認')+'。未保存分を後から選定しません。';
  const audit=view.g2ResearchAudit;
  if(audit?.version==='axis_independent_quality_v1'){
   const panel=document.createElement('details'),title=document.createElement('summary'),desc=document.createElement('p');
@@ -2820,7 +2839,7 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
  const groups=[['main',titles.main,20,pairMain?pairMain.rows:(view.g2SelectionSavedAt?(view.g2Categories?.main||[]):[])],['single',titles.single,focused?20:30,nonMain(s?.groups?.single)],['combined',titles.combined,focused?20:30,nonMain(s?.groups?.combined)]];
  const count=document.createElement('p'),total=groups.reduce((n,g)=>n+g[3].length,0),unique=new Set(groups.flatMap(g=>g[3].map(p=>p.venue+':'+p.race))).size;count.textContent=current?'選定 '+unique+'R（本命・穴狙い・荒れ狙い、追加候補を除く）':'選定 '+total+'/80R（方式別延べ）／ 実レース '+unique+'R ／ 単独・総合重複 '+(total-unique)+'R';root.append(count);
  for(const [k,label,max,rows] of groups){
-  const g=document.createElement('details'),h=document.createElement('summary'),sub=document.createElement('p');const strictMain=k==='main'&&pairMain?.selection==='strict15_25_v1';
+  const g=document.createElement('details'),h=document.createElement('summary'),sub=document.createElement('p');const strictMain=k==='main'&&['strict15_25_v1','strict15_D_v1'].includes(pairMain?.selection);
   h.textContent=strictMain||(current&&k==='main')?label+' '+rows.length+'R':label+' '+rows.length+'/'+max+'R';g.append(h,sub);g.open=k==='main';
   const assigned=view.g2ResearchAssignments?.version==='axis_batch_assignment_v1',list=assigned?view.g2ResearchAssignments[k]:null,index=new Map((list||[]).map(x=>[x.venue+':'+x.race,x]));
   const lookup=p=>index.get(p.venue+':'+p.race);
@@ -2845,7 +2864,7 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
    const tickets=reference(p)||[],a=lookup(p),status=assigned?(a?.morning?.matched===true?'hit':a?.morning?.matched===false?'miss':a?.morning?.status||'pending'):p.status==='excluded'?(p.actual&&tickets.length===10?(tickets.some(x=>x.join('-')===p.actual)?'hit':'miss'):'excluded'):p.status==='upcoming'?'upcoming':['hit','miss'].includes(p.status)?tickets.some(x=>x.join('-')===p.actual)?'hit':'miss':'pending',frame=axisSharedMorningRaceFrame(status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p'),nl=String.fromCharCode(10);
    button.onclick=()=>onSelect(p,button);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
    d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+(k==='main'?'本命10点':(p.category==='upset'?'穴':'荒れ')+'・'+p.threshold+'円以上の選定条件／参考G2穴10点')+'：'+axisCompactBatchTickets(tickets)+nl+'実着順 '+axisSharedMorningActual(p)+' ／ 払戻 '+axisSharedMorningPayout(p.payout)+(k==='main'?'':nl+'分類：'+(p.status==='excluded'?'対象外':Number.isSafeInteger(p.payout)&&p.payout>0?p.payout>=p.threshold?'一致':'不一致':'照合前'));
-   if(assigned){const verdict=x=>!x?'未保存':(x.matched===true?'的中🎯':x.matched===false?'ハズレ':x.status==='upcoming'?'締切前':'照合待ち')+(x.status==='excluded'?'（集計対象外：'+(x.exclusionReason||'事故・返還')+'）':'');const fmt=x=>x?('予想着順（4〜6着は参考）'+nl+(axisSharedMorningOrderText(x.predictedOrder,6)==='未確認'?axisSharedMorningOrderText(x.order,3).replaceAll('-',String.fromCharCode(160))+nl+'4〜6着未確認':x.predictedOrder.join(String.fromCharCode(160)))+nl+'10通り：'+axisCompactBatchTickets(x.orders)+' ／ '+verdict(x)):'未保存';button.textContent+=' ／ '+verdict(a?.morning);d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+(k==='main'?(current?label+' 10点':pairMain?.assignmentVersion==='axis_role_rank_hypothesis_v2'?'統合着順別・本命（暫定）':pairMain?'配置別本命専用':'本命専用（暫定）'):'新規研究方式')+nl+(k==='main'&&pairMain?'上位艇 '+p.pair.join('・')+' ／ 評価点差 '+p.gap.toFixed(1)+' ／ 配置別過去 '+p.historyHit+'/'+p.historyN+'R（参考）'+nl:'')+'朝10通り：'+fmt(a?.morning)+(k==='main'&&pairMain?'（枠順暫定）':'')+nl+'直前10通り：'+fmt(a?.before)+(k==='main'&&pairMain&&a?.before?'（展示進入確認）':'')+nl+'公式着順 '+(a?.morning?.actual?.join('-')||a?.before?.actual?.join('-')||axisSharedMorningActual(p))+' ／ 払戻金 '+axisSharedMorningPayout(a?.morning?.payout??a?.before?.payout??p.payout)+nl+(k==='main'&&pairMain?'元方式・補正前比較：':'既存G2比較：')+axisCompactBatchTickets(k==='main'&&pairMain?(p.morning?.baseline||[]):(k==='main'?p.main:p.referenceTickets)||[]);}
+   if(assigned){const verdict=x=>!x?'未保存':(x.matched===true?'的中🎯':x.matched===false?'ハズレ':x.status==='upcoming'?'締切前':'照合待ち')+(x.status==='excluded'?'（集計対象外：'+(x.exclusionReason||'事故・返還')+'）':'');const fmt=x=>x?('予想着順（4〜6着は参考）'+nl+(axisSharedMorningOrderText(x.predictedOrder,6)==='未確認'?axisSharedMorningOrderText(x.order,3).replaceAll('-',String.fromCharCode(160))+nl+'4〜6着未確認':x.predictedOrder.join(String.fromCharCode(160)))+nl+'10通り：'+axisCompactBatchTickets(x.orders)+' ／ '+verdict(x)):'未保存';button.textContent+=' ／ '+verdict(a?.morning);d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+(k==='main'?(current?label+' 10点':pairMain?.assignmentVersion==='axis_role_rank_hypothesis_v2'?'統合着順別・本命（暫定）':pairMain?'配置別本命専用':'本命専用（暫定）'):'新規研究方式')+nl+(k==='main'&&pairMain?'上位艇 '+p.pair.join('・')+' ／ 評価点差 '+p.gap.toFixed(1)+(p.historyN?' ／ 配置別過去 '+p.historyHit+'/'+p.historyN+'R（参考）':'')+nl:'')+'朝10通り：'+fmt(a?.morning)+(k==='main'&&pairMain?'（枠順暫定）':'')+nl+'直前10通り：'+fmt(a?.before)+(k==='main'&&pairMain&&a?.before?'（展示進入確認）':'')+nl+'公式着順 '+(a?.morning?.actual?.join('-')||a?.before?.actual?.join('-')||axisSharedMorningActual(p))+' ／ 払戻金 '+axisSharedMorningPayout(a?.morning?.payout??a?.before?.payout??p.payout)+nl+(k==='main'&&pairMain?'元方式・補正前比較：':'既存G2比較：')+axisCompactBatchTickets(k==='main'&&pairMain?(p.morning?.baseline||[]):(k==='main'?p.main:p.referenceTickets)||[]);}
    if(a?.wideDiverse){const w=a.wideDiverse;d.textContent+=nl+'20→10点比較：'+axisCompactBatchTickets(w.orders)+' ／ '+(w.matched===true?'的中🎯':w.matched===false?'ハズレ':'照合待ち')+(w.status==='excluded'?'（集計対象外）':'');}
    if(focused&&k!=='main'){
     const r=p.rule;
@@ -3743,6 +3762,12 @@ function axisStrictFavoriteLayout(layout){
  const st=n=>Math.round(100*layout.rows.find(x=>x.boat===n).avg);
  return st(4)-st(3)>=2;
 }
+function axisMain15D(layout){
+ if(!layout)return null;
+ const [a,b,c]=layout.rows,gap=b.score-c.score;
+ if(layout.g?.i.boat===1&&axisStrictFavoriteLayout(layout))return {pair:[1,5],gap};
+ return axisSampleLabel(layout.rows)==='D'?{pair:[2,1],gap}:null;
+}
 function axisIndividualRaceFit(row){
  try{
   const layout=axisFavoriteLayout(row),g=layout?.g;
@@ -3750,9 +3775,10 @@ function axisIndividualRaceFit(row){
   const scores=row.rankedScores;
   const ranked=Array.isArray(scores)&&scores.length===6&&scores.every(x=>Number.isFinite(x?.score)&&Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6)&&new Set(scores.map(x=>x.boat)).size===6;
   if(row.date>=focusStart){
-   const rule=ranked&&!main?focusRule(scores):null,now=Date.now();
+   const primary=axisMain15D(layout),candidate=ranked&&!primary?axisBandRule(row):null;
+   const rule=axisKeepFour(candidate,row)?candidate:null,now=Date.now();
    const open=Date.parse(row.capturedAt)<=now&&now<Date.parse(row.deadlineAt);
-   return {date:row.date,venue:row.venue,race:row.race,main:main?{pair:[g.i.boat,g.o.boat],gap:g.gap}:null,
+   return {date:row.date,venue:row.venue,race:row.race,main:primary,
     hole:rule?{...rule,focused:true,...(open?{orders:focusOrders(rule)}:{})}:null,incomplete:!ranked||!layout};
   }
   const hole=ranked?axisMotorPairEvidence(row):null;
@@ -3773,6 +3799,15 @@ function axisPairBatchForecast(row,date,before=null,now=Date.now(),strict=false)
  if(before&&!verified)return null;
  const layout=axisFavoriteLayout(row,verified,sr);if(!layout)return null;
  const {rows,g}=layout;
+ if(strict&&date>=focusStart){
+  const main=axisMain15D(layout);
+  if(before||!main)return null;
+  const f=axisNewResearchSaved(row.morningNewResearch,row,date,'morning',null,null,now);
+  if(!f?.favorite)return null;
+  return {version:AXIS_PAIR_BATCH_VERSION,date,venue:row.venue,race:row.race,capturedAt:row.capturedAt,
+   deadlineAt:row.deadlineAt,beforeCapturedAt:null,courseEvidence:'provisional_boat_order',...main,
+   historyHit:null,historyN:null,order:f.favorite.order,orders:f.favorite.orders,baseline:f.orders};
+ }
  if(strict){
   if(before||date<'20261219'||!axisStrictFavoriteLayout(layout)||
      !axisNewResearchSaved(row.morningNewResearch,row,date,'morning',null,null,now)?.favorite)return null;
@@ -3842,11 +3877,12 @@ async function axisStrictMainView(kv,date,records,archive,now=Date.now()){
 
 function axisPairBatchSelect(records,date,now){
  const id=p=>p.venue+':'+p.race,counts=new Map();for(const r of records||[]){if(r)counts.set(id(r),(counts.get(id(r))||0)+1);}
- return (records||[]).filter(r=>r&&counts.get(id(r))===1&&Date.parse(r.deadlineAt)>now+120000).map(r=>axisPairBatchForecast(r,date,null,now,date>='20261219')).filter(Boolean).sort((a,b)=>b.historyHit/b.historyN-a.historyHit/a.historyN||b.gap-a.gap||Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race).slice(0,date>='20261219'&&date<focusStart?288:20);
+ return (records||[]).filter(r=>r&&counts.get(id(r))===1&&Date.parse(r.deadlineAt)>now+120000).map(r=>axisPairBatchForecast(r,date,null,now,date>='20261219')).filter(Boolean).sort((a,b)=>(date>=focusStart?0:b.historyHit/b.historyN-a.historyHit/a.historyN||b.gap-a.gap)||Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race).slice(0,date>='20261219'&&date<focusStart?288:20);
 }
 function axisPairBatchRead(saved,records,date,now=Date.now()){
  const at=Date.parse(saved?.savedAt),id=p=>p.venue+':'+p.race;
- const strict=saved?.selection==='strict15_25_v1';
+ const strict=saved?.selection===(date>=focusStart?'strict15_D_v1':'strict15_25_v1');
+ if(date>=focusStart&&!strict)return null;
  if(saved?.selection!==undefined&&(!strict||date<'20261219'))return null;
  if(saved?.version!==AXIS_PAIR_BATCH_VERSION||saved.date!==date||!Number.isFinite(at)||at>now||!axisG2MorningFreezeWindow(date,at)||!Array.isArray(saved.rows)||saved.rows.length>(strict&&date<focusStart?288:20)||new Set(saved.rows.map(id)).size!==saved.rows.length)return null;
  const counts=new Map(),index=new Map();for(const r of records||[]){if(!r)continue;counts.set(id(r),(counts.get(id(r))||0)+1);index.set(id(r),r);}
@@ -3861,7 +3897,7 @@ async function freezeAxisPairBatch(env,date,clock=()=>Date.now()){
  const at=clock();if(!axisG2MorningFreezeWindow(date,at))return null;
  const rows=axisPairBatchSelect(state.records,date,at);if(!rows.length&&!state.records.some(r=>r?.collectionPhase==='morning_08'&&validSavedMorningRecord(r,date)&&new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()===8&&Date.parse(r.capturedAt)<=at&&Date.parse(r.deadlineAt)>at+120000))return null;
  const saved={version:AXIS_PAIR_BATCH_VERSION,date,savedAt:new Date(at).toISOString(),rows,
-  ...(date>='20261219'?{selection:'strict15_25_v1'}:{})};
+  ...(date>='20261219'?{selection:date>=focusStart?'strict15_D_v1':'strict15_25_v1'}:{})};
  if(await kv.get(key)||!axisG2MorningFreezeWindow(date,clock())||rows.some(p=>Date.parse(p.deadlineAt)<=clock()+120000))return null;
  await kv.put(key,JSON.stringify(saved),{expirationTtl:31536000});return saved;
 }
@@ -3916,7 +3952,7 @@ function axisPairBatchOverlay(saved,records,archive,beforeRows,now=Date.now(),ro
    const q=axisNewResearchSettlement(axisNewResearchSaved(r?.morningNewResearch,r,saved.date,'morning',null,null,now),r,archive,saved.date,now);
    const v=roleBeforeRows.find(x=>id(x)===id(p)&&x.capturedAt===r?.capturedAt&&x.deadlineAt===r?.deadlineAt);
    // Strict 2-5 uses the original pair tickets in the morning. Before-race forecasts stay separate.
-   m=saved.selection==='strict15_25_v1'&&p.pair[0]===2?{...legacy,assignmentVersion:'strict25_pair_v1'}:role(q,legacy);b=role(v?axisNewResearchSettlement(v,r,archive,saved.date,now):null,legacyBefore);
+   m=saved.selection==='strict15_25_v1'&&p.pair[0]===2?{...legacy,assignmentVersion:'strict25_pair_v1'}:role(q,saved.selection==='strict15_D_v1'?{orders:p.baseline}:legacy);b=role(v?axisNewResearchSettlement(v,r,archive,saved.date,now):null,legacyBefore);
   }
   return {venue:p.venue,race:p.race,capturedAt:p.capturedAt,deadlineAt:p.deadlineAt,actual:legacy.actual?.join('-')??null,payout:legacy.payout??null,status:m?.status==='settled'?(m.matched?'hit':'miss'):m?.status||(legacy.status==='excluded'?'excluded':'pending'),pair:p.pair,gap:p.gap,historyHit:p.historyHit,historyN:p.historyN,morning:m,before:b};
  });

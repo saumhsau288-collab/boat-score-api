@@ -418,10 +418,11 @@ for(const [id,q] of payoutModels){
 
 // Retrospective only: predictions are built from the morning card before joining outcomes.
 function cardAudit(focus){
- const cards=new Map(),add=focus.add;
+ const cards=new Map(),add=focus.add,states=[];
  const key=r=>[r.day??r.date,r.venue,r.race].join('/');
  focus.add=state=>{
   add(state);
+  if(state.date>='20261219')states.push(state);
   if(state.date<'20261206'||state.date>'20261219')return;
   for(const m of state.records){
    const k=key(m),a=m.raceCard?.statsByBoat,ts=Date.parse(m.capturedAt);
@@ -452,6 +453,7 @@ function cardAudit(focus){
   const model=fit(outcomes.filter(r=>r.day<'20261206'&&r.tags.includes('23')),3000)
    .models.find(m=>m.name==='rank-adjacentFinish');
   const results=new Map(outcomes.map(r=>[key(r),r]));
+  await replayIntegrated(states,results,key);
   const daily=a=>[...Map.groupBy(a.filter(r=>r.day>='20261206'&&r.day<'20261220'),r=>r.day).values()]
    .flatMap(g=>g.sort((a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race).slice(0,20));
   const main=[...focus.earlier,...focus.favorites],pool=[...focus.historical,...focus.pool];
@@ -600,6 +602,12 @@ function cardAudit(focus){
     const hit=Object.fromEntries(Object.entries(modes).map(([k,a])=>[k,a.some(t=>t.join('')===y.actual.join(''))]));
     const miss=base.find(t=>t[0]===y.actual[0])?
      (base.find(t=>t[0]===y.actual[0]&&t[1]===y.actual[1])?2:1):0;
+    if(name==='chaos'&&lead===4&&(st34==null||st34>-2)){
+     const same=base.some(t=>t.every(b=>y.actual.includes(b)));
+     console.log('AXIS_FOUR_RACE '+JSON.stringify({id:key(r),rank:rank.join(''),actual:y.actual.join(''),
+      positions:y.actual.map(b=>rank.indexOf(b)+1).join(''),st34,yen:y.yen,
+      miss:hit.base?0:miss+1,swapped:!hit.base&&same,tickets:base.map(t=>t.join(''))}));
+    }
     samples.push({day:r.day,venue:r.venue,hit,miss,yen:y.yen,gates,
      st34,gap45,order:y.actual.join(''),lead,margin,startEdge,winner:y.actual[0],position:y.actual.indexOf(lead),out:!y.actual.includes(lead),bothOut:!y.actual.includes(lead)&&!y.actual.includes(second)});
    }
@@ -720,4 +728,49 @@ function cardAudit(focus){
   study('chaos',chaos,3000);
   study('outer',chaos.filter(r=>r.rule.rank.slice(0,2).some(b=>b>=5)),3000,true);
  };
+}
+
+// Replay the integrated Worker in isolation. Move only the activation date,
+// keep archived race identities, 09:00 JST cutoffs and original saved orders.
+async function replayIntegrated(states,results,key){
+ const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
+ const file=new URL('../.axis-integrated-'+process.pid+'.mjs',import.meta.url);
+ const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8')
+  .replace('import {focusStart,',"const focusStart='20261219'; import {");
+ writeFileSync(file,src+'\nexport {freezeAxisPairBatch,freezeAxisG2PayoutTrial,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisIndividualRaceFit};',{flag:'wx'});
+ try{
+  const w=await import(file);
+  for(const state of states){
+   const {date,records}=state,at=Date.parse('2026-12-'+date.slice(6)+'T09:00:00+09:00');
+   const mem=new Map([['morning:'+date,JSON.stringify(state)]]);
+   const env={MORNING_KV:{get:k=>mem.get(k),put:(k,v)=>mem.set(k,v)}};
+   const pair=await w.freezeAxisPairBatch(env,date,()=>at);
+   if(!pair){console.log('AXIS_INTEGRATED unavailable '+date);continue;}
+   assert.deepEqual(w.axisPairBatchRead(JSON.parse(mem.get('axis-pair-batch:v1:'+date)),records,date,at),pair);
+   const status=await w.freezeAxisG2PayoutTrial(env,date,()=>at,pair);
+   const raw=mem.get('g2-payout-trial:v1:'+date);
+   assert(raw,status);
+   const morning=w.axisG2MorningRows(records,date,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
+   const saved=w.axisFocusRead(JSON.parse(raw),date,morning,pair,records,at);
+   assert(saved);
+   const seen=new Set(),summary={date};
+   for(const [method,list] of Object.entries({main:pair.rows,...saved.groups})){
+    assert(list.length<=20);
+    let n=0,hits=0,paid=0;
+    for(const p of list){
+     const id=key({...p,date}),r=records.find(x=>key(x)===id);
+     assert(!seen.has(id));seen.add(id);
+     const fit=w.axisIndividualRaceFit(r);
+     assert.equal(fit?.main?'main':fit?.hole?.method,method);
+     const orders=method==='main'?p.orders:p.forecast.orders;
+     assert.equal(orders.length,10);assert.equal(new Set(orders.map(String)).size,10);
+     const y=results.get(id);if(!y)continue;
+     n++;
+     if(orders.some(t=>String(t)===String(y.actual))){hits++;paid+=y.yen;}
+    }
+    summary[method]={selected:list.length,n,hits,paid};
+   }
+   console.log('AXIS_INTEGRATED '+JSON.stringify(summary));
+  }
+ }finally{unlinkSync(file);}
 }
