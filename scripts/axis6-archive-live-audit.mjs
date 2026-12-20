@@ -58,7 +58,8 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  console.log('AXIS_STAGE_FORWARD '+JSON.stringify({
   source:'morning-replay',days:[...new Set(future.comparison.map(r=>r.day))].sort(),
   results:forwardRows.length,trial:'PSL',reference:'704',
-  coverageTrial:['motorFlip','newBoat'],coverageReference:'PSL'
+  coverageTrial:['motorFlip','newBoat'],coverageReference:'PSL',
+  mainScreenReference:'motorFlip+newBoat',replacementPool:'same-day eligible hole reserves'
  }));
  if(future.comparison.length)await runForward(forwardRows);
  auditHole(focus.screen,pairedRows);
