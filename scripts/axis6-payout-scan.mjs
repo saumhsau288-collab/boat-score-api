@@ -350,9 +350,11 @@ export function sixDailyReplay(rows,forward){
   assert(train.length&&train.every(x=>x.day<day));
   const high=fitPayout(train,5000),prior=fitPayout(train,0);
   for(const x of history.filter(x=>x.day===day&&x.payoutSignals.oneLow&&x.rank[0]===6&&[2,3].includes(x.rank[1]))){
-   const p=sixShortlist(x.rank,high.predict(x.rank,true),prior.predict(x.rank,true));
+   const highOrder=high.predict(x.rank,true),priorOrder=prior.predict(x.rank,true);
+   const p=sixShortlist(x.rank,highOrder,priorOrder);
+   const {methods,rest}=sixSwaps(x.rank,p,highOrder,priorOrder);
    p.route=x.rank[1]===2?p.flexible:p.base;
-   replay.push({...x,plans:p});
+   replay.push({...x,plans:{...p,...methods},swaps:Object.keys(methods),rest});
   }
  }
  const windows={mid:d=>d<'20261216',recent:d=>d>='20261216'&&d<'20261221',all:d=>d<'20261221',forward:d=>d>='20261221'};
@@ -361,6 +363,7 @@ export function sixDailyReplay(rows,forward){
   if(!dates.length)continue;
   for(const second of [0,2,3]){
    const list=replay.filter(r=>accept(r.day)&&(!second||r.rank[1]===second));
+   if(!second)reportSixSwaps(period,list);
    const methods={};
    for(const name of ['base','direct','tight','flexible','fixed','route']){
     const grade=gradeOrders(list,name);
@@ -380,4 +383,69 @@ export function sixDailyReplay(rows,forward){
    console.log('AXIS_SIX_DAILY '+JSON.stringify({period,second,dates,methods}));
   }
  }
+}
+
+// Exchange one ticket at most. Candidate selection never sees results.
+function sixSwaps(rank,p,high,prior){
+ const base=p.tight;
+ const pair=t=>t.slice(0,2),flip=t=>t[0]+t[2]+t[1];
+ const score=t=>high.rank.indexOf(t)+high.blend.indexOf(t)+prior.blend.indexOf(t);
+ const order=pool=>pool.slice().sort((a,b)=>score(a)-score(b));
+ const rest=order(p.strictPool.filter(t=>!base.includes(t)));
+ const uncovered=t=>!base.some(x=>pair(x)===pair(t));
+ const allowed=t=>base.some(x=>x[0]===t[0]);
+ const options={
+  consensus:rest.find(allowed),
+  reverse:rest.find(t=>base.includes(flip(t))),
+  newPair:rest.find(t=>allowed(t)&&uncovered(t)),
+  secondHead:rest.find(t=>+t[0]===rank[1]),
+  highRank:high.rank.find(t=>rest.includes(t)),
+  highBlend:high.blend.find(t=>rest.includes(t)),
+  lane:high.lane.find(t=>rest.includes(t)),
+  direct:p.direct.find(t=>rest.includes(t)),
+  outside:rest.find(t=>!allowed(t))
+ };
+ const methods={};
+ for(const [key,add] of Object.entries(options)){
+  for(const protect of ['head','pair']){
+   const drop=add&&order(base.filter(t=>{
+    const left=base.filter(u=>u!==t).concat(add);
+    if(!left.some(u=>u[0]===t[0]))return false;
+    return protect==='head'||left.some(u=>pair(u)===pair(t));
+   })).at(-1);
+   const list=drop?base.map(t=>t===drop?add:t):base;
+   assert.equal(list.length,10);
+   assert.equal(new Set(list).size,10);
+   assert(list.every(t=>p.strictPool.includes(t)&&t.slice(1).includes('6')));
+   assert(list.filter(t=>!base.includes(t)).length<=1);
+   methods[key+'_'+protect]=list;
+  }
+ }
+ return {methods,rest};
+}
+function reportSixSwaps(period,list){
+ if(!list.length)return;
+ const wins=(x,k)=>x.plans[k].includes(x.actual.join(''));
+ const base=gradeOrders(list,'tight');
+ const misses=list.filter(x=>wins(x,'strictPool')&&!wins(x,'tight'));
+ const diagnostic=misses.map(x=>{
+  const t=x.actual.join(''),b=x.plans.tight;
+  const prefix=[1,2,3].find(i=>!b.some(u=>u.startsWith(t.slice(0,i))));
+  return [x.day,x.venue,x.race,x.rank.join(''),t,encode(x.rank,x.actual).join(''),x.yen,
+   prefix,x.rest.indexOf(t)+1,+b.includes(t[0]+t[2]+t[1])];
+ });
+ const methods={};
+ for(const name of list[0].swaps){
+  const grade=gradeOrders(list,name);
+  const changes=list.filter(x=>wins(x,name)!==wins(x,'tight')).map(x=>{
+   const a=x.plans[name],b=x.plans.tight;
+   return [x.day,x.venue,x.race,b.find(t=>!a.includes(t)),a.find(t=>!b.includes(t)),wins(x,name)?x.yen:-x.yen];
+  });
+  const gain=changes.filter(c=>c[5]>0).length,loss=changes.length-gain;
+  assert.equal(grade[1],base[1]+gain-loss);
+  assert.equal(grade[4],base[4]+changes.reduce((n,c)=>n+c[5],0));
+  const changed=list.filter(x=>x.plans[name]!==x.plans.tight).length;
+  methods[name]={grade,gain,loss,changed,changes:period==='all'||period==='forward'?changes:undefined};
+ }
+ console.log('AXIS_SIX_SWAP '+JSON.stringify({period,base,diagnostic,methods}));
 }
