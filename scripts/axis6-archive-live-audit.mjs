@@ -265,6 +265,8 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  const focus=await makePool();
  const runCards=cardAudit(focus);
  const pairedRows=await runPairedAudit(kv,focus);
+ const {reportPayouts}=await import('./axis6-payout-scan.mjs');
+ reportPayouts(pairedRows);
  const {auditHole}=await import('./axis6-hole-screen.mjs');
  await runCards(pairedRows);
  const {readForward}=await import('./axis6-paired-holdout.mjs');

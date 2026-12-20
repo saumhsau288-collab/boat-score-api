@@ -1,3 +1,4 @@
+import {morningSignals} from './axis6-payout-scan.mjs';
 // No writes. Never fit on Dec 6–19. Never choose a model using Dec 17–19.
 import assert from 'node:assert/strict';
 import {buildArchiveIndex} from './axis6-archive-index.mjs';
@@ -36,7 +37,7 @@ function extract(s){
  const role=m.morningNewResearch,g=m.morningG2;
  const saved=role?.date===m.date&&role.venue===m.venue&&role.race===m.race&&role.phase==='morning'&&
   role.manual===false&&role.capturedAt===m.capturedAt&&role.deadlineAt===m.deadlineAt&&valid(role.orders);
- return {...classify(a),day:s.date,race:s.race,venue:s.venue,actual:r.finishOrder.slice(0,3),yen:pay.yen,
+ return {...classify(a),payoutSignals:morningSignals(m),day:s.date,race:s.race,venue:s.venue,actual:r.finishOrder.slice(0,3),yen:pay.yen,
   role:saved?role.orders:null,g2:g?.capturedAt===m.capturedAt&&valid(g.upset)?g.upset:null};
 }
 
