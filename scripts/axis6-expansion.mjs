@@ -33,6 +33,48 @@ export function diagnoseOrders(actual,final,dedicated,w,percent,yen){
  assert(!wide||top);
  return [prefix,Number(sameSet),top,wide,pos(dedicated),percent,yen];
 }
+// Fixed alternatives use only pre-race ticket lists. Protect common tickets and
+// the last ticket for every existing winner (and for every exacta in hole).
+export function orderSwaps(k,final,a,w){
+ const has=(arr,t)=>arr.some(u=>String(u)===String(t));
+ const samePair=(u,t)=>u[0]===t[0]&&u[1]===t[1];
+ const target=t=>k==='main'?!final.some(u=>u[0]===t[0]):
+  k==='chaos'?final.some(u=>u[0]===t[0])&&!final.some(u=>samePair(u,t)):
+  final.some(u=>samePair(u,t));
+ const out={base:final};
+ for(const [label,source] of Object.entries({
+  wide:w.picks,top:w.top20,dedicated:a,
+  reverse:w.top20.filter(t=>final.some(u=>u.every(b=>t.includes(b))))
+ })){
+  const next=final.slice();
+  const pool=source.filter(t=>!has(final,t)&&target(t));
+  for(const n of [1,2]){
+   const add=pool.shift();
+   if(add){
+    const i=next.findLastIndex((u,i)=>i>=5&&has(final,u)&&!(has(a,u)&&has(w.picks,u))&&
+     [...next,add].some((v,j)=>i!==j&&(k==='hole'?samePair(u,v):u[0]===v[0])));
+    if(i>=0)next[i]=add;
+   }
+   assert.equal(new Set(next.map(String)).size,10);
+   assert.equal(next.length,10);
+   out[label+n]=next.slice();
+  }
+ }
+ return out;
+}
+function reportSwaps(period,k,list,outcomes){
+ const rows={};
+ for(const x of list){
+  const y=outcomes.get(x.id);
+  for(const [name,[hit,changed]] of Object.entries(y.swaps)){
+   const s=rows[name]??={changed:0,hits:0,gain:0,loss:0,paid:0};
+   s.changed+=+changed;s.hits+=+hit;s.gain+=+(hit&&!y.hit);s.loss+=+(!hit&&y.hit);
+   if(hit)s.paid+=y.detail[6];
+  }
+ }
+ for(const s of Object.values(rows))assert.equal(s.hits,rows.base.hits+s.gain-s.loss);
+ console.log('AXIS_ORDER_SWAPS '+JSON.stringify({period,k,n:list.length,rows}));
+}
 // Pre-race screens. Select first, then grade. Compare each change to agreement alone.
 export function auditCategoryScreens(period,entries,outcomes,days){
  const byTime=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
@@ -69,6 +111,7 @@ export function auditCategoryScreens(period,entries,outcomes,days){
    for(const x of chosen)shortlist.add(x.id);
    for(const k of ['main','chaos','hole']){
     const list=chosen.filter(x=>x.k===k&&outcomes.has(x.id));
+    reportSwaps(period,k,list,outcomes);
     const detail=list.map(x=>[x.day,x.venue,x.race,...outcomes.get(x.id).detail]);
     assert.equal(detail.filter(d=>d[3]===0).length,stats(list)[2]);
     console.log('AXIS_ORDER_DIAG '+JSON.stringify({period,k,detail}));
@@ -261,7 +304,13 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
     if(!a)continue;
     n++;
     const final=mix(a,w.picks,p),hit=final.some(t=>String(t)===String(y.actual));
-    if(entry)outcomes.set(id,{hit,paid:hit?y.yen:0,detail:diagnoseOrders(y.actual,final,a,w,p,y.yen)});
+    if(entry){
+     const variants=orderSwaps(k,final,a,w);
+     const swaps=Object.fromEntries(Object.entries(variants).map(([name,t])=>[name,[
+      t.some(u=>String(u)===String(y.actual)),String(t)!==String(final)
+     ]]));
+     outcomes.set(id,{hit,paid:hit?y.yen:0,detail:diagnoseOrders(y.actual,final,a,w,p,y.yen),swaps});
+    }
     if(hit){
      hits++;paid+=y.yen;max=Math.max(max,y.yen);
     }
