@@ -1195,8 +1195,61 @@ function selectionGrade(k,{orders,pts,boats,actual,yen}){
  }
  return {app:app.includes(actual),trial:trial.includes(actual),yen};
 }
+// Only pre-race data. Missing or zero values cannot establish an advantage.
+function reserveSignals(points,boats){
+ if(points?.length!==6||!points.every(Number.isFinite)||!Array.isArray(boats))return {};
+ const [i,j]=[0,1,2,3,4,5].sort((a,b)=>points[b]-points[a]||a-b);
+ const a=boats.find(x=>+x.boat===i+1),b=boats.find(x=>+x.boat===j+1);
+ const better=(x,y)=>Number.isFinite(+x)&&Number.isFinite(+y)&&+x>+y&&+y>0;
+ const fast=better(b?.averageST,a?.averageST);
+ const motor=better(a?.motor?.secondPlaceRate,b?.motor?.secondPlaceRate);
+ const local=better(a?.local?.winRate,b?.local?.winRate);
+ const national=better(a?.nationwide?.winRate,b?.nationwide?.winRate);
+ return {fast,motor,local,national,outer:i>=3,adjacent:Math.abs(i-j)===1,
+  votes:[fast,motor,local,national].filter(Boolean).length};
+}
+function reservePlans(base,holes,byTime){
+ const flagged=base.filter(x=>x.k==='hole'&&x.spread!=null&&x.spread<5).sort(byTime);
+ const pool=holes.filter(x=>x.spread>=5);
+ const tests={
+  gap:x=>true,agree:x=>x.common>=3,fast:x=>x.fast,motor:x=>x.motor,
+  local:x=>x.local,national:x=>x.national,outer:x=>x.outer,adjacent:x=>x.adjacent,
+  two:x=>x.votes>=2,three:x=>x.votes>=3,fastMotor:x=>x.fast&&x.motor,
+  fastLocal:x=>x.fast&&x.local
+ };
+ const plans={};
+ for(const [rule,pass] of Object.entries(tests)){
+  const reserves=pool.filter(pass);
+  for(const [mode,targets] of [['all',flagged],['guard',flagged.filter(x=>!pass(x))]]){
+   if(mode==='guard'&&rule==='gap')continue;
+   const swaps=targets.slice(0,reserves.length).map((x,i)=>[x,reserves[i]]);
+   const map=new Map(swaps);
+   const list=base.map(x=>map.get(x)??x);
+   assert.equal(new Set(list.map(x=>x.id)).size,base.length);
+   assert(swaps.every(([x,y])=>x.day===y.day&&x.k===y.k&&y.common>=2));
+   plans[rule+'_'+mode]={list,swaps};
+  }
+ }
+ return plans;
+}
+function reportReserves(period,locked,tally,grade){
+ for(const name of Object.keys(locked[0]??{})){
+  const daily=locked.map(d=>d[name]),list=daily.flatMap(d=>d.list);
+  const swaps=daily.flatMap(d=>d.swaps);
+  const paired=swaps.filter(([a,b])=>grade(a)&&grade(b));
+  const delta=paired.map(([a,b])=>Number(grade(b).trial)-Number(grade(a).trial));
+  const scores=daily.map(x=>tally(x.list));
+  console.log('AXIS_RESERVE '+JSON.stringify({period,name,total:tally(list),hole:tally(list.filter(x=>x.k==='hole')),
+   days10:scores.filter(s=>s[0]>=10).length,days70:scores.filter(s=>s[1]&&10*s[4]>=7*s[1]).length,
+   removed:tally(swaps.map(x=>x[0])),added:tally(swaps.map(x=>x[1])),
+   paired:paired.length,gain:delta.filter(x=>x>0).length,loss:delta.filter(x=>x<0).length,
+   paidDelta:paired.reduce((sum,[a,b])=>sum+grade(b).trial*grade(b).yen-grade(a).trial*grade(a).yen,0)}));
+ }
+}
 function auditSelection(period,chosen,entries,outcomes,days,byTime){
  const plans=selectionRosters(chosen,entries,days,byTime);
+ const locked=plans.current.map(({day,list})=>reservePlans(list,entries.filter(x=>x.day===day&&x.k==='hole'&&x.common>=2&&!list.some(y=>y.id===x.id))
+  .sort((a,b)=>b.common-a.common||byTime(a,b)),byTime));
  const cache=new Map(),ids=new Set(chosen.map(x=>x.id));
  function grade(x){
   if(!outcomes.has(x.id))return null;
@@ -1210,6 +1263,7 @@ function auditSelection(period,chosen,entries,outcomes,days,byTime){
    return [wins.length,wins.reduce((s,x)=>s+x.yen,0)];
   })];
  }
+ reportReserves(period,locked,tally,grade);
  for(const [name,rosters] of Object.entries(plans)){
   const list=rosters.flatMap(x=>x.list),used=new Set(list.map(x=>x.id));
   const daily=rosters.map(x=>tally(x.list));
@@ -1454,6 +1508,7 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
       const sorted=scores.slice().sort((a,b)=>b-a);
       entry.spread=Math.round((sorted[0]-sorted[1])*100)/100;
      }
+     if(k==='hole')Object.assign(entry,reserveSignals(scores,r?.stats));
      entries.push(entry);
      if(k==='hole'&&r){
       const alt=wide(r),dedicated=q.forecast?.orders??q.orders??(r.rank?orders(q.rule||{method:'single',rank:r.rank}):null);
