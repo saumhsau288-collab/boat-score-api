@@ -529,9 +529,9 @@ function sixRecovery(p,previous,bridge,high,prior){
  };
  const plans={};
  for(const [name,add] of Object.entries(options)){
-  for(const mode of ['head','pair']){
-   const size=mode==='head'?1:2;
-   const drop=add&&pool.filter(t=>base.includes(t)&&p.tight.includes(t)&&t!==flip(add)&&
+  for(const mode of ['head','pair','sameHead']){
+   const size=mode==='pair'?2:1;
+   const drop=add&&pool.filter(t=>(mode!=='sameHead'||t[0]===add[0])&&base.includes(t)&&p.tight.includes(t)&&t!==flip(add)&&
     t!==bridge.target&&t!==bridge.mirror&&
     [...base,add].some(u=>u!==t&&u.slice(0,size)===t.slice(0,size))).at(-1);
    const list=drop?base.map(t=>t===drop?add:t):base;
@@ -540,6 +540,7 @@ function sixRecovery(p,previous,bridge,high,prior){
    assert(list.every(t=>pool.includes(t)&&t.slice(1).includes('6')));
    assert(list.filter(t=>!base.includes(t)).length<=1);
    assert(base.every(t=>list.some(u=>u.slice(0,size)===t.slice(0,size))));
+   if(mode==='sameHead')assert.deepEqual(list.map(t=>t[0]),base.map(t=>t[0]));
    plans[name+'_'+mode]=list;
   }
  }

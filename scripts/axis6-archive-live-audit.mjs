@@ -278,7 +278,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  reportRouting(pairedRows,forwardRows);
  console.log('AXIS_SIX_SWAP_FIELDS day venue race rank actual actualRank yen firstMissingPrefix remainingConsensusPosition reversedTailPresent; changes day venue race dropped added paidDelta');
  console.log('AXIS_RANK_BRIDGE_FIELDS reference=reverse_head other=exclude discovery race; position is consensus order among 20; parts=highRank highBlend allBlend (1-based)');
- console.log('AXIS_SIX_RECOVERY_FIELDS ref=mirror_pair; diagnostic day venue race ranks finish yen consensusPosition firstMissingPrefix tightHit reverseHit finalTickets; outer is separate sensitivity only');
+ console.log('AXIS_SIX_RECOVERY_FIELDS ref=mirror_pair; diagnostic day venue race ranks finish yen consensusPosition firstMissingPrefix tightHit reverseHit finalTickets; outer is separate sensitivity only; sameHead preserves all ten winner slots');
  sixDailyReplay(pairedRows,forwardRows);
  checkWeakOne(pairedRows);
  payoutOrders(pairedRows,forwardRows);
