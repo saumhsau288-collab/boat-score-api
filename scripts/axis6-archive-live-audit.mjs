@@ -512,6 +512,38 @@ function cardAudit(focus){
    if(hole)assert.equal(pairs(picks).size,initial.size);
    return picks;
   }
+  // Same frozen weights and diversification as focusOrders, constrained before picking.
+  const table=()=>Array.from({length:3},()=>Array(6).fill(1));
+  const boats=table(),ranks=table();
+  for(const r of outcomes)if(r.day<'20261206'&&r.yen>=3000){
+   r.actual.forEach((b,i)=>{boats[i][b-1]++;ranks[i][r.rank.indexOf(b)]++;});
+  }
+  function outsideOrders(rank,base){
+   const lead=rank[0],middle=rank.slice(1,4);
+   const weight=t=>t.reduce((w,b,i)=>{
+    const x=boats[i][b-1]*ranks[i][rank.indexOf(b)];
+    return w*(i===2?Math.sqrt(x):x);
+   },1);
+   const sorted=triples.slice().sort((a,b)=>weight(b)-weight(a));
+   function take(test){
+    const eligible=sorted.filter(test),picks=eligible.slice(0,7);
+    for(const i of [0,1,1]){
+     const next=eligible.find(t=>!picks.some(u=>u[i]===t[i]));
+     if(next)picks.push(next);
+    }
+    for(const t of eligible)if(picks.length<10&&!picks.includes(t))picks.push(t);
+    assert.equal(picks.length,10);
+    return picks;
+   }
+   assert.deepEqual(take(()=>true),base);
+   return {
+    noWin:take(t=>t[0]!==lead),
+    place:take(t=>t[1]===lead||t[2]===lead),
+    omit:take(t=>!t.includes(lead)),
+    inner:take(t=>t[0]===lead-1||t[1]===lead-1),
+    middle:take(t=>middle.includes(t[0])&&t.filter(b=>middle.includes(b)).length>=2)
+   };
+  }
   function study(name,list,floor,outer=false){
    const variants=floor?['boat1','boat2','rank1','rank2']:[];
    const selected=daily(list),samples=[],missing=[0,0,0,0];
@@ -525,6 +557,7 @@ function cardAudit(focus){
     if(!ref)continue;
     const base=outer?model.orders.map(t=>t.map(n=>r.rule.rank[n-1])):ref;
     const modes={ref,base};
+    if(name==='chaos'&&r.rule.rank[0]>=4)Object.assign(modes,outsideOrders(r.rule.rank,base));
     for(const v of variants)modes[v]=exchange(base,r.rule.rank,floor,v.slice(0,-1),Number(v.at(-1)));
     for(const m of ['start','ability','both'])modes[m]=adjust(base,s,m);
     for(const a of Object.values(modes)){
@@ -545,7 +578,7 @@ function cardAudit(focus){
     const miss=base.find(t=>t[0]===y.actual[0])?
      (base.find(t=>t[0]===y.actual[0]&&t[1]===y.actual[1])?2:1):0;
     samples.push({day:r.day,venue:r.venue,hit,miss,yen:y.yen,gates,
-     out:!y.actual.includes(lead),bothOut:!y.actual.includes(lead)&&!y.actual.includes(second)});
+     lead,position:y.actual.indexOf(lead),out:!y.actual.includes(lead),bothOut:!y.actual.includes(lead)&&!y.actual.includes(second)});
    }
    function stats(a,m){
     const hits=a.filter(x=>x.hit[m]),pay=hits.reduce((n,x)=>n+x.yen,0);
@@ -557,6 +590,20 @@ function cardAudit(focus){
    if(['hole','outer','chaos'].includes(name)&&samples.length){
     const sets=[samples.filter(x=>x.day<'20261211'),samples.filter(x=>x.day>='20261211'&&x.day<'20261216'),
      samples.filter(x=>x.day>='20261216')];
+    if(name==='chaos'){
+     const methods=['base','noWin','place','omit','inner','middle'];
+     const summary=a=>({
+      finish:[0,1,2,-1].map(i=>a.filter(x=>x.position===i).length),
+      targets:a.filter(x=>x.yen>=floor).length,
+      scores:Object.fromEntries(methods.map(m=>[m,stats(a,m)]))
+     });
+     const selected=samples.filter(x=>x.gates.outside);
+     const blocks=sets.map(a=>summary(a.filter(x=>x.gates.outside)));
+     const grade=m=>Math.min(...blocks.slice(0,2).map(b=>b.scores[m][7]/Math.max(1,b.scores[m][0])));
+     const choice=methods.reduce((a,b)=>grade(b)>grade(a)?b:a,'base');
+     console.log('AXIS_OUTSIDE_LEAD '+JSON.stringify({choice,blocks,all:summary(selected),
+      byBoat:[4,5,6].map(b=>summary(selected.filter(x=>x.lead===b)))}));
+    }
     const filters={all:()=>true};
     for(const k of Object.keys(samples[0].gates)){
      filters[k]=x=>x.gates[k]===true;
