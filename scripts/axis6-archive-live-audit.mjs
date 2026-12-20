@@ -460,7 +460,7 @@ function cardAudit(focus,forwardOnly=false){
   if(testStates.length){
    const {auditExpansion}=await import('./axis6-expansion.mjs');
    const isolated={...focus,comparison:focus.comparison.filter(r=>r.day>='20261220').map(r=>({...r}))};
-   const expected=auditExpansion({main:[],chaos:[],hole:[]},isolated,results,key,focusOrders,cards,current,true);
+   const expected=auditExpansion({main:[],chaos:[],hole:[]},isolated,results,key,focusOrders,cards,current,true,forwardOnly?'forward':'partial20');
    const actual=await replayIntegrated(testStates,results,key,true);
    const tickets=Object.entries(actual).flatMap(([k,list])=>list.map(p=>[k,key(p),(p.forecast?.orders??p.orders).map(String).sort()])).sort();
    assert.deepEqual(tickets,expected);
@@ -757,7 +757,7 @@ function cardAudit(focus,forwardOnly=false){
 // keep archived race identities, 09:00 JST cutoffs and original saved orders.
 async function replayIntegrated(states,results,key,fused=false){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
- const file=new URL('../.axis-integrated-'+process.pid+'.mjs',import.meta.url);
+ const file=new URL('../.axis-integrated-'+Number(fused)+'-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8')
   .replace("const axisFusionStart='20261221';",fused?"const axisFusionStart='20261220';":"const axisFusionStart='99999999';")
   .replace('import {focusStart,',"const focusStart='20261219'; import {");
