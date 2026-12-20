@@ -521,7 +521,7 @@ function cardAudit(focus){
   for(const r of outcomes)if(r.day<'20261206'&&r.yen>=3000){
    r.actual.forEach((b,i)=>{boats[i][b-1]++;ranks[i][r.rank.indexOf(b)]++;});
   }
-  function outsideOrders(rank,base){
+  function outsideOrders(rank,base,st34=null){
    const lead=rank[0],middle=rank.slice(1,4);
    const weight=t=>t.reduce((w,b,i)=>{
     const x=boats[i][b-1]*ranks[i][rank.indexOf(b)];
@@ -539,9 +539,16 @@ function cardAudit(focus){
     return picks;
    }
    assert.deepEqual(take(()=>true),base);
+   const split=n=>[...sorted.filter(t=>t[0]===1).slice(0,10-n),...sorted.filter(t=>t[0]===lead).slice(0,n)];
+   // Positive edge means 4 has the faster average ST. No outcome or venue input.
+   const allocations=lead===4?{
+    one8:split(2),one7:split(3),one6:split(4),
+    edge:split(st34==null?3:st34>=2?4:st34<=-2?2:3),
+    gradual:split(st34==null?3:st34>=4?4:st34>=2?3:2)
+   }:{};
    return {
     leaderWin:take(t=>t[0]===lead),
-    oneLeader:[...sorted.filter(t=>t[0]===1).slice(0,5),...sorted.filter(t=>t[0]===lead).slice(0,5)],
+    ...allocations,oneLeader:split(5),
     secondOnly:take(t=>t[1]===lead),
     thirdOnly:take(t=>t[2]===lead),
     splitPlace:[...sorted.filter(t=>t[1]===lead).slice(0,5),...sorted.filter(t=>t[2]===lead).slice(0,5)],
@@ -568,8 +575,9 @@ function cardAudit(focus){
     const ref=floor?focusOrders(r.rule):r.tickets?.favorite;
     if(!ref)continue;
     const base=outer?model.orders.map(t=>t.map(n=>r.rule.rank[n-1])):ref;
+    const st34=lead===4&&card?.st?.slice(2,4).every(Number.isFinite)?card.st[2]-card.st[3]:null;
     const modes={ref,base};
-    if(name==='chaos'&&r.rule.rank[0]>=4)Object.assign(modes,outsideOrders(r.rule.rank,base));
+    if(name==='chaos'&&r.rule.rank[0]>=4)Object.assign(modes,outsideOrders(r.rule.rank,base,st34));
     for(const v of variants)modes[v]=exchange(base,r.rule.rank,floor,v.slice(0,-1),Number(v.at(-1)));
     for(const m of ['start','ability','both'])modes[m]=adjust(base,s,m);
     for(const a of Object.values(modes)){
@@ -586,7 +594,6 @@ function cardAudit(focus){
     }:{};
     const margin=lead===4&&card?.points?card.points[3]-Math.max(...card.points.slice(0,3)):null;
     const startEdge=lead===4&&card?.st?.slice(0,4).every(Number.isFinite)?Math.min(...card.st.slice(0,3))-card.st[3]:null;
-    const st34=lead===4&&card?.st?.slice(2,4).every(Number.isFinite)?card.st[2]-card.st[3]:null;
     const gap45=lead===4&&card?.points?card.points[3]-card.points[4]:null;
     const y=results.get(key(r));
     if(!y||floor&&r.day>='20261216'&&(!y.role||!y.g2))continue;
@@ -636,10 +643,11 @@ function cardAudit(focus){
       if(b===4){
        // Finish order alone cannot establish that a losing boat attacked.
        // All margins use pre-race points. ST differences are in hundredths.
-       const keys=['base','boatOne','leaderWin','oneLeader'];
+       const keys=['base','boatOne','leaderWin','oneLeader','one8','one7','one6','edge','gradual'];
        const data=rows.map(x=>[x.day,x.venue,x.margin,x.startEdge,x.st34,x.gap45,
         x.order,x.yen,...keys.map(k=>Number(x.hit[k]))]);
        const groups={
+        kept:x=>x.st34==null||x.st34>-2,
         all:()=>true,closeFast:x=>x.margin!=null&&x.margin<5&&x.startEdge!=null&&x.startEdge>=0,
         ahead3:x=>x.st34!=null&&x.st34>=2,near3:x=>x.st34!=null&&Math.abs(x.st34)<2,
         behind3:x=>x.st34!=null&&x.st34<=-2,
