@@ -6,7 +6,7 @@ import {focusRule,focusOrders,focusVersion,focusStart} from '../axis6-focused-or
 
 const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
 const file=new URL('../.axis-focus-test-'+randomUUID()+'.mjs',import.meta.url);
-writeFileSync(file,src+'\nexport {axisMain15D,axisPairBatchSelect,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisFocusChoose,axisFocusRead,freezeAxisG2PayoutTrial,axisIndividualBatchRead,axisNewResearchAssignments,axisIndividualRaceFit,axisNewResearchSettlement,axisMotorPairEvidence,axisMotorPairRead};',{flag:'wx'});
+writeFileSync(file,src+'\nexport {axisFavoriteSamples,axisMain15D,axisPairBatchSelect,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisFocusChoose,axisFocusRead,freezeAxisG2PayoutTrial,axisIndividualBatchRead,axisNewResearchAssignments,axisIndividualRaceFit,axisNewResearchSettlement,axisMotorPairEvidence,axisMotorPairRead};',{flag:'wx'});
 let w;
 try{w=await import(file);}finally{unlinkSync(file);}
 const boats=[1,2,3,4,5,6],all=[];
@@ -149,6 +149,9 @@ for(const [first,second,third,ok] of [[2,1,3,true],[1,5,2,true],[5,1,4,true],[2,
  // Increase the 2-3 gap by tying the bottom four when testing a positive D.
  if(first===2&&third===3)Object.assign(m.raceCard.statsByBoat[2],{averageST:.18,nationwide:m.raceCard.statsByBoat[3].nationwide});
  const picked=w.axisPairBatchSelect([m],date,at);
+ const samples=w.axisFavoriteSamples(pair,[m],date,null,at);
+ assert.equal(samples.status,"verified");
+ assert.deepEqual(samples.rows.map(p=>p.kind),first===1&&second===5&&third===3?["B"]:[]);
  assert.equal(picked.length,Number(ok),[first,second,third].join('-'));
  assert.equal(!!w.axisIndividualRaceFit(m).main,ok);
  if(ok){

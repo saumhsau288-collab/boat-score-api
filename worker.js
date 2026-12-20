@@ -2821,7 +2821,7 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
  const current=focused||motorPair||view.g2PairMain?.selection==='strict15_25_v1'||String(view.date||s?.date||'')>='20261219';
  const titles=current?{main:'厳選本命予想',single:'厳選穴狙い',combined:'厳選荒れ狙い'}:{main:'本命予想',single:'単独方式',combined:'総合方式'};
  if(current)head.textContent='朝イチ一斉予想';
- note.textContent=focused?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各最大20R。本命は1・5型またはD型（評価順2→1、3位は6号艇以外）。ともに2位と3位の差20点以上。穴は3・4号艇の評価構成比差6以上8未満、荒れは2・3号艇の差8以上10未満（ポイント）。重複時は本命、荒れ、穴の順。穴は同条件で共通の艇番10点。荒れは候補20Rのうち評価1位が4号艇で、平均STが3号艇より0.02秒以上遅い場合を除外。直前は共通方式の比較用。':motorPair?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 本命を除く候補 '+s.eligible+'R。上位②⑥・④⑤で評価3・4位の平均モーター2連率が上位2艇を上回るレース。評価3位が4位より内なら穴狙い、外なら荒れ狙い。各最大30R。':s?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 選定対象 '+s.eligible+'R ／ 学習 '+s.trainingN+'R。単独・総合は条件適合のみ最大30R、重複は比較用に保持。本命専用・新規研究方式は暫定の独立検証。':(current?'穴狙い・荒れ狙い ':'単独・総合：')+({not_saved:'朝固定保存未確認',invalid:'保存検証不一致',unavailable:'取得不可'}[view.g2PayoutTrialStatus]||'未確認')+'。未保存分を後から選定しません。';
+ note.textContent=focused?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各最大20R。本命は1・5型（上位1・5号艇、3位は2か4号艇）またはD型（評価順2→1、3位は6号艇以外）。ともに2位と3位の差20点以上。穴は3・4号艇の評価構成比差6以上8未満、荒れは2・3号艇の差8以上10未満（ポイント）。重複時は本命、荒れ、穴の順。穴は同条件で共通の艇番10点。荒れは締切順で最大20Rから評価1位が4号艇のレースを選定。4号艇の平均STが3号艇より0.02秒以上遅い場合は除外。直前は共通方式の比較用。':motorPair?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 本命を除く候補 '+s.eligible+'R。上位②⑥・④⑤で評価3・4位の平均モーター2連率が上位2艇を上回るレース。評価3位が4位より内なら穴狙い、外なら荒れ狙い。各最大30R。':s?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 選定対象 '+s.eligible+'R ／ 学習 '+s.trainingN+'R。単独・総合は条件適合のみ最大30R、重複は比較用に保持。本命専用・新規研究方式は暫定の独立検証。':(current?'穴狙い・荒れ狙い ':'単独・総合：')+({not_saved:'朝固定保存未確認',invalid:'保存検証不一致',unavailable:'取得不可'}[view.g2PayoutTrialStatus]||'未確認')+'。未保存分を後から選定しません。';
  const audit=view.g2ResearchAudit;
  if(audit?.version==='axis_independent_quality_v1'){
   const panel=document.createElement('details'),title=document.createElement('summary'),desc=document.createElement('p');
@@ -2881,12 +2881,13 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
   root.append(g);
   if(k==='main'&&view.g2FavoriteSamples){
    const sample=view.g2FavoriteSamples,items=sample.rows,ok=sample.status==='verified';
+   const kinds=pairMain?.selection==='strict15_D_v1'?['B','C']:['B','C','D'];
    const box=document.createElement('details'),title=document.createElement('summary'),info=document.createElement('p');
    box.style.cssText='border:2px dashed #e4ac43;border-radius:10px;padding:10px;margin:10px 0';
    title.textContent='追加候補（検証用） '+(ok?items.length+'R':'朝の選定未確認');
    const checked=items.filter(p=>p.status==='settled'),wins=checked.filter(p=>p.matched).length;
-   info.textContent=!ok?'朝の保存データを確認できません':!items.length?'B・C・Dの該当レースなし':
-    '朝データから再計算・本命集計外 ／ '+['B','C','D'].map(key=>key+' '+items.filter(p=>p.kind===key).length+'R').join('・')+
+   info.textContent=!ok?'朝の保存データを確認できません':!items.length?kinds.join('・')+'の該当レースなし':
+    '朝データから再計算・本命集計外 ／ '+kinds.map(key=>key+' '+items.filter(p=>p.kind===key).length+'R').join('・')+
     ' ／ '+(checked.length?'的中 '+wins+'/'+checked.length+'R（'+(100*wins/checked.length).toFixed(1)+'%）':'照合待ち')+' ／ 除外 '+items.filter(p=>p.status==='excluded').length+'R';
    box.open=true;box.append(title,info);
    if(items.length)axisCopyMorningGroups(box,items,names,[['追加候補（検証用）',p=>p.orders]]);
@@ -3919,13 +3920,13 @@ function axisSampleLabel(ranks){
  return null;
 }
 function axisFavoriteSamples(pair,records,date,archive,now=Date.now()){
- if(pair?.selection!=='strict15_25_v1'||pair.date!==date)return {status:'not_verified',rows:[]};
+ if(pair?.selection!==(date>=focusStart?'strict15_D_v1':'strict15_25_v1')||pair.date!==date)return {status:'not_verified',rows:[]};
  const at=Date.parse(pair.savedAt),id=r=>r.venue+':'+r.race,seen=new Set(),blocked=new Set(pair.rows.map(id)),rows=[];
  for(const r of records)if(r){if(seen.has(id(r)))blocked.add(id(r));seen.add(id(r));}
  for(const r of records){
   if(!r||blocked.has(id(r))||!(Date.parse(r.deadlineAt)>at+120000)||!(Date.parse(r.capturedAt)<=at))continue;
   const ranks=axisFavoriteLayout(r)?.rows,kind=ranks&&axisSampleLabel(ranks);
-  if(!kind)continue;
+  if(!kind||(date>=focusStart&&kind==='D'))continue;
   const saved=axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at);
   if(!saved?.favorite)continue;
   const orders=kind==='C'?axisPairBatchForecast(r,date,null,at)?.orders:saved.favorite.orders;
