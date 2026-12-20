@@ -1059,6 +1059,7 @@ function reportMiddle(label,rows){
     for(const n of [1,3]){
      const id=key+b+'_'+n;
      x.middle[id]=target?middleTickets(base,target.b,n,x.lateOrder):base;
+     if(key==='both'&&b===3&&n===3)x.middle.sixThenThree=x.obs.complete&&x.obs.course[5]<6?x.middle.six:x.middle[id];
      if(!b)x.middle['six_'+id]=x.obs.complete&&x.obs.course[5]<6?x.middle.six:x.middle[id];
     }
    }
@@ -1076,7 +1077,7 @@ function reportMiddle(label,rows){
   const g=gradeOrders(rows.map(x=>({actual:x.actual,yen:x.yen,plans:x.middle})),k);
   assert.equal(g[4],gradeOrders(rows,'morning')[4]+changes.reduce((a,v)=>a+v[4],0));
   summary[k]=[changed.length,g[1],g[4],changes.filter(v=>v[4]>0).length,changes.filter(v=>v[4]<0).length];
-  if(label==='allSelected'&&changes.length&&!k.startsWith('six'))summary[k].push(changes);
+  if(label==='allSelected'&&changes.length&&(!k.startsWith('six')||k==='sixThenThree'))summary[k].push(changes);
  }
  console.log('AXIS_MIDDLE_REPLAY '+JSON.stringify({label,summary}));
 }
