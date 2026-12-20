@@ -42,7 +42,7 @@ export function orderSwaps(k,final,a,w){
   k==='chaos'?final.some(u=>u[0]===t[0])&&!final.some(u=>samePair(u,t)):
   final.some(u=>samePair(u,t));
  const out={base:final};
- for(const [label,source] of Object.entries({
+ for(const removal of ['tail','support'])for(const [label,source] of Object.entries({
   wide:w.picks,top:w.top20,dedicated:a,
   reverse:w.top20.filter(t=>final.some(u=>u.every(b=>t.includes(b))))
  })){
@@ -51,13 +51,20 @@ export function orderSwaps(k,final,a,w){
   for(const n of [1,2]){
    const add=pool.shift();
    if(add){
-    const i=next.findLastIndex((u,i)=>i>=5&&has(final,u)&&!(has(a,u)&&has(w.picks,u))&&
+    const options=next.map((u,i)=>({u,i})).filter(({u,i})=>i>=5&&has(final,u)&&!(has(a,u)&&has(w.picks,u))&&
      [...next,add].some((v,j)=>i!==j&&(k==='hole'?samePair(u,v):u[0]===v[0])));
+    // Lower reciprocal rank across both source lists is weaker. Break ties by final rank.
+    const support=u=>[a,w.top20].reduce((s,list)=>{
+     const j=list.findIndex(t=>String(t)===String(u));
+     return s+(j<0?0:1/(j+1));
+    },0);
+    if(removal==='support')options.sort((x,y)=>support(y.u)-support(x.u)||x.i-y.i);
+    const i=options.at(-1)?.i??-1;
     if(i>=0)next[i]=add;
    }
    assert.equal(new Set(next.map(String)).size,10);
    assert.equal(next.length,10);
-   out[label+n]=next.slice();
+   out[(removal==='support'?'weak_':'')+label+n]=next.slice();
   }
  }
  return out;

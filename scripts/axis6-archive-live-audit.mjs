@@ -484,7 +484,7 @@ function cardAudit(focus,forwardOnly=false){
   });
   auditMinimum({main:chosen,hole:daily(hole),chaos:kept},focus,results,key,focusOrders);
   const {auditExpansion}=await import('./axis6-expansion.mjs');
-  console.log('AXIS_ORDER_SWAPS_SCOPE fixed entrants and ten tickets; early Dec 06-15, late Dec 16-19; partial20 separate');
+  console.log('AXIS_ORDER_SWAPS_SCOPE fixed entrants and ten tickets, tail versus reciprocal-rank removal; early Dec 06-15, late Dec 16-19; partial20 separate');
   console.log('AXIS_ORDER_DIAG_FIELDS day venue race firstFailedPrefix sameThree top20Position wide10Position dedicatedPosition dedicatedWeight payout');
   const morningGroups={main:chosen,hole:daily(hole),chaos:kept};
   const selection=Object.values(morningGroups).flat();
