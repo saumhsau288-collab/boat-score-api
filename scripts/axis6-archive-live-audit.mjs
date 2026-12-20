@@ -436,9 +436,9 @@ function cardAudit(focus){
     return !['string','number'].includes(typeof v)||String(v).trim()===''||
      !(Number(v)>=[.01,0,0,.001][i]&&Number(v)<=[10,100,100,.5][i]);
    }));
-   const valid=!missing.some(Boolean)&&rows.every(r=>+r[1]<=+r[2])&&
+   const valid=!missing.slice(0,3).some(Boolean)&&rows.every(r=>+r[1]<=+r[2])&&
     a.map(x=>x.boat).sort().join('')==='123456';
-   const strength=valid?rows.map(r=>r.map((v,i)=>rows.reduce((n,t)=>
+   const strength=valid?rows.map(r=>r.map((v,i)=>missing[i]?null:rows.reduce((n,t)=>
     n+Math.sign(v-t[i])*(i===3?-1:1),0)/5)):null;
    cards.set(k,{strength,missing});
   }
@@ -460,7 +460,7 @@ function cardAudit(focus){
   for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)
    if(a!==b&&b!==c&&c!==a)triples.push([a,b,c]);
   function adjust(base,s,mode){
-   if(!s)return base;
+   if(!s||(mode!=='ability'&&s[0][3]==null))return base;
    const score=t=>{
     const [a,b,c]=t.map(n=>s[n-1]);
     if(mode==='start')return a[3];
@@ -480,7 +480,7 @@ function cardAudit(focus){
     const card=cards.get(key(r)),s=card?.strength;
     if(!card)absent++;
     else card.missing.forEach((v,i)=>missing[i]+=Number(v));
-    if(s)complete++;
+    if(s&&s[0][3]!=null)complete++;
     const ref=floor?focusOrders(r.rule):r.tickets?.favorite;
     if(!ref)continue;
     const base=outer?model.orders.map(t=>t.map(n=>r.rule.rank[n-1])):ref;
@@ -499,7 +499,8 @@ function cardAudit(focus){
    function stats(a,m){
     const hits=a.filter(x=>x.hit[m]),pay=hits.reduce((n,x)=>n+x.yen,0);
     return [a.length,hits.length,pay,Math.max(0,...hits.map(x=>x.yen)),hits.filter(x=>x.yen>=floor).length,
-     hits.filter(x=>!x.hit.base).length,a.filter(x=>x.hit.base&&!x.hit[m]).length];
+     hits.filter(x=>!x.hit.base).length,a.filter(x=>x.hit.base&&!x.hit[m]).length,
+     hits.reduce((n,x)=>n+Math.min(10000,x.yen),0)];
    }
    // Venue switch uses only prior blocks, with fallback to the base on small samples.
    for(const x of samples){
@@ -508,6 +509,7 @@ function cardAudit(focus){
     const value=m=>prior.reduce((n,t)=>n+(t.hit[m]?(floor?Math.min(10000,t.yen):1):0),0);
     x.hit.venue=prior.length>=5&&value('both')>value('base')?x.hit.both:x.hit.base;
    }
+   // Each tuple: settled, hits, gross yen, peak, target hits, gains, losses, gross capped at 10k per hit.
    const blocks=[['06','10'],['11','15'],['16','19']].map(([l,h])=>{
     const a=samples.filter(x=>x.day>='202612'+l&&x.day<='202612'+h);
     return {scores:Object.fromEntries(['ref','base','start','ability','both','venue'].map(m=>[m,stats(a,m)])),
