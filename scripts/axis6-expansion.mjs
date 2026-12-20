@@ -94,6 +94,67 @@ export function auditExpansion(base,focus,results,key,orders,cards,current){
   }
   return [list.length,n,hits,paid,won,lost,stored,days.size];
  }
+ // Keep common tickets, then take a fixed percentage of the unique slots
+ // from the specialist in original order. Outcomes never influence allocation.
+ function mix(a,b,p){
+  const only=(x,y)=>x.filter(t=>!y.some(u=>String(t)===String(u)));
+  const x=only(a,b),y=only(b,a),shared=only(a,x),n=Math.round(x.length*p/100);
+  const picks=[...shared,...x.slice(0,n),...y.slice(0,y.length-n)];
+  assert.equal(picks.length,10);
+  assert.equal(new Set(picks.map(String)).size,10);
+  return picks;
+ }
+ const weights=[0,20,35,50,65,80,100];
+ function compare(k,list,label){
+  const detail=[];
+  for(const q of list){
+   const id=key(q),r=rows.get(id),y=results.get(id);
+   if(!r||!y||k!=='main'&&r.day>='20261216'&&(!y.role||!y.g2))continue;
+   const w=wide(r);
+   if(!w||r.day>='20261220'&&!w.verified)continue;
+   const a=q.forecast?.orders??q.orders??(k==='main'?r.picks():orders(q.rule||{method:k==='chaos'?'combined':'single',rank:r.rank}));
+   if(!a)continue;
+   const b=w.picks,contains=(x,t)=>x.some(u=>String(t)===String(u));
+   const hits=weights.map(p=>+contains(mix(a,b,p),y.actual));
+   assert.equal(hits[0],+contains(b,y.actual));
+   assert.equal(hits.at(-1),+contains(a,y.actual));
+   detail.push([id,y.yen,hits.join(''),a.filter(t=>contains(b,t)).length,
+    ...[a,b].map(x=>x.findIndex(t=>String(t)===String(y.actual))+1)]);
+  }
+  console.log('AXIS_MIX '+JSON.stringify({k,label,count:list.length,weights,detail}));
+ }
+ compare('chaos',base.chaos,'base');
+ compare('chaos',current.chaos,'partial');
+ // Explore additional morning-only screens after locking the original additions.
+ const locked=new Set(ids);
+ const fixed={};
+ for(const [k,test] of [['chaos',plans.chaos.adjacent],['hole',plans.hole.pair]]){
+  fixed[k]=supplement(k,r=>test(r)&&wide(r),locked);
+  compare(k,fixed[k],'reserve');
+ }
+ const candidates={
+  main:{
+   twelve:r=>r.pair==='12'&&r.gap>=20,
+   one:r=>r.pair.startsWith('1')&&r.gap>=20,
+   similar:r=>['15','51','21'].includes(r.pair)&&r.gap>=12,
+   inside:r=>r.pair==='12'&&r.gap>=25&&r.win,
+   agree:r=>r.pair.startsWith('1')&&r.gap>=20&&r.win&&r.fast&&r.rank?.[0]===1
+  },
+  chaos:{fast:plans.chaos.fast,one:plans.chaos.one,near:plans.chaos.near,
+   inside:r=>r.rank[0]===4&&r.rank[1]<=2&&r.st>=2,
+   adjacent:r=>r.rank[0]===4&&[3,5].includes(r.rank[1])&&r.st===0},
+  hole:{low:plans.hole.low,two:plans.hole.two,inner:plans.hole.inner,
+   first:r=>r.rank[0]===1&&r.h>=4&&r.h<10}
+ };
+ for(const k of methods)for(const [name,test] of Object.entries(candidates[k])){
+  const taken=[...base[k],...(fixed[k]||[])],list=[];
+  for(const r of others){
+   if(locked.has(key(r))||(k==='main'?!r.rows:!r.rank)||!test(r)||
+     taken.filter(x=>x.day===r.day).length>=10||k==='main'&&!r.picks()||!wide(r))continue;
+   list.push(r);taken.push(r);
+  }
+  compare(k,list,name);
+ }
  const blocks=a=>[a.filter(r=>r.day<'20261216'),a.filter(r=>r.day>='20261216')];
  for(const k of methods){
   const report={base:blocks(base[k]).map(a=>score(k,a))};
