@@ -440,7 +440,10 @@ function cardAudit(focus){
     a.map(x=>x.boat).sort().join('')==='123456';
    const strength=valid?rows.map(r=>r.map((v,i)=>missing[i]?null:rows.reduce((n,t)=>
     n+Math.sign(v-t[i])*(i===3?-1:1),0)/5)):null;
-   cards.set(k,{strength,missing});
+   const scores=Array.isArray(m.rankedScores)?m.rankedScores.slice().sort((x,y)=>x.boat-y.boat):[];
+   const points=scores.length===6&&scores.every((x,i)=>x.boat===i+1&&Number.isFinite(x.score))?scores.map(x=>x.score):null;
+   const st=a.slice().sort((x,y)=>x.boat-y.boat).map((x,i)=>x.boat===i+1&&+x.averageST>0&&+x.averageST<=.5?Math.round(100*x.averageST):null);
+   cards.set(k,{strength,missing,points,st});
   }
  };
  return async outcomes=>{
@@ -537,6 +540,13 @@ function cardAudit(focus){
    }
    assert.deepEqual(take(()=>true),base);
    return {
+    secondOnly:take(t=>t[1]===lead),
+    thirdOnly:take(t=>t[2]===lead),
+    splitPlace:[...sorted.filter(t=>t[1]===lead).slice(0,5),...sorted.filter(t=>t[2]===lead).slice(0,5)],
+    insideWin:take(t=>t[0]<=3),
+    insideBest:take(t=>t[0]===rank.find(b=>b<=3)),
+    boatOne:take(t=>t[0]===1),
+    insidePlace:take(t=>t[0]<=3&&t.includes(lead)),
     noWin:take(t=>t[0]!==lead),
     place:take(t=>t[1]===lead||t[2]===lead),
     omit:take(t=>!t.includes(lead)),
@@ -572,13 +582,15 @@ function cardAudit(focus){
      slow:s?.[lead-1]?.[3]==null?null:s[lead-1][3]<0,
      weakThree:s?s[lead-1][2]<0:null
     }:{};
+    const margin=lead===4&&card?.points?card.points[3]-Math.max(...card.points.slice(0,3)):null;
+    const startEdge=lead===4&&card?.st?.slice(0,4).every(Number.isFinite)?Math.min(...card.st.slice(0,3))-card.st[3]:null;
     const y=results.get(key(r));
     if(!y||floor&&r.day>='20261216'&&(!y.role||!y.g2))continue;
     const hit=Object.fromEntries(Object.entries(modes).map(([k,a])=>[k,a.some(t=>t.join('')===y.actual.join(''))]));
     const miss=base.find(t=>t[0]===y.actual[0])?
      (base.find(t=>t[0]===y.actual[0]&&t[1]===y.actual[1])?2:1):0;
     samples.push({day:r.day,venue:r.venue,hit,miss,yen:y.yen,gates,
-     lead,position:y.actual.indexOf(lead),out:!y.actual.includes(lead),bothOut:!y.actual.includes(lead)&&!y.actual.includes(second)});
+     lead,margin,startEdge,winner:y.actual[0],position:y.actual.indexOf(lead),out:!y.actual.includes(lead),bothOut:!y.actual.includes(lead)&&!y.actual.includes(second)});
    }
    function stats(a,m){
     const hits=a.filter(x=>x.hit[m]),pay=hits.reduce((n,x)=>n+x.yen,0);
@@ -598,6 +610,27 @@ function cardAudit(focus){
       scores:Object.fromEntries(methods.map(m=>[m,stats(a,m)]))
      });
      const selected=samples.filter(x=>x.gates.outside);
+     for(const b of [4,5,6]){
+      const rows=selected.filter(x=>x.lead===b);
+      const modes=b===4?['base']:b===5?['base','place','secondOnly','thirdOnly','splitPlace']:
+       ['base','insideWin','insideBest','boatOne','insidePlace'];
+      const slices={all:rows};
+      if(b===4){
+       for(const [feature,cut] of [['margin',5],['startEdge',0]]){
+        const valid=rows.filter(x=>Number.isFinite(x[feature]));
+        slices[feature+'Below']=valid.filter(x=>x[feature]<cut);
+        slices[feature+'AtLeast']=valid.filter(x=>x[feature]>=cut);
+        slices[feature+'Unknown']=rows.filter(x=>!Number.isFinite(x[feature]));
+       }
+      }
+      const describe=a=>Object.fromEntries(modes.map(m=>[m,stats(a,m)]));
+      const result=Object.fromEntries(Object.entries(slices).map(([k,a])=>[k,{
+       scores:describe(a),blocks:sets.map(g=>describe(a.filter(x=>g.includes(x)))),
+       wins:[1,2,3,4,5,6].map(n=>a.filter(x=>x.winner===n).length),
+       days:[...Map.groupBy(a,x=>x.day)].map(([day,d])=>[day,d.length, ...modes.map(m=>stats(d,m)[2])])
+      }]));
+      console.log('AXIS_LEAD_SPLIT '+JSON.stringify({b,modes,result}));
+     }
      const blocks=sets.map(a=>summary(a.filter(x=>x.gates.outside)));
      const grade=m=>Math.min(...blocks.slice(0,2).map(b=>b.scores[m][7]/Math.max(1,b.scores[m][0])));
      const choice=methods.reduce((a,b)=>grade(b)>grade(a)?b:a,'base');
