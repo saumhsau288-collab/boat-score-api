@@ -483,7 +483,10 @@ function cardAudit(focus,forwardOnly=false){
   });
   auditMinimum({main:chosen,hole:daily(hole),chaos:kept},focus,results,key,focusOrders);
   const {auditExpansion}=await import('./axis6-expansion.mjs');
-  auditExpansion({main:chosen,hole:daily(hole),chaos:kept},focus,results,key,focusOrders,cards,current);
+  const morningGroups={main:chosen,hole:daily(hole),chaos:kept};
+  const selection=Object.values(morningGroups).flat();
+  if(new Set(selection.map(key)).size!==selection.length)throw Error('Duplicate morning shortlist input');
+  auditExpansion(morningGroups,focus,results,key,focusOrders,cards,current);
   const triples=[];
   for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)
    if(a!==b&&b!==c&&c!==a)triples.push([a,b,c]);
