@@ -2,7 +2,7 @@
 // Fit third-place counts on the preceding day only. From Dec 19 use the actual frozen model.
 import assert from 'node:assert/strict';
 export function auditExpansion(base,focus,results,key,orders,cards){
- const rows=new Map(focus.reserves.map(r=>[key(r),r]));
+ const rows=new Map(focus.comparison.map(r=>[key(r),r]));
  const screen=new Set(focus.screen.map(key));
  const ids=new Set(Object.values(base).flat().map(key));
  const prior=new Map(),time=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
@@ -14,8 +14,11 @@ export function auditExpansion(base,focus,results,key,orders,cards){
  }
  for(const r of rows.values()){
   const c=cards.get(key(r)),pts=c?.points;
+  if(r.rows){
   const [a,b,d]=r.rows;
   r.pair=''+a.boat+b.boat;r.gap=b.score-d.score;
+  r.fast=a.avg<=b.avg; r.win=a.win>=b.win;
+  }
   r.st=c?.st?.[2]!=null&&c.st[3]!=null?c.st[2]-c.st[3]:null;
   if(!screen.has(key(r))||!pts||pts.some(v=>v<0))continue;
   const total=pts.reduce((n,v)=>n+v,0);
@@ -27,6 +30,10 @@ export function auditExpansion(base,focus,results,key,orders,cards){
  const methods=['main','chaos','hole'],others=[...rows.values()].filter(r=>!ids.has(key(r))&&r.day<'20261220').sort(time);
  const plans={
   main:{
+   insideST:r=>r.pair==='12'&&r.gap>=20&&r.fast,
+   insideWin:r=>r.pair==='12'&&r.gap>=20&&r.win,
+   insideBoth:r=>r.pair==='12'&&r.gap>=20&&r.fast&&r.win,
+   insideAgree:r=>r.pair==='12'&&r.gap>=20&&r.rank?.[0]===1,
    inside:r=>r.pair==='12'&&r.gap>=20,
    fifteen:r=>['15','51'].includes(r.pair)&&r.gap>=20,
    near:r=>['15','51','21'].includes(r.pair)&&r.gap>=15&&r.gap<20,
@@ -53,7 +60,7 @@ export function auditExpansion(base,focus,results,key,orders,cards){
   const counts=new Map([...Map.groupBy(base[k],r=>r.day)].map(([d,a])=>[d,a.length]));
   const out=[];
   for(const r of others){
-   if(used.has(key(r))||(k!=='main'&&!r.rank)||!test(r)||(counts.get(r.day)||0)>=10)continue;
+   if(used.has(key(r))||(k==='main'&&!r.rows)||(k!=='main'&&!r.rank)||!test(r)||(counts.get(r.day)||0)>=10)continue;
    if(k==='main'&&!r.picks())continue;
    used.add(key(r));out.push(r);counts.set(r.day,(counts.get(r.day)||0)+1);
   }
@@ -69,7 +76,7 @@ export function auditExpansion(base,focus,results,key,orders,cards){
   assert.equal(new Set(picks.map(String)).size,10);
   assert(picks.every(t=>ranking.slice(0,20).some(u=>String(t)===String(u))));
   const stored=r.stored;
-  return r.w={direct,picks,verified:stored?.date===r.day&&stored.venue===r.venue&&stored.race===r.race&&
+  return r.w={direct,picks,verified:stored?.capturedAt===r.capturedAt&&stored?.date===r.day&&stored.venue===r.venue&&stored.race===r.race&&
    stored.version==='axis6-wide-diverse-pair-v1'&&stored.trainingDate==='20261218'&&JSON.stringify(stored.orders)===JSON.stringify(picks)};
  }
  function score(k,list,onlyStored=false){
@@ -95,6 +102,23 @@ export function auditExpansion(base,focus,results,key,orders,cards){
    report[name]=blocks(a).map(b=>score(k,b));
   }
   console.log('AXIS_EXPAND '+JSON.stringify({k,report}));
+ }
+ // Joint exploratory plans. Keep the full original set even when a comparison is missing.
+ for(const [name,plan] of Object.entries({
+  small:{main:'insideBoth',chaos:'adjacent',hole:'low'},
+  broad:{main:'inside',chaos:'adjacent',hole:'low'}
+ })){
+  const used=new Set(),summary={name};
+  const total=Object.values(base).flat().slice();
+  for(const k of methods){
+   const a=supplement(k,plans[k][plan[k]],used);
+   total.push(...a);
+   summary[k]=score(k,a);
+   summary[k+'Late']=score(k,a.filter(r=>r.day>='20261216'));
+   summary[k+'ByDay']=a.map(r=>r.day.slice(-2));
+  }
+  summary.daily=Array.from({length:14},(_,i)=>total.filter(r=>+r.day===20261206+i).length);
+  console.log('AXIS_JOINT_RESERVE '+JSON.stringify(summary));
  }
  for(const day of [...new Set([...rows.values()].map(r=>r.day))].sort()){
   const a=[...rows.values()].filter(r=>r.day===day);

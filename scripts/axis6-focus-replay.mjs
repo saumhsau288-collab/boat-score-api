@@ -22,8 +22,8 @@ async function loadWorker(){
 const id=r=>r.venue+':'+r.race;
 const compare=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
 export async function makePool(){
- const w=await loadWorker(),pool=[],historical=[],favorites=[],earlier=[],screen=[],reserves=[];
- return {pool,historical,favorites,earlier,screen,reserves,wide:w.axisWideDiverse,frozen:w.axisWideDiverseFrozen,add(state){
+ const w=await loadWorker(),pool=[],historical=[],favorites=[],earlier=[],screen=[],reserves=[],comparison=[];
+ return {pool,historical,favorites,earlier,screen,reserves,comparison,wide:w.axisWideDiverse,frozen:w.axisWideDiverseFrozen,add(state){
   const d=state.date;
   if(d<'20261206')return;
   const at=Date.parse('2026-12-'+d.slice(6)+'T09:00:00+09:00');
@@ -34,16 +34,17 @@ export async function makePool(){
    if(others.length||m.date!==d||!(Date.parse(m.capturedAt)<=at&&Date.parse(m.deadlineAt)>at+120000)||
       new Date(Date.parse(m.capturedAt)+32400000).getUTCHours()!==8)continue;
    const rows=w.axisFavoriteLayout(m)?.rows;
-   if(!rows)continue;
-   const one=rows.find(x=>x.boat===1);
+   const one=rows?.find(x=>x.boat===1);
    const saved=d<'20261216'?null:w.axisNewResearchSaved(m.morningNewResearch,m,d,'morning',null,null,at);
    if(d>='20261216'&&!saved?.favorite)continue;
    let review;
    const calc=()=>review??=w.axisNewResearchForecastCore(m,d,null,null,false,null,true);
-   reserves.push({rows,stats:m.raceCard.statsByBoat,stored:m.morningWideDiverse,
+   const candidate={rows,stats:m.raceCard?.statsByBoat,stored:m.morningWideDiverse,capturedAt:m.capturedAt,
     ranking:()=>saved?.scenarioOrders??calc()?.scenarioOrders,day:d,venue:m.venue,race:m.race,deadline:Date.parse(m.deadlineAt),
-    priority:one.score-rows.find(x=>x.boat!==1).score,
-    picks:()=> (saved||calc())?.favorite?.orders});
+    priority:one?one.score-rows.find(x=>x.boat!==1).score:null,
+    picks:()=> (saved||calc())?.favorite?.orders};
+   comparison.push(candidate);
+   if(rows)reserves.push(candidate);
   }
   const addScreen=m=>{
    if(unique.get(id(m))?.length!==1||m.date!==d||!(Date.parse(m.capturedAt)<=at&&Date.parse(m.deadlineAt)>at+120000))return;
