@@ -125,6 +125,7 @@ export function payoutOrders(rows,forward=[]){
    if(r.g2)plans.g2=r.g2.map(t=>t.join(''));
    return {...r,plans};
   });
+  screenWeakOne(period,scored,[...new Set(test.map(x=>x.day))].sort());
   const gates={all:()=>true,oneLow:x=>x.oneLow,outer:x=>x.outer,threeClose:x=>x.threeClose,
    fourFive:x=>x.fourFive,weakFast:x=>x.weakFast};
   const names=[...Object.keys(scored[0].plans).filter(k=>k!=='g2'),'g2'];
@@ -136,4 +137,45 @@ export function payoutOrders(rows,forward=[]){
     paired:stats(list.filter(r=>r.g2)),days:[...Map.groupBy(list,r=>r.day)].map(([d,l])=>[d,l.length,gradeOrders(l,'blend10000')])});
   }
  }
+}
+
+// Compare subgroups without changing any of the ten rank5000 tickets in a period.
+function screenWeakOne(period,source,dates){
+ const cohort=source.filter(r=>r.payoutSignals.oneLow);
+ const selectors={
+  all:()=>true,
+  rank4:r=>r[3]===1,rank5:r=>r[4]===1,rank6:r=>r[5]===1,
+  thirdFourth45:r=>r.slice(2,4).every(b=>b===4||b===5),
+  thirdFourthInside:r=>r.slice(2,4).includes(1),
+  fourAheadFive:r=>r.indexOf(4)<r.indexOf(5),
+  lead4:r=>r[0]===4,lead5:r=>r[0]===5,lead23:r=>[2,3].includes(r[0]),
+  lead6:r=>r[0]===6
+ };
+ for(const key of ['adjacent','outer','fourFive','fourST','fiveST','fourMotor','fast','power','close','threeClose']){
+  selectors[key]=(_,x)=>x[key]===true;
+  selectors['not_'+key]=(_,x)=>x[key]===false;
+ }
+ const groups=Object.fromEntries(Object.entries(selectors).map(([key,fn])=>[key,cohort.filter(x=>fn(x.rank,x.payoutSignals))]));
+ function summary(list){
+  const grade=gradeOrders(list,'rank5000');
+  const one=[1,2,3,0].map(i=>list.filter(r=>position(r.actual,1)===i).length);
+  const mid=list.filter(r=>[3,4].includes(position(r.rank,r.actual[0])));
+  const daily=dates.map(d=>gradeOrders(list.filter(x=>x.day===d),'rank5000'));
+  assert.equal(grade[0],list.length);
+  assert.equal(one.reduce((a,b)=>a+b,0),grade[0]);
+  return {grade,one,rank34:mid.length,high:counts(list).slice(2),daily:daily.map(([n,h,,,p])=>[n,h,p])};
+ }
+ const report=(group,list)=>console.log('AXIS_WEAK_ONE '+JSON.stringify({period,group,...summary(list)}));
+ console.log('AXIS_WEAK_DATES '+JSON.stringify({period,dates}));
+ for(const [key,list] of Object.entries(groups))report(key,list);
+ for(const [v,list] of Map.groupBy(cohort,x=>x.venue))report('venue'+v,list);
+}
+export function checkWeakOne(rows){
+ const cutoff='20261206';
+ const train=rows.filter(r=>r.day<cutoff);
+ const test=rows.filter(r=>r.day>=cutoff&&r.day<'20261216');
+ const model=fitPayout(train,5000);
+ assert(train.length&&test.every(r=>train.every(x=>x.day<r.day)));
+ const scored=test.map(x=>({...x,plans:{rank5000:model.predict(x.rank).rank}}));
+ screenWeakOne('earlierReplay',scored,[...new Set(test.map(x=>x.day))].sort());
 }
