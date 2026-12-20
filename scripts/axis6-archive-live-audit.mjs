@@ -61,6 +61,87 @@ function addScoreAudit(index){
   }
  }
 }
+
+ // Fixed research cohorts from the previous exploratory run. Never change live predictions.
+ const studySpecs=[
+ ['hole','share:adjacent:3-4:14|boat',4,'position',2000],
+ ['hole','share:adjacent:3-4:12|rank',4,'conditional',2000],
+ ['hole','share:pair:2-5:45|rank',3,'conditional',2000],
+ ['hole','share:top3:70|rank',4,'position',2000],
+ ['chaos','share:adjacent:1-2:14|boat',4,'position',3000],
+ ['chaos','share:adjacent:1-2:0|boat',3,'position',3000]
+ ].map(([type,id,n,model,threshold])=>({type,id,n,model,threshold,older:[],recent:[],latest:[]}));
+ const researchNum=(v,min,max)=>(typeof v==='number'||typeof v==='string')&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max?Number(v):null;
+ const researchOrders=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)researchOrders.push([a,b,c].join('-'));
+ const researchSet=o=>o.split('-').sort().join('-');
+ function captureFinishStudy(index,offset){
+  const split=offset>=15?'older':offset>=4?'recent':'latest';
+  for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
+   const m=s.morning,r=s.result,a=m?.rankedScores;
+   if(s.exclusion||r?.verified!==true||r.refundStatus!=='none'||!Array.isArray(r.finishOrder)||r.finishOrder.length!==6||new Set(r.finishOrder).size!==6||!r.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6)||!Array.isArray(a)||a.length!==6||new Set(a.map(x=>x.boat)).size!==6||!a.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))||!(Date.parse(m.capturedAt)<Date.parse(m.deadlineAt)))continue;
+   const pay=r.payouts?.length===1?r.payouts[0]:null;
+   if(pay?.combination!==r.finishOrder.slice(0,3).join('-')||!Number.isSafeInteger(pay.yen)||pay.yen<=0)continue;
+   const b=a.slice().sort((x,y)=>y.score-x.score||x.boat-y.boat),total=b.reduce((n,x)=>n+x.score,0);
+   if(!(total>0&&b.every(x=>x.score>=0)))continue;
+   const share=b.map(x=>100*x.score/total),band=(v,step)=>Math.floor(v/step)*step,byBoat=a.slice().sort((x,y)=>x.boat-y.boat),pair=b.slice(0,2).map(x=>x.boat).sort().join('-');
+   const keys=new Set(['share:top3:'+band(share[0]+share[1]+share[2],5),'share:pair:'+pair+':'+band(share[0]+share[1],5)]);
+   for(let k=0;k<5;k++)keys.add('share:adjacent:'+(k+1)+'-'+(k+2)+':'+band(100*Math.abs(byBoat[k].score-byBoat[k+1].score)/total,2));
+   const matching=studySpecs.filter(x=>keys.has(x.id.split('|')[0]));
+   if(!matching.length)continue;
+   const stats=b.map((x,i)=>{const t=s.players?.[x.boat]?.stats;return {boat:x.boat,rank:i+1,win:researchNum(t?.nationwide?.winRate,.01,10),two:researchNum(t?.nationwide?.secondPlaceRate,0,100),three:researchNum(t?.nationwide?.thirdPlaceRate,0,100),st:researchNum(t?.averageST,.001,.5)};});
+   const complete=m.ready===true&&m.officialVerified===true&&m.statsVerified===true&&stats.every(x=>[x.win,x.two,x.three,x.st].every(y=>y!==null)&&x.two<=x.three);
+   for(const spec of matching){
+    const encode=n=>spec.id.endsWith('|rank')?b.findIndex(x=>x.boat===n)+1:n;
+    spec[split].push({date:index.date,venue:s.venue,race:s.race,order:r.finishOrder.slice(0,3).map(encode).join('-'),yen:pay.yen,stats:complete?Object.fromEntries(stats.map(x=>[encode(x.boat),x])):null});
+   }
+  }
+ }
+ function fitFinishStudy(spec,rows){
+  const train=rows.filter(x=>x.yen>=spec.threshold),freq=new Map(),sets=new Map(),pos=Array.from({length:3},()=>new Map());
+  for(const x of train){freq.set(x.order,(freq.get(x.order)||0)+1);const k=researchSet(x.order);sets.set(k,(sets.get(k)||0)+1);x.order.split('-').forEach((v,i)=>pos[i].set(v,(pos[i].get(v)||0)+1));}
+  const topSets=new Set([...sets.keys()].sort((a,b)=>sets.get(b)-sets.get(a)||a.localeCompare(b)).slice(0,spec.n));
+  const pool=researchOrders.filter(o=>topSets.has(researchSet(o)));
+  const marginal=o=>o.split('-').reduce((n,v,i)=>n*((pos[i].get(v)||0)+1),1);
+  const base=o=>spec.model==='position'?marginal(o):((freq.get(o)||0)+1)*Math.sqrt(marginal(o));
+  const top=(orders,score)=>orders.slice().sort((a,b)=>score(b)-score(a)||a.localeCompare(b)).slice(0,10);
+  return {train:train.length,baseline:pool.length>=10?top(pool,base):null,base,pool,sets,top};
+ }
+ function strengthFinishStudy(stats,boat,metric){
+  const sign=metric==='st'?-1:1,value=sign*stats[boat][metric],values=Object.values(stats).map(x=>sign*x[metric]);
+  return (values.filter(x=>x<value).length+(values.filter(x=>x===value).length-1)/2)/5;
+ }
+ function picksFinishStudy(spec,fit,row,method){
+  if(method==='baseline')return fit.baseline;
+  const i=spec.type==='hole'?2:1,metric=i===2?'three':'two',str=(boat,m)=>strengthFinishStudy(row.stats,boat,m);
+  const score=(o,all,expand)=>{const a=o.split('-'),strength=all?((str(a[0],'win')+str(a[0],'st'))/2+str(a[1],'two')+str(a[2],'three'))/3:str(a[i],metric);return fit.base(o)*Math.exp(1.5*strength)*(expand?Math.sqrt((fit.sets.get(researchSet(o))||0)+1):1);};
+  if(method==='within_target')return fit.top(fit.pool,o=>score(o,false,false));
+  if(method==='expanded_target')return fit.top(researchOrders,o=>score(o,false,true));
+  if(method==='expanded_all_places')return fit.top(researchOrders,o=>score(o,true,true));
+  throw Error('unknown method');
+ }
+ function tallyFinishStudy(spec,fit,rows,method){
+  const out={n:rows.length,hits:0,targetN:0,targetHits:0,returned:0,orderOnly:0,oneBoatWrong:0,twoOrMoreWrong:0,positionMissing:[0,0,0],missingByRank:Array.from({length:3},()=>Array(6).fill(0)),missingByMetricRank:Array.from({length:3},()=>Array(6).fill(0)),byDate:{},byVenue:{}};
+  for(const row of rows){
+   const picks=picksFinishStudy(spec,fit,row,method);assert.equal(picks.length,10);assert.equal(new Set(picks).size,10);
+   const target=row.yen>=spec.threshold,hit=picks.includes(row.order),actual=row.order.split('-'),pp=picks.map(o=>o.split('-')),overlap=Math.max(...pp.map(p=>actual.filter(x=>p.includes(x)).length));
+   out.hits+=+hit;out.targetN+=+target;out.targetHits+=+(hit&&target);out.returned+=hit?row.yen:0;
+   if(!hit){if(overlap===3)out.orderOnly++;else if(overlap===2)out.oneBoatWrong++;else out.twoOrMoreWrong++;}
+   for(const [i,boat] of actual.entries())if(!pp.some(p=>p[i]===boat)){out.positionMissing[i]++;out.missingByRank[i][row.stats[boat].rank-1]++;const metric=['win','two','three'][i],value=row.stats[boat][metric],rank=1+Object.values(row.stats).filter(x=>x[metric]>value).length;out.missingByMetricRank[i][rank-1]++;}
+   for(const [key,map] of [[row.date,out.byDate],[row.venue,out.byVenue]]){const g=map[key]??={n:0,hits:0,targetN:0,targetHits:0,returned:0,positionMissing:[0,0,0]};g.n++;g.hits+=+hit;g.targetN+=+target;g.targetHits+=+(hit&&target);g.returned+=hit?row.yen:0;for(let i=0;i<3;i++)g.positionMissing[i]+=+!pp.some(p=>p[i]===actual[i]);}
+  }
+  return {...out,hitRate:rows.length?100*out.hits/rows.length:null,returnRate:rows.length?100*out.returned/(1000*rows.length):null};
+ }
+ const studyMethods=['baseline','within_target','expanded_target','expanded_all_places'];
+ function finishStudySelfTest(){
+  const spec=studySpecs[0],stats=Object.fromEntries(Array.from({length:6},(_,i)=>[i+1,{boat:i+1,rank:i+1,win:7-i*.5,two:60-i*5,three:80-i*5,st:.12+i*.01}]));
+  const rows=['1-2-3','1-2-4','1-3-5','2-4-6'].flatMap(order=>Array.from({length:6},()=>({order,yen:3000,stats,date:'20261201',venue:21})));
+  const fit=fitFinishStudy(spec,rows);assert.equal(fit.train,24);assert.equal(fit.pool.length,24);assert.equal(fit.baseline.length,10);
+  assert.equal(strengthFinishStudy(stats,1,'win'),1);assert.equal(strengthFinishStudy(stats,6,'st'),0);
+  for(const method of studyMethods){const r=tallyFinishStudy(spec,fit,rows,method);assert.equal(r.hits+r.orderOnly+r.oneBoatWrong+r.twoOrMoreWrong,r.n);assert.equal(r.byVenue[21].n,r.n);assert.ok(r.positionMissing.every((n,i)=>n===r.missingByRank[i].reduce((a,b)=>a+b,0)&&n===r.missingByMetricRank[i].reduce((a,b)=>a+b,0)));}
+ }
+ finishStudySelfTest();
+ console.log('AXIS_FINISH_STUDY_FIXTURE passed');
+
 const venueProfileIndices=[];
 const auditDates=[1,2,3].map(n=>new Date(Date.now()+9*3600000-n*86400000).toISOString().slice(0,10).replaceAll('-',''));
 for(const date of auditDates){
@@ -68,6 +149,7 @@ for(const date of auditDates){
  const cached={async get(key){if(!cache.has(key))cache.set(key,kv.get(key));return cache.get(key);}};
  const index=await readArchiveIndex(cached,date);
  venueProfileIndices.push(index);
+ captureFinishStudy(index,auditDates.indexOf(date)+1);
  addScoreAudit(index);
  const morning=JSON.parse(await cached.get('morning:'+date)||'null');
  // Exercise all four search keys against the already loaded archive, without additional KV reads.
@@ -197,6 +279,7 @@ const ten=new Map();
   const raw=await kv.get('morning:'+date);
   if(!raw){census.push({date,available:false});continue;}
   const index=await readArchiveIndex(kv,date);
+  captureFinishStudy(index,offset);
   const slots=Object.values(index.venues).flatMap(v=>Object.values(v.races));
   const row={date,available:true,slots:slots.length,results:slots.filter(s=>s.result?.verified===true&&!s.exclusion).length,excluded:slots.filter(s=>s.exclusion).length,morning:slots.filter(s=>s.morning).length};
   for(const s of slots){
@@ -338,5 +421,15 @@ for(const [id,q] of payoutModels){
     console.log('AXIS_SPECIAL_MISS_AUDIT '+JSON.stringify({id,type,method,threshold,all:classify(q.recent),target:classify(q.recent.filter(x=>x.yen>=threshold)),below:classify(q.recent.filter(x=>x.yen<threshold)),scope:'exploratory_same_period'}));
     console.log('AXIS_SPECIAL_FINISH_HOLDOUT '+JSON.stringify({id,type,method,train:train.length,test:q.recent.length,picks,hits:hits.length,targetHits,hitRate:100*hits.length/q.recent.length,returnRate:100*returned/(1000*q.recent.length),scope:'exploratory_same_period'}));
    }
+  }
+ }
+
+ for(const spec of studySpecs){
+  const fit=fitFinishStudy(spec,spec.older);
+  console.log('AXIS_FINISH_STUDY_COVERAGE '+JSON.stringify({id:spec.id,type:spec.type,trainTarget:fit.train,older:spec.older.length,recent:spec.recent.length,latest:spec.latest.length,recentComplete:spec.recent.filter(x=>x.stats).length,latestComplete:spec.latest.filter(x=>x.stats).length,scope:'fixed_exploratory_candidates_train_days15_90_test_days4_14_and1_3_separately'}));
+  if(fit.train<20||!fit.baseline)continue;
+  for(const split of ['recent','latest']){
+   const rows=spec[split].filter(x=>x.stats);if(!rows.length)continue;
+   for(const method of studyMethods)console.log('AXIS_FINISH_STUDY '+JSON.stringify({id:spec.id,type:spec.type,threshold:spec.threshold,split,method,...tallyFinishStudy(spec,fit,rows,method),scope:'matched_complete_predeadline_races_research_only'}));
   }
  }
