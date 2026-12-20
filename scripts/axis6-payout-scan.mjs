@@ -816,7 +816,8 @@ function lateFeatures(x,b){
  });
  const start=timing?.every(Number.isFinite)?timing.map(v=>Math.round(v*300)):null;
  const weather=w?.verified===true&&Number.isFinite(w.windSpeed)&&w.windSpeed>=0&&Number.isFinite(w.waveHeight)&&w.waveHeight>=0;
- return {time,tilt,course,start,weather,rough:weather&&(w.windSpeed>=5||w.waveHeight>=5),
+ const styles=course&&st.every(v=>v.startStyleVerified===true&&['S','D'].includes(v.startStyle))?st.map(v=>v.startStyle):null;
+ return {time,tilt,course,start,styles,weather,wind:weather?w.windSpeed>=5:null,wave:weather?w.waveHeight>=5:null,rough:weather&&(w.windSpeed>=5||w.waveHeight>=5),
   complete:!!(time&&course&&start),minutes:(end-t)/60000};
 }
 function latePlans(base,pool,one,obs){
@@ -853,6 +854,7 @@ function latePlans(base,pool,one,obs){
  methods.six=six?one.seed:base;
  methods.duel=escape?one.always3:six?one.seed:base;
  methods.duelCalm=obs.weather&&!rough?methods.duel:base;
+ Object.assign(methods,scenarioPlans(base,pool,one,obs));
  for(const t of Object.values(methods)){
   assert.equal(t.length,10);assert.equal(new Set(t).size,10);
   assert(t.every(u=>pool.includes(u)));
@@ -895,7 +897,7 @@ export async function auditLate(kv,replay,archive){
    const changes=changed.filter(r=>hit(r,k)!==hit(r,'morning')).map(r=>[r.day,r.venue,r.race,r.actual.join(''),hit(r,k)?r.yen:-r.yen]);
    const before=gradeOrders(rows,'morning'),after=gradeOrders(rows,k);
    assert.equal(before[4]+changes.reduce((n,c)=>n+c[4],0),after[4]);
-   methods[k]={after,changed:changed.length,gain:changes.filter(c=>c[4]>0).length,loss:changes.filter(c=>c[4]<0).length,changes:period==='all'?changes:undefined};
+   methods[k]={after,changed:changed.length,matchedBefore:gradeOrders(changed,'morning'),matchedAfter:gradeOrders(changed,k),gain:changes.filter(c=>c[4]>0).length,loss:changes.filter(c=>c[4]<0).length,changes:period==='all'?changes:undefined};
   }
   const strata={};
   for(const [name,fn] of Object.entries({complete:o=>o.complete,calm:o=>o.weather&&!o.rough,rough:o=>o.rough})){
@@ -908,6 +910,7 @@ export async function auditLate(kv,replay,archive){
 
 // Descriptive checks: all eligible observations and the fixed morning cohort.
 function lateAssociations(rows,label){
+ reportScenario(label,rows);
  const valid=rows.filter(x=>x.obs.complete);
  const counts=l=>[l.length,l.filter(x=>x.actual[0]===1).length,l.filter(x=>x.actual.includes(6)).length,
   l.filter(x=>x.actual[0]===1&&!x.actual.includes(6)).length,
@@ -928,4 +931,50 @@ function lateAssociations(rows,label){
   groups[name]=[counts(yes),counts(no)];
  }
  console.log('AXIS_LATE_ASSOC '+JSON.stringify({label,n:rows.length,complete:counts(valid),groups}));
+}
+
+function lateScenario(o){
+ const {time,start,course,styles,complete}=o;
+ if(!complete)return {};
+ const at=c=>course.indexOf(c);
+ const dash=styles?boats.find(c=>styles[at(c)]==='D'):null;
+ const kado=dash>1&&boats.every(c=>styles[at(c)]===(c<dash?'S':'D'))?at(dash):null;
+ const edge=(i,j)=>time[j]-time[i]>=3&&start[j]-start[i]>=6;
+ return {advance:course[5]<6,escape:course[0]===1&&edge(0,5),six:edge(5,0),
+  inside:course[0]===1&&edge(0,at(2)),kado:kado==null?null:kado+1,
+  attack:kado!=null&&edge(kado,at(dash-1)),four:at(4)+1,proxy:edge(at(4),at(3)),wind:o.wind,wave:o.wave};
+}
+function scenarioPlans(base,pool,one,obs){
+ const s=lateScenario(obs);
+ const plus=(boat,head)=>{
+  const good=t=>head?+t[0]===boat:t.includes(String(boat));
+  const add=pool.find(t=>good(t)&&!base.includes(t));
+  const drop=base.findLast(t=>!good(t)&&base.some(u=>u!==t&&u[0]===t[0]));
+  return add&&drop?base.map(t=>t===drop?add:t):base;
+ };
+ const six=s.advance||s.six,escape=s.inside||s.escape,calm=obs.weather&&!obs.rough;
+ const plans={
+  advance:s.advance?one.seed:base,inside:s.inside?one.always3:base,
+  kado:s.attack?plus(s.kado,true):base,kadoPlace:s.attack?plus(s.kado,false):base,
+  fourth:s.proxy?plus(s.four,true):base,fourthPlace:s.proxy?plus(s.four,false):base,
+  wind:s.wind?one.seed:base,wave:s.wave?one.seed:base,
+  switch:six?one.seed:escape?one.always3:base,
+  guarded:six||s.wind||s.wave?one.seed:calm&&escape?one.always3:base,
+  combined:s.attack?plus(s.kado,true):six?one.seed:calm&&escape?one.always3:base
+ };
+ if(!obs.complete)assert(Object.values(plans).every(t=>t===base));
+ return plans;
+}
+// Verified first dash starter and course four are separate cohorts.
+function reportScenario(label,rows){
+ const data=rows.filter(r=>r.obs.complete).map(r=>({...r,s:lateScenario(r.obs)}));
+ const dist=(set,target)=>[set.length,set.filter(r=>r.actual[0]===target(r)).length,
+  set.filter(r=>r.actual.includes(target(r))).length,set.filter(r=>r.yen>=5000).length];
+ const groups={};
+ for(const [key,boat] of [['attack',r=>r.s.kado],['proxy',r=>r.s.four],
+  ['inside',()=>1],['advance',()=>6],['wind',()=>6],['wave',()=>6]]){
+  const ready=data.filter(r=>boat(r)!=null&&typeof r.s[key]==='boolean');
+  groups[key]=[dist(ready.filter(r=>r.s[key]),boat),dist(ready.filter(r=>!r.s[key]),boat)];
+ }
+ console.log('AXIS_LATE_SCENARIO '+JSON.stringify({label,n:data.length,groups}));
 }

@@ -283,6 +283,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  console.log('AXIS_ONE_FIRST_FIELDS signals=n oneWinsSixOut sixIn eventIn30; methods=n hits high tenK paid paidMinusBest gain loss eventGain positiveDays lostHigh; ref=without30_weak');
  console.log('AXIS_ONE_REFINE_FIELDS ref=weak2; detail=day venue race actual payout firstMissingPrefix weak; grade=n hits high tenK paid paidMinusBest');
  console.log('AXIS_LATE_ASSOC_FIELDS yes/no counts = races, oneWon, sixPlaced, oneWonSixOut, high5000');
+ console.log('AXIS_LATE_SCENARIO_FIELDS yes/no races targetWins targetTop3 high5000; attack=verified dash leader, proxy=course four, inside=boat one, advance/wind/wave=boat six');
  await auditLate(kv,sixDailyReplay(pairedRows,forwardRows),pairedRows.concat(forwardRows));
  checkWeakOne(pairedRows);
  payoutOrders(pairedRows,forwardRows);
