@@ -59,7 +59,6 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
   source:'morning-replay',days:[...new Set(future.comparison.map(r=>r.day))].sort(),
   results:forwardRows.length,trial:'PSL',reference:'704',
   coverageTrial:['motorFlip','newBoat'],coverageReference:'PSL',
-  fortyTrial:'holeOnly',fortyReference:'bandFlip1+bandReverse1',
   depthTrial:['bandFlip1','bandReverse1'],depthReference:'nextStrong_pair+lastReverse_weak',
   placeTrial:['nextStrong_pair','lastReverse_weak'],placeReference:'innerPosition+outerAboveOne',
   insideTrial:['innerPosition','outerAboveOne'],insideReference:'motorFlip+newBoat',
@@ -478,6 +477,10 @@ function cardAudit(focus,forwardOnly=false){
    const actual=await replayIntegrated(testStates,results,key,true);
    const tickets=Object.entries(actual).flatMap(([k,list])=>list.map(p=>[k,key(p),(p.forecast?.orders??p.orders).map(String).sort()])).sort();
    assert.deepEqual(tickets,expected);
+   const integrated=await replayIntegrated(testStates,results,key,true,true);
+   const ids=groups=>Object.entries(groups).flatMap(([k,list])=>list.map(p=>k+'/'+key(p))).sort();
+   assert.deepEqual(ids(integrated),ids(actual));
+   console.log('AXIS_CATEGORY40_MATCH '+JSON.stringify({period:forwardOnly?'forward':'partial20',races:ids(integrated).length,tickets:ids(integrated).length*10}));
    // Diagnose ungraded Dec 20 selections without using this second read to change scores.
    if(!forwardOnly){
     const raw=JSON.parse(await kv.get('result-archive:v1:20261220')||'null');
@@ -790,10 +793,11 @@ function cardAudit(focus,forwardOnly=false){
 
 // Replay the integrated Worker in isolation. Move only the activation date,
 // keep archived race identities, 09:00 JST cutoffs and original saved orders.
-async function replayIntegrated(states,results,key,fused=false){
+async function replayIntegrated(states,results,key,fused=false,policy=false){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
- const file=new URL('../.axis-integrated-'+Number(fused)+'-'+process.pid+'.mjs',import.meta.url);
+ const file=new URL('../.axis-integrated-'+Number(fused)+'-'+Number(policy)+'-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8')
+  .replace("const axisTicketStart='20261221';",policy?"const axisTicketStart='20261220';":"const axisTicketStart='99999999';")
   .replace("const axisFusionStart='20261221';",fused?"const axisFusionStart='20261220';":"const axisFusionStart='99999999';")
   .replace('import {focusStart,',"const focusStart='20261219'; import {");
  writeFileSync(file,src+'\nexport {freezeAxisPairBatch,freezeAxisG2PayoutTrial,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisIndividualRaceFit,axisWideDiverseFrozen,axisPairBatchOverlay,axisNewResearchAssignments};',{flag:'wx'});
@@ -813,6 +817,13 @@ async function replayIntegrated(states,results,key,fused=false){
    const morning=w.axisG2MorningRows(records,date,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
    const saved=w.axisFocusRead(JSON.parse(raw),date,morning,pair,records,at);
    assert(saved);
+   if(policy){
+    assert.equal(pair.ticketPolicy,'axis6_category40_v1');
+    assert.equal(saved.ticketPolicy,pair.ticketPolicy);
+    assert.equal(w.axisFocusRead({...saved,ticketPolicy:'unknown'},date,morning,pair,records,at),null);
+    const again=await w.freezeAxisPairBatch(env,date,()=>at);
+    assert.deepEqual(again,pair);
+   }
    if(fused){
     const overlay=w.axisPairBatchOverlay(pair,records,null,[],at);
     assert.deepEqual(overlay.map(x=>x.morning.orders),pair.rows.map(x=>x.orders));
@@ -835,6 +846,15 @@ async function replayIntegrated(states,results,key,fused=false){
      const fit=w.axisIndividualRaceFit(r);
      if(!p.reserve&&!p.rule?.reserve)assert.equal(fit?.main?'main':fit?.hole?.method,method);
      const orders=method==='main'?p.orders:p.forecast.orders;
+     if(policy){
+      const phase={...r.morningNewResearch,saved:true};
+      const individual=w.axisIndividualRaceFit(r,phase);
+      const type=individual?.main?'main':individual?.hole?.method;
+      // Daily reserve priority can differ from a single race's fit.
+      if(type===method&&(individual?.main?.reserve??individual?.hole?.reserve)===(p.reserve??p.rule?.reserve)){
+       assert.deepEqual(individual.recommendation?.orders,orders);
+      }
+     }
      assert.equal(orders.length,10);assert.equal(new Set(orders.map(String)).size,10);
      const y=results.get(id);if(!y)continue;
      n++;
