@@ -817,10 +817,20 @@ async function replayIntegrated(states,results,key,fused=false,policy=false){
    const morning=w.axisG2MorningRows(records,date,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
    const saved=w.axisFocusRead(JSON.parse(raw),date,morning,pair,records,at);
    assert(saved);
+   if(!policy){
+    assert.equal(pair.ticketPolicy,undefined);
+    assert.equal(saved.ticketPolicy,undefined);
+   }
    if(policy){
     assert.equal(pair.ticketPolicy,'axis6_category40_v1');
     assert.equal(saved.ticketPolicy,pair.ticketPolicy);
     assert.equal(w.axisFocusRead({...saved,ticketPolicy:'unknown'},date,morning,pair,records,at),null);
+    for(const item of pair.rows){
+     const altered=structuredClone(pair);
+     const row=altered.rows.find(t=>t.venue===item.venue&&t.race===item.race);
+     row.orders[1]=row.orders[0];
+     assert.equal(w.axisPairBatchRead(altered,records,date,at),null);
+    }
     const again=await w.freezeAxisPairBatch(env,date,()=>at);
     assert.deepEqual(again,pair);
    }

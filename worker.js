@@ -4257,7 +4257,7 @@ function axisPairBatchOverlay(saved,records,archive,beforeRows,now=Date.now(),ro
    const q=axisNewResearchSettlement(axisNewResearchSaved(r?.morningNewResearch,r,saved.date,'morning',null,null,now),r,archive,saved.date,now);
    const v=roleBeforeRows.find(x=>id(x)===id(p)&&x.capturedAt===r?.capturedAt&&x.deadlineAt===r?.deadlineAt);
    // Strict 2-5 uses the original pair tickets in the morning. Before-race forecasts stay separate.
-   m=saved.ticketPolicy===axisTicketPolicy?{...legacy,assignmentVersion:axisTicketPolicy}:p.reserve==='inside12'?{...legacy,assignmentVersion:'inside12_wide_v1'}:saved.selection==='strict15_25_v1'&&p.pair[0]===2?{...legacy,assignmentVersion:'strict25_pair_v1'}:role(q,saved.selection==='strict15_D_v1'?{orders:p.baseline}:legacy);b=role(v?axisNewResearchSettlement(v,r,archive,saved.date,now):null,legacyBefore);
+   m=saved.ticketPolicy?{...legacy,assignmentVersion:saved.ticketPolicy}:p.reserve==='inside12'?{...legacy,assignmentVersion:'inside12_wide_v1'}:saved.selection==='strict15_25_v1'&&p.pair[0]===2?{...legacy,assignmentVersion:'strict25_pair_v1'}:role(q,saved.selection==='strict15_D_v1'?{orders:p.baseline}:legacy);b=role(v?axisNewResearchSettlement(v,r,archive,saved.date,now):null,legacyBefore);
   }
   return {...(saved.selection==='strict15_D_v1'?{selectionLabel:saved.ticketPolicy?axisPolicyLabel('main'):axisSelectionLabel('main',p.reserve)}:{}),venue:p.venue,race:p.race,capturedAt:p.capturedAt,deadlineAt:p.deadlineAt,actual:legacy.actual?.join('-')??null,payout:legacy.payout??null,status:m?.status==='settled'?(m.matched?'hit':'miss'):m?.status||(legacy.status==='excluded'?'excluded':'pending'),pair:p.pair,gap:p.gap,historyHit:p.historyHit,historyN:p.historyN,morning:m,before:b};
  });
