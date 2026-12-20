@@ -253,3 +253,25 @@ if(process.argv.includes('--self-test')){
  assert.equal(morningCell(rank),'leadInner');
  auditShapes(['20261205','20261206','20261216'].flatMap(day=>fixtures.map(r=>({...r,day,move:'unknown'}))));
 }
+
+// Isolated prospective window. Never append outcomes to the discovery sample.
+export async function readForward(kv,focus,now=Date.now()){
+ const rows=[],days=[],missing=[];
+ const start=Date.UTC(2026,11,21),end=Date.UTC(2027,0,1);
+ for(let t=start;t<end&&t+86400000<=now+9*3600000;t+=86400000){
+  const d=new Date(t).toISOString().slice(0,10).replaceAll('-','');
+  const morning=await kv.get('morning:'+d),archive=await kv.get('result-archive:v1:'+d);
+  if(!morning||!archive){missing.push(d);continue;}
+  const state=JSON.parse(morning);
+  assert.equal(state.date,d);
+  focus.add(state);
+  days.push(d);
+  const index=buildArchiveIndex(d,state,null,JSON.parse(archive));
+  for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
+   const row=extract(s);
+   if(row){assert.equal(row.day,d);rows.push(row);}
+  }
+ }
+ print('FORWARD_COVERAGE',{days,missing,verified:rows.length});
+ return rows;
+}
