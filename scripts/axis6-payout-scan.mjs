@@ -354,7 +354,8 @@ export function sixDailyReplay(rows,forward){
    const p=sixShortlist(x.rank,highOrder,priorOrder);
    const {methods,rest}=sixSwaps(x.rank,p,highOrder,priorOrder);
    p.route=x.rank[1]===2?p.flexible:p.base;
-   replay.push({...x,plans:{...p,...methods},swaps:Object.keys(methods),rest});
+   const bridge=rankBridge(x.rank,p,methods,highOrder,priorOrder);
+   replay.push({...x,plans:{...p,...methods,...bridge.plans},swaps:Object.keys(methods),rest,bridge});
   }
  }
  const windows={mid:d=>d<'20261216',recent:d=>d>='20261216'&&d<'20261221',all:d=>d<'20261221',forward:d=>d>='20261221'};
@@ -363,7 +364,7 @@ export function sixDailyReplay(rows,forward){
   if(!dates.length)continue;
   for(const second of [0,2,3]){
    const list=replay.filter(r=>accept(r.day)&&(!second||r.rank[1]===second));
-   if(!second)reportSixSwaps(period,list);
+   if(!second){reportSixSwaps(period,list);reportBridge(period,list);}
    const methods={};
    for(const name of ['base','direct','tight','flexible','fixed','route']){
     const grade=gradeOrders(list,name);
@@ -448,4 +449,56 @@ function reportSixSwaps(period,list){
   methods[name]={grade,gain,loss,changed,changes:period==='all'||period==='forward'?changes:undefined};
  }
  console.log('AXIS_SIX_SWAP '+JSON.stringify({period,base,diagnostic,methods}));
+}
+
+// Retrospective hypothesis suggested by a missed rank 4-1-3. No venue/date/result in pick logic.
+function rankBridge(rank,p,previous,high,prior){
+ const byRank=s=>[...s].map(i=>rank[Number(i)-1]).join('');
+ const target=byRank('413'),mirror=byRank('314');
+ const score=t=>high.rank.indexOf(t)+high.blend.indexOf(t)+prior.blend.indexOf(t);
+ const ordered=p.strictPool.slice().sort((a,b)=>score(a)-score(b));
+ const base=previous.reverse_head;
+ const options={rank413:target,mirror:base.includes(mirror)?target:null,
+  either:[target,mirror].find(t=>!base.includes(t)&&p.strictPool.includes(t))};
+ const plans={};
+ for(const [name,add] of Object.entries(options)){
+  for(const mode of ['head','pair']){
+   const candidates=base.filter(t=>{
+    if(!add||base.includes(add)||!ordered.includes(add)||!p.tight.includes(t)||t===mirror||t===target)return false;
+    const len=mode==='head'?1:2;
+    return base.some(u=>t!==u&&u.slice(0,len)===t.slice(0,len))||add.slice(0,len)===t.slice(0,len);
+   });
+   const drop=candidates.sort((a,b)=>score(b)-score(a))[0];
+   const list=drop?base.map(t=>t===drop?add:t):base;
+   assert.equal(list.length,10);
+   assert.equal(new Set(list).size,10);
+   assert(list.every(t=>p.strictPool.includes(t)&&t.slice(1).includes('6')));
+   assert(base.every(t=>list.some(u=>u[0]===t[0])));
+   assert(list.filter(t=>!base.includes(t)).length<=1);
+   plans[name+'_'+mode]=list;
+  }
+ }
+ return {plans,target,mirror,pos:ordered.indexOf(target)+1,parts:[high.rank,high.blend,prior.blend].map(l=>l.indexOf(target)+1)};
+}
+function reportBridge(period,list){
+ if(!list.length)return;
+ const ref='reverse_head',win=(x,k)=>x.plans[k].includes(x.actual.join(''));
+ const base=gradeOrders(list,ref),methods={};
+ const targetHits=list.filter(x=>x.actual.join('')===x.bridge.target);
+ const details=targetHits.map(x=>[x.day,x.venue,x.race,x.rank.join(''),x.bridge.target,x.yen,x.bridge.pos,x.bridge.parts,
+  x.plans[ref].includes(x.bridge.mirror),x.plans[ref].some(t=>t.startsWith(x.bridge.target.slice(0,2))),x.plans[ref]]);
+ // Sensitivity only: remove the discovery race from both sides after predictions are locked.
+ const other=list.filter(x=>!(x.day==='20261208'&&+x.venue===15&&+x.race===5));
+ for(const k of Object.keys(list[0].bridge.plans)){
+  const grade=gradeOrders(list,k);
+  const changes=list.filter(x=>win(x,k)!==win(x,ref)).map(x=>{
+   const a=x.plans[k],b=x.plans[ref];
+   return [x.day,x.venue,x.race,b.find(t=>!a.includes(t)),a.find(t=>!b.includes(t)),win(x,k)?x.yen:-x.yen];
+  });
+  const gain=changes.filter(x=>x[5]>0).length,loss=changes.length-gain;
+  assert.equal(base[1]+gain-loss,grade[1]);
+  assert.equal(base[4]+changes.reduce((s,x)=>s+x[5],0),grade[4]);
+  methods[k]={grade,changed:list.filter(x=>x.plans[k]!==x.plans[ref]).length,gain,loss,changes,other:gradeOrders(other,k)};
+ }
+ console.log('AXIS_RANK_BRIDGE '+JSON.stringify({period,base,details,other:gradeOrders(other,ref),methods}));
 }

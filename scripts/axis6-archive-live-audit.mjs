@@ -277,6 +277,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  console.log('AXIS_SIX_SHORTLIST_FIELDS second=0 includes both 2 and 3; grade=graded hits hit5000 hit10000 paid paidMinusBest; changes relative to rank5000; pools for coverage only');
  reportRouting(pairedRows,forwardRows);
  console.log('AXIS_SIX_SWAP_FIELDS day venue race rank actual actualRank yen firstMissingPrefix remainingConsensusPosition reversedTailPresent; changes day venue race dropped added paidDelta');
+ console.log('AXIS_RANK_BRIDGE_FIELDS reference=reverse_head other=exclude discovery race; position is consensus order among 20; parts=highRank highBlend allBlend (1-based)');
  sixDailyReplay(pairedRows,forwardRows);
  checkWeakOne(pairedRows);
  payoutOrders(pairedRows,forwardRows);
