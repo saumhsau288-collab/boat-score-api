@@ -8,17 +8,26 @@ import {classify,evaluate,fit} from './axis6-paired-holdout.mjs';
 async function loadWorker(){
  const file=new URL('../.axis-focus-'+randomUUID()+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
- writeFileSync(file,src+'\nexport {axisFocusChoose,axisNewResearchSaved,axisG2MorningRows,axisMotorPairEvidence,axisFavoriteLayout,axisStrictFavoriteLayout};',{flag:'wx'});
+ // Replay the strict pair scoring on Dec 16–18 in a temporary module only.
+ const start=src.indexOf('function axisPairBatchForecast('),end=src.indexOf('// Pattern 12 strict favorite',start);
+ assert(start>=0&&end>start);
+ const guard="before||date<'20261219'||!axisStrictFavoriteLayout";
+ const code=src.slice(start,end);
+ assert(code.includes(guard));
+ const shadow=code.replace('function axisPairBatchForecast(', 'function replayPair(')
+  .replace(guard,'before||!axisStrictFavoriteLayout');
+ writeFileSync(file,src+'\n'+shadow+'\nexport {replayPair,axisPairBatchSelect,axisSampleLabel,axisPairBatchForecast};'+'\nexport {axisFocusChoose,axisNewResearchSaved,axisG2MorningRows,axisMotorPairEvidence,axisFavoriteLayout,axisStrictFavoriteLayout};',{flag:'wx'});
  try{return await import(file);}finally{unlinkSync(file);}
 }
 const id=r=>r.venue+':'+r.race;
 const compare=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
 export async function makePool(){
- const w=await loadWorker(),pool=[],historical=[];
- return {pool,historical,add(state){
+ const w=await loadWorker(),pool=[],historical=[],favorites=[];
+ return {pool,historical,favorites,add(state){
   const d=state.date;
   if(d<'20261206')return;
   const at=Date.parse('2026-12-'+d.slice(6)+'T09:00:00+09:00');
+  if(d>='20261216')collectMain(w,state,at,favorites);
   // Earlier archives lack the paired extension. Screen before joining outcomes.
   if(d<'20261216'){
    const seen=new Set();
@@ -92,7 +101,7 @@ const specs=[
 ];
 const summary=x=>[x.n,x.h,x.pay,x.target,x.th,x.max,...x.miss,x.order,x.one,x.capped];
 const print=(k,x)=>console.log('AXIS_FOCUS_'+k+' '+JSON.stringify(x));
-export function replay(allRows,allPool,historical=[]){
+export function replay(allRows,allPool,historical=[],favorites=[]){
  const rows=allRows.filter(r=>r.day<'20261220');
  const pool=allPool.filter(r=>r.day>='20261217'&&r.day<'20261220');
  const fitRows=rows.filter(r=>r.day<'20261206');
@@ -103,6 +112,7 @@ export function replay(allRows,allPool,historical=[]){
   stats[type]=strength(high);
   print('STRENGTH',{type,...stats[type]});
  }
+ selectionStudy(favorites,[...historical,...allPool],results,stats);
  // Joint check uses the exact proposed Worker code. Verify its frozen weights
  // against independently computed historical training counts on each live candidate.
  const totals={selected:0,n:0,h:0,pay:0};
@@ -266,4 +276,80 @@ if(process.argv.includes('--self-test')){
   for(const b of left)check([...rank,b],left.filter(x=>x!==b));
  }
  check([],[1,2,3,4,5,6]);
+}
+
+function collectMain(w,{records,date},at,output){
+ const seen=Map.groupBy(records,id),live=[];
+ for(const group of seen.values()){
+  if(group.length!==1)continue;
+  const [m]=group;
+  if(!(Date.parse(m.deadlineAt)>at+120000)||m.collectionPhase!=='morning_08'||
+     new Date(Date.parse(m.capturedAt)+32400000).getUTCHours()!==8)continue;
+  const saved=w.axisNewResearchSaved(m.morningNewResearch,m,date,'morning',null,null,at);
+  const layout=w.axisFavoriteLayout(m);
+  if(!saved?.favorite||!layout)continue;
+  const strict=w.replayPair(m,date,null,at,true);
+  if(date>='20261219')assert.deepEqual(strict,w.axisPairBatchForecast(m,date,null,at,true));
+  if(strict)live.push(strict);
+  const kind=strict?strict.pair.join(''):w.axisSampleLabel(layout.rows);
+  if(!kind)continue;
+  const pair=strict||w.axisPairBatchForecast(m,date,null,at);
+  const favorite=saved.favorite.orders;
+  const base=kind==='25'||kind==='C'?pair?.orders:favorite;
+  if(!base)continue;
+  output.push({day:date,venue:m.venue,race:m.race,deadline:Date.parse(m.deadlineAt),kind,
+   priority:pair?pair.historyHit/pair.historyN:0,gap:pair?.gap??0,
+   tickets:{base,favorite,layout:pair?.orders||favorite,common:saved.orders}});
+ }
+ if(date>='20261219')assert.deepEqual(live.map(id).sort(),w.axisPairBatchSelect(records,date,at).map(id).sort());
+}
+
+const priority=(a,b)=>b.priority-a.priority||b.gap-a.gap||compare(a,b);
+function daily(rows,test,sort){
+ return [...Map.groupBy(rows.filter(test),r=>r.day).values()].flatMap(list=>list.sort(sort).slice(0,20));
+}
+function selectionStudy(favorites,pool,results,stats){
+ function report(category,band,candidates,period,ordersFor,sort){
+  const floor={main:0,hole:2000,chaos:3000}[category];
+  const selected=daily(candidates,r=>period(r.day),sort);
+  const keys=new Set(),sample=[];
+  for(const r of selected){
+   const key=r.day+':'+id(r);
+   assert(!keys.has(key));keys.add(key);
+   const tickets=ordersFor(r);
+   for(const list of Object.values(tickets)){
+    assert.equal(list.length,10);
+    assert.equal(new Set(list.map(t=>t.join(''))).size,10);
+    assert(list.every(t=>t.length===3&&new Set(t).size===3&&t.every(n=>Number.isInteger(n)&&n>=1&&n<=6)));
+   }
+   const result=results.get(key);
+   if(!result||category!=='main'&&r.day>='20261216'&&(!result.role||!result.g2))continue;
+   sample.push({...result,...tickets});
+  }
+  const score=(rows,k)=>{
+   const x=evaluate(rows,{source:k},floor);
+   return [x.h,x.pay,x.th,x.max,x.capped,x.miss[category==='chaos'?2:0]];
+  };
+  const modes=Object.keys(sample[0]?ordersFor(selected[0]):{});
+  return [band,selected.length,sample.length,sample.filter(x=>x.yen>=floor).length,...modes.map(k=>score(sample,k))];
+ }
+ for(const [name,period] of Object.entries({early:d=>d<'20261216',dev:d=>d>='20261216'&&d<'20261219',late:d=>d==='20261219',today:d=>d==='20261220'})){
+  if(name!=='early'){
+   const groups={strict:['15','25'],only15:['15'],only25:['25'],B:['B'],C:['C'],D:['D']};
+   print('SELECT',{name,category:'main',methods:['base','favorite','layout','common'],
+    rows:Object.entries(groups).map(([band,kinds])=>report('main',band,favorites.filter(r=>kinds.includes(r.kind)),period,r=>r.tickets,priority))});
+  }
+  for(const category of ['hole','chaos']){
+   const hole=category==='hole',method=hole?'single':'combined',mid=hole?7:9;
+   const list=pool.filter(r=>r.rule?.method===method);
+   const groups={base:()=>true,low:r=>r.gap<mid,high:r=>r.gap>=mid,
+    oneTop:r=>r.rank[0]===1,oneOther:r=>r.rank[0]!==1,outerTop2:r=>r.rank.slice(0,2).some(b=>b>=5)};
+   const methods=hole?['base','topSix','topOuter']:['base','keepThird','keepTwo'];
+   const ordersFor=r=>{
+    const x=alternatives(r.rule,stats[category]);
+    return Object.fromEntries(methods.map(k=>[k,x[k]]));
+   };
+   print('SELECT',{name,category,methods,rows:Object.entries(groups).map(([band,test])=>report(category,band,list.filter(r=>test(r.rule)),period,ordersFor,compare))});
+  }
+ }
 }
