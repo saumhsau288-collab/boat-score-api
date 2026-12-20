@@ -1,7 +1,7 @@
 // Morning-only alternatives. Preserve every existing selection, even unsettled rows.
 // Fit third-place counts on the preceding day only. From Dec 19 use the actual frozen model.
 import assert from 'node:assert/strict';
-export function auditExpansion(base,focus,results,key,orders,cards){
+export function auditExpansion(base,focus,results,key,orders,cards,current){
  const rows=new Map(focus.comparison.map(r=>[key(r),r]));
  const screen=new Set(focus.screen.map(key));
  const ids=new Set(Object.values(base).flat().map(key));
@@ -119,6 +119,27 @@ export function auditExpansion(base,focus,results,key,orders,cards){
   }
   summary.daily=Array.from({length:14},(_,i)=>total.filter(r=>+r.day===20261206+i).length);
   console.log('AXIS_JOINT_RESERVE '+JSON.stringify(summary));
+ }
+ // Selective expansion: no replacements, no minimum forced, no cross-category duplicates.
+ // The 20th is partial and evaluated separately. Earlier cohorts informed this choice.
+ for(const [period,fixed] of [['research',base],['partial20',current]]){
+  const locked=new Set(Object.values(fixed).flat().map(key)),total=Object.values(fixed).flat().slice();
+  if(!total.length)continue;
+  const summary={period};
+  for(const [k,test] of [['chaos',plans.chaos.adjacent],['hole',plans.hole.pair]]){
+   const selected=[];
+   for(const r of [...rows.values()].sort(time)){
+    if((r.day==='20261220')!==(period==='partial20')||locked.has(key(r))||!r.rank||!test(r))continue;
+    if(fixed[k].concat(selected).filter(x=>x.day===r.day).length>=10)continue;
+    const w=wide(r);
+    if(!w||period==='partial20'&&!w.verified)continue;
+    locked.add(key(r));total.push(r);selected.push(r);
+   }
+   summary[k]={stats:score(k,selected),ids:selected.map(key)};
+  }
+  summary.daily=Object.fromEntries([...Map.groupBy(total,r=>r.day)].map(([d,g])=>[d,g.length]));
+  assert.equal(locked.size,total.length);
+  console.log('AXIS_SELECTIVE '+JSON.stringify(summary));
  }
  for(const day of [...new Set([...rows.values()].map(r=>r.day))].sort()){
   const a=[...rows.values()].filter(r=>r.day===day);

@@ -453,7 +453,7 @@ function cardAudit(focus){
   const model=fit(outcomes.filter(r=>r.day<'20261206'&&r.tags.includes('23')),3000)
    .models.find(m=>m.name==='rank-adjacentFinish');
   const results=new Map(outcomes.map(r=>[key(r),r]));
-  await replayIntegrated(states,results,key);
+  const current=await replayIntegrated(states,results,key);
   const daily=a=>[...Map.groupBy(a.filter(r=>r.day>='20261206'&&r.day<'20261220'),r=>r.day).values()]
    .flatMap(g=>g.sort((a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race).slice(0,20));
   const main=[...focus.earlier,...focus.favorites],pool=[...focus.historical,...focus.pool];
@@ -468,7 +468,7 @@ function cardAudit(focus){
   });
   auditMinimum({main:chosen,hole:daily(hole),chaos:kept},focus,results,key,focusOrders);
   const {auditExpansion}=await import('./axis6-expansion.mjs');
-  auditExpansion({main:chosen,hole:daily(hole),chaos:kept},focus,results,key,focusOrders,cards);
+  auditExpansion({main:chosen,hole:daily(hole),chaos:kept},focus,results,key,focusOrders,cards,current);
   const triples=[];
   for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)
    if(a!==b&&b!==c&&c!==a)triples.push([a,b,c]);
@@ -748,6 +748,7 @@ async function replayIntegrated(states,results,key){
  writeFileSync(file,src+'\nexport {freezeAxisPairBatch,freezeAxisG2PayoutTrial,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisIndividualRaceFit,axisWideDiverseFrozen};',{flag:'wx'});
  try{
   const w=await import(file);
+  const current={main:[],hole:[],chaos:[]};
   for(const state of states){
    const {date,records}=state,at=Date.parse('2026-12-'+date.slice(6)+'T09:00:00+09:00');
    const mem=new Map([['morning:'+date,JSON.stringify(state)]]);
@@ -767,6 +768,7 @@ async function replayIntegrated(states,results,key){
     let n=0,hits=0,paid=0;
     const paired={n:0,saved:0,hits:[0,0,0],yen:[0,0,0]};
     for(const p of list){
+     if(date==="20261220")current[({main:"main",single:"hole",combined:"chaos"})[method]].push({...p,day:date});
      const id=key({...p,date}),r=records.find(x=>key(x)===id);
      assert(!seen.has(id));seen.add(id);
      const fit=w.axisIndividualRaceFit(r);
@@ -793,6 +795,7 @@ async function replayIntegrated(states,results,key){
    }
    console.log('AXIS_INTEGRATED '+JSON.stringify(summary));
   }
+  return current;
  }finally{unlinkSync(file);}
 }
 
