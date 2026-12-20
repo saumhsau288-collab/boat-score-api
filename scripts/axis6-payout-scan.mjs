@@ -357,14 +357,16 @@ export function sixDailyReplay(rows,forward){
    p.route=x.rank[1]===2?p.flexible:p.base;
    const bridge=rankBridge(x.rank,p,methods,highOrder,priorOrder);
    const recovery=sixRecovery(p,methods,bridge,highOrder,priorOrder);
+   const expanded=x.rank[1]<=3?expandSix(x.rank,x.payoutSignals,p,bridge.plans.mirror_pair,highOrder,priorOrder):null;
    const cohort=x.rank[1]<=3?replay:outer;
-   cohort.push({...x,plans:{...p,...methods,...bridge.plans,...recovery.plans},swaps:Object.keys(methods),rest,bridge,recovery});
+   cohort.push({...x,expanded,plans:{...p,...methods,...bridge.plans,...recovery.plans},swaps:Object.keys(methods),rest,bridge,recovery});
   }
  }
  const windows={mid:d=>d<'20261216',recent:d=>d>='20261216'&&d<'20261221',all:d=>d<'20261221',forward:d=>d>='20261221'};
  for(const [period,accept] of Object.entries(windows)){
   const dates=days.filter(accept);
   if(!dates.length)continue;
+  reportExpandedSix(period,replay.filter(x=>accept(x.day)),dates);
   reportRecovery(period+'Inner',replay.filter(x=>accept(x.day)));
   reportRecovery(period+'Outer',outer.filter(x=>accept(x.day)));
   for(const second of [0,2,3]){
@@ -570,4 +572,97 @@ function reportRecovery(group,list){
   methods[name]={grade,gain,loss,changed,changes};
  }
  console.log('AXIS_SIX_RECOVERY '+JSON.stringify({group,base,diagnostic,methods}));
+}
+
+// Nested coverage alternatives. Select 10 from each pool before scoring the race.
+function expandSix(rank,signals,p,base,high,prior){
+ const seed=p.strictPool;
+ const score=t=>high.rank.indexOf(t)+high.blend.indexOf(t)+prior.blend.indexOf(t);
+ const sort=list=>list.slice().sort((a,b)=>score(a)-score(b));
+ const focus=new Set([1,rank[2],rank[3]].map(String));
+ const pair=t=>t.slice(0,2);
+ const off=high.rank.filter(t=>!seed.includes(t));
+ const plans={reference:base,global20:sort(seed).slice(0,10)},pools={old:seed},links={reference:'old',global20:'old'};
+ const streams={
+  strict:off.filter(t=>t.slice(1).includes('6')),
+  free:off,
+  without:off.filter(t=>!t.includes('6')),
+  head:off.filter(t=>!focus.has(t[0])),
+  one:off.filter(t=>t[0]==='1'&&!t.includes('6'))
+ };
+ const vulnerable=!signals.fast&&!signals.power&&signals.fast!=null&&signals.power!=null;
+ for(const [kind,extra] of Object.entries(streams)){
+  for(const size of [30,40]){
+   if(extra.length<size-20)continue;
+   const name=kind+size;
+   const pool=seed.concat(extra.slice(0,size-20));
+   pools[name]=pool;
+   assert.equal(new Set(pool).size,size);
+   if(size===40)assert.deepEqual(pool.slice(0,30),pools[kind+30]);
+   const next=sort(pool.slice(20)),full=sort(pool).slice(0,10);
+   const swap=(count,protect)=>{
+    const t=base.slice();
+    for(const add of next.slice(0,count)){
+     const drop=sort(t.filter(x=>base.includes(x)&&t.concat(add).some(y=>x!==y&&
+       (protect?pair(y)===pair(x):x[0]===y[0])))).at(-1);
+     if(drop)t[t.indexOf(drop)]=add;
+    }
+    return t;
+   };
+   const variants={global:full,one:swap(1,false),two:swap(2,false),pair:swap(1,true)};
+   if(kind==='without'){
+    variants.inner=rank[1]===3?variants.two:base;
+    variants.weak=vulnerable?variants.two:base;
+   }
+   for(const [mode,list] of Object.entries(variants)){
+    const key=name+'_'+mode;
+    plans[key]=list;links[key]=name;
+   }
+  }
+ }
+ for(const [name,list] of Object.entries(plans)){
+  assert.equal(list.length,10);assert.equal(new Set(list).size,10);
+  assert(list.every(t=>pools[links[name]].includes(t)&&new Set(t).size===3));
+ }
+ return {plans,pools,links};
+}
+function reportExpandedSix(period,rows,dates){
+ if(!rows.length)return;
+ const data=rows.map(x=>({...x,plans:x.expanded.plans}));
+ const hit=(r,name)=>r.plans[name].includes(r.actual.join(''));
+ const missing=data.filter(x=>!x.expanded.pools.old.includes(x.actual.join('')));
+ const miss={};
+ for(const x of missing){
+  const i=x.actual.indexOf(6);
+  const key=['sixWon','sixSecond','sixThird'][i]??'sixOut';
+  const reason=miss[key]??={n:0,high:0,headAbsent:0,winner:[0,0,0,0,0,0]};
+  reason.n++;reason.high+=+(x.yen>=5000);reason.winner[x.actual[0]-1]++;
+  reason.headAbsent+=+!x.expanded.pools.old.some(t=>+t[0]===x.actual[0]);
+ }
+ const pools={},methods={};
+ for(const k of Object.keys(data[0].expanded.pools))
+  pools[k]=data.filter(x=>x.expanded.pools[k].includes(x.actual.join(''))).length;
+ const ref=gradeOrders(data,'reference');
+ for(const name of Object.keys(data[0].plans)){
+  const grade=gradeOrders(data,name);
+  const gain=data.filter(r=>hit(r,name)&&!hit(r,'reference')).length;
+  const loss=data.filter(r=>!hit(r,name)&&hit(r,'reference')).length;
+  const outside=missing.filter(r=>hit(r,name)).length;
+  const positive=dates.filter(day=>{
+   const g=gradeOrders(data.filter(x=>x.day===day),name);
+   return g[4]>1000*g[0];
+  }).length;
+  assert.equal(ref[1]+gain-loss,grade[1]);
+  assert(grade[1]<=pools[data[0].expanded.links[name]]);
+  methods[name]=[...grade,gain,loss,outside,positive];
+ }
+ const cuts={};
+ const filters={all:()=>true,keepTwo:r=>r.rank[1]===2,skipFiveThird:r=>r.rank[2]!==5,
+  skipClose:r=>!r.payoutSignals.close,skipWeakST:r=>r.payoutSignals.fast===true,
+  skipLowMotor:r=>r.payoutSignals.power===true};
+ for(const [name,test] of Object.entries(filters)){
+  const list=data.filter(test);
+  cuts[name]={grade:gradeOrders(list,'reference'),days10:dates.filter(d=>list.filter(x=>x.day===d).length>=10).length};
+ }
+ console.log('AXIS_SIX_EXPAND '+JSON.stringify({period,days:dates.length,miss,pools,cuts,methods}));
 }
