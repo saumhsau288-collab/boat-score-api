@@ -1,0 +1,117 @@
+// Offline Worker integration. No Cloudflare bindings, real writes or network.
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
+import {focusRule,focusOrders,focusVersion,focusStart} from '../axis6-focused-orders.mjs';
+
+const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
+const file=new URL('../.axis-focus-test-'+randomUUID()+'.mjs',import.meta.url);
+writeFileSync(file,src+'\nexport {axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisFocusChoose,axisFocusRead,freezeAxisG2PayoutTrial,axisIndividualBatchRead,axisNewResearchAssignments,axisIndividualRaceFit,axisNewResearchSettlement,axisMotorPairEvidence,axisMotorPairRead};',{flag:'wx'});
+let w;
+try{w=await import(file);}finally{unlinkSync(file);}
+const boats=[1,2,3,4,5,6],all=[];
+for(const a of boats)for(const b of boats)for(const c of boats)if(a!==b&&b!==c&&a!==c)all.push([a,b,c]);
+const scores=values=>values.map((score,i)=>({boat:i+1,score}));
+const hole=scores([24,19,18,12,14,13]),chaos=scores([21,25,16,15,13,10]),none=scores([20,20,20,20,10,10]);
+assert.equal(focusRule(hole).method,'single');
+assert.equal(focusRule(chaos).method,'combined');
+assert.equal(focusRule(scores([20,24,16,10,15,15])).method,'combined'); // both
+assert.equal(focusRule(scores([20,26,16,15,13,10])),null); // 10 excluded
+assert.equal(focusRule(scores([24,19,18,10,16,13])),null); // 8 excluded for 3-4
+for(const a of [none,[],[...hole.slice(1),hole[1]],scores([1,2,3,4,-1,5]),scores([1,2,NaN,4,5,6])])assert.equal(focusRule(a),null);
+function permute(a){
+ if(!a.length)return [[]];
+ return a.flatMap(n=>permute(a.filter(b=>b!==n)).map(t=>[n,...t]));
+}
+for(const rank of permute(boats)){
+ const tickets=focusOrders({rank,method:'combined'});
+ assert.equal(new Set(tickets.map(t=>t.join(''))).size,10);
+ assert(tickets.every(t=>t.length===3&&new Set(t).size===3&&t.every(b=>boats.includes(b))));
+ assert(new Set(tickets.map(t=>t[0])).size>=2);assert(new Set(tickets.map(t=>t[1])).size>=3);
+}
+const date=focusStart,iso=(h,m=0)=>new Date(Date.UTC(2026,11,21,h-9,m)).toISOString();
+const at=Date.parse(iso(9,1)),after=Date.parse(iso(13)),capturedAt=iso(8,10),deadlineAt=iso(12);
+const main=all.slice(0,10),upset=all.slice(20,30),role=all.slice(-10);
+function record(race,rankedScores,venue=1){
+ const identity={date,venue,race,capturedAt,deadlineAt};
+ return {...identity,ready:true,officialVerified:true,statsVerified:true,collectionPhase:'morning_08',rankedScores,
+  predictedOrder:rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat),
+  morningG2:{capturedAt,method:'axis_g2_morning_m5_projection_v1',extensionVersion:'g2_order_20_v1',main,upset,order:main[0],predictedOrder:boats,evaluationOrder:boats},
+  morningNewResearch:{...identity,version:'axis_role_rank_hypothesis_v2',manual:false,phase:'morning',beforeCapturedAt:null,coverage:{},order:role[0],orders:role,
+   favorite:{version:'axis_favorite_head_hypothesis_v1',order:main[0],orders:main}}};
+}
+const records=[record(1,hole),record(2,chaos),record(3,none)],state={date,records};
+const pair={date,version:'axis_dominant_pair_rate_priority_v1',selection:'strict15_25_v1',savedAt:iso(9),rows:[]};
+const key='g2-payout-trial:v1:'+date;
+const map=new Map([['morning:'+date,JSON.stringify(state)],['axis-pair-batch:v1:'+date,JSON.stringify(pair)]]);
+let writes=0;
+const kv={get:async k=>map.get(k)??null,put:async(k,v)=>{assert.equal(k,key);assert(!map.has(k));writes++;map.set(k,v);}};
+const env={MORNING_KV:kv};
+const freeze=clock=>w.freezeAxisG2PayoutTrial(env,date,clock,pair);
+assert.equal(await freeze(()=>after),'outside_window');
+assert.equal(await freeze(()=>at),'saved');
+assert.equal(await freeze(()=>at+1),'exists');
+const original=map.get(key),saved=JSON.parse(original);
+assert.equal(saved.version,focusVersion);assert.equal(saved.eligible,3);
+assert.deepEqual(Object.values(saved.groups).map(a=>a.length),[1,1]);
+assert.notDeepEqual(saved.groups.single[0].forecast.orders,saved.groups.combined[0].forecast.orders);
+const rows=rs=>w.axisG2MorningRows(rs,date,null,at).map(g=>({...g,g2Saved:true}));
+const choose=(rs,blocked=[])=>w.axisFocusChoose(rs,rows(rs),blocked,at,date);
+assert.equal(choose(records,[records[0]]).groups.single.length,0);
+assert.equal(choose([...records,records[0]]).groups.single.length,0);
+assert.equal(choose(Array.from({length:25},(_,i)=>record(i%12+1,hole,1+Math.floor(i/12)))).groups.single.length,20);
+const expired=record(1,hole);expired.deadlineAt=expired.morningNewResearch.deadlineAt=iso(9,3);
+assert.equal(choose([expired]).groups.single.length,0);
+const read=x=>w.axisFocusRead(x,date,rows(records),pair,records,after);
+assert(read(saved));
+for(const edit of [
+ s=>s.groups.single[0].forecast.orders.reverse(),s=>s.groups.combined[0].forecast.order.splice(0,1,8),
+ s=>s.groups.combined.push(s.groups.single[0]),s=>s.savedAt=deadlineAt,s=>s.mainSavedAt=iso(9,2),
+ s=>s.groups.single[0].rule.method='combined',s=>s.groups.single[0].capturedAt=iso(8,30)
+]){const bad=structuredClone(saved);edit(bad);assert.equal(read(bad),null);}
+const result=(race,t,extra={})=>({date,venue:1,race,verified:true,finishOrder:[...t,...boats.filter(b=>!t.includes(b))],refundStatus:'none',payouts:[{combination:t.join('-'),yen:3600}],...extra});
+const hit=saved.groups.single[0].forecast.order;
+const archive={date,records:{'1:1':result(1,hit)},exclusions:{'1:2':result(2,saved.groups.combined[0].forecast.order,{boats:[{status:'転覆'}]})}};
+const now=Date.now;
+try{
+ Date.now=()=>at;
+ assert.deepEqual(w.axisIndividualRaceFit(records[0]).hole.orders,saved.groups.single[0].forecast.orders);
+ assert.equal(w.axisNewResearchSettlement(saved.groups.single[0].forecast,records[0],archive,date).actual,null);
+ Date.now=()=>after;
+ assert.equal(w.axisIndividualRaceFit(records[0]).hole.orders,undefined);
+ const core=w.axisG2MorningRows(records,date,archive);
+ const view=await w.axisG2MorningDisplaySelection(kv,date,core,{main:[],upset:[],chaos:[]},[]);
+ assert.equal(view.g2PayoutTrialStatus,'verified');
+ const assigns=w.axisNewResearchAssignments(date,records,archive,view);
+ for(const [category,race,status] of [['single',1,'settled'],['combined',2,'excluded']]){
+  const p=assigns[category][0].morning;
+  assert.equal(p.status,status);assert.equal(p.matched,true);assert.equal(p.payout,3600);
+  assert.deepEqual(p.orders,saved.groups[category][0].forecast.orders);
+  assert.notDeepEqual(p.orders,upset);assert.notDeepEqual(p.orders,role);
+  const one=await w.axisIndividualBatchRead(env,date,1,race,state,archive,null);
+  assert.equal(one.groups.length,1);assert.equal(one.groups[0].category,category);
+  assert.deepEqual(one.groups[0].morning,p);
+ }
+ assert.equal(await w.axisIndividualBatchRead(env,date,1,3,state,archive,null),null);
+ for(const patch of [{refundStatus:'yes'},{boats:[{status:'F'}]},{excludedBoats:[{status:'転覆'}]}]){
+  const q=w.axisNewResearchSettlement(saved.groups.single[0].forecast,records[0],{date,records:{'1:1':result(1,hit,patch)}},date);
+  assert.equal(q.status,'excluded');assert.equal(q.payout,3600);assert.deepEqual(q.actual,hit);
+ }
+}finally{Date.now=now;}
+assert.equal(writes,1);assert.equal(map.get(key),original);
+assert.equal(map.get('morning:'+date),JSON.stringify(state));
+console.log('Focused orders: 720 ranks, cap, overlap, cutoff, immutable storage, paired reading, payout and accident checks passed.');
+
+// A saved Dec 19 motor-pair race must keep the former shared assignment.
+{
+ const d='20261219',old=JSON.parse(JSON.stringify(record(1,scores([12,30,16,10,8,24]))).replaceAll('20261221',d).replaceAll('2026-12-20','2026-12-18').replaceAll('2026-12-21','2026-12-19'));
+ old.raceCard={statsByBoat:boats.map(boat=>({boat,nationwide:{winRate:6,secondPlaceRate:30,thirdPlaceRate:50},motor:{secondPlaceRate:[2,6].includes(boat)?20:40}}))};
+ const t=Date.parse('2026-12-19T00:01:00Z'),pairOld={...pair,date:d,savedAt:new Date(t).toISOString()};
+ const g=w.axisG2MorningRows([old],d,null,t).map(x=>({...x,g2Saved:true})),rule=w.axisMotorPairEvidence(old);
+ const p={venue:1,race:1,capturedAt:old.capturedAt,deadlineAt:old.deadlineAt,referenceOrder:g[0].order,referenceTickets:g[0].upset,rule};
+ const snap={date:d,version:'axis_motor_pair_26_45_v1',savedAt:pairOld.savedAt,mainSource:pairOld.version,mainSavedAt:pairOld.savedAt,eligible:1,groups:{single:[],combined:[],[rule.method]:[p]}};
+ const trial=w.axisMotorPairRead(snap,d,g,pairOld,[old],t);assert(trial);
+ const prev=w.axisNewResearchAssignments(d,[old],null,{g2PayoutTrialStatus:'verified',g2PayoutTrial:trial},t);
+ assert.deepEqual(prev[rule.method][0].morning.orders,role);
+ assert.notDeepEqual(prev[rule.method][0].morning.orders,upset);
+}

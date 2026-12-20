@@ -8,7 +8,7 @@ import {classify,evaluate,fit} from './axis6-paired-holdout.mjs';
 async function loadWorker(){
  const file=new URL('../.axis-focus-'+randomUUID()+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
- writeFileSync(file,src+'\nexport {axisNewResearchSaved,axisG2MorningRows,axisMotorPairEvidence,axisFavoriteLayout,axisStrictFavoriteLayout};',{flag:'wx'});
+ writeFileSync(file,src+'\nexport {axisFocusChoose,axisNewResearchSaved,axisG2MorningRows,axisMotorPairEvidence,axisFavoriteLayout,axisStrictFavoriteLayout};',{flag:'wx'});
  try{return await import(file);}finally{unlinkSync(file);}
 }
 const id=r=>r.venue+':'+r.race;
@@ -19,17 +19,26 @@ export async function makePool(){
   const d=state.date;
   if(d<'20261217')return;
   const at=Date.parse('2026-12-'+d.slice(6)+'T09:00:00+09:00');
-  const g2=new Set(w.axisG2MorningRows(state.records,d,null,at).filter(p=>p.extensionVersion==='g2_order_20_v1').map(id));
+  const morning=w.axisG2MorningRows(state.records,d,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
+  const g2=new Set(morning.filter(p=>p.g2Saved).map(id)),main=[];
   for(const m of state.records){
    if(!g2.has(id(m))||Date.parse(m.deadlineAt)<=at+120000||
       !w.axisNewResearchSaved(m.morningNewResearch,m,d,'morning',null,null,at))continue;
    const layout=w.axisFavoriteLayout(m);
-   if(w.axisStrictFavoriteLayout(layout))continue;
+   if(w.axisStrictFavoriteLayout(layout)){main.push(m);continue;}
    const x=classify(m.rankedScores);
    const motor=w.axisMotorPairEvidence(m);
    if(motor)x.tags.push(motor.method);
    pool.push({...x,rule:focusRule(m.rankedScores),deadlineAt:m.deadlineAt,day:d,venue:m.venue,race:m.race,deadline:Date.parse(m.deadlineAt)});
   }
+  assert(main.length<=20);
+  const live=w.axisFocusChoose(state.records,morning,main,at,d);
+  const independent=selectFocus(pool.filter(r=>r.day===d));
+  for(const method of ['single','combined']){
+   assert.deepEqual(live.groups[method].map(id),independent[method].map(id));
+   for(const p of live.groups[method])assert.deepEqual(p.forecast.orders,focusOrders(p.rule));
+  }
+  console.log('AXIS_FOCUS_WORKER '+JSON.stringify({date:d,main:main.length,eligible:live.eligible,single:live.groups.single.length,combined:live.groups.combined.length}));
  }};
 }
 
@@ -90,7 +99,7 @@ export function replay(rows,pool){
   const original=r=>base.orders.map(t=>t.map(n=>chaos?r.rank[n-1]:n));
   for(const r of selected){
    const proposed=focusOrders(r.rule);
-   assert.deepEqual(proposed,focus(r,stats[type],chaos,true));
+   assert.deepEqual(proposed,chaos?focus(r,stats[type],true,true):original(r));
    const found=results.get(r.day+':'+id(r));
    if(found?.role&&found.g2)sample.push({...found,proposed,original:original(r)});
   }

@@ -1542,6 +1542,21 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const nodes=n=>[n,...n.children.flatMap(nodes)];
   await nodes(batch).find(n=>n.textContent==='本命 朝コピー').onclick();
   assert.deepEqual(copied,[tickets.join('\n')],'clipboard keeps plain hyphens and one ticket per line');
+  const focusedPanel=node(),identity={date:'20261221',venue:24,race:1};
+  const frozen={...finish,matched:true,actual:base.order,status:'excluded',payout:3600};
+  cards(focusedPanel,{...identity,newResearch:{morning:{...finish,orders:trial.baseline}},
+   batchAssignment:{...identity,version:'axis_individual_batch_read_v1',groups:[{category:'combined',focused:true,morning:frozen}]}});
+  const blue=nodes(focusedPanel).filter(x=>x.dataset?.raceFit==='combined');
+  assert.equal(blue.length,1);assert.match(blue[0].style.cssText,/#60a5fa/);
+  assert.ok(read(blue[0]).includes(tickets.join('\n')));
+  assert.match(read(blue[0]),/的中🎯（集計対象外）/);
+  const focusBatch=renderMorning({...identity,g2PayoutTrialStatus:'verified',g2PairMain:{selection:'strict15_25_v1',rows:[]},
+   g2PayoutTrial:{version:'axis_adjacent_focus_20261221_v1',savedAt:race.deadlineAt,groups:{single:[],combined:[{...race,rule:{pair:[2,3],gap:9},forecast:frozen}]}},
+   g2ResearchAssignments:{version:'axis_batch_assignment_v1',main:[],single:[],combined:[{...race,morning:frozen}]}},[],()=>{});
+  assert.ok(read(focusBatch).includes(inline));assert.ok(!read(focusBatch).includes(tickets.join('\n')));
+  assert.match(read(focusBatch),/厳選荒れ狙い 1\/20R/);
+  assert.match(read(focusBatch),/照合 0R／的中 0R／ハズレ 0R／除外 1R/);
+  assert.match(read(focusBatch),/3,600円/);
   const partialView=node();cards(partialView,{date:'20261218',newResearch:{before:{...finish,predictedOrder:[1,2,3,4,4,5]}}});
   oneRow(partialView,['1 2 3']);assert.ok(read(partialView).includes('4〜6着未確認'));
   assert.ok(read(currentView).includes(base.main.map(x=>x.join('-')).join('\n')),'ten orders must be vertical');
@@ -2160,3 +2175,6 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.equal(parse('【本命2点】\n1-2-3\n公式着順：1-2-3').length,0);
  console.log('Prediction copy: separate validated lists, batch race labels, missing data, legacy text parsing passed.');
 }
+
+// Exercise the full Worker with a fake clock and in-memory storage in the normal validation job.
+await import('./test-axis6-focused-orders.mjs');

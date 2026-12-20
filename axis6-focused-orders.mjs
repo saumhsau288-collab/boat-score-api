@@ -2,10 +2,10 @@
 // Rows are finish positions, columns are boat numbers or descending score ranks.
 export const focusStart='20261221';
 export const focusVersion='axis_adjacent_focus_20261221_v1';
-const counts={
- single:{"boat":[[135,77,64,50,34,15],[82,54,66,59,75,39],[54,66,62,57,66,70]],"rank":[[102,66,67,53,54,33],[74,76,61,69,49,46],[72,55,59,73,65,51]]},
- combined:{"boat":[[72,65,55,43,34,15],[69,37,42,42,61,33],[49,45,48,45,43,54]],"rank":[[73,51,50,40,40,30],[52,57,47,55,39,34],[50,39,48,56,53,38]]}
-};
+// Hole: boat-podium3Conditional learned on 52 target races matching the 3–4 gap.
+// This is a boat-number table, not a permutation of the score ranks.
+const holeOrders=[[1,5,4],[1,2,5],[2,1,5],[1,4,5],[1,5,2],[1,3,2],[1,2,3],[2,1,3],[2,3,1],[3,1,2]];
+const chaosCounts={"boat":[[72,65,55,43,34,15],[69,37,42,42,61,33],[49,45,48,45,43,54]],"rank":[[73,51,50,40,40,30],[52,57,47,55,39,34],[50,39,48,56,53,38]]};
 const triples=[];
 for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++){
  if(a!==b&&b!==c&&a!==c)triples.push([a,b,c]);
@@ -27,16 +27,18 @@ export function focusRule(scores){
 }
 
 export function focusOrders(rule){
- const {method,rank}=rule,stats=counts[method];
+ if(rule.method==='single')return holeOrders.map(t=>t.slice());
+ if(rule.method!=='combined')throw new Error('Unknown focus category');
+ const {rank}=rule,stats=chaosCounts;
  const weight=stats.boat.map((cells,i)=>cells.map((n,j)=>{
   const score=n*stats.rank[i][rank.indexOf(j+1)];
-  return i===0||method==='combined'&&i===1?score:Math.sqrt(score);
+  return i<2?score:Math.sqrt(score);
  }));
  const ordered=triples.map(t=>({t,w:weight[0][t[0]-1]*weight[1][t[1]-1]*weight[2][t[2]-1]}))
   .sort((a,b)=>b.w-a.w||a.t[0]-b.t[0]||a.t[1]-b.t[1]||a.t[2]-b.t[2]).map(x=>x.t);
  const picks=ordered.slice(0,7);
- // Keep seven leaders. Add unseen winners for hole, winner and runners-up for chaos.
- for(const i of method==='single'?[0,0,0]:[0,1,1]){
+ // Keep seven leaders. Add an unseen winner and two unseen runners-up.
+ for(const i of [0,1,1]){
   const t=ordered.find(a=>!picks.some(b=>a[i]===b[i]));
   if(t)picks.push(t);
  }
