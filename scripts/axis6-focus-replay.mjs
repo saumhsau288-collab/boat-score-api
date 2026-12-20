@@ -22,12 +22,17 @@ async function loadWorker(){
 const id=r=>r.venue+':'+r.race;
 const compare=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
 export async function makePool(){
- const w=await loadWorker(),pool=[],historical=[],favorites=[],earlier=[];
- return {pool,historical,favorites,earlier,add(state){
+ const w=await loadWorker(),pool=[],historical=[],favorites=[],earlier=[],screen=[];
+ return {pool,historical,favorites,earlier,screen,add(state){
   const d=state.date;
   if(d<'20261206')return;
   const at=Date.parse('2026-12-'+d.slice(6)+'T09:00:00+09:00');
   if(d>='20261216')collectMain(w,state,at,favorites);
+  const unique=Map.groupBy(state.records,id);
+  const addScreen=m=>{
+   if(unique.get(id(m))?.length!==1||m.date!==d||!(Date.parse(m.capturedAt)<=at&&Date.parse(m.deadlineAt)>at+120000))return;
+   screen.push({day:d,venue:m.venue,race:m.race,deadline:Date.parse(m.deadlineAt),scores:m.rankedScores});
+  };
   // Earlier archives lack the paired extension. Screen before joining outcomes.
   if(d<'20261216'){
    const seen=new Set();
@@ -45,11 +50,13 @@ export async function makePool(){
    }
    for(const m of state.records){
     const rule=focusRule(m.rankedScores);
-    if(m.date!==d||!rule||!m.ready||!m.officialVerified||!m.statsVerified||
+    if(m.date!==d||!m.ready||!m.officialVerified||!m.statsVerified||
        !(Date.parse(m.capturedAt)<=at&&Date.parse(m.deadlineAt)>at+120000)||
        new Date(Date.parse(m.capturedAt)+9*3600000).getUTCHours()!==8||
        w.axisStrictFavoriteLayout(w.axisFavoriteLayout(m))||seen.has(id(m)))continue;
     seen.add(id(m));
+    addScreen(m);
+    if(!rule)continue;
     historical.push({day:d,venue:m.venue,race:m.race,rule,deadline:Date.parse(m.deadlineAt),deadlineAt:m.deadlineAt});
    }
   }
@@ -60,6 +67,7 @@ export async function makePool(){
       !w.axisNewResearchSaved(m.morningNewResearch,m,d,'morning',null,null,at))continue;
    const layout=w.axisFavoriteLayout(m);
    if(w.axisStrictFavoriteLayout(layout)){main.push(m);continue;}
+   if(d>='20261216')addScreen(m);
    const x=classify(m.rankedScores);
    const motor=w.axisMotorPairEvidence(m);
    if(motor)x.tags.push(motor.method);
