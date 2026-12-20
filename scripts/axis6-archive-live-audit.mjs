@@ -59,6 +59,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
   source:'morning-replay',days:[...new Set(future.comparison.map(r=>r.day))].sort(),
   results:forwardRows.length,trial:'PSL',reference:'704',
   coverageTrial:['motorFlip','newBoat'],coverageReference:'PSL',
+  insideTrial:['innerPosition','outerAboveOne'],insideReference:'motorFlip+newBoat',
   mainScreenReference:'motorFlip+newBoat',replacementPool:'same-day eligible hole reserves'
  }));
  if(future.comparison.length)await runForward(forwardRows);
