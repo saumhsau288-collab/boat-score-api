@@ -461,6 +461,12 @@ function cardAudit(focus){
   const used=new Set(chosen.map(key));
   const hole=pool.filter(r=>r.rule?.method==='single'&&!used.has(key(r)));
   const chaos=pool.filter(r=>r.rule?.method==='combined'&&!used.has(key(r)));
+  // Freeze all base selections before supplementing. No use of outcomes in picking.
+  const kept=daily(chaos).filter(r=>{
+   const st=cards.get(key(r))?.st;
+   return r.rule.rank[0]===4&&(!Number.isFinite(st?.[2])||!Number.isFinite(st?.[3])||st[3]-st[2]<2);
+  });
+  auditMinimum({main:chosen,hole:daily(hole),chaos:kept},focus,results,key,focusOrders);
   const triples=[];
   for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)
    if(a!==b&&b!==c&&c!==a)triples.push([a,b,c]);
@@ -773,4 +779,54 @@ async function replayIntegrated(states,results,key){
    console.log('AXIS_INTEGRATED '+JSON.stringify(summary));
   }
  }finally{unlinkSync(file);}
+}
+
+function auditMinimum(base,focus,results,key,orders){
+ const time=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
+ const added={main:[],hole:[],chaos:[]},days=[];
+ const bands=focus.screen.flatMap(r=>{
+  if(r.scores?.length!==6||!r.scores.every(x=>Number.isFinite(x.score)&&x.score>=0))return [];
+  const sorted=r.scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);
+  const rank=sorted.map(x=>x.boat),sum=sorted.reduce((n,x)=>n+x.score,0);
+  if(sum<=0||rank.slice().sort().join('')!=='123456')return [];
+  const pts=n=>sorted.find(x=>x.boat===n).score;
+  return [{...r,rank,hole:Math.abs(pts(3)-pts(4))*100/sum,chaos:Math.abs(pts(2)-pts(3))*100/sum}];
+ });
+ for(let i=6;i<=19;i++){
+  const day='202612'+String(i).padStart(2,'0'),today=r=>r.day===day;
+  const occupied=new Set(Object.values(base).flat().filter(today).map(key)),counts=[];
+  for(const k of ['main','chaos','hole']){
+   const n=base[k].filter(today).length;
+   const candidates=k==='main'?focus.reserves.filter(today).sort((a,b)=>b.priority-a.priority||time(a,b)):
+    bands.filter(today).sort((a,b)=>Math.abs(a[k]-(k==='hole'?7:9))-Math.abs(b[k]-(k==='hole'?7:9))||time(a,b));
+   let count=n;
+   for(const r of candidates){
+    if(count>=10)break;
+    if(occupied.has(key(r)))continue;
+    const picks=k==='main'?r.picks():orders({method:k==='hole'?'single':'combined',rank:r.rank});
+    if(!picks)continue;
+    assert.equal(picks.length,10);assert.equal(new Set(picks.map(String)).size,10);
+    added[k].push({...r,picks});occupied.add(key(r));count++;
+   }
+   counts.push([n,count]);
+  }
+  days.push([i,...counts]);
+ }
+ function grade(k,list){
+  let n=0,h=0,yen=0;
+  for(const r of list){
+   const y=results.get(key(r));
+   if(!y||k!=='main'&&r.day>='20261216'&&(!y.role||!y.g2))continue;
+   const picks=r.picks??(k==='main'?r.tickets?.favorite:orders(r.rule));
+   if(!picks)continue;
+   n++;
+   if(picks.some(t=>String(t)===String(y.actual))){h++;yen+=y.yen;}
+  }
+  return [list.length,n,h,yen];
+ }
+ const report={days};
+ for(const k of Object.keys(base)){
+  report[k]=[base[k],added[k],[...base[k],...added[k]]].map(a=>[grade(k,a),grade(k,a.filter(r=>r.day>='20261216'))]);
+ }
+ console.log('AXIS_MINIMUM '+JSON.stringify(report));
 }

@@ -22,13 +22,26 @@ async function loadWorker(){
 const id=r=>r.venue+':'+r.race;
 const compare=(a,b)=>a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
 export async function makePool(){
- const w=await loadWorker(),pool=[],historical=[],favorites=[],earlier=[],screen=[];
- return {pool,historical,favorites,earlier,screen,add(state){
+ const w=await loadWorker(),pool=[],historical=[],favorites=[],earlier=[],screen=[],reserves=[];
+ return {pool,historical,favorites,earlier,screen,reserves,add(state){
   const d=state.date;
   if(d<'20261206')return;
   const at=Date.parse('2026-12-'+d.slice(6)+'T09:00:00+09:00');
   if(d>='20261216')collectMain(w,state,at,favorites);
   const unique=Map.groupBy(state.records,id);
+  // Reserve favorites ordered by boat 1 rank, then by its margin over the best rival.
+  for(const [m,...others] of unique.values()){
+   if(others.length||m.date!==d||!(Date.parse(m.capturedAt)<=at&&Date.parse(m.deadlineAt)>at+120000)||
+      new Date(Date.parse(m.capturedAt)+32400000).getUTCHours()!==8)continue;
+   const rows=w.axisFavoriteLayout(m)?.rows;
+   if(!rows)continue;
+   const one=rows.find(x=>x.boat===1);
+   const saved=d<'20261216'?null:w.axisNewResearchSaved(m.morningNewResearch,m,d,'morning',null,null,at);
+   if(d>='20261216'&&!saved?.favorite)continue;
+   reserves.push({day:d,venue:m.venue,race:m.race,deadline:Date.parse(m.deadlineAt),
+    priority:one.score-rows.find(x=>x.boat!==1).score,
+    picks:()=> (saved||w.axisNewResearchForecastCore(m,d,null,null,false,null,true))?.favorite?.orders});
+  }
   const addScreen=m=>{
    if(unique.get(id(m))?.length!==1||m.date!==d||!(Date.parse(m.capturedAt)<=at&&Date.parse(m.deadlineAt)>at+120000))return;
    screen.push({day:d,venue:m.venue,race:m.race,deadline:Date.parse(m.deadlineAt),scores:m.rankedScores});
