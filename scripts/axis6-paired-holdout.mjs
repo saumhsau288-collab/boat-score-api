@@ -126,7 +126,7 @@ export function report(rows){
 
 export {fit,evaluate,project};
 export async function runPairedAudit(kv,focus=null){
- const rows=[];
+ const rows=[],shapes=[];
  for(let i=0;i<=90;i++){
   const d=new Date(Date.UTC(2026,11,20-i)).toISOString().slice(0,10).replaceAll('-','');
   const morning=await kv.get('morning:'+d);
@@ -138,9 +138,16 @@ export async function runPairedAudit(kv,focus=null){
   const index=buildArchiveIndex(d,state,null,JSON.parse(results));
   for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
    const row=extract(s);if(row)rows.push(row);
+   if(!row||d>='20261220')continue;
+   const at=Date.parse(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6)+'T09:00:00+09:00');
+   const m=s.morning,r=s.result;
+   if(!(Date.parse(m.capturedAt)<=at&&Date.parse(m.deadlineAt)>at+120000))continue;
+   const move=r.kimarite??r.winningTechnique??r.winningMove??r['決まり手'];
+   shapes.push({...row,move:['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(move)?move:'unknown'});
   }
  }
  assert(rows.length>0,'No verified races');
+ auditShapes(shapes);
  report(rows.filter(r=>r.day<'20261220'));
  return rows;
 }
@@ -153,4 +160,74 @@ if(process.argv.includes('--self-test')){
  for(const m of models)assert(valid(project(m,rows[0])));
  assert.equal(evaluate(rows,{source:'role'},2000).n,0);
  console.log('paired model tests passed');
+}
+
+// Retrospective finishes, not inferred manoeuvres. F overlaps A-E, G is abstention.
+function finishClass({actual:[w,b,c],rank}){
+ return w===1?(rank.indexOf(b)<3&&rank.indexOf(c)<3?'A':'B'):
+  w===2?'C':w<=4?'D':'E';
+}
+function morningCell(rank){
+ const i=rank.indexOf(1);
+ return (i===0?'lead':i<3?'placed':'low')+(rank.slice(0,2).some(b=>b>=4)?'Outer':'Inner');
+}
+function auditShapes(data){
+ const count=(rows,f)=>rows.reduce((a,r)=>a+Number(f(r)),0);
+ const freq=(rows,f)=>{const v={};for(const r of rows){const k=f(r);v[k]=(v[k]||0)+1;}return v;};
+ const labels=[...'ABCDE'];
+ const tickets=[];
+ for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)
+  if(new Set([a,b,c]).size===3)tickets.push([a,b,c]);
+ const asRanks=(rank,t)=>key(t.map(b=>rank.indexOf(b)+1));
+ function train(rows){
+  return {n:rows.length,shape:freq(rows,finishClass),boat:freq(rows,r=>key(r.actual)),
+   rank:freq(rows,r=>asRanks(r.rank,r.actual))};
+ }
+ const ref=data.filter(r=>r.day<'20261206');
+ print('SHAPES_INPUT',{n:data.length,days:freq(data,r=>r.day),moves:freq(data,r=>r.move),train:ref.length});
+ if(!ref.length)return;
+ const base=train(ref);
+ const cells=new Map([...new Set(ref.map(r=>morningCell(r.rank)))].map(k=>[k,train(ref.filter(r=>morningCell(r.rank)===k))]));
+ // Fixed prior of 60 races. No results, payouts or before-info in prediction.
+ function predict(rank){
+  const cell=morningCell(rank),local=cells.get(cell)||train([]);
+  const prob=(field,k)=>((local[field][k]||0)+60*(base[field][k]||0)/base.n)/(local.n+60);
+  const p=labels.map(k=>prob('shape',k));
+  const top=Math.max(...p);
+  const best=labels[p.indexOf(top)];
+  const pick=fn=>tickets.map(t=>[key(t),fn(t)]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,10).map(x=>x[0]);
+  const blend=t=>prob('boat',key(t))+prob('rank',asRanks(rank,t));
+  const plain=pick(t=>(base.boat[key(t)]||0)+(base.rank[asRanks(rank,t)]||0));
+  const conditional=pick(blend);
+  const routed=pick(t=>blend(t)*p[labels.indexOf(finishClass({actual:t,rank}))]);
+  return {cell,p,best,group:top>=0.45?best:'G',plain,conditional,routed};
+ }
+ const majority=labels.slice().sort((a,b)=>(base.shape[b]||0)-(base.shape[a]||0))[0];
+ for(const [from,to] of [['20261206','20261216'],['20261216','20261220']]){
+  const rows=data.filter(r=>r.day>=from&&r.day<to).map(r=>({...r,...predict(r.rank),truth:finishClass(r)}));
+  function summarize(rs){
+   const tally=k=>{
+    const hits=rs.filter(r=>r[k].includes(key(r.actual)));
+    return [hits.length,hits.reduce((n,r)=>n+r.yen,0),hits.reduce((n,r)=>Math.max(n,r.yen),0),count(hits,r=>r.yen>=2000),count(hits,r=>r.yen>=3000)];
+   };
+   return {n:rs.length,actual:freq(rs,r=>r.truth),pred:freq(rs,r=>r.best),correct:count(rs,r=>r.best===r.truth),
+    majority,baseline:count(rs,r=>r.truth===majority),F:count(rs,r=>!r.actual.includes(r.rank[0])),
+    high2:count(rs,r=>r.yen>=2000),high3:count(rs,r=>r.yen>=3000),
+    plain:tally('plain'),conditional:tally('conditional'),routed:tally('routed')};
+  }
+  print('SHAPES_TOTAL',{from,...summarize(rows)});
+  for(const k of new Set(rows.map(r=>r.cell))){
+   const rs=rows.filter(r=>r.cell===k);
+   print('SHAPES_CELL',{from,k,group:rs[0].group,...summarize(rs)});
+  }
+  for(const k of new Set(rows.map(r=>r.group)))print('SHAPES_GROUP',{from,k,...summarize(rows.filter(r=>r.group===k))});
+ }
+}
+
+if(process.argv.includes('--self-test')){
+ const rank=[1,2,3,4,5,6];
+ const fixtures=[[1,3,2],[1,4,3],[2,1,4],[4,1,2],[6,3,5]].map(actual=>({rank,actual,yen:3000}));
+ assert.equal(fixtures.map(finishClass).join(''),'ABCDE');
+ assert.equal(morningCell(rank),'leadInner');
+ auditShapes(['20261205','20261206','20261216'].flatMap(day=>fixtures.map(r=>({...r,day,move:'unknown'}))));
 }
