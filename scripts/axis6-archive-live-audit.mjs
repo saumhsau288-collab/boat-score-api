@@ -540,6 +540,8 @@ function cardAudit(focus){
    }
    assert.deepEqual(take(()=>true),base);
    return {
+    leaderWin:take(t=>t[0]===lead),
+    oneLeader:[...sorted.filter(t=>t[0]===1).slice(0,5),...sorted.filter(t=>t[0]===lead).slice(0,5)],
     secondOnly:take(t=>t[1]===lead),
     thirdOnly:take(t=>t[2]===lead),
     splitPlace:[...sorted.filter(t=>t[1]===lead).slice(0,5),...sorted.filter(t=>t[2]===lead).slice(0,5)],
@@ -584,13 +586,15 @@ function cardAudit(focus){
     }:{};
     const margin=lead===4&&card?.points?card.points[3]-Math.max(...card.points.slice(0,3)):null;
     const startEdge=lead===4&&card?.st?.slice(0,4).every(Number.isFinite)?Math.min(...card.st.slice(0,3))-card.st[3]:null;
+    const st34=lead===4&&card?.st?.slice(2,4).every(Number.isFinite)?card.st[2]-card.st[3]:null;
+    const gap45=lead===4&&card?.points?card.points[3]-card.points[4]:null;
     const y=results.get(key(r));
     if(!y||floor&&r.day>='20261216'&&(!y.role||!y.g2))continue;
     const hit=Object.fromEntries(Object.entries(modes).map(([k,a])=>[k,a.some(t=>t.join('')===y.actual.join(''))]));
     const miss=base.find(t=>t[0]===y.actual[0])?
      (base.find(t=>t[0]===y.actual[0]&&t[1]===y.actual[1])?2:1):0;
     samples.push({day:r.day,venue:r.venue,hit,miss,yen:y.yen,gates,
-     lead,margin,startEdge,winner:y.actual[0],position:y.actual.indexOf(lead),out:!y.actual.includes(lead),bothOut:!y.actual.includes(lead)&&!y.actual.includes(second)});
+     st34,gap45,order:y.actual.join(''),lead,margin,startEdge,winner:y.actual[0],position:y.actual.indexOf(lead),out:!y.actual.includes(lead),bothOut:!y.actual.includes(lead)&&!y.actual.includes(second)});
    }
    function stats(a,m){
     const hits=a.filter(x=>x.hit[m]),pay=hits.reduce((n,x)=>n+x.yen,0);
@@ -629,6 +633,25 @@ function cardAudit(focus){
        wins:[1,2,3,4,5,6].map(n=>a.filter(x=>x.winner===n).length),
        days:[...Map.groupBy(a,x=>x.day)].map(([day,d])=>[day,d.length, ...modes.map(m=>stats(d,m)[2])])
       }]));
+      if(b===4){
+       // Finish order alone cannot establish that a losing boat attacked.
+       // All margins use pre-race points. ST differences are in hundredths.
+       const keys=['base','boatOne','leaderWin','oneLeader'];
+       const data=rows.map(x=>[x.day,x.venue,x.margin,x.startEdge,x.st34,x.gap45,
+        x.order,x.yen,...keys.map(k=>Number(x.hit[k]))]);
+       const groups={
+        all:()=>true,closeFast:x=>x.margin!=null&&x.margin<5&&x.startEdge!=null&&x.startEdge>=0,
+        ahead3:x=>x.st34!=null&&x.st34>=2,near3:x=>x.st34!=null&&Math.abs(x.st34)<2,
+        behind3:x=>x.st34!=null&&x.st34<=-2,
+        close5:x=>x.gap45!=null&&x.gap45<5,clear5:x=>x.gap45!=null&&x.gap45>=5
+       };
+       const summary=Object.fromEntries(Object.entries(groups).map(([k,test])=>{
+        const a=rows.filter(test);
+        return [k,{wins:[1,2,3,4,5,6].map(n=>a.filter(x=>x.winner===n).length),
+         scores:Object.fromEntries(keys.map(m=>[m,stats(a,m)]))}];
+       }));
+       console.log('AXIS_FOUR_DETAIL '+JSON.stringify({keys,data,summary}));
+      }
       console.log('AXIS_LEAD_SPLIT '+JSON.stringify({b,modes,result}));
      }
      const blocks=sets.map(a=>summary(a.filter(x=>x.gates.outside)));
