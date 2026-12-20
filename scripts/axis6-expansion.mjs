@@ -531,6 +531,60 @@ function fortyPlans({rank,a,w},base){
  }
  return out;
 }
+// Fixed order for disjoint reporting: one transposition before a three-cycle.
+const moves={swap12:'102',swap23:'021',swap13:'210',left:'120',right:'201'};
+const tripleKey=t=>[...t].sort().join('');
+const permute=(t,order)=>[...order].map(i=>t[i]).join('');
+function reorderTrials({a,w,rank},p,size,sameSource){
+ const out={};
+ const weak=p.filter(t=>!(a.includes(t)&&w.includes(t))&&rank.indexOf(t)>=3&&
+  p.some(u=>u!==t&&u.slice(0,size)===t.slice(0,size))&&p.some(u=>u!==t&&tripleKey(u)===tripleKey(t)))
+  .sort((x,y)=>rank.indexOf(y)-rank.indexOf(x));
+ for(const [name,order] of Object.entries(moves)){
+  const options=p.map(t=>permute(t,order)).filter(t=>!p.includes(t))
+   .sort((x,y)=>rank.indexOf(x)-rank.indexOf(y));
+  const add=sameSource?options.find(t=>weak.some(u=>permute(u,order)===t)):options[0];
+  const drop=weak.find(t=>sameSource?permute(t,order)===add:permute(t,order)!==add);
+  for(const mode of ['all','higher','backed']){
+   const accept=add&&drop&&(mode==='all'||(mode==='higher'?rank.indexOf(add)<rank.indexOf(drop):a.includes(add)||w.includes(add)));
+   out[(sameSource?'replace':size===2?'pair':'head')+'_'+name+'_'+mode]=accept?p.map(t=>t===drop?add:t):p;
+  }
+ }
+ return out;
+}
+function reorderAnalysis(input,p,actual){
+ const base=p.includes(actual);
+ const tags=base?[]:Object.entries(moves).filter(([,order])=>p.some(t=>permute(t,order)===actual)).map(([name])=>name);
+ assert.equal(tags.length>0,!base&&p.some(t=>tripleKey(t)===tripleKey(actual)));
+ const trials={};
+ for(const [size,sameSource] of [[1,false],[2,false],[1,true]]){
+  for(const [key,list] of Object.entries(reorderTrials(input,p,size,sameSource))){
+   assert.equal(list.length,10);
+   assert.equal(new Set(list).size,10);
+   assert.deepEqual(new Set(list.map(tripleKey)),new Set(p.map(tripleKey)));
+   assert(p.every(t=>list.some(u=>u.slice(0,size)===t.slice(0,size))));
+   const changed=list.filter(t=>!p.includes(t)).length;
+   assert(changed<=1);
+   trials[key]={changed,hit:list.includes(actual)};
+  }
+ }
+ return {base,tags,trials};
+}
+function reportReorders(period,rows){
+ const results={};
+ const misses=[];
+ for(const r of rows){
+  const {base,tags,trials}=r.depth.forty.reorder;
+  assert.equal(base,r.depth.forty.result.holeOnly.hit);
+  if(tags.length)misses.push([r.id,r.k,tags[0],tags]);
+  for(const [key,{changed,hit}] of Object.entries(trials)){
+   const a=results[key]??=[0,0,0,0];
+   const delta=Number(hit)-Number(base);
+   a[0]+=changed;a[1]+=+(delta>0);a[2]+=+(delta<0);a[3]+=delta*r.yen;
+  }
+ }
+ console.log('AXIS_REORDER '+JSON.stringify({period,n:rows.length,misses,fields:['changed','gain','loss','paidDelta'],results}));
+}
 function fortyRow(input,base,actual){
  const plans=fortyPlans(input,base);
  plans.holeOnly=input.k==='hole'?plans.strictKeep:plans.mixedKeep;
@@ -547,9 +601,10 @@ function fortyRow(input,base,actual){
   result[name]={pool:pool.includes(actual),mid:mid.includes(actual),hit:final.includes(actual),
    changes:final.filter(t=>!base.includes(t)).length};
  }
- return {base:base.includes(actual),result};
+ return {base:base.includes(actual),result,reorder:reorderAnalysis(input,plans.holeOnly[2],actual)};
 }
 function reportForty(period,chosen,rows){
+ reportReorders(period,rows);
  const stats=(list,name)=>list.reduce((s,r)=>{
   const {base,result}=r.depth.forty,v=result[name];
   s.n++;s.base+=+base;s.changed+=+(v.changes>0);s.swaps+=v.changes;

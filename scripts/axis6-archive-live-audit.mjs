@@ -47,7 +47,12 @@ function missedPlace(orders,actual,ranking){
  const first=[1,2,3].find(n=>!orders.some(t=>same(t,n)))??0;
  if(!first)return null;
  const rank=Array.isArray(ranking)&&ranking.length===120?ranking.findIndex(t=>same(t,3))+1:0;
- return {first,sameBoats:orders.some(t=>t.every(b=>actual.includes(b))),rawRank:rank||null};
+ const changes={swap12:'102',swap23:'021',swap13:'210',left:'120',right:'201'};
+ const moves=Object.entries(changes).filter(([,order])=>orders.some(t=>
+  [...order].every((j,i)=>t[j]===actual[i]))).map(([name])=>name);
+ const sameBoats=orders.some(t=>t.every(b=>actual.includes(b)));
+ assert.equal(moves.length>0,sameBoats);
+ return {first,sameBoats,rawRank:rank||null,primaryMove:moves[0]??null,moves};
 }
 function savedMetrics(s){
  const pct=(n,d)=>d?Math.round(n*1000/d)/10:null;
@@ -94,7 +99,10 @@ async function auditSavedCategory40(kv,now=Date.now()){
   assert.equal(settle({...result,refundStatus:'yes'}).status,'excluded');
   assert.equal(settle({...result,verified:false}).status,'pending');
   assert.equal(missedPlace(pred.orders,hit.actual),null);
-  assert.deepEqual(missedPlace(pred.orders,[2,1,3]),{first:1,sameBoats:true,rawRank:null});
+  assert.deepEqual(missedPlace(pred.orders,[2,1,3]),{first:1,sameBoats:true,rawRank:null,primaryMove:'swap12',moves:['swap12','right']});
+  assert.equal(missedPlace([[1,2,3]],[2,3,1]).primaryMove,'left');
+  assert.equal(missedPlace([[1,2,3]],[3,2,1]).primaryMove,'swap13');
+  assert.equal(missedPlace([[1,2,3]],[1,3,2]).primaryMove,'swap23');
   assert.equal(missedPlace(pred.orders,[1,5,6]).first,2);
   assert.equal(missedPlace(pred.orders,[1,4,6]).first,3);
   assert.equal(savedMetrics(empty()).hitPct,null);
