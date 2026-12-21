@@ -1766,6 +1766,7 @@ function chaosPlans(orders,h,s,e){
 function chaosReport(rows,period){
  const eligible=rows.filter(x=>x.course10&&x.top120&&fusionCategory(frameReport.worker,x.m)==='combined');
  const cases=eligible.map(x=>({x,...chaosPlans(x.top120,x.course10,x.courseSignals,x.chaosEntry)}));
+ chaosSelection(cases,rows,period);
  for(const [label,list] of Object.entries({all:cases,prior:cases.filter(v=>v.x.day<'20261218'),recent:cases.filter(v=>v.x.day>='20261218')})){
   if(list.length)middleReport(list,period,label);
   const methods={},screen={},miss={winner:[0,0,0,0,0,0],ranks:[0,0,0,0,0,0],second:0,third:0,reverse:0};
@@ -1868,4 +1869,76 @@ function middleReport(list,period,label){
  }
  for(const z of Object.values(stats))assert.equal(z[1],stats.ref[1]+z[3]-z[4]);
  console.log('AXIS_MIDDLE_HEAD '+JSON.stringify({period,label,n:list.length,miss,stats,events}));
+}
+
+// Selection only: never change the ten previously retained tickets.
+// Pre-race flags are independent of payout, finish order and future races.
+function chaosFlags(h,avg,base,tickets,g){
+ const boats=[1,2,3,4,5,6],rate=b=>(h[b-1].counts[0]+1)/(h[b-1].runs+6);
+ const supports=(t,b)=>t.some(v=>+v[0]===b);
+ const mass=t=>boats.filter(b=>supports(t,b)).reduce((n,b)=>n+rate(b),0)/boats.reduce((n,b)=>n+rate(b),0);
+ const top=boats.slice().sort((a,b)=>rate(b)-rate(a))[0];
+ const inside=rate(1)>=.40,changed=tickets.some(t=>!base.includes(t));
+ const uncovered=boats.filter(b=>!supports(tickets,b));
+ const stOK=avg.every(n=>Number.isFinite(n)&&n>0&&n<=.5);
+ const speed=stOK&&supports(tickets,1+avg.indexOf(Math.min(...avg)));
+ return {all:true,inside,topMorning:supports(base,top),halfMorning:mass(base)>=.50,
+  insideOrWide:inside||new Set(base.map(t=>t[0])).size>=2,
+  insideOrChange:inside||changed,insideOrFour:inside||!!g.weakFour,
+  topCovered:supports(tickets,top),halfCovered:mass(tickets)>=.50,
+  noStrongMiss:uncovered.every(b=>rate(b)<.25),
+  coveredOrChange:mass(tickets)>=.5||changed,
+  insideOrFast:inside||speed,fastCovered:speed,
+  outerCover:!!g.either||changed};
+}
+function chaosSelection(cases,rows,period){
+ if(!cases.length)return;
+ const sample=cases.map(({x,plans,gates})=>{
+  const tickets=middleVariants(x.top120,x.course10,x.chaosEntry.middle,plans.promote3,gates).specific_all_1;
+  assert.equal(tickets.length,10);assert.equal(new Set(tickets).size,10);
+  const flags=chaosFlags(x.course10,x.preRace.avg,plans.base,tickets,gates);
+  const hit=tickets.includes(x.actual.join(''));
+  return {day:x.day,flags,hit,paid:hit?x.yen:0};
+ });
+ const counts=new Map();
+ for(const x of rows){
+  if(!x.course10||!x.top120)continue;
+  const k=fusionCategory(frameReport.worker,x.m);
+  if(!counts.has(x.day))counts.set(x.day,[0,0]);
+  if(k==='main'||k==='single')counts.get(x.day)[k==='main'?0:1]++;
+ }
+ const keys=Object.keys(sample[0].flags);
+ function score(list,k){
+  const a=list.filter(x=>x.flags[k]),paid=a.reduce((n,x)=>n+x.paid,0);
+  return [a.length,a.filter(x=>x.hit).length,paid,paid-Math.max(0,...a.map(x=>x.paid))];
+ }
+ function summary(list){
+  return Object.fromEntries(keys.map(k=>[k,score(list,k)]));
+ }
+ if(period!=='history'){console.log('AXIS_CHAOS_FORWARD_SCREEN '+JSON.stringify(summary(sample)));return;}
+ const fit=sample.filter(x=>x.day<'20261218'),recent=sample.filter(x=>x.day>='20261218');
+ if(!fit.length)return;
+ const train=summary(fit);
+ // Rank by train accuracy only; tie-break by sample size then key.
+ const choose=(scores,floor)=>keys.filter(k=>scores[k][0]>=floor*scores.all[0]&&scores[k][0]>0)
+  .sort((a,b)=>scores[b][1]*scores[a][0]-scores[a][1]*scores[b][0]||scores[b][0]-scores[a][0]||a.localeCompare(b))[0];
+ const winners=[.70,.40].map(f=>choose(train,f));
+ const days=[...counts.keys()].sort().map(day=>{
+  const part=sample.filter(x=>x.day===day);
+  return [day,...counts.get(day),...['all',...winners].map(k=>score(part,k).slice(0,3))];
+ });
+ const walk=[];
+ for(const floor of [.70,.40]){
+  const held=[];
+  for(const [day] of days){
+   const earlier=sample.filter(x=>x.day<day);
+   if(earlier.length<50)continue;
+   const winner=choose(summary(earlier),floor);
+   for(const x of sample.filter(x=>x.day===day))held.push({...x,flags:{all:true,chosen:x.flags[winner]}});
+  }
+  walk.push([floor,score(held,'all'),score(held,'chosen')]);
+ }
+ const test=summary(recent),all=summary(sample);
+ for(const k of keys)for(let i=0;i<3;i++)assert.equal(train[k][i]+test[k][i],all[k][i]);
+ console.log('AXIS_CHAOS_SELECT '+JSON.stringify({winners,train,test,all,days,walk}));
 }
