@@ -1283,9 +1283,16 @@ async function frameReport(kv,archive,replay){
 }
 
 function frameDiagnostics(covered,period){
- const days={},lost=[];
+ const days={},lost=[],ranked={};
  for(const x of covered){
-  const b=x.lists.role;if(!b)continue;
+  const b=x.lists.role;
+  const win=String(x.rank[0]),actual=x.actual.join('');
+  const top=ranked[x.day]??={n:0,won:0,cum:0,exact:0,gain:0,loss:0,cumY:0,exactY:0};
+  top.n++;if(actual[0]===win)top.won++;
+  const [cum,exact]=framePool(x.h,win).map(t=>t.includes(actual));
+  if(cum){top.cum++;top.cumY+=x.yen;if(!exact)top.loss++;}
+  if(exact){top.exact++;top.exactY+=x.yen;if(!cum)top.gain++;}
+  if(!b)continue;
   const s=days[x.day]??={n:0,hit:0,both:0,reverseOnly:0,wrongWinner:0,other:0,swapHit:0,fixedHit:0,fixedPaid:0,byCount:0,countPaid:0};
   s.n++;
   const [a,c,d]=x.actual.map(String),t=a+c+d,rev=a+d+c;
@@ -1299,15 +1306,20 @@ function frameDiagnostics(covered,period){
   // Preserve the most frequent morning winner (first occurrence breaks ties).
   const freq=h=>b.filter(u=>u[0]===h).length;
   const head=b.map(u=>u[0]).sort((a,b)=>freq(b)-freq(a))[0];
+  const [standard,exactOrders]=framePool(x.h,head);
+  if(standard.includes(t)){s.fixedHit++;s.fixedPaid+=x.yen;}
+  if(exactOrders.includes(t)){s.byCount++;s.countPaid+=x.yen;}
+ }
+ console.log('AXIS_FRAME_RANK '+JSON.stringify({period,ranked}));
+ console.log('AXIS_FRAME_DETAIL '+JSON.stringify({period,days,lost}));
+}
+function framePool(h,head){
   const pool=[];
   for(const i of '123456')for(const j of '123456')if(i!==j&&i!==head&&j!==head)pool.push(head+i+j);
   assert.equal(pool.length,20);
-  const rate=(i,k)=>(x.h[i-1].counts[k]+1)/(x.h[i-1].runs+6);
-  for(const separate of [false,true]){
+  const rate=(i,k)=>(h[i-1].counts[k]+1)/(h[i-1].runs+6);
+  return [false,true].map(separate=>{
    const score=u=>separate?rate(u[1],1)*rate(u[2],2):(rate(u[1],0)+rate(u[1],1))*(rate(u[2],0)+rate(u[2],1)+rate(u[2],2));
-   const picks=pool.slice().sort((u,v)=>score(v)-score(u)||u.localeCompare(v)).slice(0,10);
-   if(picks.includes(t)){s[separate?'byCount':'fixedHit']++;s[separate?'countPaid':'fixedPaid']+=x.yen;}
-  }
- }
- console.log('AXIS_FRAME_DETAIL '+JSON.stringify({period,days,lost}));
+   return pool.slice().sort((u,v)=>score(v)-score(u)||u.localeCompare(v)).slice(0,10);
+  });
 }
