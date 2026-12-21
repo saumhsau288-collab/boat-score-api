@@ -2261,6 +2261,48 @@ function reportChaos3456(list){
   }
  }
 }
+// Candidate predicates use only card inputs. Choose a single screen on Dec 1-11.
+function outerScreens(rows,stats){
+ const at=b=>rows.find(r=>r.boat===b),inside=[at(1),at(2)],outside=rows.filter(r=>r.boat>=3);
+ const st=b=>Math.round(at(b).avg*100);
+ const motor=b=>Number(stats.find(x=>x.boat===b)?.motor?.secondPlaceRate);
+ const motors=[1,2,3,4,5,6].map(motor);
+ const motorOK=motors.every(v=>Number.isFinite(v)&&v>0&&v<=100);
+ const weakMotor=motorOK&&Math.max(motor(1),motor(2))<=motors.slice(2).reduce((a,b)=>a+b,0)/4;
+ const faster=outside.filter(x=>st(x.boat)+2<=Math.min(st(1),st(2))).length>=2;
+ const outsideWin=outside.filter(x=>x.win>Math.max(...inside.map(y=>y.win))).length>=3;
+ const outsidePlace=outside.filter(x=>x.three>Math.max(...inside.map(y=>y.three))).length>=3;
+ return {oneLast:at(1).rank===6,lead34:rows[0].boat<=4,gap:rows[3].score-rows[4].score>=10,
+  faster,attack:Math.min(st(3),st(4))+2<=Math.min(st(1),st(2)),outsideWin,outsidePlace,weakMotor,
+  votes:[faster,outsideWin,outsidePlace,weakMotor].filter(Boolean).length>=3};
+}
+function screenReport(data){
+ const base=data.filter(x=>x.tags.bottom2&&x.test);
+ const split=x=>x.day<'20261212'?'train':x.day<='20261220'?'late':'forward';
+ const summarize=a=>{
+  const g=a.filter(x=>x.status==='settled'),hits=g.filter(x=>x.test.plans.ability.some(t=>String(t)===String(x.actual)));
+  assert(hits.every(x=>x.match));
+  const inside=[1,2].map(b=>g.filter(x=>x.actual.includes(b)).length);
+  return [a.length,g.length,g.filter(x=>x.match).length,hits.length,hits.reduce((s,x)=>s+x.payout,0),Math.max(0,...hits.map(x=>x.payout)),...inside,g.filter(x=>x.actual.includes(1)&&x.actual.includes(2)).length,g.filter(x=>x.status==='settled'&&x.test.overlap).length];
+ };
+ const train=base.filter(x=>split(x)==='train');
+ if(!train.length)return;
+ const keys=Object.keys(train[0].screens);
+ const rank=keys.map(k=>{
+  const [,n,h]=summarize(train.filter(x=>x.screens[k]));
+  // Wilson lower endpoint (z=1.96), require at least half the graded training races.
+  const z=1.96,p=h/(n||1);
+  const score=n?(p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n):0;
+  return {k,n,score};
+ }).filter(x=>x.n>=Math.max(10,summarize(train)[1]/2)).sort((a,b)=>b.score-a.score||b.n-a.n);
+ const chosen=rank[0]?.k??'all';
+ for(const k of ['all',...keys]){
+  const group=base.filter(x=>k==='all'||x.screens[k]);
+  const summary=Object.fromEntries(['train','late','forward'].map(p=>[p,summarize(group.filter(x=>split(x)===p))]));
+  const closed=group.filter(x=>split(x)!=='forward');
+  console.log('AXIS_SCREEN3456 '+JSON.stringify({k,chosen:k===chosen,...summary,full:summarize(closed),extra:summarize(closed.filter(x=>!x.test.overlap))}));
+ }
+}
 function outer3456Card(w,state,day,at,history){
  const picks=[];
  for(const group of Map.groupBy(state?.records??[],r=>r.venue+':'+r.race).values()){
@@ -2273,7 +2315,7 @@ function outer3456Card(w,state,day,at,history){
   const fast=outer.filter(x=>Math.round(x.avg*100)+2<=Math.min(...inner.map(y=>Math.round(y.avg*100)))).length>=2;
   const edge=outer[2].win>inner[0].win&&outer[2].win>inner[1].win;
   const tags={all:true,top3,bottom2,top3Fast:top3&&fast,top3Win:top3&&edge,top3Lead34:top3&&rows[0].boat<=4,outerPair:rows[1].boat>=3&&rows[0].boat>=3};
-  picks.push({m,tags,test:top3?chaos3456(w,m,day,at,history,rows):null});
+  picks.push({m,tags,screens:bottom2?outerScreens(rows,m.raceCard.statsByBoat):null,test:top3?chaos3456(w,m,day,at,history,rows):null});
  }
  return picks;
 }
@@ -2304,12 +2346,12 @@ async function morningFieldAudit(kv,w){
   const pool=i?morningPool(w,state,day,at,history,day<today):[];
   assert(hist.every(v=>v.features.day<day));
   const selected=chooseMorning(pool,hist);
-  const outerCards=i&&day<='20261220'?outer3456Card(w,state,day,at,history):[];
+  const outerCards=i?outer3456Card(w,state,day,at,history):[];
   // No result archive is passed to either selector. Never replace excluded or pending races.
   const archive=await read('result-archive:v1:'+day);
-  for(const {m,tags,test} of outerCards){
+  for(const {m,tags,test,screens} of outerCards){
    const q=w.axisNewResearchSettlement({order:[],orders:[]},m,archive,day,now);
-   four.push({day,tags,test,actual:q.actual,payout:q.payout,status:q.status,match:q.status==='settled'&&q.actual.length===3&&q.actual.every(b=>b>=3&&b<=6)});
+   four.push({day,tags,test,screens,actual:q.actual,payout:q.payout,status:q.status,match:q.status==='settled'&&q.actual.length===3&&q.actual.every(b=>b>=3&&b<=6)});
   }
   history={};
   for(const r of state?.records??[]){
@@ -2345,7 +2387,9 @@ async function morningFieldAudit(kv,w){
   const by=(rows,key)=>Object.fromEntries([...Map.groupBy(rows,v=>v.features[key])].map(([k,a])=>[k,tally(a)]));
   console.log('AXIS_AM_CHECK '+JSON.stringify({mode,base:tally(closed),late:tally(late),fixed:tally(closed.filter(v=>v.features.day>='20261219')),forward:tally(list.filter(v=>v.features.day>'20261220')),cats:by(closed,'k'),venues:mode==='light'?by(closed,'venue'):undefined}));
  }
- log3456(four);
- reportChaos3456(four);
+ screenReport(four);
+ const closedFour=four.filter(x=>x.day<='20261220');
+ log3456(closedFour);
+ reportChaos3456(closedFour);
  console.log('AXIS_AM_DAYS '+JSON.stringify(daily));
 }
