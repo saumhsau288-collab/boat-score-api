@@ -1056,7 +1056,7 @@ function cardAudit(focus,forwardOnly=false){
 // keep archived race identities, 09:00 JST cutoffs and original saved orders.
 async function replayIntegrated(states,results,key,fused=false,policy=false,previewTail=false,open=false){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
- const file=new URL('../.axis-integrated-'+Number(fused)+'-'+Number(policy)+'-'+Number(previewTail)+'-'+process.pid+'.mjs',import.meta.url);
+ const file=new URL('../.axis-integrated-'+Number(fused)+'-'+Number(policy)+'-'+Number(previewTail)+'-'+Number(open)+'-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8')
   .replace("const axisOpenStart='20261222';",open?"const axisOpenStart='20261220';":"const axisOpenStart='99999999';")
   .replace("const axisAdjacentStart='20261221';","const axisAdjacentStart='20261220';")
