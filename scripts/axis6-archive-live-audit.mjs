@@ -91,7 +91,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-saved40-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
- writeFileSync(file,src+'\nexport {AXIS_UNIFIED_PROFILE_SEED,axisNewResearchForecastCore,frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
+ writeFileSync(file,src+'\nexport {axisMain15D,axisFavoriteLayout,axisBandRule,axisKeepFour,axisReserveRule,axisInside12,AXIS_UNIFIED_PROFILE_SEED,axisNewResearchForecastCore,frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
  try{
   const w=await import(file);frameReport.worker=w;frameReport.source=new Map();frameReport.current=new Map();
   const get=async key=>JSON.parse(await kv.get(key)||'null');
@@ -1265,6 +1265,7 @@ async function frameReport(kv,archive,replay){
   abilityReplay(part,period);
   gradeSlots(covered,period);
   await courseChecks(kv,part,period);
+  fusionReport(part,period);
   const report={};
   for(const k of ['role','six','main','single','combined']){
    const list=part.filter(x=>x.lists[k]);
@@ -1457,6 +1458,7 @@ async function courseChecks(kv,rows,period){
    const pre=valid(m)&&Date.parse(m.deadlineAt)===d&&t<d&&d-t<=900000&&t>Date.parse(x.preRace.capturedAt)&&m.start?.verified&&perm(m.start.rows)?m.start.rows.slice().sort((a,b)=>a.course-b.course):null;
    const kado=pre?.every(v=>v.startStyleVerified===true)&&pre.map(v=>v.startStyle).join('')==='SSSDDD';
    if(x.h)x.outerSignals=outerConditions(x.h,pre,kado,x.preRace.avg,m?.exhibition);
+   if(x.course10)x.courseSignals=outerConditions(x.course10,pre,kado,x.preRace.avg,m?.exhibition);
    if(kado)add('exKado4',x,pre[3].boat);
    for(const b of [4,6]){
     const at=actual?.find(y=>y.course===b)?.boat;
@@ -1611,6 +1613,7 @@ function abilityReplay(part,period){
    for(const n of [10,30,50])inputs['course'+n]=courseSample(past,n);
   }
   if(x.h)inputs.frame=x.h;
+  x.course10=inputs.course10;x.top120=orders;
   for(const [name,h] of Object.entries(inputs)){
    const plans=blendAbility(orders,h),a=x.actual.join(''),was=plans.base.includes(a);
    for(const key of [name,name+(x.day<'20261206'?'Early':x.day<'20261218'?'Mid':'Recent')]){
@@ -1631,5 +1634,81 @@ function abilityReplay(part,period){
    s.push(Object.values(days).filter(d=>d[k]>0).length,Object.values(days).filter(d=>d[k]<0).length);
   }
   console.log('AXIS_ABILITY '+JSON.stringify({period,name,n,runs:runs/(6*n),days:Object.keys(days).length,stats}));
+ }
+}
+
+// Replay the decision order of the individual screen without time gates or daily quotas.
+function fusionCategory(w,m){
+ const layout=w.axisFavoriteLayout(m);
+ if(w.axisMain15D(layout))return 'main';
+ const candidate=w.axisBandRule(m);
+ let rule=w.axisKeepFour(candidate,m)?candidate:null;
+ rule=rule||w.axisReserveRule(m,'adjacent')||w.axisReserveRule(m,'pair');
+ if(!rule&&w.axisInside12(layout))return 'main';
+ rule=rule||w.axisReserveRule(m,'fourOne')||w.axisReserveRule(m,'twoOne');
+ return rule?.method??'skip';
+}
+function fusionPlans(orders,ability,h,s){
+ const blended=blendAbility(orders,ability),base=blended.base;
+ const tail=b=>slotVariants(b,h).tailCum3;
+ const out={base,tail:tail(base)};
+ for(const w of [5,10,20]){
+  const b=blended['cum'+w];
+  out['ability'+w]=b;
+  const t=out['both'+w]=tail(b);
+  assert.deepEqual(t.slice(0,7),b.slice(0,7));
+  if(w!==10)continue;
+  // Distinguish late-only gating from an extra targeted swap after the tail.
+  const four=!!s.kadoST,six=!!(s.sixST||s.sixTime);
+  out.gate=four||six?t:b;
+  const z=t.slice();
+  for(const [ok,j,v] of [[six,2,'6'],[four,1,'4']]){
+   if(!ok)continue;
+   for(let i=9;i>=7;i--){
+    if(z[i]!==t[i]||z[i].includes(v))continue;
+    const u=z[i].slice(0,j)+v+z[i].slice(j+1);
+    if(z.includes(u))continue;
+    z[i]=u;break;
+   }
+  }
+  out.late=z;
+  assert.deepEqual(z.slice(0,7),b.slice(0,7));
+ }
+ for(const t of Object.values(out)){
+  assert.equal(t.length,10);assert.equal(new Set(t).size,10);
+  assert(t.every(u=>/^[1-6]{3}$/.test(u)&&new Set(u).size===3));
+ }
+ return out;
+}
+function fusionReport(rows,period){
+ for(const source of ['frame','course','mixed']){
+  const summary={};
+  for(const x of rows){
+   const h=source==='course'?x.course10:x.h,ability=source==='frame'?x.h:x.course10;
+   if(!h||!ability||!x.top120)continue;
+   const plans=fusionPlans(x.top120,ability,h,source==='course'?x.courseSignals:x.outerSignals);
+   const cat=fusionCategory(frameReport.worker,x.m),a=x.actual.join(''),was=plans.base.includes(a);
+   const window=x.day<'20261206'?'early':x.day<'20261218'?'middle':'recent';
+   for(const label of ['all',window,...(cat==='skip'?[]:[cat,'selected',cat+'_'+window])]){
+    const group=summary[label]??={n:0,stats:{},days:{}};
+    group.n++;
+    for(const [k,t] of Object.entries(plans)){
+     const hit=t.includes(a),stats=group.stats[k]??=[0,0,0,0,0,0,0,0];
+     stats[0]+=+hit;stats[1]+=hit?x.yen:0;stats[2]+=+(hit&&!was);stats[3]+=+(was&&!hit);
+     stats[4]+=+t.some(u=>!plans.base.includes(u));
+     stats[5]+=+t.some(u=>!plans.both10.includes(u));
+     const day=group.days[x.day]??={};
+     day[k]=(day[k]||0)+Number(hit)-Number(was);
+    }
+   }
+  }
+  for(const [label,{n,stats,days}] of Object.entries(summary)){
+   for(const [k,s] of Object.entries(stats)){
+    assert.equal(s[0],stats.base[0]+s[2]-s[3]);
+    s[6]=Object.values(days).filter(d=>d[k]>0).length;
+    s[7]=Object.values(days).filter(d=>d[k]<0).length;
+   }
+   console.log('AXIS_FUSION_ABILITY '+JSON.stringify({source,period,label,n,days:Object.keys(days).length,stats}));
+  }
  }
 }
