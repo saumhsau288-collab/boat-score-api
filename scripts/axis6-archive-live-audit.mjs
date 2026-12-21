@@ -2245,7 +2245,7 @@ function chaos3456(w,m,day,at,history,rows){
  const hybrid=[...new Map([...current.slice(0,5),...field].map(t=>[String(t),t])).values()].slice(0,10);
  const plans={current,scenario:field.slice(0,10),ability:ability.slice(0,10),blend:blend.slice(0,10),hybrid};
  for(const ts of Object.values(plans)){assert.equal(ts.length,10);assert.equal(new Set(ts.map(String)).size,10);}
- return {plans,overlap,replay};
+ return {plans,overlap,replay,orders};
 }
 function reportChaos3456(list){
  for(const tag of ['bottom2','top3','top3Fast','overlap']){
@@ -2303,7 +2303,52 @@ function screenReport(data){
   console.log('AXIS_SCREEN3456 '+JSON.stringify({k,chosen:k===chosen,...summary,full:summarize(closed),extra:summarize(closed.filter(x=>!x.test.overlap))}));
  }
 }
-function outer3456Card(w,state,day,at,history){
+// Independently test boat 1 retention on a locked morning sample. No actual course inputs.
+function retainOne(m,b,rows,orders,base,now){
+ const d=Date.parse(m.deadlineAt),t=Date.parse(b?.capturedAt);
+ const valid=b?.date===m.date&&b.venue===m.venue&&b.race===m.race&&Date.parse(b.deadlineAt)===d&&
+  t>Date.parse(m.capturedAt)&&t<=now&&t<d&&d-t<=900000;
+ const six=x=>x?.verified===true&&Array.isArray(x.rows)&&x.rows.map(r=>r.boat).sort().join('')==='123456';
+ const start=valid&&six(b.start)&&b.start.rows.map(x=>x.course).sort().join('')==='123456'?b.start.rows:null;
+ const ex=valid&&six(b.exhibition)&&b.exhibition.rows.every(x=>Number.isFinite(x.exhibitionTime)&&x.exhibitionTime>=5&&x.exhibitionTime<=9)?b.exhibition.rows:null;
+ const times=start?.map(x=>{
+  const avg=rows.find(r=>r.boat===x.boat).avg,s=x.startTiming;
+  const st=typeof s==='string'&&s.startsWith('F')?avg:s;
+  return {boat:x.boat,v:Number.isFinite(st)&&st>=0&&st<=.5?Math.round(100*(2*avg+st)):NaN};
+ });
+ const top=(a,k)=>a.filter(x=>x[k]<a.find(r=>r.boat===1)[k]).length<3;
+ const speed=ex?top(ex,'exhibitionTime'):null,quick=times?.every(x=>Number.isFinite(x.v))?top(times,'v'):null;
+ const inside=start?.find(x=>x.boat===1)?.course===1;
+ const signals={speed,quick,both:speed!==null&&quick!==null?inside&&(speed||quick):null};
+ const pos=i=>orders.filter(x=>x[i]===1&&!x.includes(2)).slice(0,2);
+ const plans={base,third:[...base.slice(0,8),...pos(2)],second:[...base.slice(0,8),...pos(1)],
+  cover:[...base.slice(0,6),...pos(1),...pos(2)],win:[...base.slice(0,8),...pos(0)]};
+ for(const tickets of Object.values(plans))assert(tickets.length===10&&new Set(tickets.map(String)).size===10);
+ return {signals,plans};
+}
+function reportRetain(list){
+ const rows=list.filter(x=>x.ret&&x.status==='settled');
+ function summary(a){
+  const pos=[0,1,2].map(i=>a.filter(x=>x.actual[i]===1).length);
+  const out={};
+  for(const k of ['base','third','second','cover','win','conditional']){
+   const wins=a.filter(x=>x.ret.plans[k==='conditional'?(x.ret.signals.both?'cover':'base'):k].some(t=>String(t)===String(x.actual)));
+   out[k]=[wins.length,wins.reduce((s,x)=>s+x.payout,0),Math.max(0,...wins.map(x=>x.payout))];
+  }
+  return {n:a.length,pos,out};
+ }
+ const past=rows.filter(x=>x.day<='20261220');
+ for(const [name,a] of Object.entries({past,early:past.filter(x=>x.day<'20261212'),late:past.filter(x=>x.day>='20261212'),forward:rows.filter(x=>x.day>'20261220')})){
+  const signals={};
+  for(const k of ['speed','quick','both'])signals[k]=[true,false,null].map(v=>{
+   const s=a.filter(x=>x.ret.signals[k]===v);
+   return [s.length,s.filter(x=>x.actual.includes(1)).length,s.filter(x=>x.match).length];
+  });
+  console.log('AXIS_RETAIN '+JSON.stringify({name,...summary(a),signals}));
+ }
+ for(const v of [true,false,null])console.log('AXIS_RETAIN '+JSON.stringify({both:v,...summary(past.filter(x=>x.ret.signals.both===v))}));
+}
+function outer3456Card(w,state,day,at,history,before,now){
  const picks=[];
  for(const group of Map.groupBy(state?.records??[],r=>r.venue+':'+r.race).values()){
   const m=group[0],ts=Date.parse(m.capturedAt);
@@ -2315,7 +2360,10 @@ function outer3456Card(w,state,day,at,history){
   const fast=outer.filter(x=>Math.round(x.avg*100)+2<=Math.min(...inner.map(y=>Math.round(y.avg*100)))).length>=2;
   const edge=outer[2].win>inner[0].win&&outer[2].win>inner[1].win;
   const tags={all:true,top3,bottom2,top3Fast:top3&&fast,top3Win:top3&&edge,top3Lead34:top3&&rows[0].boat<=4,outerPair:rows[1].boat>=3&&rows[0].boat>=3};
-  picks.push({m,tags,screens:bottom2?outerScreens(rows,m.raceCard.statsByBoat):null,test:top3?chaos3456(w,m,day,at,history,rows):null});
+  const test=top3?chaos3456(w,m,day,at,history,rows):null;
+  const id=m.venue+':'+m.race,b=before?.records?.[id]??before?.partialRecords?.[id];
+  const ret=bottom2&&test?retainOne(m,b,rows,test.orders,test.plans.ability,now):null;
+  picks.push({m,tags,test,ret,screens:bottom2?outerScreens(rows,m.raceCard.statsByBoat):null});
  }
  return picks;
 }
@@ -2346,12 +2394,12 @@ async function morningFieldAudit(kv,w){
   const pool=i?morningPool(w,state,day,at,history,day<today):[];
   assert(hist.every(v=>v.features.day<day));
   const selected=chooseMorning(pool,hist);
-  const outerCards=i?outer3456Card(w,state,day,at,history):[];
+  const outerCards=i?outer3456Card(w,state,day,at,history,await read('before-archive:v1:'+day),now):[];
   // No result archive is passed to either selector. Never replace excluded or pending races.
   const archive=await read('result-archive:v1:'+day);
-  for(const {m,tags,test,screens} of outerCards){
+  for(const {m,tags,test,screens,ret} of outerCards){
    const q=w.axisNewResearchSettlement({order:[],orders:[]},m,archive,day,now);
-   four.push({day,tags,test,screens,actual:q.actual,payout:q.payout,status:q.status,match:q.status==='settled'&&q.actual.length===3&&q.actual.every(b=>b>=3&&b<=6)});
+   four.push({day,tags,test,screens,ret,actual:q.actual,payout:q.payout,status:q.status,match:q.status==='settled'&&q.actual.length===3&&q.actual.every(b=>b>=3&&b<=6)});
   }
   history={};
   for(const r of state?.records??[]){
@@ -2387,6 +2435,7 @@ async function morningFieldAudit(kv,w){
   const by=(rows,key)=>Object.fromEntries([...Map.groupBy(rows,v=>v.features[key])].map(([k,a])=>[k,tally(a)]));
   console.log('AXIS_AM_CHECK '+JSON.stringify({mode,base:tally(closed),late:tally(late),fixed:tally(closed.filter(v=>v.features.day>='20261219')),forward:tally(list.filter(v=>v.features.day>'20261220')),cats:by(closed,'k'),venues:mode==='light'?by(closed,'venue'):undefined}));
  }
+ reportRetain(four);
  screenReport(four);
  const closedFour=four.filter(x=>x.day<='20261220');
  log3456(closedFour);
