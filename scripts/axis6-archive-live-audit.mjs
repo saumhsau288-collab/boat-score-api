@@ -1455,6 +1455,7 @@ async function courseChecks(kv,rows,period){
    const t=Date.parse(m?.capturedAt),d=Date.parse(x.preRace.deadlineAt);
    const pre=valid(m)&&Date.parse(m.deadlineAt)===d&&t<d&&d-t<=900000&&t>Date.parse(x.preRace.capturedAt)&&m.start?.verified&&perm(m.start.rows)?m.start.rows.slice().sort((a,b)=>a.course-b.course):null;
    const kado=pre?.every(v=>v.startStyleVerified===true)&&pre.map(v=>v.startStyle).join('')==='SSSDDD';
+   if(x.h)x.outerSignals=outerConditions(x.h,pre,kado,x.preRace.avg,m?.exhibition);
    if(kado)add('exKado4',x,pre[3].boat);
    for(const b of [4,6]){
     const at=actual?.find(y=>y.course===b)?.boat;
@@ -1473,5 +1474,78 @@ async function courseChecks(kv,rows,period){
    }
   }
  }
+ gradeOuter(rows.filter(x=>x.h),period);
  console.log('AXIS_COURSES '+JSON.stringify({period,s}));
+}
+
+function outerConditions(h,pre,kado,avg,ex){
+ if(!pre)return {};
+ const st=i=>{
+  const b=pre[i].boat,a=avg[b-1],v=pre[i].startTiming;
+  if(!(a>0&&a<=.50))return null;
+  if(typeof v==='string'&&v.startsWith('F'))return Math.round(a*300);
+  return Number.isFinite(v)&&v>=0&&v<=.5?Math.round(100*(2*a+v)):null;
+ };
+ const edge=i=>st(i)!=null&&st(i-1)!=null?st(i-1)-st(i):null;
+ const four=pre[3].boat===4&&h[3].counts[0]/h[3].runs>=.20;
+ const six=pre[5].boat===6&&h[5].counts.slice(0,3).reduce((a,b)=>a+b)/h[5].runs>=.40;
+ const times=ex?.verified&&Array.isArray(ex.rows)&&ex.rows.map(x=>x.boat).sort().join('')==='123456'?ex.rows.map(x=>x.exhibitionTime):[];
+ const speed=times.length===6&&times.every(n=>Number.isFinite(n)&&n>=5&&n<=9)&&times.filter(n=>n<ex.rows.find(v=>v.boat===6).exhibitionTime).length<3;
+ return {four,fourST:four&&edge(3)>=6,kado:four&&!!kado,kadoST:four&&!!kado&&edge(3)>=6,
+ six,sixST:six&&edge(5)!=null&&edge(5)>=0,sixTime:six&&speed};
+}
+function outerPlans(b,h,s){
+ const cum=slotVariants(b,h).tailCum3;
+ const out={base:b,cum};
+ for(const name of ['four','fourST','kado','kadoST','six','sixST','sixTime','pair','pairTime']){
+  const four=name.startsWith('pair')?s.fourST:!name.startsWith('six')&&s[name];
+  const six=name==='pair'?s.sixST:name==='pairTime'?s.sixTime:name.startsWith('six')&&s[name];
+  const t=b.slice();
+  // Keep head and the non-targeted position, at most one exchange per boat.
+  for(const [on,j,boat] of [[six,2,'6'],[four,1,'4']]){
+   if(!on)continue;
+   for(let i=9;i>=7;i--){
+    if(t[i]!==b[i]||t[i].includes(boat))continue;
+    const u=t[i].slice(0,j)+boat+t[i].slice(j+1);
+    if(t.includes(u))continue;
+    t[i]=u;break;
+   }
+  }
+  out[name]=t;
+  if(['pair','pairTime','fourST','sixST','sixTime'].includes(name))out[name+'Cum']=four||six?cum:b;
+ }
+ for(const t of Object.values(out)){
+  assert.deepEqual(t.slice(0,7),b.slice(0,7));
+  assert.equal(new Set(t).size,10);
+  assert(t.every((u,i)=>u[0]===b[i][0]&&new Set(u).size===3));
+ }
+ return out;
+}
+function gradeOuter(rows,period){
+ for(const [group,list] of [['all',rows],['recent',rows.filter(x=>x.day>='20261206')],['saved',rows.filter(x=>x.lists.role)]]){
+  const stats={},targets={},events={};
+  for(const x of list){
+   const b=group==='saved'?x.lists.role:x.recalc;
+   if(!b)continue;
+   const plans=outerPlans(b,x.h,x.outerSignals);
+   for(const [k,v] of Object.entries(x.outerSignals)){
+    if(!v)continue;
+    const boat=k.startsWith('six')?6:4,z=targets[k]??=[0,0,0,0];z[0]++;
+    const pos=x.actual.indexOf(boat);if(pos>=0)z[pos+1]++;
+   }
+   const a=x.actual.join(''),was=b.includes(a);
+   for(const [k,t] of Object.entries(plans)){
+    const z=stats[k]??=[0,0,0,0,0,0];z[0]++;
+    if(t.some(u=>!b.includes(u)))z[1]++;
+    const hit=t.includes(a);
+    if(hit){z[2]++;z[3]+=x.yen;if(!was)z[4]++;}else if(was)z[5]++;
+    if(hit!==was&&k!=='cum'&&group==='all')(events[k]??=[]).push([x.day,x.venue,x.race,a,hit?x.yen:-x.yen]);
+   }
+  }
+  for(const [k,z] of Object.entries(stats)){
+   assert.equal(z[2],stats.base[2]+z[4]-z[5]);
+   if(group==='all'&&k!=='cum')assert.equal(z[3],stats.base[3]+(events[k]??[]).reduce((n,v)=>n+v[4],0));
+  }
+  console.log('AXIS_OUTER_TAIL '+JSON.stringify({period,group,stats,targets,events}));
+ }
 }
