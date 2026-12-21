@@ -722,6 +722,20 @@ function cardAudit(focus,forwardOnly=false){
    const integrated=await replayIntegrated(testStates,results,key,true,true);
    const ids=groups=>Object.entries(groups).flatMap(([k,list])=>list.map(p=>k+'/'+key(p))).sort();
    assert.deepEqual(ids(integrated),ids(actual));
+   if(!forwardOnly){
+    const trial=await replayIntegrated(testStates,results,key,true,true,true);
+    assert.deepEqual(ids(trial),ids(integrated));
+    let changed=0;
+    for(const [category,list] of Object.entries(trial))for(const item of list){
+     const prev=integrated[category].find(p=>key(p)===key(item));
+     const before=prev.forecast?.orders??prev.orders,after=item.forecast?.orders??item.orders;
+     assert.deepEqual(after.slice(0,7),before.slice(0,7));
+     assert.deepEqual(after.map(t=>t[0]),before.map(t=>t[0]));
+     if(category==='chaos')assert.deepEqual(before,after);
+     changed+=+(JSON.stringify(before)!==JSON.stringify(after));
+    }
+    console.log('AXIS_V2_SNAPSHOT_TEST '+JSON.stringify({races:ids(trial).length,changed}));
+   }
    console.log('AXIS_CATEGORY40_MATCH '+JSON.stringify({period:forwardOnly?'forward':'partial20',races:ids(integrated).length,tickets:ids(integrated).length*10}));
    // Diagnose ungraded Dec 20 selections without using this second read to change scores.
    if(!forwardOnly){
@@ -1037,11 +1051,12 @@ function cardAudit(focus,forwardOnly=false){
 
 // Replay the integrated Worker in isolation. Move only the activation date,
 // keep archived race identities, 09:00 JST cutoffs and original saved orders.
-async function replayIntegrated(states,results,key,fused=false,policy=false){
+async function replayIntegrated(states,results,key,fused=false,policy=false,previewTail=false){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
- const file=new URL('../.axis-integrated-'+Number(fused)+'-'+Number(policy)+'-'+process.pid+'.mjs',import.meta.url);
+ const file=new URL('../.axis-integrated-'+Number(fused)+'-'+Number(policy)+'-'+Number(previewTail)+'-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8')
   .replace("const axisAdjacentStart='20261221';","const axisAdjacentStart='20261220';")
+  .replace("const axisTailStart='20261222';",previewTail?"const axisTailStart='20261220';":"const axisTailStart='20261222';")
   .replace("const axisTicketStart='20261221';",policy?"const axisTicketStart='20261220';":"const axisTicketStart='99999999';")
   .replace("const axisFusionStart='20261221';",fused?"const axisFusionStart='20261220';":"const axisFusionStart='99999999';")
   .replace('import {focusStart,',"const focusStart='20261219'; import {");
@@ -1067,7 +1082,7 @@ async function replayIntegrated(states,results,key,fused=false,policy=false){
     assert.equal(saved.ticketPolicy,undefined);
    }
    if(policy){
-    assert.equal(pair.ticketPolicy,date>='20261222'?'axis6_tail_v2':'axis6_category40_v1');
+    assert.equal(pair.ticketPolicy,previewTail||date>='20261222'?'axis6_tail_v2':'axis6_category40_v1');
     assert.equal(saved.ticketPolicy,pair.ticketPolicy);
     assert.equal(w.axisFocusRead({...saved,ticketPolicy:'unknown'},date,morning,pair,records,at),null);
     for(const item of pair.rows){
@@ -1104,7 +1119,7 @@ async function replayIntegrated(states,results,key,fused=false,policy=false){
      const fit=w.axisIndividualRaceFit(r);
      if(!p.reserve&&!p.rule?.reserve)assert.equal(fit?.main?'main':fit?.hole?.method,method);
      const orders=method==='main'?p.orders:p.forecast.orders;
-     if(policy)frameReport.current.set(id,{category:method,tickets:orders.map(t=>t.join(''))});
+     if(policy&&!previewTail)frameReport.current.set(id,{category:method,tickets:orders.map(t=>t.join(''))});
      if(policy){
       const phase={...r.morningNewResearch,saved:true};
       const individual=w.axisIndividualRaceFit(r,phase);
@@ -2140,6 +2155,10 @@ function rankFields(fields,period){
   daily.push(dayLine);hist.push(...current);
  }
  for(const [mode,rows] of Object.entries(out)){
+  if(mode==='light'){
+   const results=[...Map.groupBy(rows,r=>r.features.venue)].map(([v,a])=>[v,...tally(a),...tally(a.filter(r=>r.features.day>='20261212')).slice(0,3)]);
+   console.log('AXIS_FIELD_VENUES '+JSON.stringify({period,results}));
+  }
   const recent=rows.filter(x=>x.features.day>='20261219');
   const split=rows.filter(x=>x.features.day>='20261212');
   const count=list=>Object.fromEntries(cats.map(k=>[k,tally(list.filter(x=>x.features.k===k))]));
