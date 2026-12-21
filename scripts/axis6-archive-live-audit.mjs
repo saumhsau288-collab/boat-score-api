@@ -2252,6 +2252,16 @@ async function morningFieldAudit(kv,w){
    v.oldHit=v.base.some(t=>String(t)===String(q.actual));v.oldPaid=v.oldHit?q.payout:0;
    hist.push(v);
   }
+  for(const {features:{venue,race},status} of selected.light){
+   if(day>=today||status==='settled'||status==='excluded')continue;
+   const key=venue+':'+race,f=archive?.records?.[key],e=archive?.exclusions?.[key];
+   const same=x=>x.date===day&&x.venue===venue&&x.race===race;
+   const reason=archive?.date!==day?'archive_missing_or_mismatch':e&&f?'conflict':
+    (e&&!same(e)||f&&!same(f))?'identity':!f?'no_record':f.verified!==true?'unverified':
+    f.refundStatus!=='none'?'refund_unknown':!Array.isArray(f.finishOrder)||f.finishOrder.length!==6||
+    new Set(f.finishOrder).size!==6||!f.finishOrder.every(n=>Number.isInteger(n)&&n>=1&&n<=6)?'finish_invalid':'payout_invalid';
+   console.log('AXIS_AM_DIAG '+JSON.stringify({day,venue,race,status,reason}));
+  }
   daily.push([day,pool.length,...tally(selected.light)]);
   for(const [mode,list] of Object.entries(selected))(out[mode]??=[]).push(...list);
  }
