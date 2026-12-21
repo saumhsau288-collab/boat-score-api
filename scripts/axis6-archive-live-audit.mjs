@@ -91,7 +91,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-saved40-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
- writeFileSync(file,src+'\nexport {frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
+ writeFileSync(file,src+'\nexport {axisNewResearchForecastCore,frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
  try{
   const w=await import(file);frameReport.worker=w;frameReport.source=new Map();frameReport.current=new Map();
   const get=async key=>JSON.parse(await kv.get(key)||'null');
@@ -1261,6 +1261,7 @@ async function frameReport(kv,archive,replay){
    }
   }
   frameDiagnostics(covered,period);
+  compareFrameHeads(covered,period);
   const report={};
   for(const k of ['role','six','main','single','combined']){
    const list=part.filter(x=>x.lists[k]);
@@ -1322,4 +1323,47 @@ function framePool(h,head){
    const score=u=>separate?rate(u[1],1)*rate(u[2],2):(rate(u[1],0)+rate(u[1],1))*(rate(u[2],0)+rate(u[2],1)+rate(u[2],2));
    return pool.slice().sort((u,v)=>score(v)-score(u)||u.localeCompare(v)).slice(0,10);
   });
+}
+
+function retainHeads(base,h){
+ assert.equal(base.length,10);
+ assert.equal(new Set(base).size,10);
+ if(!h)return [base,base];
+ const pools=new Map();
+ for(const t of base)if(!pools.has(t[0]))pools.set(t[0],framePool(h,t[0]));
+ return [0,1].map(k=>{
+  const next={};
+  const out=base.map(t=>{
+   const a=t[0],i=next[a]??0;
+   next[a]=i+1;
+   return pools.get(a)[k][i];
+  });
+  assert.equal(new Set(out).size,10);
+  assert(out.every((t,i)=>t[0]===base[i][0]&&/^[1-6]{3}$/.test(t)&&new Set(t).size===3));
+  return out;
+ });
+}
+function compareFrameHeads(rows,period){
+ const stats={};
+ for(const x of rows){
+  const p=frameReport.worker.axisNewResearchForecastCore(x.m,x.day,null,null,false,null,true);
+  const lists={...x.lists,replay:p?.orders?.map(t=>t.join('')),favorite:p?.favorite?.orders?.map(t=>t.join(''))};
+  for(const [name,base] of Object.entries(lists)){
+   if(!base)continue;
+   const plans=[base,...retainHeads(base,x.h)];
+   const result=x.actual.join('');
+   for(const label of [name,name+(x.day<'20261206'?'Early':'Recent')]){
+    const s=stats[label]??={n:0,head:0,multi:0,hits:[0,0,0],paid:[0,0,0],gain:[0,0,0],loss:[0,0,0],changed:[0,0,0]};
+    s.n++;s.head+=+base.some(t=>t[0]===result[0]);s.multi+=+(new Set(base.map(t=>t[0])).size>1);
+    plans.forEach((p,i)=>{
+     const hit=p.includes(result),was=base.includes(result);
+     if(hit){s.hits[i]++;s.paid[i]+=x.yen;}
+     s.gain[i]+=+(hit&&!was);s.loss[i]+=+(!hit&&was);
+     s.changed[i]+=+p.some(t=>!base.includes(t));
+    });
+   }
+  }
+ }
+ for(const s of Object.values(stats))for(let i=0;i<3;i++)assert.equal(s.hits[i],s.hits[0]+s.gain[i]-s.loss[i]);
+ console.log('AXIS_HEAD_FRAME '+JSON.stringify({period,order:['reference','cumulative','exact'],stats}));
 }
