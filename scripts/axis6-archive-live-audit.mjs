@@ -91,7 +91,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-saved40-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
- writeFileSync(file,src+'\nexport {axisPolicyOrders,axisWideDiverse,axisWideDiverseFrozen,axisMain15D,axisFavoriteLayout,axisBandRule,axisKeepFour,axisReserveRule,axisInside12,AXIS_UNIFIED_PROFILE_SEED,axisNewResearchForecastCore,frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
+ writeFileSync(file,src+'\nexport {axisTailTen,axisPolicyOrders,axisWideDiverse,axisWideDiverseFrozen,axisMain15D,axisFavoriteLayout,axisBandRule,axisKeepFour,axisReserveRule,axisInside12,AXIS_UNIFIED_PROFILE_SEED,axisNewResearchForecastCore,frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
  try{
   const w=await import(file);frameReport.worker=w;frameReport.source=new Map();frameReport.current=new Map();
   const get=async key=>JSON.parse(await kv.get(key)||'null');
@@ -172,7 +172,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
     continue;
    }
    if(state?.date!==date||!Array.isArray(state.records)){day.status='missing_card';continue;}
-   if(pairRaw.ticketPolicy!=='axis6_category40_v1'||trialRaw.ticketPolicy!==pairRaw.ticketPolicy){
+   if(!['axis6_category40_v1','axis6_tail_v2'].includes(pairRaw.ticketPolicy)||trialRaw.ticketPolicy!==pairRaw.ticketPolicy){
     day.status='other_or_mixed_policy';continue;
    }
    const records=state.records;
@@ -1067,7 +1067,7 @@ async function replayIntegrated(states,results,key,fused=false,policy=false){
     assert.equal(saved.ticketPolicy,undefined);
    }
    if(policy){
-    assert.equal(pair.ticketPolicy,'axis6_category40_v1');
+    assert.equal(pair.ticketPolicy,date>='20261222'?'axis6_tail_v2':'axis6_category40_v1');
     assert.equal(saved.ticketPolicy,pair.ticketPolicy);
     assert.equal(w.axisFocusRead({...saved,ticketPolicy:'unknown'},date,morning,pair,records,at),null);
     for(const item of pair.rows){
@@ -2039,6 +2039,7 @@ function comparePolicies(rows,period){
    const plans=policyAlternatives(k,app,ranking,x.course10,x.h,x.courseSignals,x.chaosEntry);
    plans.integrated=integratedResearchTen(k,app,ranking,x.course10,x.h);
    assert.deepEqual(plans.integrated,k==='combined'?app:plans.tail);
+   assert.deepEqual(w.axisTailTen(k,app,ranking,k==='main'?x.course10:x.h),plans.integrated);
    const finish=x.actual.join(''),was=app.includes(finish);
    for(const tag of ['all','pooled','pool_'+(day>'20261218'?'frozen':'previousDay'),...(batch?['batch']:[]),day>'20261218'?'frozen':'previousDay',...(x.h?['frame']:[]),...(reserve?['reserve']:['primary'])]){
     const g=groups[tag.startsWith('pool')||tag==='batch'?tag:k+'_'+tag]??={n:0,methods:{},daily:{}};
