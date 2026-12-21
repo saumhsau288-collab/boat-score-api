@@ -2222,7 +2222,46 @@ function morningPool(w,state,day,at,history,closed){
  return pool;
 }
 // Lock filters from the 08:00 card before reading results; target is boat numbers, not courses.
-function outer3456Card(w,state,day,at){
+// Apply the current chaos ticket engine even outside its normal selection.
+// The overlap group separately requires the ordinary chaos category assignment.
+function chaos3456(w,m,day,at,history,rows){
+ let phase=w.axisNewResearchSaved(m.morningNewResearch,m,day,'morning',null,null,at);
+ const replay=!phase?.scenarioOrders;
+ if(replay)phase=w.axisNewResearchForecastCore(m,day,null,null,false,null,true);
+ const orders=phase?.scenarioOrders,stats=m.raceCard.statsByBoat;
+ if(orders?.length!==120||m.rankedScores?.length!==6)return null;
+ const wide=day>'20261218'?w.axisWideDiverseFrozen(orders,stats,day):w.axisWideDiverse(orders,stats,history);
+ const assignment=policyAssignment(w,m),overlap=assignment.category==='combined';
+ const rule=overlap?assignment.rule:{method:'combined',rank:m.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat)};
+ const current=w.axisPolicyOrders(m,phase,rule,rule.reserve,wide,null,'axis6_tail_v2');
+ if(!current)return null;
+ const field=orders.filter(t=>t.every(b=>b>=3&&b<=6));
+ assert.equal(field.length,24);
+ const score=b=>rows.find(x=>x.boat===b).score;
+ const ability=field.slice().sort((a,b)=>value(b)-value(a));
+ function value(t){return 3*score(t[0])+2*score(t[1])+score(t[2]);}
+ const blend=field.slice().sort((a,b)=>cost(a)-cost(b));
+ function cost(t){return field.indexOf(t)+ability.indexOf(t);}
+ const hybrid=[...new Map([...current.slice(0,5),...field].map(t=>[String(t),t])).values()].slice(0,10);
+ const plans={current,scenario:field.slice(0,10),ability:ability.slice(0,10),blend:blend.slice(0,10),hybrid};
+ for(const ts of Object.values(plans)){assert.equal(ts.length,10);assert.equal(new Set(ts.map(String)).size,10);}
+ return {plans,overlap,replay};
+}
+function reportChaos3456(list){
+ for(const tag of ['bottom2','top3','top3Fast','overlap']){
+  const picked=list.filter(x=>x.test&&(tag==='overlap'?x.tags.bottom2&&x.test.overlap:x.tags[tag]));
+  for(const [period,rows] of Object.entries({all:picked,early:picked.filter(x=>x.day<'20261212'),late:picked.filter(x=>x.day>='20261212')})){
+   const g=rows.filter(x=>x.status==='settled'),out={};
+   for(const k of Object.keys(g[0]?.test.plans??{})){
+    const hits=g.filter(x=>x.test.plans[k].some(t=>String(t)===String(x.actual)));
+    const paid=hits.reduce((s,x)=>s+x.payout,0);
+    out[k]=[hits.length,paid,Math.max(0,...hits.map(x=>x.payout)),hits.filter(x=>x.match).length,new Set(hits.map(x=>x.day)).size];
+   }
+   console.log('AXIS_CHAOS3456 '+JSON.stringify({tag,period,selected:rows.length,n:g.length,replay:g.filter(x=>x.test.replay).length,sweep:g.filter(x=>x.match).length,out}));
+  }
+ }
+}
+function outer3456Card(w,state,day,at,history){
  const picks=[];
  for(const group of Map.groupBy(state?.records??[],r=>r.venue+':'+r.race).values()){
   const m=group[0],ts=Date.parse(m.capturedAt);
@@ -2234,7 +2273,7 @@ function outer3456Card(w,state,day,at){
   const fast=outer.filter(x=>Math.round(x.avg*100)+2<=Math.min(...inner.map(y=>Math.round(y.avg*100)))).length>=2;
   const edge=outer[2].win>inner[0].win&&outer[2].win>inner[1].win;
   const tags={all:true,top3,bottom2,top3Fast:top3&&fast,top3Win:top3&&edge,top3Lead34:top3&&rows[0].boat<=4,outerPair:rows[1].boat>=3&&rows[0].boat>=3};
-  picks.push({m,tags});
+  picks.push({m,tags,test:top3?chaos3456(w,m,day,at,history,rows):null});
  }
  return picks;
 }
@@ -2265,12 +2304,12 @@ async function morningFieldAudit(kv,w){
   const pool=i?morningPool(w,state,day,at,history,day<today):[];
   assert(hist.every(v=>v.features.day<day));
   const selected=chooseMorning(pool,hist);
-  const outerCards=i&&day<='20261220'?outer3456Card(w,state,day,at):[];
+  const outerCards=i&&day<='20261220'?outer3456Card(w,state,day,at,history):[];
   // No result archive is passed to either selector. Never replace excluded or pending races.
   const archive=await read('result-archive:v1:'+day);
-  for(const {m,tags} of outerCards){
+  for(const {m,tags,test} of outerCards){
    const q=w.axisNewResearchSettlement({order:[],orders:[]},m,archive,day,now);
-   four.push({day,tags,status:q.status,match:q.status==='settled'&&q.actual.length===3&&q.actual.every(b=>b>=3&&b<=6)});
+   four.push({day,tags,test,actual:q.actual,payout:q.payout,status:q.status,match:q.status==='settled'&&q.actual.length===3&&q.actual.every(b=>b>=3&&b<=6)});
   }
   history={};
   for(const r of state?.records??[]){
@@ -2307,5 +2346,6 @@ async function morningFieldAudit(kv,w){
   console.log('AXIS_AM_CHECK '+JSON.stringify({mode,base:tally(closed),late:tally(late),fixed:tally(closed.filter(v=>v.features.day>='20261219')),forward:tally(list.filter(v=>v.features.day>'20261220')),cats:by(closed,'k'),venues:mode==='light'?by(closed,'venue'):undefined}));
  }
  log3456(four);
+ reportChaos3456(four);
  console.log('AXIS_AM_DAYS '+JSON.stringify(daily));
 }
