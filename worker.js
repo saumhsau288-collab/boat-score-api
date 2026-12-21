@@ -4444,7 +4444,7 @@ function axisNewResearchAssignments(date,records,archive,view,now=Date.now(),tar
    return {...(selectionLabel?{selectionLabel}:{}),venue:p.venue,race:p.race,morning:pack(morning),before:pack(revised),...(wide?{wideDiverse:wide}:{})};
   });
  };
- const trial=view.g2PayoutTrial,limit=trial?.version&&trial.version===focusVersion?20:30;
+ const trial=view.g2PayoutTrial,limit=trial?.shortlist==='agreement2_open_v3'&&date>=axisOpenStart?288:trial?.version&&trial.version===focusVersion?20:30;
  const payout=key=>view.g2PayoutTrialStatus==='verified'?group(key,trial?.groups?.[key],trial?.savedAt,limit):null;
  return {version:'axis_batch_assignment_v1',main:group('main',view.g2Categories?.main,view.g2SelectionSavedAt,20),single:payout('single'),combined:payout('combined')};
 }
@@ -4480,7 +4480,8 @@ function axisIndependentMorningAudit(date,records,archive,view,now=Date.now()){
  const all=empty(),newResearch=axisNewResearchTotals();for(const r of index.values())if(strict(r)){add(all,r);axisNewResearchAdd(newResearch,axisNewResearchSettlement(axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,now),r,archive,date,now));}
  const groups={},trial=view?.g2PayoutTrial;
  const pairMain=view?.g2PairMain,excluded=new Set((pairMain?.rows||[]).map(id)),nonMain=a=>Array.isArray(a)?a.filter(p=>!excluded.has(id(p))):a;
- const specs=[['main',pairMain?pairMain.savedAt:view?.g2SelectionSavedAt,pairMain?pairMain.rows:view?.g2Categories?.main,pairMain?.selection==='strict15_25_v1'?288:20],['single',trial?.savedAt,nonMain(trial?.groups?.single),30],['combined',trial?.savedAt,nonMain(trial?.groups?.combined),30]];
+ const trialMax=trial?.shortlist==='agreement2_open_v3'&&date>=axisOpenStart?288:30;
+ const specs=[['main',pairMain?pairMain.savedAt:view?.g2SelectionSavedAt,pairMain?pairMain.rows:view?.g2Categories?.main,pairMain?.selection==='strict15_25_v1'||date>=axisOpenStart?288:20],['single',trial?.savedAt,nonMain(trial?.groups?.single),trialMax],['combined',trial?.savedAt,nonMain(trial?.groups?.combined),trialMax]];
  for(const [key,savedAt,rows,max] of specs){
   const at=Date.parse(savedAt||''),t=empty();
   const ready=Number.isFinite(at)&&at<=now&&axisG2MorningFreezeWindow(date,at)&&Array.isArray(rows)&&rows.length<=max&&new Set(rows.map(id)).size===rows.length&&(key==='main'||view?.g2PayoutTrialStatus==='verified');

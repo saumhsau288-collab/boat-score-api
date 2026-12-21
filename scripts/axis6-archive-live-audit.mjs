@@ -723,8 +723,8 @@ function cardAudit(focus,forwardOnly=false){
    const integrated=await replayIntegrated(testStates,results,key,true,true);
    const ids=groups=>Object.entries(groups).flatMap(([k,list])=>list.map(p=>k+'/'+key(p))).sort();
    assert.deepEqual(ids(integrated),ids(actual));
+   const expanded=await replayIntegrated(testStates,results,key,true,true,true,true);
    if(!forwardOnly){
-    const expanded=await replayIntegrated(testStates,results,key,true,true,true,true);
     const trial=await replayIntegrated(testStates,results,key,true,true,true);
     console.log('AXIS_OPEN_COUNTS '+JSON.stringify({expanded:ids(expanded).length,legacy:ids(trial).length}));
     assert.deepEqual(ids(trial),ids(integrated));
