@@ -724,7 +724,9 @@ function cardAudit(focus,forwardOnly=false){
    const ids=groups=>Object.entries(groups).flatMap(([k,list])=>list.map(p=>k+'/'+key(p))).sort();
    assert.deepEqual(ids(integrated),ids(actual));
    if(!forwardOnly){
+    const expanded=await replayIntegrated(testStates,results,key,true,true,true,true);
     const trial=await replayIntegrated(testStates,results,key,true,true,true);
+    console.log('AXIS_OPEN_COUNTS '+JSON.stringify({expanded:ids(expanded).length,legacy:ids(trial).length}));
     assert.deepEqual(ids(trial),ids(integrated));
     let changed=0;
     for(const [category,list] of Object.entries(trial))for(const item of list){
@@ -1052,10 +1054,11 @@ function cardAudit(focus,forwardOnly=false){
 
 // Replay the integrated Worker in isolation. Move only the activation date,
 // keep archived race identities, 09:00 JST cutoffs and original saved orders.
-async function replayIntegrated(states,results,key,fused=false,policy=false,previewTail=false){
+async function replayIntegrated(states,results,key,fused=false,policy=false,previewTail=false,open=false){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-integrated-'+Number(fused)+'-'+Number(policy)+'-'+Number(previewTail)+'-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8')
+  .replace("const axisOpenStart='20261222';",open?"const axisOpenStart='20261220';":"const axisOpenStart='99999999';")
   .replace("const axisAdjacentStart='20261221';","const axisAdjacentStart='20261220';")
   .replace("const axisTailStart='20261222';",previewTail?"const axisTailStart='20261220';":"const axisTailStart='20261222';")
   .replace("const axisTicketStart='20261221';",policy?"const axisTicketStart='20261220';":"const axisTicketStart='99999999';")
@@ -1096,8 +1099,8 @@ async function replayIntegrated(states,results,key,fused=false,policy=false,prev
     assert.deepEqual(again,pair);
    }
    if(fused){
-    assert.equal(saved.shortlist,'agreement2_adjacent_v2');
-    assert(w.axisFocusRead({...saved,shortlist:'agreement2_v1'},date,morning,pair,records,at));
+    assert.equal(saved.shortlist,open?'agreement2_open_v3':'agreement2_adjacent_v2');
+    if(!open)assert(w.axisFocusRead({...saved,shortlist:'agreement2_v1'},date,morning,pair,records,at));
     assert.equal(w.axisFocusRead({...saved,shortlist:'unknown'},date,morning,pair,records,at),null);
     const overlay=w.axisPairBatchOverlay(pair,records,null,[],at);
     assert.deepEqual(overlay.map(x=>x.morning.orders),pair.rows.map(x=>x.orders));
@@ -1108,9 +1111,9 @@ async function replayIntegrated(states,results,key,fused=false,policy=false,prev
     assert.equal(await w.freezeAxisG2PayoutTrial(env,date,()=>at,pair),'exists');
     assert.equal(mem.get('g2-payout-trial:v1:'+date),raw);
    }
-   const seen=new Set(),summary={date,fused};
+   const seen=new Set(),summary={date,fused,open};
    for(const [method,list] of Object.entries({main:pair.rows,...saved.groups})){
-    assert(list.length<=20);
+    assert(list.length<=(open?288:20));
     let n=0,hits=0,paid=0;
     const paired={n:0,saved:0,hits:[0,0,0],yen:[0,0,0]};
     for(const p of list){

@@ -49,12 +49,12 @@ export function focusOrders(rule){
  return picks.map(t=>t.slice());
 }
 
-export function selectFocus(pool){
+export function selectFocus(pool,limit=20){
  const groups={single:[],combined:[]};
  for(const p of pool)if(p.rule)groups[p.rule.method].push(p);
  for(const list of Object.values(groups)){
   list.sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race);
-  if(list.length>20)list.length=20;
+  if(list.length>limit)list.length=limit;
  }
  return groups;
 }
