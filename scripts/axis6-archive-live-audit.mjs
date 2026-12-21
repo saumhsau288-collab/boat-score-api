@@ -2324,7 +2324,41 @@ function retainOne(m,b,rows,orders,base,now){
  const plans={base,third:[...base.slice(0,8),...pos(2)],second:[...base.slice(0,8),...pos(1)],
   cover:[...base.slice(0,6),...pos(1),...pos(2)],win:[...base.slice(0,8),...pos(0)]};
  for(const tickets of Object.values(plans))assert(tickets.length===10&&new Set(tickets.map(String)).size===10);
- return {signals,plans};
+ return {signals,plans,route:outerRoute(inside,speed,quick)};
+}
+// Fixed before settlement. U = insufficient exhibition data, retain the morning ten.
+function outerRoute(inside,speed,quick){
+ if(speed===null||quick===null)return 'U';
+ if(inside&&speed&&quick)return 'C';
+ return speed||quick?'B':'A';
+}
+function reportOuterRoutes(list){
+ const settled=list.filter(x=>x.ret&&x.status==='settled');
+ const win=(x,k)=>x.ret.plans[k].some(t=>String(t)===String(x.actual));
+ const ab=x=>x.ret.route==='B'?'third':'base';
+ function stat(a,choose){
+  const hits=a.filter(x=>win(x,choose(x)));
+  return [a.length,hits.length,hits.reduce((s,x)=>s+x.payout,0),Math.max(0,...hits.map(x=>x.payout)),a.filter(x=>x.actual[0]===1).length];
+ }
+ for(const [name,a] of Object.entries({
+  past:settled.filter(x=>x.tags.bottom2&&x.day<='20261220'),
+  early:settled.filter(x=>x.tags.bottom2&&x.day<'20261212'),
+  late:settled.filter(x=>x.tags.bottom2&&x.day>='20261212'&&x.day<='20261220'),
+  forward:settled.filter(x=>x.tags.bottom2&&x.day>'20261220'),
+  wider:settled.filter(x=>!x.tags.bottom2&&x.tags.top3&&x.day<='20261220')
+ })){
+  const group=k=>a.filter(x=>x.ret.route===k);
+  const kept=a.filter(x=>x.ret.route!=='C');
+  const fixed=s=>stat(s,()=> 'base'),third=s=>stat(s,()=> 'third');
+  const by=Object.fromEntries(['A','B','C','U'].map(k=>[k,fixed(group(k))]));
+  assert.equal(Object.values(by).reduce((n,v)=>n+v[0],0),a.length);
+  const gains=group('B').filter(x=>win(x,'third')&&!win(x,'base')).length;
+  const losses=group('B').filter(x=>!win(x,'third')&&win(x,'base')).length;
+  const abc=stat(kept,ab);
+  assert.equal(abc[1],fixed(a)[1]-by.C[1]+gains-losses);
+  console.log('AXIS_ROUTE3456 '+JSON.stringify({name,by,base:fixed(a),third:third(a),ab:stat(a,ab),abc,
+   known:stat(kept.filter(x=>x.ret.route!=='U'),ab),gains,losses,cThird:third(group('C'))}));
+ }
 }
 function reportRetain(list){
  const rows=list.filter(x=>x.ret&&x.status==='settled');
@@ -2362,7 +2396,7 @@ function outer3456Card(w,state,day,at,history,before,now){
   const tags={all:true,top3,bottom2,top3Fast:top3&&fast,top3Win:top3&&edge,top3Lead34:top3&&rows[0].boat<=4,outerPair:rows[1].boat>=3&&rows[0].boat>=3};
   const test=top3?chaos3456(w,m,day,at,history,rows):null;
   const id=m.venue+':'+m.race,b=before?.records?.[id]??before?.partialRecords?.[id];
-  const ret=bottom2&&test?retainOne(m,b,rows,test.orders,test.plans.ability,now):null;
+  const ret=test?retainOne(m,b,rows,test.orders,test.plans.ability,now):null;
   picks.push({m,tags,test,ret,screens:bottom2?outerScreens(rows,m.raceCard.statsByBoat):null});
  }
  return picks;
@@ -2435,7 +2469,8 @@ async function morningFieldAudit(kv,w){
   const by=(rows,key)=>Object.fromEntries([...Map.groupBy(rows,v=>v.features[key])].map(([k,a])=>[k,tally(a)]));
   console.log('AXIS_AM_CHECK '+JSON.stringify({mode,base:tally(closed),late:tally(late),fixed:tally(closed.filter(v=>v.features.day>='20261219')),forward:tally(list.filter(v=>v.features.day>'20261220')),cats:by(closed,'k'),venues:mode==='light'?by(closed,'venue'):undefined}));
  }
- reportRetain(four);
+ reportOuterRoutes(four);
+ reportRetain(four.filter(x=>x.tags.bottom2));
  screenReport(four);
  const closedFour=four.filter(x=>x.day<='20261220');
  log3456(closedFour);
