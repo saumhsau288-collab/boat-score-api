@@ -2002,6 +2002,7 @@ function policyAlternatives(k,app,orders,h,frame,signals,entry){
  return out;
 }
 function comparePolicies(rows,period){
+ const fields=[];
  const w=frameReport.worker,groups={},coverage={eligible:0,noPolicy:0,matched:0,different:0,savedPhase:0,batch:0},diffs=[],days={};
  const byDay=Map.groupBy(rows,x=>x.day);
  for(const [day,list] of byDay){
@@ -2041,6 +2042,13 @@ function comparePolicies(rows,period){
    assert.deepEqual(plans.integrated,k==='combined'?app:plans.tail);
    assert.deepEqual(w.axisTailTen(k,app,ranking,k==='main'?x.course10:x.h),plans.integrated);
    const finish=x.actual.join(''),was=app.includes(finish);
+   const prior=app.map(t=>ranking.indexOf(t)),avg=x.preRace.avg;
+   const fastest=avg.every(v=>v>0&&v<=.50)?1+avg.indexOf(Math.min(...avg)):0;
+   const head=app.filter(t=>t[0]==='1').length;
+   const features={day,venue:x.venue,race:x.race,k,deadline:Date.parse(x.m.deadlineAt),
+    agreement:prior.filter(i=>i<10).length,covered:app.some(t=>+t[0]===fastest),head,primary:!reserve};
+   const hits=plans.integrated.includes(finish);
+   fields.push({features,hits,paid:hits?x.yen:0});
    for(const tag of ['all','pooled','pool_'+(day>'20261218'?'frozen':'previousDay'),...(batch?['batch']:[]),day>'20261218'?'frozen':'previousDay',...(x.h?['frame']:[]),...(reserve?['reserve']:['primary'])]){
     const g=groups[tag.startsWith('pool')||tag==='batch'?tag:k+'_'+tag]??={n:0,methods:{},daily:{}};
     g.n++;const d=g.daily[day]??={};
@@ -2063,6 +2071,7 @@ function comparePolicies(rows,period){
   }
   console.log('AXIS_POLICY_COMPARE '+JSON.stringify({period,key,n,methods}));
  }
+ rankFields(fields,period);
  console.log('AXIS_POLICY_COUNTS '+JSON.stringify({period,coverage,days,diffs}));
 }
 
@@ -2089,4 +2098,56 @@ function integratedResearchTen(category,app,orders,course10,frame){
  assert.equal(new Set(out).size,10);
  assert(out.every((t,i)=>t[0]===app[i][0]&&(i>=7||t===app[i])));
  return out;
+}
+
+// Pre-race features only. Freeze the daily choices before any daily result
+// is added to venue history. This is a retrospective, graded-races-only sample.
+function rankFields(fields,period){
+ const tally=rows=>[rows.length,rows.filter(r=>r.hits).length,rows.reduce((v,r)=>v+r.paid,0),Math.max(0,...rows.map(r=>r.paid))];
+ const hist=[],out={},daily=[],ledger=[];
+ const groups=Map.groupBy(fields,r=>r.features.day);
+ const modes=['all','race','venue','joint','balanced','light'];
+ const cats=['main','combined','single'];
+ for(const day of [...groups.keys()].sort()){
+  const current=groups.get(day);
+  assert(hist.every(row=>row.features.day<day));
+  const prior=(test)=>tally(hist.filter(x=>test(x.features)));
+  const mean=([n,h],p,size)=>(h+size*p)/(n+size);
+  const global=mean(tally(hist),.55,20);
+  const features=current.map(({features:f},id)=>{
+   const same=x=>x.k===f.k;
+   const local=x=>x.venue===f.venue;
+   const cat=mean(prior(same),f.k==='main'?.70:.50,25);
+   const place=mean(prior(local),global,20);
+   const both=mean(prior(x=>same(x)&&local(x)),cat,12);
+   const venue=.5*(place-global)+.5*(both-cat);
+   const signals=[x=>x.agreement>=6,x=>x.covered,x=>x.head>=5,x=>x.primary];
+   const race=cat+signals.reduce((s,test)=>s+(mean(prior(x=>same(x)&&test(x)===test(f)),cat,18)-cat),0)/2;
+   return {...f,id,race,venue,joint:race+venue,light:race+.5*venue};
+  });
+  const dayLine=[day];
+  for(const mode of modes){
+   const score=v=>mode==='balanced'?v.joint:v[mode];
+   const sorted=mode==='all'?features:features.slice().sort((a,b)=>score(b)-score(a)||a.deadline-b.deadline||a.venue-b.venue||a.race-b.race);
+   const chosen=new Set();
+   if(mode==='balanced')for(const c of cats)for(const f of sorted.filter(v=>v.k===c).slice(0,2))chosen.add(f.id);
+   for(const f of sorted)if(mode==='all'||chosen.size<10)chosen.add(f.id);
+   const selected=[...chosen].map(i=>current[i]);
+   if(mode!=='all')assert.equal(selected.length,Math.min(10,current.length));
+   (out[mode]??=[]).push(...selected);
+   dayLine.push(tally(selected).slice(0,3));
+  }
+  daily.push(dayLine);hist.push(...current);
+ }
+ for(const [mode,rows] of Object.entries(out)){
+  const recent=rows.filter(x=>x.features.day>='20261219');
+  const split=rows.filter(x=>x.features.day>='20261212');
+  const count=list=>Object.fromEntries(cats.map(k=>[k,tally(list.filter(x=>x.features.k===k))]));
+  console.log('AXIS_FIELD '+JSON.stringify({period,mode,all:tally(rows),late:tally(split),recent:tally(recent),cats:count(rows),recentCats:count(recent)}));
+ }
+ for(const [venue,rows] of Map.groupBy(fields,x=>x.features.venue)){
+  const early=rows.filter(x=>x.features.day<'20261212'),late=rows.filter(x=>x.features.day>='20261212');
+  ledger.push([venue,...tally(rows),...tally(early).slice(0,2),...tally(late).slice(0,2),new Set(rows.map(x=>x.features.day)).size]);
+ }
+ console.log('AXIS_FIELD_DAYS '+JSON.stringify({period,modes,daily,ledger}));
 }
