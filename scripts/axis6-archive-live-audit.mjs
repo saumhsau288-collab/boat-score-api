@@ -1459,7 +1459,7 @@ async function courseChecks(kv,rows,period){
    const pre=valid(m)&&Date.parse(m.deadlineAt)===d&&t<d&&d-t<=900000&&t>Date.parse(x.preRace.capturedAt)&&m.start?.verified&&perm(m.start.rows)?m.start.rows.slice().sort((a,b)=>a.course-b.course):null;
    const kado=pre?.every(v=>v.startStyleVerified===true)&&pre.map(v=>v.startStyle).join('')==='SSSDDD';
    if(x.h)x.outerSignals=outerConditions(x.h,pre,kado,x.preRace.avg,m?.exhibition);
-   if(x.course10)x.chaosEntry={verified:!!pre,corner:!!kado&&pre[3].boat===4,styles:!!pre?.every(v=>v.startStyleVerified===true),fourth:pre?.[3].boat===4,sixth:pre?.[5].boat===6};
+   if(x.course10)x.chaosEntry={middle:middleEdge(pre,x.preRace.avg,m?.exhibition),verified:!!pre,corner:!!kado&&pre[3].boat===4,styles:!!pre?.every(v=>v.startStyleVerified===true),fourth:pre?.[3].boat===4,sixth:pre?.[5].boat===6};
    if(x.course10)x.courseSignals=outerConditions(x.course10,pre,kado,x.preRace.avg,m?.exhibition);
    if(kado)add('exKado4',x,pre[3].boat);
    for(const b of [4,6]){
@@ -1767,6 +1767,7 @@ function chaosReport(rows,period){
  const eligible=rows.filter(x=>x.course10&&x.top120&&fusionCategory(frameReport.worker,x.m)==='combined');
  const cases=eligible.map(x=>({x,...chaosPlans(x.top120,x.course10,x.courseSignals,x.chaosEntry)}));
  for(const [label,list] of Object.entries({all:cases,prior:cases.filter(v=>v.x.day<'20261218'),recent:cases.filter(v=>v.x.day>='20261218')})){
+  if(list.length)middleReport(list,period,label);
   const methods={},screen={},miss={winner:[0,0,0,0,0,0],ranks:[0,0,0,0,0,0],second:0,third:0,reverse:0};
   for(const {x,plans,gates} of list){
    const a=x.actual.join(''),b=plans.base,was=b.includes(a),[f,g,h]=a;
@@ -1791,4 +1792,79 @@ function chaosReport(rows,period){
   for(const z of Object.values(methods))assert.equal(z[1],methods.base[1]+z[3]-z[4]);
   console.log('AXIS_CHAOS_HEAD '+JSON.stringify({period,label,n:list.length,miss,methods,screen}));
  }
+}
+
+function middleEdge(pre,avg,ex){
+ const result={};
+ if(!pre)return result;
+ const st=i=>{
+  const a=avg[pre[i].boat-1],v=pre[i].startTiming;
+  if(!(a>0&&a<=.5))return null;
+  if(typeof v==='string'&&v.startsWith('F'))return Math.round(a*300);
+  return Number.isFinite(v)&&v>=0&&v<=.5?Math.round(100*(2*a+v)):null;
+ };
+ const times=ex?.verified&&Array.isArray(ex.rows)&&ex.rows.map(r=>r.boat).sort().join('')==='123456'?ex.rows:null;
+ const time=i=>times?.find(v=>v.boat===pre[i].boat)?.exhibitionTime;
+ for(const b of [2,3,5]){
+  const i=b-1;
+  if(pre[i].boat!==b)continue;
+  const quick=st(i)!=null&&st(i-1)!=null&&st(i-1)-st(i)>=6;
+  const fast=[time(i),time(i-1)].every(t=>Number.isFinite(t)&&t>=5&&t<=9)&&Math.round(time(i-1)*100)-Math.round(time(i)*100)>=3;
+  result[b]={quick,fast};
+ }
+ return result;
+}
+function middleVariants(orders,h,signals,base,gates){
+ const out={ref:base},eligible=[];
+ if(!gates.weakFour)for(const b of ['2','3','5']){
+  const v=signals[b],r=h[b-1];
+  if(!v||base.some(t=>t[0]===b))continue;
+  const good=r.counts[0]/r.runs>=.20;
+  const first=orders.findIndex(t=>t[0]===b);
+  eligible.push({b,first,same:gates.weak&&good,rate:good,edge:v.quick&&v.fast,quick:gates.weak&&v.quick,confirm:good&&(v.quick||v.fast)});
+ }
+ eligible.sort((a,b)=>a.first-b.first);
+ for(const gate of ['same','rate','edge','quick','confirm']){
+  for(const boat of ['all','2','3','5']){
+   const pick=eligible.find(v=>v[gate]&&(boat==='all'||v.b===boat));
+   const b=pick?.b;
+   const ranking=b?[...new Set(orders.filter(t=>t.includes(b)).map(t=>b+t.replace(b,'')))]:[];
+   for(const n of [1,2,3]){
+    const t=base.slice();
+    for(let i=9,j=0;i>=7&&j<n&&ranking.length;i--){
+     if(!t.some((u,k)=>i!==k&&u[0]===t[i][0]))continue;
+     t[i]=ranking[j++];
+    }
+    assert.equal(new Set(t).size,10);
+    assert.deepEqual(t.slice(0,7),base.slice(0,7));
+    assert(t.every(u=>orders.includes(u))&&base.every(u=>t.some(v=>v[0]===u[0])));
+    out[gate+'_'+boat+'_'+n]=t;
+   }
+  }
+ }
+ return out;
+}
+function middleReport(list,period,label){
+ const stats={},miss={},events={};
+ for(const {x,plans,gates} of list){
+  const ref=plans.promote3,signals=x.chaosEntry.middle;
+  const variants=middleVariants(x.top120,x.course10,signals,ref,gates);
+  const a=x.actual.join(''),was=ref.includes(a),b=a[0];
+  if('235'.includes(b)&&!plans.base.some(t=>t[0]===b)){
+   const z=miss[b]??=[0,0,0,0,0,0,0,0];
+   z[0]++;z[1]+=+gates.weakFour;z[2]+=+!!signals[b];z[3]+=+gates.weak;
+   z[4]+=+(x.course10[b-1].counts[0]/x.course10[b-1].runs>=.20);
+   z[5]+=+!!signals[b]?.quick;z[6]+=+!!signals[b]?.fast;
+   z[7]+=+variants['same_'+b+'_3'].includes(a);
+  }
+  for(const [k,t] of Object.entries(variants)){
+   const z=stats[k]??=[0,0,0,0,0,0];
+   const hit=t.includes(a);
+   z[0]+=+t.some(u=>!ref.includes(u));z[1]+=+hit;z[2]+=hit?x.yen:0;
+   z[3]+=+(hit&&!was);z[4]+=+(was&&!hit);z[5]+=+t.some(u=>u[0]===b);
+   if(hit!==was&&label==='all'&&k.includes('_all_'))(events[k]??=[]).push([x.day,x.venue,x.race,a,hit?x.yen:-x.yen]);
+  }
+ }
+ for(const z of Object.values(stats))assert.equal(z[1],stats.ref[1]+z[3]-z[4]);
+ console.log('AXIS_MIDDLE_HEAD '+JSON.stringify({period,label,n:list.length,miss,stats,events}));
 }
