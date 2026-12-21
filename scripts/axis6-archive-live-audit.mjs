@@ -91,7 +91,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-saved40-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
- writeFileSync(file,src+'\nexport {axisTailTen,axisPolicyOrders,axisWideDiverse,axisWideDiverseFrozen,axisMain15D,axisFavoriteLayout,axisBandRule,axisKeepFour,axisReserveRule,axisInside12,AXIS_UNIFIED_PROFILE_SEED,axisNewResearchForecastCore,frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
+ writeFileSync(file,src+'\nexport {validSavedMorningRecord,axisNewResearchSaved,axisTailTen,axisPolicyOrders,axisWideDiverse,axisWideDiverseFrozen,axisMain15D,axisFavoriteLayout,axisBandRule,axisKeepFour,axisReserveRule,axisInside12,AXIS_UNIFIED_PROFILE_SEED,axisNewResearchForecastCore,frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
  try{
   const w=await import(file);frameReport.worker=w;frameReport.source=new Map();frameReport.current=new Map();
   const get=async key=>JSON.parse(await kv.get(key)||'null');
@@ -290,6 +290,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  const sixReplay=sixDailyReplay(pairedRows,forwardRows);
  await auditLate(kv,sixReplay,pairedRows.concat(forwardRows));
  await frameReport(kv,pairedRows.concat(forwardRows),sixReplay);
+ await morningFieldAudit(kv,frameReport.worker);
  checkWeakOne(pairedRows);
  payoutOrders(pairedRows,forwardRows);
  // Never pool tuning days with the post-freeze replay.
@@ -2126,20 +2127,7 @@ function rankFields(fields,period){
  for(const day of [...groups.keys()].sort()){
   const current=groups.get(day);
   assert(hist.every(row=>row.features.day<day));
-  const prior=(test)=>tally(hist.filter(x=>test(x.features)));
-  const mean=([n,h],p,size)=>(h+size*p)/(n+size);
-  const global=mean(tally(hist),.55,20);
-  const features=current.map(({features:f},id)=>{
-   const same=x=>x.k===f.k;
-   const local=x=>x.venue===f.venue;
-   const cat=mean(prior(same),f.k==='main'?.70:.50,25);
-   const place=mean(prior(local),global,20);
-   const both=mean(prior(x=>same(x)&&local(x)),cat,12);
-   const venue=.5*(place-global)+.5*(both-cat);
-   const signals=[x=>x.agreement>=6,x=>x.covered,x=>x.head>=5,x=>x.primary];
-   const race=cat+signals.reduce((s,test)=>s+(mean(prior(x=>same(x)&&test(x)===test(f)),cat,18)-cat),0)/2;
-   return {...f,id,race,venue,joint:race+venue,light:race+.5*venue};
-  });
+  const features=morningScores(current,hist,tally);
   const dayLine=[day];
   for(const mode of modes){
    const score=v=>mode==='balanced'?v.joint:v[mode];
@@ -2169,4 +2157,108 @@ function rankFields(fields,period){
   ledger.push([venue,...tally(rows),...tally(early).slice(0,2),...tally(late).slice(0,2),new Set(rows.map(x=>x.features.day)).size]);
  }
  console.log('AXIS_FIELD_DAYS '+JSON.stringify({period,modes,daily,ledger}));
+}
+
+function morningScores(current,hist,tally){
+  const prior=(test)=>tally(hist.filter(x=>test(x.features)));
+  const mean=([n,h],p,size)=>(h+size*p)/(n+size);
+  const global=mean(tally(hist),.55,20);
+  const features=current.map(({features:f},id)=>{
+   const same=x=>x.k===f.k;
+   const local=x=>x.venue===f.venue;
+   const cat=mean(prior(same),f.k==='main'?.70:.50,25);
+   const place=mean(prior(local),global,20);
+   const both=mean(prior(x=>same(x)&&local(x)),cat,12);
+   const venue=.5*(place-global)+.5*(both-cat);
+   const signals=[x=>x.agreement>=6,x=>x.covered,x=>x.head>=5,x=>x.primary];
+   const race=cat+signals.reduce((s,test)=>s+(mean(prior(x=>same(x)&&test(x)===test(f)),cat,18)-cat),0)/2;
+   return {...f,id,race,venue,joint:race+venue,light:race+.5*venue};
+  });
+
+ return features;
+}
+function chooseMorning(pool,hist){
+ const tally=a=>[a.length,a.filter(x=>x.hit).length];
+ const candidates=morningScores(pool,hist,tally);
+ const picks={all:pool};
+ for(const key of ['race','venue','light','joint','balanced']){
+  const score=t=>key==='balanced'?t.joint:t[key];
+  const sorted=candidates.slice().sort((a,b)=>score(b)-score(a)||a.deadline-b.deadline||a.venue-b.venue||a.race-b.race);
+  const selected=new Set();
+  if(key==='balanced')for(const k of ['main','combined','single'])for(const v of sorted.filter(v=>v.k===k).slice(0,2))selected.add(v.id);
+  for(const v of sorted)if(selected.size<10)selected.add(v.id);
+  picks[key]=[...selected].map(i=>pool[i]);
+  assert.equal(picks[key].length,Math.min(10,pool.length));
+ }
+ return picks;
+}
+function morningPool(w,state,day,at,history,closed){
+ const pool=[],byId=Map.groupBy(state?.records??[],r=>r.venue+':'+r.race);
+ for(const group of byId.values()){
+  const m=group[0],deadline=Date.parse(m.deadlineAt),timestamp=Date.parse(m.capturedAt);
+  if(group.length!==1||!w.validSavedMorningRecord(m,day)||timestamp<at-3600000||timestamp>=at||deadline<=at+120000)continue;
+  const {category:k,rule,reserve}=policyAssignment(w,m);
+  if(k==='skip')continue;
+  let phase=w.axisNewResearchSaved(m.morningNewResearch,m,day,'morning',null,null,at);
+  if(!phase?.scenarioOrders&&closed)phase=w.axisNewResearchForecastCore(m,day,null,null,false,null,true);
+  if(!phase?.favorite||phase.scenarioOrders?.length!==120)continue;
+  const stats=m.raceCard.statsByBoat,orders=phase.scenarioOrders;
+  const wide=day>'20261218'?w.axisWideDiverseFrozen(orders,stats,day):w.axisWideDiverse(orders,stats,history);
+  const base=w.axisPolicyOrders(m,phase,rule,reserve,wide,null);
+  if(!base)continue;
+  const tickets=w.axisPolicyOrders(m,phase,rule,reserve,wide,null,'axis6_tail_v2');
+  assert.equal(new Set(tickets.map(String)).size,10);
+  assert.deepEqual(tickets.slice(0,7),base.slice(0,7));
+  assert.deepEqual(tickets.map(t=>t[0]),base.map(t=>t[0]));
+  const ranking=orders.map(String),avg=[1,2,3,4,5,6].map(b=>Number(stats.find(v=>v.boat===b)?.averageST));
+  const fastest=avg.every(v=>v>0&&v<=.5)?1+avg.indexOf(Math.min(...avg)):0;
+  const features={day,venue:m.venue,race:m.race,k,deadline,agreement:base.filter(t=>ranking.indexOf(String(t))<10).length,
+   covered:base.some(t=>t[0]===fastest),head:base.filter(t=>t[0]===1).length,primary:!reserve};
+  pool.push({features,tickets,base,row:m});
+ }
+ return pool;
+}
+async function morningFieldAudit(kv,w){
+ const now=Date.now(),hist=[],daily=[],out={},today=new Date(now+32400000).toISOString().slice(0,10).replaceAll('-','');
+ const read=async key=>JSON.parse(await kv.get(key)||'null');
+ let history={};
+ const tally=list=>{
+  const good=list.filter(v=>v.status==='settled');
+  return [list.length,good.length,good.filter(v=>v.hit).length,good.reduce((s,v)=>s+v.paid,0),list.filter(v=>v.status==='excluded').length,good.filter(v=>v.oldHit).length,good.reduce((s,v)=>s+v.oldPaid,0)];
+ };
+ for(let i=0;i<=31;i++){
+  const at=Date.UTC(2026,11,i),day=new Date(at).toISOString().slice(0,10).replaceAll('-','');
+  if(at>now)break;
+  const state=await read('morning:'+day);
+  if(state)assert.equal(state.date,day);
+  const pool=i?morningPool(w,state,day,at,history,day<today):[];
+  assert(hist.every(v=>v.features.day<day));
+  const selected=chooseMorning(pool,hist);
+  // No result archive is passed to either selector. Never replace excluded or pending races.
+  const archive=await read('result-archive:v1:'+day);
+  history={};
+  for(const r of state?.records??[]){
+   const q=w.axisNewResearchSettlement({order:[],orders:[]},r,archive,day,now);
+   if(q?.status!=='settled')continue;
+   const [a,b,c]=q.actual,z=history[a+'-'+b]??={n:0,third:{}};
+   z.n++;z.third[c]=(z.third[c]||0)+1;
+  }
+  if(!i)continue;
+  for(const v of pool){
+   const q=w.axisNewResearchSettlement({order:v.tickets[0],orders:v.tickets},v.row,archive,day,now);
+   v.status=q.status;
+   if(q.status!=='settled')continue;
+   v.hit=v.tickets.some(t=>String(t)===String(q.actual));v.paid=v.hit?q.payout:0;
+   v.oldHit=v.base.some(t=>String(t)===String(q.actual));v.oldPaid=v.oldHit?q.payout:0;
+   hist.push(v);
+  }
+  daily.push([day,pool.length,...tally(selected.light)]);
+  for(const [mode,list] of Object.entries(selected))(out[mode]??=[]).push(...list);
+ }
+ for(const [mode,list] of Object.entries(out)){
+  const closed=list.filter(v=>v.features.day<='20261220'),late=closed.filter(v=>v.features.day>='20261212');
+  const by=(rows,key)=>Object.fromEntries([...Map.groupBy(rows,v=>v.features[key])].map(([k,a])=>[k,tally(a)]));
+  console.log('AXIS_AM_CHECK '+JSON.stringify({mode,base:tally(closed),late:tally(late),fixed:tally(closed.filter(v=>v.features.day>='20261219')),forward:tally(list.filter(v=>v.features.day>'20261220')),cats:by(closed,'k'),venues:mode==='light'?by(closed,'venue'):undefined}));
+ }
+ console.log('AXIS_AM_DAYS '+JSON.stringify(daily));
 }
