@@ -1227,10 +1227,10 @@ async function frameReport(kv,archive,replay){
   if(x.h)x.origin='morning';
  }
  // Index only this evidence prefix. No external collection or updates.
- const pending=new Map(data.filter(x=>!x.h&&x.m&&x.day>='20261218').map(x=>['recent50-evidence:v1:'+x.day+':'+x.venue+':'+x.race,x]));
+ const pending=new Map(data.filter(x=>!x.h&&x.m).map(x=>['recent50-evidence:v1:'+x.day+':'+x.venue+':'+x.race,x]));
  let cursor='',keys=[];
  if(pending.size)do{
-  const u=new URL(root.replace(/values\/$/,'keys'));u.searchParams.set('prefix','recent50-evidence:v1:202612');if(cursor)u.searchParams.set('cursor',cursor);
+  const u=new URL(root.replace(/values\/$/,'keys'));u.searchParams.set('prefix','recent50-evidence:v1:');if(cursor)u.searchParams.set('cursor',cursor);
   const response=await fetch(u,{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
   if(!response.ok){console.log('AXIS_FRAME_INDEX unavailable '+response.status);break;}
   const page=await response.json();assert(page.success);
@@ -1260,6 +1260,7 @@ async function frameReport(kv,archive,replay){
     s[Math.abs(edge)<1e-9?'tie':edge>0?'correct':'wrong']++;
    }
   }
+  frameDiagnostics(covered,period);
   const report={};
   for(const k of ['role','six','main','single','combined']){
    const list=part.filter(x=>x.lists[k]);
@@ -1279,4 +1280,34 @@ async function frameReport(kv,archive,replay){
   }
   console.log('AXIS_FRAME_RESULTS '+JSON.stringify({period,n:part.length,covered:covered.length,groups,report,status:Object.fromEntries([...Map.groupBy(part,x=>x.m?.morningRecent?.status??'none')].map(([k,v])=>[k,v.length]))}));
  }
+}
+
+function frameDiagnostics(covered,period){
+ const days={},lost=[];
+ for(const x of covered){
+  const b=x.lists.role;if(!b)continue;
+  const s=days[x.day]??={n:0,hit:0,both:0,reverseOnly:0,wrongWinner:0,other:0,swapHit:0,fixedHit:0,fixedPaid:0,byCount:0,countPaid:0};
+  s.n++;
+  const [a,c,d]=x.actual.map(String),t=a+c+d,rev=a+d+c;
+  const swapped=frameSwap(b,x.h,1);
+  if(b.includes(t)){s.hit++;if(b.includes(rev))s.both++;}
+  else if(b.includes(rev))s.reverseOnly++;
+  else if(!b.some(u=>u[0]===a))s.wrongWinner++;
+  else s.other++;
+  if(swapped.includes(t))s.swapHit++;
+  if(b.includes(t)&&!swapped.includes(t))lost.push([x.day,x.venue,x.race,t,rev,x.yen,[c,d].map(i=>[x.h[i-1].runs,...x.h[i-1].counts.slice(1,3)])]);
+  // Preserve the most frequent morning winner (first occurrence breaks ties).
+  const freq=h=>b.filter(u=>u[0]===h).length;
+  const head=b.map(u=>u[0]).sort((a,b)=>freq(b)-freq(a))[0];
+  const pool=[];
+  for(const i of '123456')for(const j of '123456')if(i!==j&&i!==head&&j!==head)pool.push(head+i+j);
+  assert.equal(pool.length,20);
+  const rate=(i,k)=>(x.h[i-1].counts[k]+1)/(x.h[i-1].runs+6);
+  for(const separate of [false,true]){
+   const score=u=>separate?rate(u[1],1)*rate(u[2],2):(rate(u[1],0)+rate(u[1],1))*(rate(u[2],0)+rate(u[2],1)+rate(u[2],2));
+   const picks=pool.slice().sort((u,v)=>score(v)-score(u)||u.localeCompare(v)).slice(0,10);
+   if(picks.includes(t)){s[separate?'byCount':'fixedHit']++;s[separate?'countPaid':'fixedPaid']+=x.yen;}
+  }
+ }
+ console.log('AXIS_FRAME_DETAIL '+JSON.stringify({period,days,lost}));
 }
