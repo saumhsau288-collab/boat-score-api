@@ -91,7 +91,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-saved40-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
- writeFileSync(file,src+'\nexport {axisNewResearchForecastCore,frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
+ writeFileSync(file,src+'\nexport {AXIS_UNIFIED_PROFILE_SEED,axisNewResearchForecastCore,frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
  try{
   const w=await import(file);frameReport.worker=w;frameReport.source=new Map();frameReport.current=new Map();
   const get=async key=>JSON.parse(await kv.get(key)||'null');
@@ -1262,6 +1262,7 @@ async function frameReport(kv,archive,replay){
   }
   frameDiagnostics(covered,period);
   compareFrameHeads(covered,period);
+  abilityReplay(part,period);
   gradeSlots(covered,period);
   await courseChecks(kv,part,period);
   const report={};
@@ -1547,5 +1548,88 @@ function gradeOuter(rows,period){
    if(group==='all'&&k!=='cum')assert.equal(z[3],stats.base[3]+(events[k]??[]).reduce((n,v)=>n+v[4],0));
   }
   console.log('AXIS_OUTER_TAIL '+JSON.stringify({period,group,stats,targets,events}));
+ }
+}
+
+// Scope-style proxy, not the membership ranking. For each boat use the
+// expected (lane-number) course. Exclude the whole prediction day.
+function priorCourses(m,seed){
+ const roster=m?.raceCard?.racers;
+ if(roster?.length!==6||roster.map(r=>r.boat).sort().join('')!=='123456'||new Set(roster.map(r=>String(r.racerId))).size!==6)return null;
+ const day=(Date.UTC(+m.date.slice(0,4),+m.date.slice(4,6)-1,+m.date.slice(6))-Date.UTC(2026,8,15))/86400000;
+ const alpha='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+ return roster.slice().sort((a,b)=>a.boat-b.boat).map(r=>{
+  const raw=seed[r.racerId]||'',past=[];
+  for(let i=0;i+8<=raw.length;i+=8){
+   const code=j=>alpha.indexOf(raw[i+j]),d=62*code(0)+code(1);
+   if(d>=0&&d<day&&code(4)===r.boat&&code(5)>=1&&code(5)<=6)past.push([d,code(5)]);
+  }
+  return past.sort((a,b)=>b[0]-a[0]).slice(0,50).map(v=>v[1]);
+ });
+}
+function courseSample(past,n){
+ return past.map(arr=>{
+  const a=arr.slice(0,n);
+  return {runs:a.length,counts:[1,2,3,4,5,6].map(k=>a.filter(v=>v===k).length)};
+ });
+}
+function blendAbility(orders,h){
+ const b=orders.slice(0,10),out={base:b};
+ assert.equal(new Set(orders).size,120);
+ for(const mode of ['cum','exact','head']){
+  const rate=(i,j)=>{
+   const r=h[i-1],v=mode==='exact'?r.counts[j]+1:r.counts.slice(0,j+1).reduce((s,v)=>s+v,0)+j+1;
+   return v/(r.runs+6);
+  };
+  const scores=orders.map((t,i)=>({t,i,z:mode==='head'?rate(t[0],0):rate(t[0],0)*rate(t[1],1)*rate(t[2],2)}));
+  scores.sort((x,y)=>y.z-x.z);
+  for(let a=0;a<120;){
+   let e=a+1;while(e<120&&Math.abs(scores[e].z-scores[a].z)<1e-12)e++;
+   for(let j=a;j<e;j++)scores[j].rank=(a+e-1)/2;
+   a=e;
+  }
+  for(const w of [5,10,20]){
+   const val=x=>(100-w)*x.i+w*x.rank;
+   const t=scores.slice().sort((a,b)=>val(a)-val(b)||a.i-b.i).slice(0,10).map(x=>x.t);
+   assert.equal(new Set(t).size,10);
+   out[mode+w]=t;
+  }
+ }
+ return out;
+}
+function abilityReplay(part,period){
+ const worker=frameReport.worker,groups={};
+ for(const x of part){
+  if(!x.m||x.m.capturedAt!==x.preRace.capturedAt)continue;
+  const p=worker.axisNewResearchForecastCore(x.m,x.day,null,null,false,null,true);
+  if(!p?.scenarioOrders)continue;
+  const orders=p.scenarioOrders.map(t=>t.join(''));
+  assert.deepEqual(orders.slice(0,10),p.orders.map(t=>t.join('')));
+  const past=priorCourses(x.m,worker.AXIS_UNIFIED_PROFILE_SEED);
+  const inputs={};
+  if(past?.every(v=>v.length)){
+   for(const n of [10,30,50])inputs['course'+n]=courseSample(past,n);
+  }
+  if(x.h)inputs.frame=x.h;
+  for(const [name,h] of Object.entries(inputs)){
+   const plans=blendAbility(orders,h),a=x.actual.join(''),was=plans.base.includes(a);
+   for(const key of [name,name+(x.day<'20261206'?'Early':x.day<'20261218'?'Mid':'Recent')]){
+    const g=groups[key]??={n:0,runs:0,days:{},stats:{}};g.n++;g.runs+=h.reduce((s,r)=>s+r.runs,0);
+    const d=g.days[x.day]??={};
+    for(const [k,t] of Object.entries(plans)){
+     const s=g.stats[k]??=[0,0,0,0,0,0,0];
+     const hit=t.includes(a);s[0]+=+t.some(u=>!plans.base.includes(u));s[1]+=+hit;s[2]+=hit?x.yen:0;
+     s[3]+=+(hit&&!was);s[4]+=+(was&&!hit);s[5]+=+t.some(u=>u[0]===a[0]);s[6]+=+(t[0][0]===a[0]);
+     d[k]=(d[k]||0)+Number(hit)-Number(was);
+    }
+   }
+  }
+ }
+ for(const [name,{n,runs,days,stats}] of Object.entries(groups)){
+  for(const [k,s] of Object.entries(stats)){
+   assert.equal(s[1],stats.base[1]+s[3]-s[4]);
+   s.push(Object.values(days).filter(d=>d[k]>0).length,Object.values(days).filter(d=>d[k]<0).length);
+  }
+  console.log('AXIS_ABILITY '+JSON.stringify({period,name,n,runs:runs/(6*n),days:Object.keys(days).length,stats}));
  }
 }
