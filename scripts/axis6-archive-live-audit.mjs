@@ -1262,6 +1262,8 @@ async function frameReport(kv,archive,replay){
   }
   frameDiagnostics(covered,period);
   compareFrameHeads(covered,period);
+  gradeSlots(covered,period);
+  await courseChecks(kv,part,period);
   const report={};
   for(const k of ['role','six','main','single','combined']){
    const list=part.filter(x=>x.lists[k]);
@@ -1348,6 +1350,7 @@ function compareFrameHeads(rows,period){
  for(const x of rows){
   const p=frameReport.worker.axisNewResearchForecastCore(x.m,x.day,null,null,false,null,true);
   const lists={...x.lists,replay:p?.orders?.map(t=>t.join('')),favorite:p?.favorite?.orders?.map(t=>t.join(''))};
+  x.recalc=lists.replay;
   for(const [name,base] of Object.entries(lists)){
    if(!base)continue;
    const plans=[base,...retainHeads(base,x.h)];
@@ -1366,4 +1369,109 @@ function compareFrameHeads(rows,period){
  }
  for(const s of Object.values(stats))for(let i=0;i<3;i++)assert.equal(s.hits[i],s.hits[0]+s.gain[i]-s.loss[i]);
  console.log('AXIS_HEAD_FRAME '+JSON.stringify({period,order:['reference','cumulative','exact'],stats}));
+}
+
+// Pre-race only. Preserve all head slots and, for each one-place test,
+// the other finishing position. Consensus protects common tickets.
+function slotVariants(b,h){
+ const out={base:b};
+ const pct=(i,k)=>(h[i-1].counts[k]+1)/(h[i-1].runs+6);
+ for(const j of [1,2])for(const exact of [false,true]){
+  const used=new Set();
+  const val=i=>exact?pct(i,j):Array.from({length:j+1},(_,k)=>pct(i,k)).reduce((a,c)=>a+c);
+  out[(j===1?'second':'third')+(exact?'Exact':'Cum')]=b.map(t=>{
+   const u=Array.from('123456',i=>t.slice(0,j)+i+t.slice(j+1)).filter(t=>new Set(t).size===3&&!used.has(t))
+    .sort((a,c)=>val(c[j])-val(a[j])||Number(b.includes(c))-Number(b.includes(a))||a.localeCompare(c))[0];
+   assert(u);used.add(u);return u;
+  });
+ }
+ const [cum,exact]=retainHeads(b,h);
+ for(const [tag,alt] of [['Cum',cum],['Exact',exact]]){
+  for(const n of [2,3]){
+   const t=b.slice();
+   for(let i=10-n;i<10;i++){
+    if(alt.includes(t[i]))continue;
+    const u=alt.find(u=>u[0]===t[i][0]&&!t.includes(u));
+    if(u)t[i]=u;
+   }
+   out['tail'+tag+n]=t;
+  }
+ }
+ const common=b.filter(t=>cum.includes(t)||exact.includes(t));
+ const consensus=b.slice();
+ for(let i=9;i>=0;i--){
+  if(common.includes(b[i]))continue;
+  const pick=cum.find(t=>t[0]===b[i][0]&&exact.includes(t)&&!consensus.includes(t));
+  if(pick)consensus[i]=pick;
+ }
+ out.consensus=consensus;
+ const rate=(i,n)=>h[i-1].counts.slice(0,n).reduce((a,z)=>a+z)/h[i-1].runs;
+ for(const boat of ['4','6','46']){
+  const want=Array.from(boat).filter(i=>rate(i,3)>=(i==='4'?.50:.40));
+  const t=b.slice();
+  for(const i of [9,8]){
+   if(want.some(z=>t[i].slice(1).includes(z)))continue;
+   const u=[...cum,...exact].find(u=>u[0]===t[i][0]&&!t.includes(u)&&want.some(z=>u.slice(1).includes(z)));
+   if(u)t[i]=u;
+  }
+  out['outer'+boat]=t;
+ }
+ for(const [k,t] of Object.entries(out)){
+  assert.equal(t.length,10);assert.equal(new Set(t).size,10);
+  assert(t.every((u,i)=>u[0]===b[i][0]&&new Set(u).size===3&&(!k.startsWith('second')||u[2]===b[i][2])&&(!k.startsWith('third')||u[1]===b[i][1])));
+ }
+ return out;
+}
+function gradeSlots(rows,period){
+ for(const [name,list] of [['all',rows],['recent',rows.filter(x=>x.day>='20261206')],['saved',rows.filter(x=>x.lists.role)]]){
+  const stats={};
+  for(const x of list){
+   const b=name==='saved'?x.lists.role:x.recalc;
+   if(!b)continue;
+   const plans=slotVariants(b,x.h),a=x.actual.join(''),was=b.includes(a);
+   for(const [k,t] of Object.entries(plans)){
+    const s=stats[k]??=[0,0,0,0,0,0];
+    s[0]++;if(t.some(u=>!b.includes(u)))s[1]++;
+    if(t.includes(a)){s[2]++;s[3]+=x.yen;if(!was)s[4]++;}else if(was)s[5]++;
+   }
+  }
+  for(const s of Object.values(stats))assert.equal(s[2],stats.base[2]+s[4]-s[5]);
+  console.log('AXIS_SLOTS '+JSON.stringify({period,name,stats}));
+ }
+}
+async function courseChecks(kv,rows,period){
+ const s={};
+ const add=(label,x,b)=>{
+  const a=s[label]??=[0,0,0,0];a[0]++;
+  const pos=x.actual.indexOf(b);if(pos>=0)a[pos+1]++;
+ };
+ for(const [day,list] of Map.groupBy(rows,x=>x.day)){
+  const [r,e]=await Promise.all(['result-archive:v1:','before-archive:v1:'].map(async k=>JSON.parse(await kv.get(k+day)||'null')));
+  for(const x of list){
+   const id=x.venue+':'+x.race,f=r?.records?.[id],m=e?.records?.[id]??e?.partialRecords?.[id];
+   const valid=q=>q?.date===day&&q.venue===x.venue&&q.race===x.race;
+   const perm=v=>Array.isArray(v)&&v.length===6&&['boat','course'].every(k=>v.map(z=>z[k]).sort().join('')==='123456');
+   const actual=valid(f)&&f.verified===true&&f.finishOrder.slice(0,3).join('')===x.actual.join('')&&f.raceTraits?.verified&&perm(f.raceTraits.rows)?f.raceTraits.rows:null;
+   const t=Date.parse(m?.capturedAt),d=Date.parse(x.preRace.deadlineAt);
+   const pre=valid(m)&&Date.parse(m.deadlineAt)===d&&t<d&&d-t<=900000&&t>Date.parse(x.preRace.capturedAt)&&m.start?.verified&&perm(m.start.rows)?m.start.rows.slice().sort((a,b)=>a.course-b.course):null;
+   const kado=pre?.every(v=>v.startStyleVerified===true)&&pre.map(v=>v.startStyle).join('')==='SSSDDD';
+   if(kado)add('exKado4',x,pre[3].boat);
+   for(const b of [4,6]){
+    const at=actual?.find(y=>y.course===b)?.boat;
+    if(at)add('actual'+b,x,at);
+    if(pre)add('ex'+b,x,pre[b-1].boat);
+    if(!x.h)continue;
+    const h=x.h[b-1],top=h.counts.slice(0,3).reduce((a,c)=>a+c)/h.runs;
+    const gates=b===4?{fourWin:h.counts[0]/h.runs>=.20,fourPlace:top>=.50}:{sixPlace:top>=.40};
+    for(const [key,high] of Object.entries(gates)){
+     const label=key+(high?'High':'Low');
+     add(label,x,b);
+     if(at===b)add(label+'Same',x,b);
+     if(pre?.[b-1]?.boat===b)add(label+'Ex',x,b);
+     if(kado&&b===4&&pre[3].boat===4)add(label+'Kado',x,b);
+    }
+   }
+  }
+ }
+ console.log('AXIS_COURSES '+JSON.stringify({period,s}));
 }
