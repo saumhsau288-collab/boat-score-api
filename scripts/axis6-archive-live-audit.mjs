@@ -1821,10 +1821,10 @@ function middleVariants(orders,h,signals,base,gates){
   if(!v||base.some(t=>t[0]===b))continue;
   const good=r.counts[0]/r.runs>=.20;
   const first=orders.findIndex(t=>t[0]===b);
-  eligible.push({b,first,same:gates.weak&&good,rate:good,edge:v.quick&&v.fast,quick:gates.weak&&v.quick,confirm:good&&(v.quick||v.fast)});
+  eligible.push({b,first,same:gates.weak&&good,rate:good,edge:v.quick&&v.fast,quick:gates.weak&&v.quick,confirm:good&&(v.quick||v.fast),specific:b==='2'?good&&(v.quick||v.fast):v.quick&&v.fast});
  }
  eligible.sort((a,b)=>a.first-b.first);
- for(const gate of ['same','rate','edge','quick','confirm']){
+ for(const gate of ['same','rate','edge','quick','confirm','specific']){
   for(const boat of ['all','2','3','5']){
    const pick=eligible.find(v=>v[gate]&&(boat==='all'||v.b===boat));
    const b=pick?.b;
@@ -1852,11 +1852,12 @@ function middleReport(list,period,label){
   const a=x.actual.join(''),was=ref.includes(a),b=a[0];
   if('235'.includes(b)&&!plans.base.some(t=>t[0]===b)){
    const z=miss[b]??=[0,0,0,0,0,0,0,0];
-   z[0]++;z[1]+=+gates.weakFour;z[2]+=+!!signals[b];z[3]+=+gates.weak;
+   z[0]++;z[1]+=+!!gates.weakFour;z[2]+=+!!signals[b];z[3]+=+gates.weak;
    z[4]+=+(x.course10[b-1].counts[0]/x.course10[b-1].runs>=.20);
    z[5]+=+!!signals[b]?.quick;z[6]+=+!!signals[b]?.fast;
    z[7]+=+variants['same_'+b+'_3'].includes(a);
   }
+  assert(Object.values(miss).every(row=>row.every(Number.isFinite)));
   for(const [k,t] of Object.entries(variants)){
    const z=stats[k]??=[0,0,0,0,0,0];
    const hit=t.includes(a);
