@@ -1266,6 +1266,7 @@ async function frameReport(kv,archive,replay){
   gradeSlots(covered,period);
   await courseChecks(kv,part,period);
   fusionReport(part,period);
+  chaosReport(part,period);
   const report={};
   for(const k of ['role','six','main','single','combined']){
    const list=part.filter(x=>x.lists[k]);
@@ -1458,6 +1459,7 @@ async function courseChecks(kv,rows,period){
    const pre=valid(m)&&Date.parse(m.deadlineAt)===d&&t<d&&d-t<=900000&&t>Date.parse(x.preRace.capturedAt)&&m.start?.verified&&perm(m.start.rows)?m.start.rows.slice().sort((a,b)=>a.course-b.course):null;
    const kado=pre?.every(v=>v.startStyleVerified===true)&&pre.map(v=>v.startStyle).join('')==='SSSDDD';
    if(x.h)x.outerSignals=outerConditions(x.h,pre,kado,x.preRace.avg,m?.exhibition);
+   if(x.course10)x.chaosEntry={verified:!!pre,corner:!!kado&&pre[3].boat===4,styles:!!pre?.every(v=>v.startStyleVerified===true),fourth:pre?.[3].boat===4,sixth:pre?.[5].boat===6};
    if(x.course10)x.courseSignals=outerConditions(x.course10,pre,kado,x.preRace.avg,m?.exhibition);
    if(kado)add('exKado4',x,pre[3].boat);
    for(const b of [4,6]){
@@ -1710,5 +1712,67 @@ function fusionReport(rows,period){
    }
    console.log('AXIS_FUSION_ABILITY '+JSON.stringify({source,period,label,n,days:Object.keys(days).length,stats}));
   }
+ }
+}
+
+// Only rankings and pre-deadline signals enter ticket construction.
+function chaosPlans(orders,h,s,e){
+ const b=orders.slice(0,10),heads=new Set(b.map(t=>t[0]));
+ const next=orders.find(t=>!heads.has(t[0]))?.[0];
+ const rate=i=>(h[i-1].counts[0]+1)/(h[i-1].runs+6);
+ const ability=[...'123456'].filter(v=>!heads.has(v)).sort((a,b)=>rate(b)-rate(a)||orders.findIndex(t=>t[0]===a)-orders.findIndex(t=>t[0]===b))[0];
+ const insideWeak=rate(1)<.4;
+ const gates={all:true,ready:e.verified,fourth:e.fourth,styles:e.styles,corner:e.corner,four:s.four,fourST:s.fourST,
+  sixth:e.sixth,six:s.six,sixST:s.sixST,sixTime:s.sixTime,both:s.four&&s.six,either:s.four||s.six,weak:insideWeak,
+  weakFour:insideWeak&&s.four,weakSix:insideWeak&&s.six,weakEither:insideWeak&&(s.four||s.six),strong:!insideWeak,strict:s.fourST||s.sixST||s.sixTime};
+ function replace(test,n){
+  const out=b.slice(),pool=orders.filter(t=>!b.includes(t)&&test(t));
+  for(let i=9;i>=7&&n&&pool.length;i--){
+   if(test(out[i])||!out.some((t,j)=>i!==j&&t[0]===out[i][0]))continue;
+   out[i]=pool.shift();n--;
+  }
+  return out;
+ }
+ const add=(boat,n)=>boat?replace(t=>t[0]===boat,n):b;
+ const altern=orders.find(t=>t[0]!=='1'&&!heads.has(t[0]))?.[0];
+ const plans={base:b,next1:add(next,1),next2:add(next,2),ability:add(ability,2),outside:insideWeak?add(altern,2):b,
+  head4:add('4',2),gate4:s.four?add('4',2):b,attack:s.fourST||e.corner?add('4',2):b,
+  third6:s.six?replace(t=>t[2]==='6',2):b,place6:s.six?replace(t=>t.slice(1).includes('6'),2):b,
+  duo:s.four&&s.six?replace(t=>t.includes('4')&&t.includes('6'),2):b,
+  merged:s.fourST||e.corner?add('4',2):s.six?replace(t=>t[2]==='6',2):b,
+  reverse:replace(t=>b.includes(t[0]+t[2]+t[1]),2)};
+ for(const p of Object.values(plans)){
+  assert.deepEqual(p.slice(0,7),b.slice(0,7));assert.equal(new Set(p).size,10);
+  assert(p.every(t=>orders.includes(t)));assert([...heads].every(v=>p.some(t=>t[0]===v)));
+ }
+ return {plans,gates};
+}
+function chaosReport(rows,period){
+ const eligible=rows.filter(x=>x.course10&&x.top120&&fusionCategory(frameReport.worker,x.m)==='combined');
+ const cases=eligible.map(x=>({x,...chaosPlans(x.top120,x.course10,x.courseSignals,x.chaosEntry)}));
+ for(const [label,list] of Object.entries({all:cases,prior:cases.filter(v=>v.x.day<'20261218'),recent:cases.filter(v=>v.x.day>='20261218')})){
+  const methods={},screen={},miss={winner:[0,0,0,0,0,0],ranks:[0,0,0,0,0,0],second:0,third:0,reverse:0};
+  for(const {x,plans,gates} of list){
+   const a=x.actual.join(''),b=plans.base,was=b.includes(a),[f,g,h]=a;
+   if(!was){
+    if(!b.some(t=>t[0]===f)){miss.winner[f-1]++;miss.ranks[x.rank.indexOf(+f)]++;}
+    else if(b.includes(f+h+g))miss.reverse++;
+    else if(b.some(t=>t.startsWith(f+g)))miss.third++;
+    else miss.second++;
+   }
+   for(const [k,on] of Object.entries(gates))if(on){
+    const z=screen[k]??=[0,0,0,0,0,0,0,0,0];
+    z[0]++;z[1]+=+was;z[2]+=was?x.yen:0;z[3]+=+(f!=='1');z[4]+=+(f==='4');z[5]+=+(h==='6');
+    z[6]+=+(a.includes('4')&&a.includes('6'));z[7]+=+(x.yen>=3000);z[8]+=+a.includes('6');
+   }
+   for(const [k,p] of Object.entries(plans)){
+    const z=methods[k]??=[0,0,0,0,0,0];const hit=p.includes(a);
+    z[0]+=+p.some(t=>!b.includes(t));z[1]+=+hit;z[2]+=hit?x.yen:0;z[3]+=+(hit&&!was);z[4]+=+(was&&!hit);z[5]+=+p.some(t=>t[0]===f);
+   }
+  }
+  if(!list.length)continue;
+  assert.equal(methods.base[1]+miss.winner.reduce((a,b)=>a+b)+miss.second+miss.third+miss.reverse,list.length);
+  for(const z of Object.values(methods))assert.equal(z[1],methods.base[1]+z[3]-z[4]);
+  console.log('AXIS_CHAOS_HEAD '+JSON.stringify({period,label,n:list.length,miss,methods,screen}));
  }
 }
