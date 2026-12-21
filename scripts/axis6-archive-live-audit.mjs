@@ -2221,7 +2221,35 @@ function morningPool(w,state,day,at,history,closed){
  }
  return pool;
 }
+// Lock filters from the 08:00 card before reading results; target is boat numbers, not courses.
+function outer3456Card(w,state,day,at){
+ const picks=[];
+ for(const group of Map.groupBy(state?.records??[],r=>r.venue+':'+r.race).values()){
+  const m=group[0],ts=Date.parse(m.capturedAt);
+  if(group.length!==1||!w.validSavedMorningRecord(m,day)||!(ts>=at-3600000&&ts<at&&Date.parse(m.deadlineAt)>at+120000))continue;
+  const rows=w.axisFavoriteLayout(m)?.rows;
+  if(!rows)continue;
+  const inner=rows.filter(x=>x.boat<=2),outer=rows.filter(x=>x.boat>=3);
+  const top3=rows.slice(0,3).every(x=>x.boat>=3),bottom2=inner[0].rank===5;
+  const fast=outer.filter(x=>Math.round(x.avg*100)+2<=Math.min(...inner.map(y=>Math.round(y.avg*100)))).length>=2;
+  const edge=outer[2].win>inner[0].win&&outer[2].win>inner[1].win;
+  const tags={all:true,top3,bottom2,top3Fast:top3&&fast,top3Win:top3&&edge,top3Lead34:top3&&rows[0].boat<=4,outerPair:rows[1].boat>=3&&rows[0].boat>=3};
+  picks.push({m,tags});
+ }
+ return picks;
+}
+function log3456(list){
+ for(const [mode,items] of Object.entries({full:list,early:list.filter(x=>x.day<'20261212'),late:list.filter(x=>x.day>='20261212')})){
+  const out={};
+  for(const tag of Object.keys(list[0]?.tags??{})){
+   const picked=items.filter(x=>x.tags[tag]),graded=picked.filter(x=>x.status==='settled'),matches=graded.filter(x=>x.match);
+   out[tag]=[picked.length,graded.length,matches.length,new Set(matches.map(x=>x.day)).size];
+  }
+  console.log('AXIS_3456 '+JSON.stringify({mode,out}));
+ }
+}
 async function morningFieldAudit(kv,w){
+ const four=[];
  const now=Date.now(),hist=[],daily=[],out={},today=new Date(now+32400000).toISOString().slice(0,10).replaceAll('-','');
  const read=async key=>JSON.parse(await kv.get(key)||'null');
  let history={};
@@ -2237,8 +2265,13 @@ async function morningFieldAudit(kv,w){
   const pool=i?morningPool(w,state,day,at,history,day<today):[];
   assert(hist.every(v=>v.features.day<day));
   const selected=chooseMorning(pool,hist);
+  const outerCards=i&&day<='20261220'?outer3456Card(w,state,day,at):[];
   // No result archive is passed to either selector. Never replace excluded or pending races.
   const archive=await read('result-archive:v1:'+day);
+  for(const {m,tags} of outerCards){
+   const q=w.axisNewResearchSettlement({order:[],orders:[]},m,archive,day,now);
+   four.push({day,tags,status:q.status,match:q.status==='settled'&&q.actual.length===3&&q.actual.every(b=>b>=3&&b<=6)});
+  }
   history={};
   for(const r of state?.records??[]){
    const q=w.axisNewResearchSettlement({order:[],orders:[]},r,archive,day,now);
@@ -2273,5 +2306,6 @@ async function morningFieldAudit(kv,w){
   const by=(rows,key)=>Object.fromEntries([...Map.groupBy(rows,v=>v.features[key])].map(([k,a])=>[k,tally(a)]));
   console.log('AXIS_AM_CHECK '+JSON.stringify({mode,base:tally(closed),late:tally(late),fixed:tally(closed.filter(v=>v.features.day>='20261219')),forward:tally(list.filter(v=>v.features.day>'20261220')),cats:by(closed,'k'),venues:mode==='light'?by(closed,'venue'):undefined}));
  }
+ log3456(four);
  console.log('AXIS_AM_DAYS '+JSON.stringify(daily));
 }
