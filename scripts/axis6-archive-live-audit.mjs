@@ -91,9 +91,9 @@ async function auditSavedCategory40(kv,now=Date.now()){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-saved40-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
- writeFileSync(file,src+'\nexport {axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
+ writeFileSync(file,src+'\nexport {frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
  try{
-  const w=await import(file);
+  const w=await import(file);frameReport.worker=w;frameReport.source=new Map();frameReport.current=new Map();
   const get=async key=>JSON.parse(await kv.get(key)||'null');
   const local=new Date(now+9*3600000),today=local.toISOString().slice(0,10).replaceAll('-','');
   const report={source:'saved-only',today,days:[]};
@@ -287,7 +287,9 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  console.log('AXIS_SIX_MOVED_FIELDS day venue race exhibitionCourse6 actual yen morningHit; advanced variants add six-first outside morning pool');
  console.log('AXIS_MIDDLE_FIELDS stats yes/no N wins top3; replay changed totalHits paid gain loss; 0=innermost eligible boat. up=weighted ST 0.02 faster than average');
  console.log('AXIS_MIDDLE_PAIR sixThenThree: 6 inward first, otherwise 3 beats inside neighbor by 0.03s time and 0.02s weighted ST. Three swaps maximum, exploratory through Dec 20.');
- await auditLate(kv,sixDailyReplay(pairedRows,forwardRows),pairedRows.concat(forwardRows));
+ const sixReplay=sixDailyReplay(pairedRows,forwardRows);
+ await auditLate(kv,sixReplay,pairedRows.concat(forwardRows));
+ await frameReport(kv,pairedRows.concat(forwardRows),sixReplay);
  checkWeakOne(pairedRows);
  payoutOrders(pairedRows,forwardRows);
  // Never pool tuning days with the post-freeze replay.
@@ -676,6 +678,7 @@ function cardAudit(focus,forwardOnly=false){
  const key=r=>[r.day??r.date,r.venue,r.race].join('/');
  focus.add=state=>{
   add(state);
+  for(const m of state.records)if(m.date===state.date)frameReport.source.set(key(m),m);
   if(state.date>='20261219')states.push(state);
   if(state.date<'20261206')return;
   for(const m of state.records){
@@ -1101,6 +1104,7 @@ async function replayIntegrated(states,results,key,fused=false,policy=false){
      const fit=w.axisIndividualRaceFit(r);
      if(!p.reserve&&!p.rule?.reserve)assert.equal(fit?.main?'main':fit?.hole?.method,method);
      const orders=method==='main'?p.orders:p.forecast.orders;
+     if(policy)frameReport.current.set(id,{category:method,tickets:orders.map(t=>t.join(''))});
      if(policy){
       const phase={...r.morningNewResearch,saved:true};
       const individual=w.axisIndividualRaceFit(r,phase);
@@ -1193,4 +1197,86 @@ function auditMinimum(base,focus,results,key,orders){
   report[k]=[base[k],added[k],[...base[k],...added[k]]].map(a=>[grade(k,a),grade(k,a.filter(r=>r.day>='20261216'))]);
  }
  console.log('AXIS_MINIMUM '+JSON.stringify(report));
+}
+
+// Same boats and winner. Reverse only unpaired tickets with a positive
+// smoothed margin. Missing histories never displace a morning ticket.
+function frameSwap(base,h,limit){
+ if(!h)return base;
+ const options=[];
+ for(const t of base){
+  const [a,b,c]=t,rev=a+c+b;
+  if(base.includes(rev))continue;
+  const delta=i=>(h[i-1].counts[1]-h[i-1].counts[2])/(h[i-1].runs+10);
+  const edge=delta(c)-delta(b);
+  if(edge>1e-9)options.push({t,rev,edge});
+ }
+ const change=new Map(options.sort((x,y)=>y.edge-x.edge).slice(0,limit).map(x=>[x.t,x.rev]));
+ const out=base.map(t=>change.get(t)??t);
+ assert.equal(new Set(out).size,10);
+ assert(out.every((t,i)=>t[0]===base[i][0]&&[...t].sort().join('')===[...base[i]].sort().join('')));
+ return out;
+}
+async function frameReport(kv,archive,replay){
+ const id=x=>[x.day,x.venue,x.race].join('/'), source=frameReport.source;
+ const data=archive.map(x=>({...x,m:source.get(id(x))}));
+ for(const x of data){
+  const m=x.m;
+  if(!m||m.capturedAt!==x.preRace.capturedAt||!(Date.parse(m.capturedAt)<Date.parse(m.deadlineAt)))continue;
+  x.h=frameReport.worker.frozenMorningRecent(m)?.rows.slice().sort((a,b)=>a.boat-b.boat);
+  if(x.h)x.origin='morning';
+ }
+ // Index only this evidence prefix. No external collection or updates.
+ const pending=new Map(data.filter(x=>!x.h&&x.m&&x.day>='20261218').map(x=>['recent50-evidence:v1:'+x.day+':'+x.venue+':'+x.race,x]));
+ let cursor='',keys=[];
+ if(pending.size)do{
+  const u=new URL(root.replace(/values\/$/,'keys'));u.searchParams.set('prefix','recent50-evidence:v1:202612');if(cursor)u.searchParams.set('cursor',cursor);
+  const response=await fetch(u,{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)});
+  if(!response.ok){console.log('AXIS_FRAME_INDEX unavailable '+response.status);break;}
+  const page=await response.json();assert(page.success);
+  keys.push(...page.result.map(o=>o.name).filter(k=>pending.has(k)));
+  cursor=page.result_info?.cursor||'';
+ }while(cursor);
+ for(let i=0;i<keys.length;i+=5)await Promise.all(keys.slice(i,i+5).map(async k=>{
+  const x=pending.get(k),m=x.m,e=JSON.parse(await kv.get(k)||'null');
+  if(!e||e.date!==x.day||e.venue!==x.venue||e.race!==x.race||e.morningCapturedAt!==m.capturedAt||m.capturedAt!==x.preRace.capturedAt||m.raceCard?.racers?.length!==6||
+    !(Date.parse(e.deadlineAt)===Date.parse(m.deadlineAt)&&Date.parse(m.capturedAt)<=Date.parse(e.capturedAt)&&Date.parse(e.capturedAt)<Date.parse(m.deadlineAt)))return;
+  const h=frameReport.worker.yellowRecentRows(e.rows,m).sort((a,b)=>a.boat-b.boat);
+  if(h.length===6){x.h=h;x.origin='late';}
+ }));
+ const lookup=new Map(replay.map(r=>[id(r),r.oneFirst.refined.ref]));
+ for(const x of data){
+  const chosen=frameReport.current.get(id(x));
+  x.lists={role:x.role?.map(t=>t.join('')),six:lookup.get(id(x))};
+  if(chosen)x.lists[chosen.category]=chosen.tickets;
+ }
+ for(const [period,part] of Map.groupBy(data,x=>x.day<'20261221'?'history':'forward')){
+  const covered=part.filter(x=>x.h),groups={};
+  for(const [origin,rows] of Map.groupBy(covered,x=>x.origin)){
+   const s=groups[origin]={n:rows.length,correct:0,tie:0,wrong:0};
+   for(const x of rows){
+    const diff=b=>(x.h[b-1].counts[1]-x.h[b-1].counts[2])/(x.h[b-1].runs+10);
+    const edge=diff(x.actual[1])-diff(x.actual[2]);
+    s[Math.abs(edge)<1e-9?'tie':edge>0?'correct':'wrong']++;
+   }
+  }
+  const report={};
+  for(const k of ['role','six','main','single','combined']){
+   const list=part.filter(x=>x.lists[k]);
+   const matched=list.filter(x=>x.h);
+   report[k]={total:list.length,matched:matched.length};
+   for(const n of [0,1,2,10]){
+    let changed=0,gain=0,loss=0,hits=0,paid=0;
+    for(const x of matched){
+     const base=x.lists[k],out=frameSwap(base,x.h,n),actual=x.actual.join('');
+     if(out.some((t,i)=>t!==base[i]))changed++;
+     const before=base.includes(actual),after=out.includes(actual);
+     if(after){hits++;paid+=x.yen;if(!before)gain++;}
+     else if(before)loss++;
+    }
+    report[k][n]={changed,gain,loss,hits,paid};
+   }
+  }
+  console.log('AXIS_FRAME_RESULTS '+JSON.stringify({period,n:part.length,covered:covered.length,groups,report,status:Object.fromEntries([...Map.groupBy(part,x=>x.m?.morningRecent?.status??'none')].map(([k,v])=>[k,v.length]))}));
+ }
 }
