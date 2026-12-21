@@ -2002,7 +2002,7 @@ function policyAlternatives(k,app,orders,h,frame,signals,entry){
  return out;
 }
 function comparePolicies(rows,period){
- const w=frameReport.worker,groups={},coverage={eligible:0,noPolicy:0,matched:0,different:0},days={};
+ const w=frameReport.worker,groups={},coverage={eligible:0,noPolicy:0,matched:0,different:0,savedPhase:0,batch:0},diffs=[],days={};
  const byDay=Map.groupBy(rows,x=>x.day);
  for(const [day,list] of byDay){
   const previous=new Date(Date.UTC(+day.slice(0,4),+day.slice(4,6)-1,+day.slice(6)-1)).toISOString().slice(0,10).replaceAll('-','');
@@ -2018,19 +2018,33 @@ function comparePolicies(rows,period){
    assert.equal(k,fusionCategory(w,x.m));
    if(k==='skip')continue;
    coverage.eligible++;
-   const p=x.morningPhase,stats=x.m.raceCard.statsByBoat;
+   const saved=x.m.morningNewResearch,stats=x.m.raceCard.statsByBoat;
+   const useSaved=x.role&&saved?.scenarioOrders?.length===120&&new Set(saved.scenarioOrders.map(String)).size===120&&saved?.favorite?.orders?.length===10;
+   const p=useSaved?saved:x.morningPhase;
+   if(useSaved)coverage.savedPhase++;
    const wide=day>'20261218'?w.axisWideDiverseFrozen(p.scenarioOrders,stats,day):w.axisWideDiverse(p.scenarioOrders,stats,history);
    const ticket=w.axisPolicyOrders(x.m,p,rule,reserve,wide,null);
    if(!ticket){coverage.noPolicy++;continue;}
-   const app=ticket.map(t=>t.join(''));
-   if(x.lists[k])coverage[app.slice().sort().join()===x.lists[k].slice().sort().join()?'matched':'different']++;
+   const individual=ticket.map(t=>t.join(''));
+   const batch=x.lists[k];
+   if(batch){
+    coverage.batch++;
+    const match=individual.slice().sort().join()===batch.slice().sort().join();
+    coverage[match?'matched':'different']++;
+    if(!match)diffs.push({day,venue:x.venue,race:x.race,k,reserve,individual,batch});
+   }
+   const app=batch??individual;
    count[['main','combined','single'].indexOf(k)]++;
-   const plans=policyAlternatives(k,app,x.top120,x.course10,x.h,x.courseSignals,x.chaosEntry);
+   const ranking=p.scenarioOrders.map(t=>t.join(''));
+   const plans=policyAlternatives(k,app,ranking,x.course10,x.h,x.courseSignals,x.chaosEntry);
+   plans.integrated=integratedResearchTen(k,app,ranking,x.course10,x.h);
+   assert.deepEqual(plans.integrated,k==='combined'?app:plans.tail);
    const finish=x.actual.join(''),was=app.includes(finish);
-   for(const tag of ['all',day>'20261218'?'frozen':'previousDay',...(x.h?['frame']:[]),...(reserve?['reserve']:['primary'])]){
-    const g=groups[k+'_'+tag]??={n:0,methods:{},daily:{}};
+   for(const tag of ['all','pooled','pool_'+(day>'20261218'?'frozen':'previousDay'),...(batch?['batch']:[]),day>'20261218'?'frozen':'previousDay',...(x.h?['frame']:[]),...(reserve?['reserve']:['primary'])]){
+    const g=groups[tag.startsWith('pool')||tag==='batch'?tag:k+'_'+tag]??={n:0,methods:{},daily:{}};
     g.n++;const d=g.daily[day]??={};
     for(const [method,t] of Object.entries(plans)){
+     if((tag.startsWith('pool')||tag==='batch')&&!['integrated','app','full'].includes(method))continue;
      const hit=t.includes(finish),s=g.methods[method]??=[0,0,0,0,0,0,0,0,0];
      s[0]+=+hit;s[1]+=hit?x.yen:0;s[2]+=+(hit&&!was);s[3]+=+(was&&!hit);
      s[4]+=+t.some(u=>!app.includes(u));s[5]+=+t.some(u=>u[0]===finish[0]);
@@ -2048,5 +2062,30 @@ function comparePolicies(rows,period){
   }
   console.log('AXIS_POLICY_COMPARE '+JSON.stringify({period,key,n,methods}));
  }
- console.log('AXIS_POLICY_COUNTS '+JSON.stringify({period,coverage,days}));
+ console.log('AXIS_POLICY_COUNTS '+JSON.stringify({period,coverage,days,diffs}));
+}
+
+// Research-only integration. This never writes to saved tickets or the Worker.
+// The existing first-place allotment stays identical in all ten positions.
+function integratedResearchTen(category,app,orders,course10,frame){
+ if(!['main','single'].includes(category))return app;
+ const h=category==='main'?course10:frame;
+ if(!h||h.length!==6||h.some(v=>!v?.runs)||!orders||orders.length!==120)return app;
+ const rank=blendAbility(orders,h)[category==='main'?'cum10':'cum5'];
+ const alt=retainHeads(rank,h)[0];
+ const targets=rank.slice();
+ for(let i=7;i<10;i++){
+  if(alt.includes(targets[i]))continue;
+  const add=alt.find(t=>t[0]===targets[i][0]&&!targets.includes(t));
+  if(add)targets[i]=add;
+ }
+ const out=app.slice();
+ for(let i=9;i>=7;i--){
+  if(targets.includes(out[i]))continue;
+  const add=targets.find(t=>t[0]===out[i][0]&&!out.includes(t));
+  if(add)out[i]=add;
+ }
+ assert.equal(new Set(out).size,10);
+ assert(out.every((t,i)=>t[0]===app[i][0]&&(i>=7||t===app[i])));
+ return out;
 }
