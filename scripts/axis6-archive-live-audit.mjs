@@ -1741,6 +1741,22 @@ function chaosPlans(orders,h,s,e){
   duo:s.four&&s.six?replace(t=>t.includes('4')&&t.includes('6'),2):b,
   merged:s.fourST||e.corner?add('4',2):s.six?replace(t=>t[2]==='6',2):b,
   reverse:replace(t=>b.includes(t[0]+t[2]+t[1]),2)};
+ // Compare original ordering against moving 4 to the front of a strong trio.
+ const high4=orders.filter(t=>t[0]==='4');
+ const promote=[...new Set([...orders.filter(t=>t.includes('4')).map(t=>'4'+t.replace('4','')),...high4])];
+ const keep1=high4.filter(t=>t.slice(1).includes('1'));
+ const no1=high4.filter(t=>!t.includes('1'));
+ const swapFour=(ranking,n)=>{
+  const t=b.slice();
+  if(!gates.weakFour)return t;
+  const extras=ranking.filter(u=>!b.includes(u));
+  for(let i=9;i>=7&&n&&extras.length;i--){
+   if(t[i][0]==='4'||!t.some((u,j)=>i!==j&&u[0]===t[i][0]))continue;
+   t[i]=extras.shift();n--;
+  }
+  return t;
+ };
+ for(const [k,ranking] of Object.entries({high4,promote,keep1,no1}))for(const n of [1,2,3])plans[k+n]=swapFour(ranking,n);
  for(const p of Object.values(plans)){
   assert.deepEqual(p.slice(0,7),b.slice(0,7));assert.equal(new Set(p).size,10);
   assert(p.every(t=>orders.includes(t)));assert([...heads].every(v=>p.some(t=>t[0]===v)));
