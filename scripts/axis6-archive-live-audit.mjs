@@ -91,7 +91,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-saved40-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
- writeFileSync(file,src+'\nexport {axisMain15D,axisFavoriteLayout,axisBandRule,axisKeepFour,axisReserveRule,axisInside12,AXIS_UNIFIED_PROFILE_SEED,axisNewResearchForecastCore,frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
+ writeFileSync(file,src+'\nexport {axisPolicyOrders,axisWideDiverse,axisWideDiverseFrozen,axisMain15D,axisFavoriteLayout,axisBandRule,axisKeepFour,axisReserveRule,axisInside12,AXIS_UNIFIED_PROFILE_SEED,axisNewResearchForecastCore,frozenMorningRecent,yellowRecentRows,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement};',{flag:'wx'});
  try{
   const w=await import(file);frameReport.worker=w;frameReport.source=new Map();frameReport.current=new Map();
   const get=async key=>JSON.parse(await kv.get(key)||'null');
@@ -1267,6 +1267,7 @@ async function frameReport(kv,archive,replay){
   await courseChecks(kv,part,period);
   fusionReport(part,period);
   chaosReport(part,period);
+  comparePolicies(part,period);
   const report={};
   for(const k of ['role','six','main','single','combined']){
    const list=part.filter(x=>x.lists[k]);
@@ -1615,7 +1616,7 @@ function abilityReplay(part,period){
    for(const n of [10,30,50])inputs['course'+n]=courseSample(past,n);
   }
   if(x.h)inputs.frame=x.h;
-  x.course10=inputs.course10;x.top120=orders;
+  x.course10=inputs.course10;x.top120=orders;x.morningPhase=p;
   for(const [name,h] of Object.entries(inputs)){
    const plans=blendAbility(orders,h),a=x.actual.join(''),was=plans.base.includes(a);
    for(const key of [name,name+(x.day<'20261206'?'Early':x.day<'20261218'?'Mid':'Recent')]){
@@ -1941,4 +1942,111 @@ function chaosSelection(cases,rows,period){
  const test=summary(recent),all=summary(sample);
  for(const k of keys)for(let i=0;i<3;i++)assert.equal(train[k][i]+test[k][i],all[k][i]);
  console.log('AXIS_CHAOS_SELECT '+JSON.stringify({winners,train,test,all,days,walk}));
+}
+
+// Same individual selector, no daily quota. Before the fixed pair model was
+// available, use the previous calendar day only, never future finish orders.
+function policyAssignment(w,m){
+ const layout=w.axisFavoriteLayout(m);
+ let main=w.axisMain15D(layout);
+ const candidate=main?null:w.axisBandRule(m);
+ let rule=w.axisKeepFour(candidate,m)?candidate:null;
+ if(!main&&!rule)rule=w.axisReserveRule(m,'adjacent')||w.axisReserveRule(m,'pair');
+ if(!main&&!rule)main=w.axisInside12(layout);
+ if(!main&&!rule)rule=w.axisReserveRule(m,'fourOne')||w.axisReserveRule(m,'twoOne');
+ return {category:main?'main':rule?.method??'skip',reserve:main?.reserve||rule?.reserve,rule};
+}
+function policyAlternatives(k,app,orders,h,frame,signals,entry){
+ const out={app,raw:orders.slice(0,10)};
+ if(k==='combined'){
+  const {plans,gates}=chaosPlans(orders,h,signals,entry);
+  const improve=(ranking,base)=>{
+   const high=[...new Set(ranking.filter(t=>t.includes('4')).map(t=>'4'+t.replace('4','')))].filter(t=>!base.includes(t));
+   const four=base.slice();
+   if(gates.weakFour)for(let i=9;i>=7&&high.length;i--){
+    if(four[i][0]==='4'||!four.some((u,j)=>i!==j&&u[0]===four[i][0]))continue;
+    four[i]=high.shift();
+   }
+   return {four,full:middleVariants(ranking,h,entry.middle,four,gates).specific_all_1};
+  };
+  const original=improve(orders,plans.base);
+  assert.deepEqual(original.four,plans.promote3);
+  out.full=original.full;
+  const patched=improve(orders,app);
+  out.four=patched.four;out.tail=patched.full;
+  out.one=middleVariants(orders,h,entry.middle,app,gates).specific_all_1;
+ }else{
+  const hist=k==='main'?h:frame;
+  if(!hist)return {...out,full:app,ability:app,tail:app,one:app};
+  const alt=blendAbility(orders,hist)[k==='main'?'cum10':'cum5'];
+  out.ability=alt;
+  out.full=slotVariants(alt,hist).tailCum3;
+  const replacement=n=>{
+   const t=app.slice();
+   for(let i=9;i>=10-n;i--){
+    if(out.full.includes(t[i]))continue;
+    const u=out.full.find(v=>v[0]===t[i][0]&&!t.includes(v));
+    if(u)t[i]=u;
+   }
+   return t;
+  };
+  out.tail=replacement(3);out.one=replacement(1);
+ }
+ for(const [name,t] of Object.entries(out)){
+  assert(t.length===10&&new Set(t).size===10&&t.every(u=>orders.includes(u)));
+  if(['tail','one','four'].includes(name)){
+   assert.deepEqual(t.slice(0,7),app.slice(0,7));
+   assert(app.every(u=>t.some(v=>v[0]===u[0])));
+  }
+ }
+ return out;
+}
+function comparePolicies(rows,period){
+ const w=frameReport.worker,groups={},coverage={eligible:0,noPolicy:0,matched:0,different:0},days={};
+ const byDay=Map.groupBy(rows,x=>x.day);
+ for(const [day,list] of byDay){
+  const previous=new Date(Date.UTC(+day.slice(0,4),+day.slice(4,6)-1,+day.slice(6)-1)).toISOString().slice(0,10).replaceAll('-','');
+  const history={};
+  for(const x of byDay.get(previous)??[]){
+   const [a,b,c]=x.actual,s=history[a+'-'+b]??={n:0,third:{}};
+   s.n++;s.third[c]=(s.third[c]||0)+1;
+  }
+  const count=days[day]=[0,0,0];
+  for(const x of list){
+   if(!x.course10||!x.top120)continue;
+   const {category:k,rule,reserve}=policyAssignment(w,x.m);
+   assert.equal(k,fusionCategory(w,x.m));
+   if(k==='skip')continue;
+   coverage.eligible++;
+   const p=x.morningPhase,stats=x.m.raceCard.statsByBoat;
+   const wide=day>'20261218'?w.axisWideDiverseFrozen(p.scenarioOrders,stats,day):w.axisWideDiverse(p.scenarioOrders,stats,history);
+   const ticket=w.axisPolicyOrders(x.m,p,rule,reserve,wide,null);
+   if(!ticket){coverage.noPolicy++;continue;}
+   const app=ticket.map(t=>t.join(''));
+   if(x.lists[k])coverage[app.slice().sort().join()===x.lists[k].slice().sort().join()?'matched':'different']++;
+   count[['main','combined','single'].indexOf(k)]++;
+   const plans=policyAlternatives(k,app,x.top120,x.course10,x.h,x.courseSignals,x.chaosEntry);
+   const finish=x.actual.join(''),was=app.includes(finish);
+   for(const tag of ['all',day>'20261218'?'frozen':'previousDay',...(x.h?['frame']:[]),...(reserve?['reserve']:['primary'])]){
+    const g=groups[k+'_'+tag]??={n:0,methods:{},daily:{}};
+    g.n++;const d=g.daily[day]??={};
+    for(const [method,t] of Object.entries(plans)){
+     const hit=t.includes(finish),s=g.methods[method]??=[0,0,0,0,0,0,0,0,0];
+     s[0]+=+hit;s[1]+=hit?x.yen:0;s[2]+=+(hit&&!was);s[3]+=+(was&&!hit);
+     s[4]+=+t.some(u=>!app.includes(u));s[5]+=+t.some(u=>u[0]===finish[0]);
+     s[6]=Math.max(s[6],hit?x.yen:0);
+     d[method]=(d[method]||0)+Number(hit)-Number(was);
+    }
+   }
+  }
+ }
+ for(const [key,{n,methods,daily}] of Object.entries(groups)){
+  for(const [k,s] of Object.entries(methods)){
+   assert.equal(s[0],methods.app[0]+s[2]-s[3]);
+   s[7]=Object.values(daily).filter(d=>d[k]>0).length;
+   s[8]=Object.values(daily).filter(d=>d[k]<0).length;
+  }
+  console.log('AXIS_POLICY_COMPARE '+JSON.stringify({period,key,n,methods}));
+ }
+ console.log('AXIS_POLICY_COUNTS '+JSON.stringify({period,coverage,days}));
 }
