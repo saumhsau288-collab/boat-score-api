@@ -885,7 +885,8 @@ async function freezeAxisG2PayoutTrial(env,date,clock=()=>Date.now(),pairMain=nu
  const officialMode=date>='20261223'&&env.AXIS_OFFICIAL_SELECTION_ENABLED==='1';
  const officialIndex=officialMode?await axisLoadOfficialIndex(env,date):null;
  if(officialMode&&!officialIndex)return 'official_index_unavailable';
- const result=officialMode?axisOfficialFilterPlan(axisFusionPlan(state.records,rows,pair.rows,at,date,false),state.records,officialIndex,date):date>=axisFusionStart?
+ const comparisonMode=officialMode&&env.AXIS_OFFICIAL_COMPARISON_ENABLED==='1';
+ const result=officialMode&&!comparisonMode?axisOfficialFilterPlan(axisFusionPlan(state.records,rows,pair.rows,at,date,false),state.records,officialIndex,date):date>=axisFusionStart?
   axisMorningShortlist(axisFusionPlan(state.records,rows,pair.rows,at,date,false),state.records,pair.rows.length,date):
   axisFocusChoose(state.records,rows,pair.rows,at,date);
  if(axisPolicyValid(pair.ticketPolicy,date)){
@@ -897,10 +898,21 @@ async function freezeAxisG2PayoutTrial(env,date,clock=()=>Date.now(),pairMain=nu
    p.forecast={order:orders[0],orders};
   }
  }
+ if(comparisonMode){
+  const full=axisFusionPlan(state.records,rows,pair.rows,at,date,false);
+  const source=new Map(state.records.filter(Boolean).map(r=>[r.venue+':'+r.race,r]));
+  for(const p of Object.values(full.groups).flat()){
+   const orders=axisPolicyFocus(p.rule,source.get(p.venue+':'+p.race),pair.ticketPolicy);
+   if(!orders)return 'invalid';
+   p.forecast={order:orders[0],orders};
+  }
+  const cohorts=axisOfficialComparisonPlan(full,state.records,officialIndex,date);
+  result.officialComparison={version:'axis6_official_comparison_v1',national:cohorts.national,venue:cohorts.venue};
+ }
  if(await kv.get(key)!=null)return 'exists';
  const end=clock();
  if(!axisG2MorningFreezeWindow(date,at)||!axisG2MorningFreezeWindow(date,end)||end<at||
-    Object.values(result.groups).flat().some(p=>Date.parse(p.deadlineAt)<=end+120000))return 'outside_window';
+    [...Object.values(result.groups).flat(),...Object.values(result.officialComparison?.national??{}).flat(),...Object.values(result.officialComparison?.venue??{}).flat()].some(p=>Date.parse(p.deadlineAt)<=end+120000))return 'outside_window';
  await kv.put(key,JSON.stringify({version:focusVersion,date,savedAt:new Date(at).toISOString(),mainSavedAt:pair.savedAt,mainSource:pair.version,...result}),{expirationTtl:31536000});
  return 'saved';
 }
