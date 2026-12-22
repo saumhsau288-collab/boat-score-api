@@ -441,7 +441,7 @@ jobs:
           const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
           const read=async key=>JSON.parse(await kv.get(key)||'null');
           const file='./.axis6-readonly-audit-temp.mjs';
-          await fs.writeFile(file,await fs.readFile('./worker.js','utf8')+'\nexport {axisG2MorningRows,axisPairBatchRead,axisG2MorningDisplaySelection,axisNewResearchAssignments,axisPairBatchOverlay};\n',{flag:'wx'});
+          await fs.writeFile(file,await fs.readFile('./worker.js','utf8')+'\nexport {axisG2MorningRows,axisPairBatchRead,axisG2MorningDisplaySelection,axisNewResearchAssignments,axisPairBatchOverlay,axisNewResearchSaved,axisNewResearchSettlement};\n',{flag:'wx'});
           try {
             const w=await import(file);
             const totals=[];
@@ -462,6 +462,23 @@ jobs:
                 for(const row of rows){const p=row.morning;if(!p||!Array.isArray(p.orders)||p.orders.length!==10||new Set(p.orders.map(o=>o.join('-'))).size!==10){t.missing++;continue;}if(p.status==='excluded'){t.excluded++;continue;}if(p.status!=='settled'||typeof p.matched!=='boolean'||!Number.isSafeInteger(p.payout)||p.payout<=0){t.pending++;continue;}t.settled++;t.hit+=Number(p.matched);t.miss+=Number(!p.matched);t.stake+=1000;t.payout+=p.matched?p.payout:0;}
                 result.groups[k]={...t,hitRate:t.settled?100*t.hit/t.settled:null,roi:t.stake?100*t.payout/t.stake:null};totals.push(t);
               }
+              // Compare identical frozen role forecasts in selected and unselected cohorts.
+              const membership=new Set(Object.keys(result.groups).flatMap(k=>(groups[k]||[]).map(p=>p.venue+':'+p.race)));
+              const counts=new Map();for(const row of records){const k=row.venue+':'+row.race;counts.set(k,(counts.get(k)||0)+1);}
+              const buckets={};
+              for(const cohort of ['selected','unselected'])for(const role of ['favorite','general'])buckets[cohort+'_'+role]={n:0,hit:0,excluded:0,pending:0,missing:0,payout:0,first:0};
+              for(const row of records){
+                const k=row.venue+':'+row.race,cohort=membership.has(k)?'selected':'unselected';
+                const p=counts.get(k)===1?w.axisNewResearchSaved(row.morningNewResearch,row,date,'morning',null,null,now):null;
+                const q=p?w.axisNewResearchSettlement(p,row,archive,date,now):null;
+                for(const role of ['favorite','general']){
+                  const b=buckets[cohort+'_'+role],a=role==='favorite'?q?.favorite:q;
+                  if(!q||!a){b.missing++;continue;}if(q.status==='excluded'){b.excluded++;continue;}if(q.status!=='settled'){b.pending++;continue;}
+                  b.n++;const hit=a.orders.some(o=>o.join('-')===q.actual.join('-'));b.hit+=+hit;b.payout+=hit?q.payout:0;b.first+=+a.orders.some(o=>o[0]===q.actual[0]);
+                }
+              }
+              for(const b of Object.values(buckets)){b.hitRate=b.n?100*b.hit/b.n:null;b.roi=b.n?b.payout/(10*b.n):null;}
+              console.log('AXIS_SELECTION_COHORT '+JSON.stringify({date,selectionVerified:!!pair&&view.g2PayoutTrialStatus==='verified',uniqueSelected:membership.size,buckets}));
               console.log('AXIS_FROZEN_BATCH '+JSON.stringify(result));
             }
             const total=totals.reduce((a,b)=>{for(const k of Object.keys(b))a[k]=(a[k]||0)+b[k];return a;},{});
