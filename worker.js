@@ -9,6 +9,17 @@ export function axisOfficialCandidateEvidence(row,index,date){
  if(racers.length!==6||new Set(racers.map(r=>String(r.racerId))).size!==6||!racers.every(r=>/^\d{4}$/.test(String(r.racerId))))return null;
  return axisOfficialSelectionEvidence(row.venue,racers,index.racers,date,index.availableFrom);
 }
+// Selection-only adapter: retain the original category and ticket generation.
+export function axisOfficialFilterPlan(result,records,index,date){
+ const source=new Map();
+ for(const r of records)if(r){const k=r.venue+':'+r.race;source.set(k,source.has(k)?null:r);}
+ const groups={single:[],combined:[]};
+ for(const method of Object.keys(groups))for(const p of result.groups[method]){
+  const evidence=axisOfficialCandidateEvidence(source.get(p.venue+':'+p.race),index,date);
+  if(evidence)groups[method].push({...p,officialSelection:evidence});
+ }
+ return {...result,groups,selectionPolicy:'axis6_official_venue_v1'};
+}
 async function axisLoadOfficialIndex(env,date){
  const raw=await env?.MORNING_KV?.get('axis6-official-index:v1');
  if(!raw)return null;
