@@ -259,6 +259,11 @@ async function auditSavedCategory40(kv,now=Date.now()){
 }
 // Keep push logs small enough to retrieve. Manual runs retain the full exploration.
 if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||process.argv.includes('--paired')) {
+ for(const offset of [1,2,3]){
+  const date=new Date(Date.now()+9*3600000-offset*86400000).toISOString().slice(0,10).replaceAll('-','');
+  const index=await readArchiveIndex(kv,date);
+  for(const row of compareAdjacentST(index))console.log('AXIS_ADJACENT_ST '+JSON.stringify({date,...row}));
+ }
  await auditSavedCategory40(kv);
  const {runPairedAudit}=await import('./axis6-paired-holdout.mjs');
  const {makePool,replay}=await import('./axis6-focus-replay.mjs');
