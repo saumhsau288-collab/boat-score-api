@@ -143,10 +143,30 @@ jobs:
           print('AXIS_COURSE_CHARACTERISTICS',json.dumps(report))
           json.dump(report,open('course-characteristics.json','w'))
           PY
+      - name: Estimate sample-adjusted outer course characteristics
+        run: |
+          python - <<'PY'
+          import json,statistics
+          rows=json.load(open('racer-abilities.json'))
+          result={}
+          for i in range(1,6):
+            cs=[r['courses'][i] for r in rows.values() if r['courses'][i]['n']>=10]
+            total=sum(c['n'] for c in cs)
+            baseline=[sum(sum(c['finishes'][:j]) for c in cs)/total for j in (1,2,3)]
+            for reg,r in rows.items():
+              c=r['courses'][i]
+              if c['n']<10: continue
+              adjusted=[(sum(c['finishes'][:j])+20*b)/(c['n']+20) for j,b in zip((1,2,3),baseline)]
+              result.setdefault(reg,{})[str(i+1)]=dict(n=c['n'],delta=[round(100*(a-b),2) for a,b in zip(adjusted,baseline)],st=c['st'])
+            ds=[v[str(i+1)]['delta'] for v in result.values() if str(i+1) in v]
+            print('AXIS_OUTER_PROFILE',json.dumps(dict(course=i+1,baseline=baseline,count=len(ds),above10pp=[sum(d[j]>=10 for d in ds) for j in range(3)])))
+          json.dump(result,open('outer-course-profiles.json','w'))
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: official-racer-abilities
           path: |
             racer-abilities.json
             course-characteristics.json
+            outer-course-profiles.json
           retention-days: 7
