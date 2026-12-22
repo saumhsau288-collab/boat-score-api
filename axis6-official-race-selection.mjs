@@ -8,3 +8,10 @@ export function officialRaceSelection(venue,rows){
  const outerCount=ranked.slice(0,2).filter(r=>r.boat>=4).length;
  return oneRank>=4&&outerCount>=1?{version:selectionVersion,oneRank,outerCount,rank:ranked.map(r=>r.boat)}:null;
 }
+
+// Join only data available before the race; missing data fails closed.
+export function selectFromOfficialIndex(venue,players,index,date,availableFrom){
+ if(!/^\d{8}$/.test(date)||!/^\d{8}$/.test(availableFrom)||availableFrom>date)return null;
+ const rows=Object.values(players??{}).map(p=>{const r=index?.[String(p.racerId??'').trim()];return {...p,official:r&&/^\d{8}$/.test(String(r.end))&&String(r.end)<date?{ability:r.ability}:null};});
+ return officialRaceSelection(venue,rows);
+}
