@@ -1,0 +1,51 @@
+name: AXIS6 install official index in preview
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  install:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-worker-official-index
+          run-id: 51068435285
+          github-token: ${{ github.token }}
+      - name: Install isolated index and verify readback
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const body=fs.readFileSync('axis6-official-index.json','utf8');
+          const x=JSON.parse(body);
+          assert.equal(x.version,'axis6_official_index_v1');
+          assert.equal(x.availableFrom,'20261223');
+          assert.equal(Object.keys(x.racers).length,1658);
+          assert.ok(Object.values(x.racers).every(r=>r.end==='20261031'&&Number.isFinite(r.ability)));
+          const url='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/'+encodeURIComponent('axis6-official-index:v1');
+          const headers={Authorization:'Bearer '+TOKEN};
+          const old=await fetch(url,{headers,redirect:'error'});
+          if(old.ok){assert.equal(await old.text(),body,'Existing index differs; refusing overwrite');}
+          else {
+            assert.equal(old.status,404);
+            const put=await fetch(url,{method:'PUT',headers:{...headers,'Content-Type':'application/octet-stream'},body,redirect:'error'});
+            assert.ok(put.ok,'KV write HTTP '+put.status);
+            assert.equal((await put.json()).success,true);
+          }
+          const read=await fetch(url,{headers,redirect:'error'});
+          assert.ok(read.ok);
+          assert.equal(await read.text(),body);
+          console.log('AXIS_OFFICIAL_INDEX_INSTALLED',Object.keys(x.racers).length);
+          NODE
