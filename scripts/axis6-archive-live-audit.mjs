@@ -1178,7 +1178,7 @@ async function replayIntegrated(states,results,key,fused=false,policy=false,prev
          seenTickets.add(String(t));next.push(t);if(next.length===10)break;
         }
         const valid=next.length===10,baseHit=orders.some(t=>String(t)===String(y.actual)),hit=valid&&next.some(t=>String(t)===String(y.actual));
-        console.log('AXIS_ST_TEN '+JSON.stringify({id,method,cut,ability,removed,valid,baseHit,hit,basePaid:baseHit?y.yen:0,paid:hit?y.yen:0}));
+        console.log('AXIS_ST_TEN '+JSON.stringify({id,date,venue:p.venue,race:p.race,method,fused,policy,previewTail,open,cut,ability,removed,valid,baseHit,hit,basePaid:baseHit?y.yen:0,paid:hit?y.yen:0}));
        }
       }
      }
