@@ -1160,14 +1160,14 @@ async function replayIntegrated(states,results,key,fused=false,policy=false,prev
      if(Array.isArray(rank)&&Array.isArray(boats)&&boats.length===6){
       const b=[1,2,3,4,5,6].map(i=>boats.find(x=>x.boat===i));
       if(b.every(x=>typeof x?.averageST==='number'&&x.averageST>0&&x.averageST<=.5)){
-       for(const cut of [0,1,2])for(const ability of ['national','local','national_motor']){
+       for(const cut of [0,1,2])for(const ability of ['national','local','national_motor'])for(const gap of (ability==='local'?[.2,.3,.5,.7,1]:[.5])){
         const removed=[];
         const stronger=(a,z,g)=>typeof a==='number'&&typeof z==='number'&&a>0&&z>0&&a-z>=g-1e-9;
         for(let i=1;i<6;i++){
          const a=b[i-1],z=b[i];
          if(Math.abs(a.averageST-z.averageST)>cut/100+1e-9)continue;
          const nat=stronger(a.nationwide?.winRate,z.nationwide?.winRate,.5);
-         const loc=stronger(a.local?.winRate,z.local?.winRate,.5);
+         const loc=stronger(a.local?.winRate,z.local?.winRate,gap);
          const mot=stronger(a.motor?.secondPlaceRate,z.motor?.secondPlaceRate,5);
          if(ability==='national'&&nat||ability==='local'&&loc||ability==='national_motor'&&nat&&mot)removed.push(i+1);
         }
@@ -1178,7 +1178,7 @@ async function replayIntegrated(states,results,key,fused=false,policy=false,prev
          seenTickets.add(String(t));next.push(t);if(next.length===10)break;
         }
         const valid=next.length===10,baseHit=orders.some(t=>String(t)===String(y.actual)),hit=valid&&next.some(t=>String(t)===String(y.actual));
-        console.log('AXIS_ST_TEN '+JSON.stringify({id,date,venue:p.venue,race:p.race,method,fused,policy,previewTail,open,cut,ability,removed,valid,baseHit,hit,basePaid:baseHit?y.yen:0,paid:hit?y.yen:0}));
+        console.log('AXIS_ST_TEN '+JSON.stringify({id,date,venue:p.venue,race:p.race,method,fused,policy,previewTail,open,cut,ability,gap,removed,valid,baseHit,hit,basePaid:baseHit?y.yen:0,paid:hit?y.yen:0}));
        }
       }
      }
