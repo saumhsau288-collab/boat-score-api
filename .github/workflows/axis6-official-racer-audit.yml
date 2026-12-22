@@ -59,7 +59,7 @@ jobs:
           if(!morning){console.log('AXIS_OFFICIAL_MISSING_DAY '+date);continue;}
           const index=buildArchiveIndex(date,morning,null,results);
           const report={date,races:0,completeIdentity:0,matched:0,missing:0,courseUsable:0,settled:0,excluded:0,scope:'retrospective identity diagnostic; official publication date unverified'};
-          const metrics=Object.fromEntries(['baseline','ability','course','combined'].map(k=>[k,{n:0,hits:0,first:0,second:0,third:0,paid:0,payoutMissing:0,gained:0,lost:0}]));
+          const metrics=Object.fromEntries(['baseline','ability','course','combined','fusion'].map(k=>[k,{n:0,hits:0,first:0,second:0,third:0,paid:0,payoutMissing:0,gained:0,lost:0}]));
           const cohorts={};const missingPool={};const abilityRanks={};const pure={};
           for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
             if(!s.morning)continue;
