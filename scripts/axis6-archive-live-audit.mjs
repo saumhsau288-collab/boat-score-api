@@ -16,6 +16,7 @@ import {summarizeExhibition} from './axis6-exhibition-stats.mjs';
 import {summarizeJointAbility} from './axis6-joint-ability.mjs';
 import {compareBonus} from './axis6-bonus-compare.mjs';
 import {summarizeInnerNeighbor} from './axis6-inner-neighbor.mjs';
+import {compareAdjacentST} from './axis6-adjacent-st.mjs';
 import {summarizeAbility} from './axis6-ability-stats.mjs';
 import {savedMainCohort} from './axis6-main-cohort.mjs';
 import {summarizeFirstBoat} from './axis6-first-boat-stats.mjs';
@@ -493,6 +494,7 @@ for(const date of auditDates){
  const ability=summarizeAbility(index);
  console.log('AXIS_ABILITY_COVERAGE '+JSON.stringify({date,missing:ability.missing,excluded:ability.excluded,unresolved:ability.unresolved,scope:ability.scope}));
  for(const row of ability.rows)console.log('AXIS_ABILITY_STATS '+JSON.stringify({date,...row}));
+ for(const row of compareAdjacentST(index))console.log('AXIS_ADJACENT_ST '+JSON.stringify({date,...row}));
  const neighbor=summarizeInnerNeighbor(index);
  console.log('AXIS_INNER_NEIGHBOR_COVERAGE '+JSON.stringify({date,unresolved:neighbor.unresolved,excluded:neighbor.excluded,outerWins:neighbor.outerWins,missing:neighbor.missing,scope:neighbor.scope}));
  for(const row of neighbor.rows)console.log('AXIS_INNER_NEIGHBOR_STATS '+JSON.stringify({date,...row}));
