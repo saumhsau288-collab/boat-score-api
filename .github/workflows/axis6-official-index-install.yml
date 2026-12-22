@@ -1,5 +1,8 @@
 name: AXIS6 install official index in preview
 on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-official-index-install.yml]
   workflow_dispatch:
 permissions:
   contents: read
