@@ -26,9 +26,12 @@ jobs:
           files=[p for p in pathlib.Path('data').rglob('*') if p.is_file()]
           assert files
           rows={}
+          from collections import Counter
+          lengths=Counter(); errors=Counter()
           for p in files:
             for line in p.read_bytes().splitlines():
-              if len(line)<422 or not line[:4].isdigit(): continue
+              lengths[len(line)]+=1
+              if len(line)<416 or not line[:4].isdigit(): continue
               pos=0
               def take(n):
                 global pos
@@ -49,10 +52,12 @@ jobs:
                   finishes=[num(3) for _ in range(6)];take(16)
                   c['finishes']=finishes
                   for j in range(3): c['top'+str(j+1)]=round(100*sum(finishes[:j+1])/c['n'],2) if c['n'] else None
-                assert pos==422, pos
+                take(8+6)
+                assert pos==416, pos
                 assert 0<=win<=10 and all(0<=c['place']<=100 for c in courses)
                 rows[reg]=dict(reg=reg,name=name,grade=grade,ability=ability,previous=previous,win=win,st=st,year=year,period=period,start=start,end=end,courses=courses)
-              except (ValueError,UnicodeError,AssertionError): continue
+              except (ValueError,UnicodeError,AssertionError) as e: errors[type(e).__name__]+=1; continue
+          print('AXIS_LAYOUT_DIAGNOSTIC',dict(lengths),dict(errors),len(rows))
           assert len(rows)>1000, len(rows)
           print('AXIS_OFFICIAL_RACERS',json.dumps(dict(count=len(rows),periods=sorted({(r['year'],r['period'],r['start'],r['end']) for r in rows.values()}),abilityMedian=statistics.median(r['ability'] for r in rows.values()),courseCoverage={c:sum(r['courses'][c-1]['n']>=10 for r in rows.values()) for c in range(1,7)})))
           pathlib.Path('racer-abilities.json').write_text(json.dumps(rows,ensure_ascii=False))
