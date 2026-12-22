@@ -422,6 +422,26 @@ try {
   await writeFile(join(temp,'package.json'),'{"type":"module"}');
   const gateway=(await import(pathToFileURL(join(temp,'axis6-public.js')).href)).default;
   const {AXIS_PUBLIC_LEGACY_ADMIN_GET:routes}=await import(pathToFileURL(join(temp,'worker.js')).href);
+{
+ const {selectFromOfficialIndex}=await import('../axis6-official-race-selection.mjs');
+ const players=Array.from({length:6},(_,i)=>({boat:i+1,racerId:String(4001+i)}));
+ const index=Object.fromEntries(players.map((p,i)=>[p.racerId,{end:'20261031',ability:[2,4,3,6,5,1][i]}]));
+ const date='20261223';
+ for(const venue of [5,15,17,23])assert.deepEqual(selectFromOfficialIndex(venue,players,index,date,date)?.rank,[4,5,2,3,1,6]);
+ assert.equal(selectFromOfficialIndex(1,players,index,date,date),null);
+ assert.equal(selectFromOfficialIndex(5,players,index,'20261222',date),null);
+ assert.equal(selectFromOfficialIndex(5,players.slice(0,5),index,date,date),null);
+ const {axisOfficialFilterPlan}=await import(pathToFileURL(join(temp,'worker.js')).href);
+ const forecast={order:[4,5,2],orders:[[4,5,2]]};
+ const candidate={venue:5,race:1,forecast};
+ const records=[{venue:5,race:1,raceCard:{racers:players}},{venue:1,race:1,raceCard:{racers:players}}];
+ const result=axisOfficialFilterPlan({groups:{single:[candidate,{...candidate,venue:1}],combined:[]}},records,{racers:index,availableFrom:date},date);
+ assert.equal(result.groups.single.length,1);
+ assert.deepEqual(result.groups.single[0].forecast,forecast);
+ assert.equal(result.selectionPolicy,'axis6_official_venue_v1');
+ console.log('AXIS_OFFICIAL_SELECTION_FILTER_FIXTURE passed');
+}
+
   const issuer='https://official-fixture.cloudflareaccess.com',aud='official-fixture-aud',origin='https://axis6.saumh-sau-288.workers.dev';
   const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
   const jwk={...publicKey.export({format:'jwk'}),kid:'test',alg:'RS256',use:'sig'};
