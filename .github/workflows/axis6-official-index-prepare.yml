@@ -1,0 +1,40 @@
+name: AXIS6 prepare official ability index
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-official-index-prepare.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: official-racer-abilities
+          run-id: 51001214246
+          github-token: ${{ github.token }}
+      - name: Validate and prepare compact worker index
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const source=JSON.parse(fs.readFileSync('racer-abilities.json','utf8'));
+          assert.equal(Object.keys(source).length,1658);
+          const racers={};
+          for(const [id,r] of Object.entries(source)){
+            assert.match(id,/^\d{4}$/);
+            assert.equal(r.end,'20261031');
+            assert.ok(Number.isFinite(r.ability));
+            racers[id]={end:r.end,ability:r.ability};
+          }
+          fs.writeFileSync('axis6-official-index.json',JSON.stringify({version:'axis6_official_index_v1',availableFrom:'20261223',racers}));
+          console.log('AXIS_OFFICIAL_INDEX_READY',Object.keys(racers).length);
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-worker-official-index
+          path: axis6-official-index.json
+          if-no-files-found: error
