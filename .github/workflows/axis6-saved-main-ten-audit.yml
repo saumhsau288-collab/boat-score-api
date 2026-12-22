@@ -417,3 +417,54 @@ jobs:
             }
           }
           NODE
+
+      - name: Checkout frozen batch audit source
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit December 20 and 21 frozen batch assignments
+        if: ${{ github.event_name == 'push' }}
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async key=>JSON.parse(await kv.get(key)||'null');
+          const file='./.axis6-readonly-audit-temp.mjs';
+          await fs.writeFile(file,await fs.readFile('./worker.js','utf8')+'\nexport {axisG2MorningRows,axisPairBatchRead,axisG2MorningDisplaySelection,axisNewResearchAssignments,axisPairBatchOverlay};\n',{flag:'wx'});
+          try {
+            const w=await import(file);
+            const totals=[];
+            for(const date of ['20261220','20261221']){
+              const [state,archive,raw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
+              if(state?.date!==date||!Array.isArray(state.records)){console.log('AXIS_FROZEN_BATCH '+JSON.stringify({date,status:'missing_morning'}));continue;}
+              const records=state.records,now=Date.now(),pair=w.axisPairBatchRead(raw,records,date,now);
+              const morning=w.axisG2MorningRows(records,date,archive,now);
+              const view=await w.axisG2MorningDisplaySelection(kv,date,morning,{main:[],upset:[],chaos:[]},[],pair,records);
+              const groups=w.axisNewResearchAssignments(date,records,archive,view,now);
+              groups.main=w.axisPairBatchOverlay(pair,records,archive,[],now,[]);
+              const ids=new Set((groups.main||[]).map(p=>p.venue+':'+p.race));
+              for(const k of ['single','combined'])if(groups[k])groups[k]=groups[k].filter(p=>!ids.has(p.venue+':'+p.race));
+              const result={date,pairVerified:!!pair,payoutStatus:view.g2PayoutTrialStatus,groups:{}};
+              for(const k of ['main','single','combined']){
+                const rows=groups[k];if(!Array.isArray(rows)){result.groups[k]={status:'unverified'};continue;}
+                const t={selected:rows.length,settled:0,hit:0,miss:0,excluded:0,pending:0,missing:0,stake:0,payout:0};
+                for(const row of rows){const p=row.morning;if(!p||!Array.isArray(p.orders)||p.orders.length!==10||new Set(p.orders.map(o=>o.join('-'))).size!==10){t.missing++;continue;}if(p.status==='excluded'){t.excluded++;continue;}if(p.status!=='settled'||typeof p.matched!=='boolean'||!Number.isSafeInteger(p.payout)||p.payout<=0){t.pending++;continue;}t.settled++;t.hit+=Number(p.matched);t.miss+=Number(!p.matched);t.stake+=1000;t.payout+=p.matched?p.payout:0;}
+                result.groups[k]={...t,hitRate:t.settled?100*t.hit/t.settled:null,roi:t.stake?100*t.payout/t.stake:null};totals.push(t);
+              }
+              console.log('AXIS_FROZEN_BATCH '+JSON.stringify(result));
+            }
+            const total=totals.reduce((a,b)=>{for(const k of Object.keys(b))a[k]=(a[k]||0)+b[k];return a;},{});
+            console.log('AXIS_FROZEN_BATCH_TOTAL '+JSON.stringify({...total,hitRate:total.settled?100*total.hit/total.settled:null,roi:total.stake?100*total.payout/total.stake:null}));
+          } finally {await fs.unlink(file);}
+          NODE
