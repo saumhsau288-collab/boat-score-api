@@ -1155,6 +1155,33 @@ async function replayIntegrated(states,results,key,fused=false,policy=false,prev
      n++;
      if(orders.some(t=>String(t)===String(y.actual))){hits++;paid+=y.yen;}
      const rank=r.morningNewResearch?.scenarioOrders;
+     // Paired read-only comparison; preserve existing ticket order, refill from frozen ranking.
+     const boats=r.raceCard?.statsByBoat;
+     if(Array.isArray(rank)&&Array.isArray(boats)&&boats.length===6){
+      const b=[1,2,3,4,5,6].map(i=>boats.find(x=>x.boat===i));
+      if(b.every(x=>typeof x?.averageST==='number'&&x.averageST>0&&x.averageST<=.5)){
+       for(const cut of [0,1,2])for(const ability of ['national','local','national_motor']){
+        const removed=[];
+        const stronger=(a,z,g)=>typeof a==='number'&&typeof z==='number'&&a>0&&z>0&&a-z>=g-1e-9;
+        for(let i=1;i<6;i++){
+         const a=b[i-1],z=b[i];
+         if(Math.abs(a.averageST-z.averageST)>cut/100+1e-9)continue;
+         const nat=stronger(a.nationwide?.winRate,z.nationwide?.winRate,.5);
+         const loc=stronger(a.local?.winRate,z.local?.winRate,.5);
+         const mot=stronger(a.motor?.secondPlaceRate,z.motor?.secondPlaceRate,5);
+         if(ability==='national'&&nat||ability==='local'&&loc||ability==='national_motor'&&nat&&mot)removed.push(i+1);
+        }
+        if(!removed.length)continue;
+        const next=[],seenTickets=new Set();
+        for(const t of [...orders,...rank.slice(0,20)]){
+         if(!Array.isArray(t)||t.length!==3||!t.every(x=>Number.isInteger(+x)&&+x>=1&&+x<=6)||new Set(t.map(Number)).size!==3||removed.includes(+t[0])||seenTickets.has(String(t)))continue;
+         seenTickets.add(String(t));next.push(t);if(next.length===10)break;
+        }
+        const valid=next.length===10,baseHit=orders.some(t=>String(t)===String(y.actual)),hit=valid&&next.some(t=>String(t)===String(y.actual));
+        console.log('AXIS_ST_TEN '+JSON.stringify({id,method,cut,ability,removed,valid,baseHit,hit,basePaid:baseHit?y.yen:0,paid:hit?y.yen:0}));
+       }
+      }
+     }
      const wide=w.axisWideDiverseFrozen(rank,r.raceCard?.statsByBoat,date);
      if(!wide)continue;
      const old=r.morningWideDiverse;
