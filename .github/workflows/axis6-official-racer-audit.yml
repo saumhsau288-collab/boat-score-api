@@ -60,7 +60,7 @@ jobs:
           const index=buildArchiveIndex(date,morning,null,results);
           const report={date,races:0,completeIdentity:0,matched:0,missing:0,courseUsable:0,settled:0,excluded:0,scope:'retrospective identity diagnostic; official publication date unverified'};
           const metrics=Object.fromEntries(['baseline','ability','course','combined','fusion'].map(k=>[k,{n:0,hits:0,first:0,second:0,third:0,paid:0,payoutMissing:0,gained:0,lost:0}]));
-          const cohorts={};const missingPool={};const abilityRanks={};const pure={};
+          const cohorts={};const missingPool={};const abilityRanks={};const pure={};const profiles={};
           for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
             if(!s.morning)continue;
             report.races++;
@@ -76,6 +76,11 @@ jobs:
               const actualAll=s.result.finishOrder.slice(0,3);
               const paidAll=s.result.payouts?.find(p=>p.combination===actualAll.join('-'))?.yen;
               if(a.rows.length===6&&a.rows.every(p=>['ability','first','second','third'].every(k=>Number.isFinite(p.official?.[k])))){
+                const ranked=a.rows.slice().sort((x,y)=>y.official.ability-x.official.ability||x.boat-y.boat);
+                const one=a.rows.find(p=>p.boat===1);
+                const gap=ranked[0].official.ability-ranked[1].official.ability;
+                const tags=['topBoat_'+ranked[0].boat,'oneRank_'+(ranked.indexOf(one)+1),'gap_'+(gap<3?'lt3':gap<6?'3to6':'ge6'),'outerTopTwo_'+ranked.slice(0,2).filter(p=>p.boat>=4).length,'venue_'+(s.venue??v.venue??'unknown')];
+                for(const tag of tags){const p=(profiles[tag]??={n:0,high:0,mid:0,missing:0});p.n++;if(!Number.isFinite(paidAll))p.missing++;else {p.high+=+(paidAll>=3000);p.mid+=+(paidAll>=2000);}}
                 const pool=[];for(const x of a.rows)for(const y of a.rows)for(const z of a.rows)if(new Set([x.boat,y.boat,z.boat]).size===3)pool.push([x,y,z]);
                 for(const mode of ['abilityOnly','courseOnly','mixed','outerFirst','excludeTopTwo','rankHybrid','rankHybridD']){
                   const score=t=>{const [x,y,z]=t.map(p=>p.official);const ab=(x.ability+0.6*y.ability+0.3*z.ability)/20;const co=Math.log((x.first+1)*(y.second+1)*(z.third+1));return mode==='rankHybrid'||mode==='rankHybridD'?Math.log((x.ability+1)*(y.second+1)*(z.third+1)):mode==='abilityOnly'?ab:mode==='courseOnly'?co:mode==='mixed'?co+ab*.3:Math.log((x.second+1)*(y.second+1)*(z.third+1))+ab*.3;};
@@ -114,6 +119,7 @@ jobs:
             }
           }
           assert.equal(report.matched+report.missing,report.completeIdentity*6);
+          console.log('AXIS_OFFICIAL_PROFILES '+JSON.stringify({date,profiles}));
           console.log('AXIS_OFFICIAL_PURE '+JSON.stringify({date,pure}));
           console.log('AXIS_OFFICIAL_ABILITY_RANKS '+JSON.stringify({date,abilityRanks}));
           console.log('AXIS_OFFICIAL_COHORTS '+JSON.stringify({date,cohorts,missingPool}));
