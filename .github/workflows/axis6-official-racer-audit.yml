@@ -16,7 +16,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Test racer linkage
-        run: node scripts/axis6-official-racer-link.mjs --self-test
+        run: |
+          node scripts/axis6-official-racer-link.mjs --self-test
+          node scripts/axis6-official-order-shadow.mjs --self-test
       - name: Download official period archive
         run: |
           sudo apt-get update -qq
@@ -79,6 +81,7 @@ jobs:
           import {readFileSync} from 'node:fs';
           import {buildArchiveIndex} from './scripts/axis6-archive-index.mjs';
           import {linkOfficialPlayers} from './scripts/axis6-official-racer-link.mjs';
+          import {compareOfficialOrders} from './scripts/axis6-official-order-shadow.mjs';
           const {ACCOUNT,TOKEN,KV}=process.env;
           assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
           assert.match(KV||'',/^[a-f0-9]{32}$/i);
@@ -96,6 +99,7 @@ jobs:
           assert.ok(morning,'Missing morning archive');
           const index=buildArchiveIndex(date,morning,null,results);
           const report={date,races:0,completeIdentity:0,matched:0,missing:0,courseUsable:0,settled:0,excluded:0,scope:'identity diagnostic only; not historical performance'};
+          const metrics=Object.fromEntries(['baseline','ability','course','combined'].map(k=>[k,{n:0,hits:0,first:0,second:0,third:0,paid:0,payoutMissing:0}]));
           for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
             if(!s.morning)continue;
             report.races++;
@@ -106,10 +110,25 @@ jobs:
             report.matched+=a.counts.matched;report.missing+=a.counts.missing;
             report.courseUsable+=a.rows.filter(p=>p.official?.first!=null).length;
             if(s.exclusion||s.result?.refundStatus==='yes')report.excluded++;
-            else if(s.result?.refundStatus==='none')report.settled++;
+            else if(s.result?.refundStatus==='none'){
+              report.settled++;
+              const picks=compareOfficialOrders(s.morning.morningNewResearch?.scenarioOrders,a.rows);
+              if(!picks)continue;
+              const actual=s.result.finishOrder.slice(0,3);
+              const payout=s.result.payouts?.find(p=>p.combination===actual.join('-'))?.yen;
+              for(const [k,orders] of Object.entries(picks)){
+                const m=metrics[k];m.n++;
+                const hit=orders.some(t=>String(t)===String(actual));
+                m.hits+=+hit;
+                for(const [j,key] of ['first','second','third'].entries())m[key]+=+orders.some(t=>t[j]===actual[j]);
+                if(!Number.isFinite(payout))m.payoutMissing++;
+                else if(hit)m.paid+=payout;
+              }
+            }
           }
           assert.equal(report.matched+report.missing,report.completeIdentity*6);
           console.log('AXIS_OFFICIAL_IDENTITY '+JSON.stringify(report));
+          console.log('AXIS_OFFICIAL_ORDER_SHADOW '+JSON.stringify({scope:'retrospective raw morning ranking, not frozen category picks',metrics}));
           NODE
       - uses: actions/upload-artifact@v4
         with:
