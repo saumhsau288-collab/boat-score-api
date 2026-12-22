@@ -1,0 +1,64 @@
+name: AXIS6 official racer ability audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-official-racer-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Download official period archive
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lhasa
+          curl --fail --location --max-time 90 https://www.boatrace.jp/static_extra/pc_static/download/data/kibetsu/fan2610.lzh -o fan.lzh
+          mkdir data
+          cd data
+          lha x ../fan.lzh
+      - name: Parse fixed byte layout and summarize
+        run: |
+          python - <<'PY'
+          import pathlib,json,statistics
+          files=[p for p in pathlib.Path('data').rglob('*') if p.is_file()]
+          assert files
+          rows={}
+          for p in files:
+            for line in p.read_bytes().splitlines():
+              if len(line)<422 or not line[:4].isdigit(): continue
+              pos=0
+              def take(n):
+                global pos
+                v=line[pos:pos+n];pos+=n;return v
+              def num(n): return int(take(n))
+              try:
+                reg=num(4);name=take(16).decode('cp932').strip()
+                take(15+4);grade=take(2).decode('ascii');take(1+6+1+2+3+2+2)
+                win=num(4)/100;place=num(4)/10
+                take(3+3+3+2+2);st=num(3)/100
+                courses=[]
+                for c in range(1,7):
+                  n=num(3);r=num(4)/10;s=num(3)/100;sr=num(3)/100
+                  courses.append(dict(course=c,n=n,place=r,st=s if n else None,stRank=sr if n else None))
+                take(6);previous=num(4)/100;ability=num(4)/100
+                year=num(4);period=num(1);start=take(8).decode();end=take(8).decode();take(3)
+                for c in courses:
+                  finishes=[num(3) for _ in range(6)];take(16)
+                  c['finishes']=finishes
+                  for j in range(3): c['top'+str(j+1)]=round(100*sum(finishes[:j+1])/c['n'],2) if c['n'] else None
+                assert pos==422, pos
+                assert 0<=win<=10 and all(0<=c['place']<=100 for c in courses)
+                rows[reg]=dict(reg=reg,name=name,grade=grade,ability=ability,previous=previous,win=win,st=st,year=year,period=period,start=start,end=end,courses=courses)
+              except (ValueError,UnicodeError,AssertionError): continue
+          assert len(rows)>1000, len(rows)
+          print('AXIS_OFFICIAL_RACERS',json.dumps(dict(count=len(rows),periods=sorted({(r['year'],r['period'],r['start'],r['end']) for r in rows.values()}),abilityMedian=statistics.median(r['ability'] for r in rows.values()),courseCoverage={c:sum(r['courses'][c-1]['n']>=10 for r in rows.values()) for c in range(1,7)})))
+          pathlib.Path('racer-abilities.json').write_text(json.dumps(rows,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: official-racer-abilities
+          path: racer-abilities.json
+          retention-days: 7
