@@ -130,8 +130,23 @@ jobs:
           console.log('AXIS_OFFICIAL_IDENTITY '+JSON.stringify(report));
           console.log('AXIS_OFFICIAL_ORDER_SHADOW '+JSON.stringify({scope:'retrospective raw morning ranking, not frozen category picks',metrics}));
           NODE
+      - name: Audit course characteristics and sample reliability
+        run: |
+          python - <<'PY'
+          import json,statistics
+          rows=json.load(open('racer-abilities.json'))
+          report=[]
+          for i in range(6):
+            cs=[r['courses'][i] for r in rows.values() if r['courses'][i]['n']>=10]
+            valid=[c for c in cs if sum(c['finishes'])<=c['n'] and all(v>=0 for v in c['finishes'])]
+            report.append(dict(course=i+1,count=len(cs),valid=len(valid),medianTop1=statistics.median(c['top1'] for c in valid),medianTop2=statistics.median(c['top2'] for c in valid),medianTop3=statistics.median(c['top3'] for c in valid),medianST=statistics.median(c['st'] for c in valid)))
+          print('AXIS_COURSE_CHARACTERISTICS',json.dumps(report))
+          json.dump(report,open('course-characteristics.json','w'))
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: official-racer-abilities
-          path: racer-abilities.json
+          path: |
+            racer-abilities.json
+            course-characteristics.json
           retention-days: 7
