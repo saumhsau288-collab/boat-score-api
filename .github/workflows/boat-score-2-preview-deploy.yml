@@ -736,6 +736,7 @@ jobs:
           preview_urls = false
           [vars]
           AXIS_DEPLOYMENT_MODE = "preview"
+          AXIS_OFFICIAL_SELECTION_ENABLED = "1"
           AXIS_ACCESS_REQUIRED = "1"
           AXIS_DIRECTORY_REQUIRED = "1"
           AXIS_MEMBER_PILOT = "1"
