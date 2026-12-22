@@ -897,7 +897,7 @@ async function freezeAxisG2PayoutTrial(env,date,clock=()=>Date.now(),pairMain=nu
  const rows=axisG2MorningRows(state.records,date,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
  const officialMode=date>='20261223'&&env.AXIS_OFFICIAL_SELECTION_ENABLED==='1';
  const officialIndex=officialMode?await axisLoadOfficialIndex(env,date):null;
- if(officialMode&&!officialIndex)return 'official_index_unavailable';
+ if(officialMode&&!officialIndex&&env.AXIS_OFFICIAL_COMPARISON_ENABLED!=='1')return 'official_index_unavailable';
  const comparisonMode=officialMode&&env.AXIS_OFFICIAL_COMPARISON_ENABLED==='1';
  const result=officialMode&&!comparisonMode?axisOfficialFilterPlan(axisFusionPlan(state.records,rows,pair.rows,at,date,false),state.records,officialIndex,date):date>=axisFusionStart?
   axisMorningShortlist(axisFusionPlan(state.records,rows,pair.rows,at,date,false),state.records,pair.rows.length,date):
@@ -911,7 +911,7 @@ async function freezeAxisG2PayoutTrial(env,date,clock=()=>Date.now(),pairMain=nu
    p.forecast={order:orders[0],orders};
   }
  }
- if(comparisonMode){
+ if(comparisonMode&&officialIndex){
   const full=axisFusionPlan(state.records,rows,pair.rows,at,date,false);
   const source=new Map(state.records.filter(Boolean).map(r=>[r.venue+':'+r.race,r]));
   for(const p of Object.values(full.groups).flat()){
@@ -3293,7 +3293,7 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
    const hits=settled.filter(hit),yen=hits.reduce((n,p)=>n+p.payout,0);
    sub.textContent='照合 '+settled.length+'R ／ 的中 '+hits.length+'R ／ 的中率 '+(settled.length?(100*hits.length/settled.length).toFixed(1)+'%':'集計待ち')+' ／ 回収率 '+(settled.length?(yen/(10*settled.length)).toFixed(1)+'%':'集計待ち')+' ／ 除外 '+rows.filter(p=>p.status==='excluded').length+'R';
    for(const [i,p] of rows.entries()){
-    const status=p.actual?(hit(p)?'hit':'miss'):p.status,frame=axisSharedMorningRaceFrame(status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p');
+    const status=p.status==='excluded'?(p.actual?(hit(p)?'hit':'miss'):'excluded'):p.actual?(hit(p)?'hit':'miss'):p.status,frame=axisSharedMorningRaceFrame(status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p');
     button.onclick=()=>onSelect(p,button);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
     d.textContent=['締切 '+axisSharedMorningDeadline(p.deadlineAt),'予想10点：'+axisCompactBatchTickets(p.forecast?.orders||[]),'実着順 '+axisSharedMorningActual(p)+' ／ 払戻 '+axisSharedMorningPayout(p.payout),p.status==='excluded'?'集計対象外':''].join(String.fromCharCode(10));
     frame.append(button,d);g.append(frame);
