@@ -2,6 +2,13 @@ import {focusStart,focusVersion,focusRule,focusOrders,selectFocus} from './axis6
 import {selectFromOfficialIndex} from './axis6-official-race-selection.mjs';
 // Staged official selection entry point; existing saved predictions remain unchanged.
 export function axisOfficialSelectionEvidence(venue,players,index,date,availableFrom){return selectFromOfficialIndex(venue,players,index,date,availableFrom);}
+// Match frozen morning roster identities to the official selection index.
+export function axisOfficialCandidateEvidence(row,index,date){
+ if(!row||!index||!Array.isArray(row.raceCard?.racers))return null;
+ const racers=row.raceCard.racers;
+ if(racers.length!==6||new Set(racers.map(r=>String(r.racerId))).size!==6||!racers.every(r=>/^\d{4}$/.test(String(r.racerId))))return null;
+ return axisOfficialSelectionEvidence(row.venue,racers,index.racers,date,index.availableFrom);
+}
 async function axisLoadOfficialIndex(env,date){
  const raw=await env?.MORNING_KV?.get('axis6-official-index:v1');
  if(!raw)return null;
