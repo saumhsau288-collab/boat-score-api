@@ -85,6 +85,18 @@ jobs:
                 const venue=s.venue??v.venue??'unknown';
                 tags.push('compound_oneRank_'+oneRank+'_outer_'+outerCount,'compound_venue_'+venue+'_outer_'+outerCount);
                 for(let b=2;b<=6;b++){const inner=a.rows.find(p=>p.boat===b-1),outer=a.rows.find(p=>p.boat===b);if(inner&&outer){const diff=outer.official.ability-inner.official.ability;tags.push('adjacent_'+b+'_gap_'+(diff>=5?'outer5':diff<=-5?'inner5':'close'));}}
+                // Selection-only shadow cohorts; no changes to order generation.
+                const wide=oneRank>=4&&outerCount>=1;
+                const strict=oneRank>=4&&outerCount===2;
+                const outer=ranked.slice(0,2).filter(p=>p.boat>=4);
+                const fast=outer.some(p=>Number.isFinite(p.official.st)&&Number.isFinite(one.official.st)&&one.official.st-p.official.st>=0.02);
+                const course=outer.some(p=>p.official.first>=one.official.first||p.official.top2>=50);
+                const adjacent=outer.some(p=>p.official.ability-a.rows.find(q=>q.boat===p.boat-1).official.ability>=5);
+                const main=oneRank<=2&&outerCount===0;
+                tags.push('selection_all');
+                for(const [label,ok] of Object.entries({main,wide,strict,wide_st:wide&&fast,wide_course:wide&&course,wide_adjacent:wide&&adjacent,wide_fusion:wide&&fast&&course&&adjacent,strict_st:strict&&fast,strict_course:strict&&course,main_st:main&&Number.isFinite(one.official.st)&&a.rows.every(p=>Number.isFinite(p.official.st)&&one.official.st<=p.official.st+0.02),main_course:main&&one.official.first>=50})){
+                  if(ok){tags.push('selection_'+label,'selection_'+label+'_venue_'+venue);}
+                }
                 for(const tag of tags){const p=(profiles[tag]??={n:0,high:0,mid:0,missing:0});p.n++;if(!Number.isFinite(paidAll))p.missing++;else {p.high+=+(paidAll>=3000);p.mid+=+(paidAll>=2000);}}
                 const pool=[];for(const x of a.rows)for(const y of a.rows)for(const z of a.rows)if(new Set([x.boat,y.boat,z.boat]).size===3)pool.push([x,y,z]);
                 for(const mode of ['abilityOnly','courseOnly','mixed','outerFirst','excludeTopTwo','rankHybrid','rankHybridD']){
