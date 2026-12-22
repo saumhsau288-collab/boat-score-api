@@ -9,8 +9,14 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    environment: boat-score-2-preview
+    timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test racer linkage
+        run: node scripts/axis6-official-racer-link.mjs --self-test
       - name: Download official period archive
         run: |
           sudo apt-get update -qq
@@ -62,6 +68,49 @@ jobs:
           print('AXIS_OFFICIAL_RACERS',json.dumps(dict(count=len(rows),periods=sorted({(r['year'],r['period'],r['start'],r['end']) for r in rows.values()}),abilityMedian=statistics.median(r['ability'] for r in rows.values()),courseCoverage={c:sum(r['courses'][c-1]['n']>=10 for r in rows.values()) for c in range(1,7)})))
           pathlib.Path('racer-abilities.json').write_text(json.dumps(rows,ensure_ascii=False))
           PY
+      - name: Read preview archive and audit identity coverage
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {buildArchiveIndex} from './scripts/axis6-archive-index.mjs';
+          import {linkOfficialPlayers} from './scripts/axis6-official-racer-link.mjs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const official=JSON.parse(readFileSync('racer-abilities.json','utf8'));
+          const date='20261222';
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){
+            const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;
+            if(!r.ok)throw Error('Archive HTTP '+r.status);
+            return r.json();
+          }
+          const [morning,results]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+          assert.ok(morning,'Missing morning archive');
+          const index=buildArchiveIndex(date,morning,null,results);
+          const report={date,races:0,completeIdentity:0,matched:0,missing:0,courseUsable:0,settled:0,excluded:0,scope:'identity diagnostic only; not historical performance'};
+          for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
+            if(!s.morning)continue;
+            report.races++;
+            if(Object.keys(s.players).length!==6)continue;
+            report.completeIdentity++;
+            // Same-day linkage is diagnostic only, not proof of pre-race availability.
+            const a=linkOfficialPlayers(s.players,official,date,{availableFrom:date});
+            report.matched+=a.counts.matched;report.missing+=a.counts.missing;
+            report.courseUsable+=a.rows.filter(p=>p.official?.first!=null).length;
+            if(s.exclusion||s.result?.refundStatus==='yes')report.excluded++;
+            else if(s.result?.refundStatus==='none')report.settled++;
+          }
+          assert.equal(report.matched+report.missing,report.completeIdentity*6);
+          console.log('AXIS_OFFICIAL_IDENTITY '+JSON.stringify(report));
+          NODE
       - uses: actions/upload-artifact@v4
         with:
           name: official-racer-abilities
