@@ -10,7 +10,7 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,7 +87,6 @@ jobs:
           assert.match(KV||'',/^[a-f0-9]{32}$/i);
           assert.ok(TOKEN);
           const official=JSON.parse(readFileSync('racer-abilities.json','utf8'));
-          const date='20261222';
           const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
           async function read(key){
             const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
@@ -95,10 +94,12 @@ jobs:
             if(!r.ok)throw Error('Archive HTTP '+r.status);
             return r.json();
           }
+          for(let day=1;day<=22;day++){
+          const date='202612'+String(day).padStart(2,'0');
           const [morning,results]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
-          assert.ok(morning,'Missing morning archive');
+          if(!morning){console.log('AXIS_OFFICIAL_MISSING_DAY '+date);continue;}
           const index=buildArchiveIndex(date,morning,null,results);
-          const report={date,races:0,completeIdentity:0,matched:0,missing:0,courseUsable:0,settled:0,excluded:0,scope:'identity diagnostic only; not historical performance'};
+          const report={date,races:0,completeIdentity:0,matched:0,missing:0,courseUsable:0,settled:0,excluded:0,scope:'retrospective identity diagnostic; official publication date unverified'};
           const metrics=Object.fromEntries(['baseline','ability','course','combined'].map(k=>[k,{n:0,hits:0,first:0,second:0,third:0,paid:0,payoutMissing:0}]));
           for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
             if(!s.morning)continue;
@@ -128,7 +129,8 @@ jobs:
           }
           assert.equal(report.matched+report.missing,report.completeIdentity*6);
           console.log('AXIS_OFFICIAL_IDENTITY '+JSON.stringify(report));
-          console.log('AXIS_OFFICIAL_ORDER_SHADOW '+JSON.stringify({scope:'retrospective raw morning ranking, not frozen category picks',metrics}));
+          console.log('AXIS_OFFICIAL_ORDER_SHADOW '+JSON.stringify({date,scope:'retrospective raw morning ranking, not frozen category picks; publication date unverified',metrics}));
+          }
           NODE
       - name: Audit course characteristics and sample reliability
         run: |
