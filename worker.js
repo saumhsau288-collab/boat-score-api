@@ -830,6 +830,8 @@ function axisFocusRead(saved,date,rows,pair,records,now){
     saved.mainSource!==pair.version||saved.mainSavedAt!==pair.savedAt||!(Date.parse(pair.savedAt)<=at&&at<=now)||
     !axisG2MorningFreezeWindow(date,at)||!Number.isInteger(saved.eligible)||saved.eligible<0||saved.eligible>288)return null;
  if(saved.ticketPolicy!==pair.ticketPolicy||saved.ticketPolicy!==undefined&&!axisPolicyValid(saved.ticketPolicy,date))return null;
+ const official=saved.selectionPolicy==='axis6_official_venue_v1'&&date>='20261223';
+ if(saved.selectionPolicy!==undefined&&!official||official&&saved.shortlist!==undefined)return null;
  const open=saved.shortlist==='agreement2_open_v3'&&date>=axisOpenStart;
  if(!open&&saved.shortlist!==undefined&&saved.shortlist!=='agreement2_v1'&&
     !(saved.shortlist==='agreement2_adjacent_v2'&&date>=axisAdjacentStart))return null;
@@ -837,7 +839,7 @@ function axisFocusRead(saved,date,rows,pair,records,now){
  for(const r of records)source.set(id(r),source.has(id(r))?null:r);
  for(const g of rows)index.set(id(g),index.has(id(g))?null:g);
  for(const method of ['single','combined']){
-  const a=saved.groups?.[method];if(!Array.isArray(a)||a.length>(open?288:20))return null;
+  const a=saved.groups?.[method];if(!Array.isArray(a)||a.length>(open||official?288:20))return null;
   groups[method]=[];
   for(const p of a){
    if(!p)return null;
@@ -845,6 +847,7 @@ function axisFocusRead(saved,date,rows,pair,records,now){
    if(seen.has(k)||!r||!g?.g2Saved||p.capturedAt!==r.capturedAt||p.deadlineAt!==r.deadlineAt||
       p.capturedAt!==g.capturedAt||p.deadlineAt!==g.deadlineAt||!(Date.parse(p.deadlineAt)>at+120000)||
       !axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at))return null;
+   if(official){const e=p.officialSelection;if(![5,15,17,23].includes(Number(p.venue))||e?.version!=='axis6_official_venue_v1'||!Array.isArray(e.rank)||e.rank.slice().sort().join('')!=='123456'||e.oneRank!==e.rank.indexOf(1)+1||e.oneRank<4||e.outerCount!==e.rank.slice(0,2).filter(n=>n>=4).length||e.outerCount<1)return null;}
    const reserve=date>=axisFusionStart&&p.rule?.reserve;
    if(reserve&&(new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()!==8||!r.morningNewResearch?.favorite))return null;
    const rule=reserve?axisReserveRule(r,reserve):axisBandRule(r);
@@ -873,7 +876,10 @@ async function freezeAxisG2PayoutTrial(env,date,clock=()=>Date.now(),pairMain=nu
  const pair=axisPairBatchRead(pairMain,state.records,date,at);
  if(pair?.selection!=='strict15_D_v1')return 'pair_main_invalid';
  const rows=axisG2MorningRows(state.records,date,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
- const result=date>=axisFusionStart?
+ const officialMode=date>='20261223'&&env.AXIS_OFFICIAL_SELECTION_ENABLED==='1';
+ const officialIndex=officialMode?await axisLoadOfficialIndex(env,date):null;
+ if(officialMode&&!officialIndex)return 'official_index_unavailable';
+ const result=officialMode?axisOfficialFilterPlan(axisFusionPlan(state.records,rows,pair.rows,at,date,false),state.records,officialIndex,date):date>=axisFusionStart?
   axisMorningShortlist(axisFusionPlan(state.records,rows,pair.rows,at,date,false),state.records,pair.rows.length,date):
   axisFocusChoose(state.records,rows,pair.rows,at,date);
  if(axisPolicyValid(pair.ticketPolicy,date)){
