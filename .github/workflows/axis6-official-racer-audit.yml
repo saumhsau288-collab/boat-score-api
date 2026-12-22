@@ -77,10 +77,11 @@ jobs:
               const paidAll=s.result.payouts?.find(p=>p.combination===actualAll.join('-'))?.yen;
               if(a.rows.length===6&&a.rows.every(p=>['ability','first','second','third'].every(k=>Number.isFinite(p.official?.[k])))){
                 const pool=[];for(const x of a.rows)for(const y of a.rows)for(const z of a.rows)if(new Set([x.boat,y.boat,z.boat]).size===3)pool.push([x,y,z]);
-                for(const mode of ['abilityOnly','courseOnly','mixed','outerFirst']){
+                for(const mode of ['abilityOnly','courseOnly','mixed','outerFirst','excludeTopTwo']){
                   const score=t=>{const [x,y,z]=t.map(p=>p.official);const ab=(x.ability+0.6*y.ability+0.3*z.ability)/20;const co=Math.log((x.first+1)*(y.second+1)*(z.third+1));return mode==='abilityOnly'?ab:mode==='courseOnly'?co:mode==='mixed'?co+ab*.3:Math.log((x.second+1)*(y.second+1)*(z.third+1))+ab*.3;};
                   const topAbility=a.rows.slice().sort((x,y)=>y.official.ability-x.official.ability||x.boat-y.boat)[0].official.ability;
-                  const picks=pool.filter(t=>mode!=='outerFirst'||t[0].official.ability<topAbility).map(t=>({t:t.map(p=>p.boat),score:score(t)})).sort((x,y)=>y.score-x.score||String(x.t).localeCompare(String(y.t))).slice(0,10);
+                  const secondAbility=a.rows.map(p=>p.official.ability).sort((x,y)=>y-x)[1];
+                  const picks=pool.filter(t=>mode==='outerFirst'?t[0].official.ability<topAbility:mode==='excludeTopTwo'?t[0].official.ability<secondAbility:true).map(t=>({t:t.map(p=>p.boat),score:score(t)})).sort((x,y)=>y.score-x.score||String(x.t).localeCompare(String(y.t))).slice(0,10);
                   const hit=picks.some(p=>String(p.t)===String(actualAll));const q=(pure[mode]??={n:0,hits:0,paid:0,payoutMissing:0,outerN:0,outerHits:0});q.n++;q.hits+=+hit;if(!Number.isFinite(paidAll))q.payoutMissing++;else if(hit)q.paid+=paidAll;if(actualAll[0]!==1){q.outerN++;q.outerHits+=+hit;}
                 }
               }
