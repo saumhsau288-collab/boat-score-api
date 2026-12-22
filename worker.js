@@ -1,5 +1,5 @@
 import {focusStart,focusVersion,focusRule,focusOrders,selectFocus} from './axis6-focused-orders.mjs';
-import {selectFromOfficialIndex} from './axis6-official-race-selection.mjs';
+import {selectFromOfficialIndex,officialComparisonGroups} from './axis6-official-race-selection.mjs';
 // Staged official selection entry point; existing saved predictions remain unchanged.
 export function axisOfficialSelectionEvidence(venue,players,index,date,availableFrom){return selectFromOfficialIndex(venue,players,index,date,availableFrom);}
 // Match frozen morning roster identities to the official selection index.
@@ -19,6 +19,12 @@ export function axisOfficialFilterPlan(result,records,index,date){
   if(evidence)groups[method].push({...p,officialSelection:evidence});
  }
  return {...result,groups,selectionPolicy:'axis6_official_venue_v1'};
+}
+// Independent comparison adapter; does not alter the currently deployed freeze path.
+export function axisOfficialComparisonPlan(result,records,index,date){
+ const source=new Map();
+ for(const r of records??[])if(r){const k=r.venue+':'+r.race;source.set(k,source.has(k)?null:r);}
+ return officialComparisonGroups(result.groups,p=>source.get(p.venue+':'+p.race)?.raceCard?.racers,index.racers,date,index.availableFrom);
 }
 async function axisLoadOfficialIndex(env,date){
  const raw=await env?.MORNING_KV?.get('axis6-official-index:v1');
