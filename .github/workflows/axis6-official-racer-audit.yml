@@ -80,6 +80,11 @@ jobs:
                 const one=a.rows.find(p=>p.boat===1);
                 const gap=ranked[0].official.ability-ranked[1].official.ability;
                 const tags=['topBoat_'+ranked[0].boat,'oneRank_'+(ranked.indexOf(one)+1),'gap_'+(gap<3?'lt3':gap<6?'3to6':'ge6'),'outerTopTwo_'+ranked.slice(0,2).filter(p=>p.boat>=4).length,'venue_'+(s.venue??v.venue??'unknown')];
+                const oneRank=ranked.indexOf(one)+1;
+                const outerCount=ranked.slice(0,2).filter(p=>p.boat>=4).length;
+                const venue=s.venue??v.venue??'unknown';
+                tags.push('compound_oneRank_'+oneRank+'_outer_'+outerCount,'compound_venue_'+venue+'_outer_'+outerCount);
+                for(let b=2;b<=6;b++){const inner=a.rows.find(p=>p.boat===b-1),outer=a.rows.find(p=>p.boat===b);if(inner&&outer){const diff=outer.official.ability-inner.official.ability;tags.push('adjacent_'+b+'_gap_'+(diff>=5?'outer5':diff<=-5?'inner5':'close'));}}
                 for(const tag of tags){const p=(profiles[tag]??={n:0,high:0,mid:0,missing:0});p.n++;if(!Number.isFinite(paidAll))p.missing++;else {p.high+=+(paidAll>=3000);p.mid+=+(paidAll>=2000);}}
                 const pool=[];for(const x of a.rows)for(const y of a.rows)for(const z of a.rows)if(new Set([x.boat,y.boat,z.boat]).size===3)pool.push([x,y,z]);
                 for(const mode of ['abilityOnly','courseOnly','mixed','outerFirst','excludeTopTwo','rankHybrid','rankHybridD']){
