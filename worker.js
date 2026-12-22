@@ -1,4 +1,8 @@
 import {focusStart,focusVersion,focusRule,focusOrders,selectFocus} from './axis6-focused-orders.mjs';
+import {selectFromOfficialIndex} from './axis6-official-race-selection.mjs';
+// Staged official selection entry point; existing saved predictions remain unchanged.
+export function axisOfficialSelectionEvidence(venue,players,index,date,availableFrom){return selectFromOfficialIndex(venue,players,index,date,availableFrom);}
+
 import {generateTwelveIndependentMethods} from './generate-twelve-independent-methods.mjs';
 import {matchOfficialCourseStats} from './match-official-course-stats.mjs';
 import officialCourseData from './research/course-stats/2027-1.json' with {type:'json'};
