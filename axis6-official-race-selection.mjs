@@ -15,3 +15,11 @@ export function selectFromOfficialIndex(venue,players,index,date,availableFrom){
  const rows=Object.values(players??{}).map(p=>{const r=index?.[String(p.racerId??'').trim()];return {...p,official:r&&/^\d{8}$/.test(String(r.end))&&String(r.end)<date?{ability:r.ability}:null};});
  return officialRaceSelection(venue,rows);
 }
+
+// Preserve the existing tickets and category; selection is independent.
+export function filterOfficialSelections(candidates,playersFor,index,date,availableFrom){
+ return candidates.flatMap(candidate=>{
+  const evidence=selectFromOfficialIndex(candidate.venue,playersFor(candidate),index,date,availableFrom);
+  return evidence?[{...candidate,officialSelection:evidence}]:[];
+ });
+}
