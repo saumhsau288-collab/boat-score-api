@@ -418,7 +418,7 @@ try {
  const temp=await mkdtemp(join(tmpdir(),'axis-official-route-'));
  const originalFetch=globalThis.fetch;
  try{
-  for(const p of ['worker.js','axis6-public.js','axis6-focused-orders.mjs','generate-twelve-independent-methods.mjs','match-official-course-stats.mjs','research'])await cp(p,join(temp,p),{recursive:true});
+  for(const p of ['worker.js','axis6-public.js','axis6-focused-orders.mjs','axis6-official-race-selection.mjs','generate-twelve-independent-methods.mjs','match-official-course-stats.mjs','research'])await cp(p,join(temp,p),{recursive:true});
   await writeFile(join(temp,'package.json'),'{"type":"module"}');
   const gateway=(await import(pathToFileURL(join(temp,'axis6-public.js')).href)).default;
   const {AXIS_PUBLIC_LEGACY_ADMIN_GET:routes}=await import(pathToFileURL(join(temp,'worker.js')).href);
