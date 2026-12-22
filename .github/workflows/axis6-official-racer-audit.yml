@@ -59,7 +59,8 @@ jobs:
           if(!morning){console.log('AXIS_OFFICIAL_MISSING_DAY '+date);continue;}
           const index=buildArchiveIndex(date,morning,null,results);
           const report={date,races:0,completeIdentity:0,matched:0,missing:0,courseUsable:0,settled:0,excluded:0,scope:'retrospective identity diagnostic; official publication date unverified'};
-          const metrics=Object.fromEntries(['baseline','ability','course','combined'].map(k=>[k,{n:0,hits:0,first:0,second:0,third:0,paid:0,payoutMissing:0}]));
+          const metrics=Object.fromEntries(['baseline','ability','course','combined'].map(k=>[k,{n:0,hits:0,first:0,second:0,third:0,paid:0,payoutMissing:0,gained:0,lost:0}]));
+          const cohorts={};const missingPool={};
           for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
             if(!s.morning)continue;
             report.races++;
@@ -73,13 +74,19 @@ jobs:
             else if(s.result?.refundStatus==='none'){
               report.settled++;
               const picks=compareOfficialOrders(s.morning.morningNewResearch?.scenarioOrders,a.rows);
-              if(!picks)continue;
+              if(!picks){const n=s.morning.morningNewResearch?.scenarioOrders?.length??0;missingPool[n]=(missingPool[n]||0)+1;continue;}
               const actual=s.result.finishOrder.slice(0,3);
               const payout=s.result.payouts?.find(p=>p.combination===actual.join('-'))?.yen;
               for(const [k,orders] of Object.entries(picks)){
                 const m=metrics[k];m.n++;
                 const hit=orders.some(t=>String(t)===String(actual));
                 m.hits+=+hit;
+                const baseHit=picks.baseline.some(t=>String(t)===String(actual));
+                m.gained+=+(hit&&!baseHit);m.lost+=+(!hit&&baseHit);
+                const winner=a.rows.find(p=>p.boat===actual[0]);
+                for(const tag of ['winner_boat_'+actual[0],'venue_'+(s.venue??v.venue??'unknown'),'winner_ability_'+(Number.isFinite(winner?.official?.ability)?Math.floor(winner.official.ability/10)*10:'missing')]){
+                  const c=(cohorts[tag]??={});const q=(c[k]??={n:0,hits:0,gained:0,lost:0});q.n++;q.hits+=+hit;q.gained+=+(hit&&!baseHit);q.lost+=+(!hit&&baseHit);
+                }
                 for(const [j,key] of ['first','second','third'].entries())m[key]+=+orders.some(t=>t[j]===actual[j]);
                 if(!Number.isFinite(payout))m.payoutMissing++;
                 else if(hit)m.paid+=payout;
@@ -87,6 +94,7 @@ jobs:
             }
           }
           assert.equal(report.matched+report.missing,report.completeIdentity*6);
+          console.log('AXIS_OFFICIAL_COHORTS '+JSON.stringify({date,cohorts,missingPool}));
           console.log('AXIS_OFFICIAL_IDENTITY '+JSON.stringify(report));
           console.log('AXIS_OFFICIAL_ORDER_SHADOW '+JSON.stringify({date,scope:'retrospective raw morning ranking, not frozen category picks; publication date unverified',metrics}));
           }
