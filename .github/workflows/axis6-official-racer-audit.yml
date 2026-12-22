@@ -39,6 +39,7 @@ jobs:
           import assert from 'node:assert/strict';
           import {readFileSync} from 'node:fs';
           import {buildArchiveIndex} from './scripts/axis6-archive-index.mjs';
+          import {selectFromOfficialIndex} from './axis6-official-race-selection.mjs';
           import {linkOfficialPlayers} from './scripts/axis6-official-racer-link.mjs';
           import {compareOfficialOrders} from './scripts/axis6-official-order-shadow.mjs';
           const {ACCOUNT,TOKEN,KV}=process.env;
@@ -87,6 +88,9 @@ jobs:
                 for(let b=2;b<=6;b++){const inner=a.rows.find(p=>p.boat===b-1),outer=a.rows.find(p=>p.boat===b);if(inner&&outer){const diff=outer.official.ability-inner.official.ability;tags.push('adjacent_'+b+'_gap_'+(diff>=5?'outer5':diff<=-5?'inner5':'close'));}}
                 // Selection-only shadow cohorts; no changes to order generation.
                 const wide=oneRank>=4&&outerCount>=1;
+                const selected=selectFromOfficialIndex(venue,s.players,official,date,date);
+                assert.equal(Boolean(selected),wide&&[5,15,17,23].includes(Number(venue)));
+                if(selected)tags.push('official_module_selected');
                 const strict=oneRank>=4&&outerCount===2;
                 const outer=ranked.slice(0,2).filter(p=>p.boat>=4);
                 const fast=outer.some(p=>Number.isFinite(p.official.st)&&Number.isFinite(one.official.st)&&one.official.st-p.official.st>=0.02);
