@@ -1118,6 +1118,32 @@ async function replayIntegrated(states,results,key,fused=false,policy=false,prev
     assert.equal(await w.freezeAxisG2PayoutTrial(env,date,()=>at,pair),'exists');
     assert.equal(mem.get('g2-payout-trial:v1:'+date),raw);
    }
+   // Independent ST/local shortlist: all archived morning cards, including unselected races.
+   if(fused&&policy&&previewTail&&open){
+    const selected=new Map(Object.entries({main:pair.rows,...saved.groups}).flatMap(([method,list])=>list.map(p=>[key({...p,date}),method])));
+    for(const r of records){
+     const id=key(r),rank=r.morningNewResearch?.scenarioOrders,boats=r.raceCard?.statsByBoat;
+     const ts=Date.parse(r.capturedAt);
+     if(r.date!==date||new Date(ts+9*3600000).getUTCHours()!==8||!(Date.parse(r.deadlineAt)>ts+120000)||!Array.isArray(rank)||!Array.isArray(boats)||boats.length!==6)continue;
+     const b=[1,2,3,4,5,6].map(i=>boats.find(x=>x.boat===i));
+     if(!b.every(x=>typeof x?.averageST==='number'&&x.averageST>0&&x.averageST<=.5))continue;
+     const removed=[];
+     for(let i=1;i<6;i++){
+      const a=b[i-1],z=b[i],u=a.local?.winRate,v=z.local?.winRate;
+      if(Math.abs(a.averageST-z.averageST)<=.02+1e-9&&typeof u==='number'&&typeof v==='number'&&u>0&&v>0&&u-v>=.5-1e-9)removed.push(i+1);
+     }
+     if(!removed.length)continue;
+     const pool=[],seen=new Set();
+     for(const t of rank.slice(0,20)){
+      if(!Array.isArray(t)||t.length!==3||!t.every(x=>Number.isInteger(+x)&&+x>=1&&+x<=6)||new Set(t.map(Number)).size!==3||seen.has(String(t)))continue;
+      seen.add(String(t));pool.push(t);
+     }
+     const base=pool.slice(0,10),next=pool.filter(t=>!removed.includes(+t[0])).slice(0,10);
+     const y=results.get(id),valid=base.length===10&&next.length===10;
+     const baseHit=!!y&&base.some(t=>String(t)===String(y.actual)),hit=!!y&&valid&&next.some(t=>String(t)===String(y.actual));
+     console.log('AXIS_ST_SHORTLIST '+JSON.stringify({id,date,venue:r.venue,race:r.race,existing:selected.get(id)??'unselected',removed,valid,settled:!!y,baseHit,hit,basePaid:baseHit?y.yen:0,paid:hit?y.yen:0}));
+    }
+   }
    const seen=new Set(),summary={date,fused,open};
    for(const [method,list] of Object.entries({main:pair.rows,...saved.groups})){
     assert(list.length<=(open?288:20));
