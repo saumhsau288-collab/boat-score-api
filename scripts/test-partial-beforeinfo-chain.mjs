@@ -439,6 +439,18 @@ try {
  assert.equal(result.groups.single.length,1);
  assert.deepEqual(result.groups.single[0].forecast,forecast);
  assert.equal(result.selectionPolicy,'axis6_official_venue_v1');
+ const {axisOfficialComparisonPlan}=await import(pathToFileURL(join(temp,'worker.js')).href);
+ const nationwide={...candidate,venue:1};
+ const comparison=axisOfficialComparisonPlan({groups:{single:[candidate,nationwide],combined:[]}},records,{racers:index,availableFrom:date},date);
+ assert.equal(comparison.legacy.single.length,2);
+ assert.equal(comparison.national.single.length,2);
+ assert.equal(comparison.venue.single.length,1);
+ assert.deepEqual(comparison.national.single[0].forecast,forecast);
+ assert.deepEqual(comparison.venue.single[0].forecast,forecast);
+ assert.equal(comparison.national.single[1].officialSelection.version,'axis6_official_national_v1');
+ assert.equal(comparison.venue.single[0].officialSelection.version,'axis6_official_venue_v1');
+ assert.equal(comparison.legacy.single[0].officialSelection,undefined);
+ console.log('AXIS_OFFICIAL_COMPARISON_FIXTURE passed');
  console.log('AXIS_OFFICIAL_SELECTION_FILTER_FIXTURE passed');
 }
 
