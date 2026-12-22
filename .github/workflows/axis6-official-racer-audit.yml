@@ -60,7 +60,7 @@ jobs:
           const index=buildArchiveIndex(date,morning,null,results);
           const report={date,races:0,completeIdentity:0,matched:0,missing:0,courseUsable:0,settled:0,excluded:0,scope:'retrospective identity diagnostic; official publication date unverified'};
           const metrics=Object.fromEntries(['baseline','ability','course','combined'].map(k=>[k,{n:0,hits:0,first:0,second:0,third:0,paid:0,payoutMissing:0,gained:0,lost:0}]));
-          const cohorts={};const missingPool={};
+          const cohorts={};const missingPool={};const abilityRanks={};
           for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
             if(!s.morning)continue;
             report.races++;
@@ -73,6 +73,15 @@ jobs:
             if(s.exclusion||s.result?.refundStatus==='yes')report.excluded++;
             else if(s.result?.refundStatus==='none'){
               report.settled++;
+              const actualAll=s.result.finishOrder.slice(0,3);
+              for(const [mode,field] of [['ability','ability'],['courseFirst','first'],['courseSecond','second'],['courseThird','third']]){
+                const eligible=a.rows.filter(p=>Number.isFinite(p.official?.[field]));if(eligible.length!==6)continue;
+                const ranked=eligible.slice().sort((x,y)=>y.official[field]-x.official[field]||x.boat-y.boat);
+                for(let pos=0;pos<3;pos++){
+                  const key=mode+'_'+(pos+1);const q=(abilityRanks[key]??={n:0,ranks:[0,0,0,0,0,0],outerN:0,outerRanks:[0,0,0,0,0,0]});
+                  const rank=ranked.findIndex(p=>p.boat===actualAll[pos]);if(rank<0)continue;q.n++;q.ranks[rank]++;if(actualAll[pos]>1){q.outerN++;q.outerRanks[rank]++;}
+                }
+              }
               const picks=compareOfficialOrders(s.morning.morningNewResearch?.scenarioOrders,a.rows);
               if(!picks){const n=s.morning.morningNewResearch?.scenarioOrders?.length??0;missingPool[n]=(missingPool[n]||0)+1;continue;}
               const actual=s.result.finishOrder.slice(0,3);
@@ -94,6 +103,7 @@ jobs:
             }
           }
           assert.equal(report.matched+report.missing,report.completeIdentity*6);
+          console.log('AXIS_OFFICIAL_ABILITY_RANKS '+JSON.stringify({date,abilityRanks}));
           console.log('AXIS_OFFICIAL_COHORTS '+JSON.stringify({date,cohorts,missingPool}));
           console.log('AXIS_OFFICIAL_IDENTITY '+JSON.stringify(report));
           console.log('AXIS_OFFICIAL_ORDER_SHADOW '+JSON.stringify({date,scope:'retrospective raw morning ranking, not frozen category picks; publication date unverified',metrics}));
