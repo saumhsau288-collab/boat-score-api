@@ -3282,6 +3282,25 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
  }
  const pairMain=view.g2PairMain,excluded=new Set((pairMain?.rows||[]).map(p=>p.venue+':'+p.race)),nonMain=a=>(a||[]).filter(p=>!excluded.has(p.venue+':'+p.race));
  const groups=[['main',titles.main,20,pairMain?pairMain.rows:(view.g2SelectionSavedAt?(view.g2Categories?.main||[]):[])],['single',titles.single,focused?20:30,nonMain(s?.groups?.single)],['combined',titles.combined,focused?20:30,nonMain(s?.groups?.combined)]];
+ const comparison=s?.officialComparison;
+ if(comparison?.version==='axis6_official_comparison_v1'){
+  head.textContent='朝イチ一斉予想（7方式）';
+  for(const [scope,suffix] of [['national',''],['venue','（開催場限定）']])for(const [method,label] of [['single','新・穴狙い'],['combined','新・荒れ狙い']]){
+   const rows=comparison[scope]?.[method]||[],g=document.createElement('details'),h=document.createElement('summary'),sub=document.createElement('p');
+   h.textContent=label+suffix+' '+rows.length+'R';g.append(h,sub);
+   const settled=rows.filter(p=>['hit','miss'].includes(p.status)&&Number.isSafeInteger(p.payout)&&p.payout>0&&p.forecast?.orders?.length===10);
+   const hit=p=>p.forecast?.orders?.some(x=>x.join('-')===p.actual);
+   const hits=settled.filter(hit),yen=hits.reduce((n,p)=>n+p.payout,0);
+   sub.textContent='照合 '+settled.length+'R ／ 的中 '+hits.length+'R ／ 的中率 '+(settled.length?(100*hits.length/settled.length).toFixed(1)+'%':'集計待ち')+' ／ 回収率 '+(settled.length?(yen/(10*settled.length)).toFixed(1)+'%':'集計待ち')+' ／ 除外 '+rows.filter(p=>p.status==='excluded').length+'R';
+   for(const [i,p] of rows.entries()){
+    const status=p.actual?(hit(p)?'hit':'miss'):p.status,frame=axisSharedMorningRaceFrame(status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p');
+    button.onclick=()=>onSelect(p,button);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
+    d.textContent=['締切 '+axisSharedMorningDeadline(p.deadlineAt),'予想10点：'+axisCompactBatchTickets(p.forecast?.orders||[]),'実着順 '+axisSharedMorningActual(p)+' ／ 払戻 '+axisSharedMorningPayout(p.payout),p.status==='excluded'?'集計対象外':''].join(String.fromCharCode(10));
+    frame.append(button,d);g.append(frame);
+   }
+   root.append(g);
+  }
+ }
  const count=document.createElement('p'),total=groups.reduce((n,g)=>n+g[3].length,0),unique=new Set(groups.flatMap(g=>g[3].map(p=>p.venue+':'+p.race))).size;count.textContent=current?'選定 '+unique+'R（本命・穴狙い・荒れ狙い、重複を除く）':'選定 '+total+'/80R（方式別延べ）／ 実レース '+unique+'R ／ 単独・総合重複 '+(total-unique)+'R';if(openField&&unique<10)count.textContent+=' ／ 候補不足（あと'+(10-unique)+'R）';root.append(count);
  for(const [k,label,max,rows] of groups){
   const g=document.createElement('details'),h=document.createElement('summary'),sub=document.createElement('p');const strictMain=k==='main'&&['strict15_25_v1','strict15_D_v1'].includes(pairMain?.selection);
