@@ -2,6 +2,12 @@ import {focusStart,focusVersion,focusRule,focusOrders,selectFocus} from './axis6
 import {selectFromOfficialIndex} from './axis6-official-race-selection.mjs';
 // Staged official selection entry point; existing saved predictions remain unchanged.
 export function axisOfficialSelectionEvidence(venue,players,index,date,availableFrom){return selectFromOfficialIndex(venue,players,index,date,availableFrom);}
+async function axisLoadOfficialIndex(env,date){
+ const raw=await env?.MORNING_KV?.get('axis6-official-index:v1');
+ if(!raw)return null;
+ try{const x=JSON.parse(raw);return x.version==='axis6_official_index_v1'&&/^\d{8}$/.test(x.availableFrom)&&x.availableFrom<=date&&Object.keys(x.racers??{}).length===1658?x:null;}catch{return null;}
+}
+
 
 import {generateTwelveIndependentMethods} from './generate-twelve-independent-methods.mjs';
 import {matchOfficialCourseStats} from './match-official-course-stats.mjs';
