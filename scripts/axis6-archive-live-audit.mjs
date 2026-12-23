@@ -723,7 +723,7 @@ function cardAudit(focus,forwardOnly=false){
    const scores=Array.isArray(m.rankedScores)?m.rankedScores.slice().sort((x,y)=>x.boat-y.boat):[];
    const points=scores.length===6&&scores.every((x,i)=>x.boat===i+1&&Number.isFinite(x.score))?scores.map(x=>x.score):null;
    const st=a.slice().sort((x,y)=>x.boat-y.boat).map((x,i)=>x.boat===i+1&&+x.averageST>0&&+x.averageST<=.5?Math.round(100*x.averageST):null);
-   cards.set(k,{strength,missing,points,st,win:missing[0]?null:rows.map(x=>Number(x[0]))});
+   cards.set(k,{strength,missing,points,st,win:missing[0]?null:rows.map(x=>Number(x[0])),place:valid?rows.map(x=>Number(x[2])):null});
   }
  };
  return async outcomes=>{
@@ -969,6 +969,10 @@ function cardAudit(focus,forwardOnly=false){
      const {neighborReplay}=await import('./axis6-neighbor-ticket-replay.mjs');
      const ranked=triples.slice().sort((a,b)=>learned[floor](b,rank,'rank')-learned[floor](a,rank,'rank'));
      console.log('AXIS_NEIGHBOR_REPLAY '+JSON.stringify({name,id:key(r),day:r.day,...neighborReplay(base,ranked,y.actual,y.yen)}));
+     const {neighborPlaceRate}=await import('./axis6-neighbor-place-rate.mjs');
+     const place=neighborPlaceRate(base,ranked,card?.place,y.actual,y.yen);
+     if(place)console.log('AXIS_NEIGHBOR_PLACE '+JSON.stringify({name,id:key(r),day:r.day,...place}));
+
     }
     if(outer&&r.tags?.includes('23')&&card){
      const {retainAndRefill}=await import('./axis6-adjacent-retain.mjs');
