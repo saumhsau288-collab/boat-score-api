@@ -719,7 +719,7 @@ function cardAudit(focus,forwardOnly=false){
    const scores=Array.isArray(m.rankedScores)?m.rankedScores.slice().sort((x,y)=>x.boat-y.boat):[];
    const points=scores.length===6&&scores.every((x,i)=>x.boat===i+1&&Number.isFinite(x.score))?scores.map(x=>x.score):null;
    const st=a.slice().sort((x,y)=>x.boat-y.boat).map((x,i)=>x.boat===i+1&&+x.averageST>0&&+x.averageST<=.5?Math.round(100*x.averageST):null);
-   cards.set(k,{strength,missing,points,st});
+   cards.set(k,{strength,missing,points,st,win:missing[0]?null:rows.map(x=>Number(x[0]))});
   }
  };
  return async outcomes=>{
@@ -918,7 +918,7 @@ function cardAudit(focus,forwardOnly=false){
     middle:take(t=>middle.includes(t[0])&&t.filter(b=>middle.includes(b)).length>=2)
    };
   }
-  function study(name,list,floor,outer=false){
+  async function study(name,list,floor,outer=false){
    const variants=floor?['boat1','boat2','rank1','rank2']:[];
    const selected=daily(list),samples=[],missing=[0,0,0,0];
    let absent=0,complete=0;
@@ -960,6 +960,19 @@ function cardAudit(focus,forwardOnly=false){
      console.log('AXIS_FOUR_RACE '+JSON.stringify({id:key(r),rank:rank.join(''),actual:y.actual.join(''),
       positions:y.actual.map(b=>rank.indexOf(b)+1).join(''),st34,yen:y.yen,
       miss:hit.base?0:miss+1,swapped:!hit.base&&same,tickets:base.map(t=>t.join(''))}));
+    }
+    if(outer&&r.tags?.includes('23')&&card){
+     const {retainAndRefill}=await import('./axis6-adjacent-retain.mjs');
+     for(const [metric,values,limits] of [['win',card.win,[.1,.2,.25,.3,.5]],['st',card.st,[1,2,3]]]){
+      if(!values||!values.every(Number.isFinite))continue;
+      for(const tolerance of limits){
+       const excluded=new Set();
+       for(let i=1;i<6;i++)if(Math.abs(values[i]-values[i-1])<=tolerance+1e-9)excluded.add(i+1);
+       const ranked=triples.slice().sort((a,b)=>learned[3000](b,rank,'rank')-learned[3000](a,rank,'rank'));
+       const adjusted=retainAndRefill(base,ranked,excluded);
+       if(adjusted)console.log('AXIS_ADJACENT_PAIRED '+JSON.stringify({id:key(r),metric,tolerance,excluded:[...excluded],yen:y.yen,base:hit.base,adjusted:adjusted.some(t=>t.join('')===y.actual.join(''))}));
+      }
+     }
     }
     samples.push({day:r.day,venue:r.venue,hit,miss,yen:y.yen,gates,
      st34,gap45,order:y.actual.join(''),lead,margin,startEdge,winner:y.actual[0],position:y.actual.indexOf(lead),out:!y.actual.includes(lead),bothOut:!y.actual.includes(lead)&&!y.actual.includes(second)});
@@ -1074,12 +1087,12 @@ function cardAudit(focus,forwardOnly=false){
    const choice=variants.reduce((a,b)=>worst(b)>worst(a)?b:a,'base');
    console.log('AXIS_CARD '+JSON.stringify({name,n:selected.length,complete,missing,absent,choice,blocks}));
   }
-  study('15D',chosen,0);
-  study('strict',main.filter(r=>['15','25'].includes(r.kind)),0);
-  study('hole',hole,2000);
-  study('holeLow',hole.filter(r=>r.rule.gap<7),2000);
-  study('chaos',chaos,3000);
-  study('outer',chaos.filter(r=>r.rule.rank.slice(0,2).some(b=>b>=5)),3000,true);
+  await study('15D',chosen,0);
+  await study('strict',main.filter(r=>['15','25'].includes(r.kind)),0);
+  await study('hole',hole,2000);
+  await study('holeLow',hole.filter(r=>r.rule.gap<7),2000);
+  await study('chaos',chaos,3000);
+  await study('outer',chaos.filter(r=>r.rule.rank.slice(0,2).some(b=>b>=5)),3000,true);
  };
 }
 
