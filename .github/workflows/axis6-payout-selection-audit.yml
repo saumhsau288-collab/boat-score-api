@@ -21,6 +21,8 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs/promises';
           import assert from 'node:assert/strict';
+          import {attackFusion} from './scripts/axis6-attack-fusion.mjs';
+          const history=[],fusionTotals={};
           const {ACCOUNT,TOKEN,KV}=process.env;
           assert.ok(ACCOUNT&&TOKEN&&KV);
           const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
@@ -35,6 +37,7 @@ jobs:
               if(!Array.isArray(state?.records)||!archive||!raw){console.log('MISSING '+date);continue;}
               const records=state.records,now=Date.now(),pair=w.axisPairBatchRead(raw,records,date,now);
               const prior=JSON.parse(JSON.stringify(attack));
+              for(const [id,a] of Object.entries(archive.records||{}))if(!archive.exclusions?.[id]&&a.raceTraits?.verified===true)history.push({...a,date});
               for(const [id,a] of Object.entries(archive.records||{})){
                 if(archive.exclusions?.[id]||a.verified!==true||a.refundStatus!=='none'||!Array.isArray(a.finishOrder)||a.finishOrder.length!==6||new Set(a.finishOrder).size!==6)continue;
                 const method=a.raceTraits?.kimarite,ids=a.racerIdentities,course=a.raceTraits?.rows;
@@ -77,6 +80,14 @@ jobs:
                   const q=w.axisNewResearchSettlement({order:orders[0],orders},r,archive,date,now);
                   const rank=r.morningNewResearch?.scenarioOrders;
                   const racers=r.raceCard?.racers||[];
+                  const fused=attackFusion(orders,rank,racers,history,date,category);
+                  if(q.status==='settled'&&fused!==orders){
+                    assert.equal(fused.length,10);assert.equal(new Set(fused.map(String)).size,10);
+                    assert.deepEqual(fused.slice(0,7),orders.slice(0,7));
+                    for(const [mode,os] of [['base',orders],['fusion',fused]]){
+                      const k=category+':'+mode;const t=fusionTotals[k]??={n:0,hit:0,pay:0};const hit=os.some(o=>String(o)===String(q.actual));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;
+                    }
+                  }
                   const eligible=racers.filter(x=>Object.values(prior[String(x.racerId)]?.courses||{}).reduce((s,t)=>s+t.makuri+t.makurizashi,0)>=2);
                   if(q.status==='settled'&&eligible.length&&Array.isArray(rank)&&rank.length===120&&rank.every(o=>Array.isArray(o)&&o.length===3)){
                     const axis=eligible.slice().sort((a,b)=>Object.values(prior[String(b.racerId)].courses).reduce((s,t)=>s+t.makuri+t.makurizashi,0)-Object.values(prior[String(a.racerId)].courses).reduce((s,t)=>s+t.makuri+t.makurizashi,0)||a.boat-b.boat)[0].boat;
@@ -112,6 +123,7 @@ jobs:
             console.log('AXIS_OUTER_ST '+JSON.stringify(outer));
             console.log('AXIS_OUTER_CONTROL '+JSON.stringify(controls));
             console.log('AXIS_OUTER_ABILITY '+JSON.stringify(ability));
+            console.log('AXIS_FUSION_ACTUAL '+JSON.stringify(fusionTotals));
             console.log('AXIS_ATTACK_WIDE '+JSON.stringify(wideAttack));
             console.log('AXIS_ATTACK_REPLAY '+JSON.stringify(axisAttackReplay));
             console.log('AXIS_ATTACK_COVERAGE '+JSON.stringify(coverage));
