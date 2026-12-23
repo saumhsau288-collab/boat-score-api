@@ -2209,7 +2209,7 @@ function comparePolicies(rows,period,learned=new Map()){
     plans['third_'+mode+'_'+limit]=out;
    }
    // Position-specific course ability, with optional venue history.
-   for(const pos of [0,1,2])for(const mode of ['exact','cum','venue','joint']){
+   for(const pos of [0,1,2])for(const mode of ['exact','cum','venue','joint'])for(const limit of [1,2,3]){
     const out=app.slice(),h=x.course10;
     if(h?.length===6&&h.every(v=>v.runs>0)&&rankBoats.length===6&&new Set(rankBoats).size===6){
      const score=t=>{
@@ -2220,16 +2220,18 @@ function comparePolicies(rows,period,learned=new Map()){
       return mode==='exact'?exact:mode==='cum'?cum:mode==='venue'?venue:(cum+venue)/2;
      };
      if(!['venue','joint'].includes(mode)||venueHist.length>=5){
-      for(let i=9;i>=7;i--){
+      let changed=0;
+      for(let i=9;i>=7&&changed<limit;i--){
        const old=out[i],choices=ranking.slice(0,20).filter(t=>!out.includes(t)&&[0,1,2].every(j=>j===pos||t[j]===old[j])&&score(t)>score(old)+.03);
        choices.sort((a,b)=>score(b)-score(a)||ranking.indexOf(a)-ranking.indexOf(b));
-       if(choices.length)out[i]=choices[0];
+       if(choices.length){out[i]=choices[0];changed++;}
       }
      }
     }
     assert.equal(new Set(out).size,10);
     assert(out.every((t,i)=>[0,1,2].every(j=>j===pos||t[j]===app[i][j])&&(i>=7||t===app[i])));
-    plans['position_'+(pos+1)+'_'+mode]=out;
+    plans['position_'+(pos+1)+'_'+mode+'_'+limit]=out;
+    if(limit===3)plans['position_'+(pos+1)+'_'+mode]=out;
    }
    for(const name of ['learned10','learnedVenue10','learned20to10']){
     plans[name]??=app;
