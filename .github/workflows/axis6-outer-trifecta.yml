@@ -2,7 +2,7 @@ name: AXIS 6 outer trifecta read-only research
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
-    paths: ['scripts/axis6-adjacent-st.mjs', 'scripts/axis6-outer-trifecta.mjs', 'scripts/axis6-inside-loss.mjs', 'scripts/axis6-recent-ablation.mjs', 'scripts/axis6-archive-live-audit.mjs', '.github/workflows/axis6-outer-trifecta.yml']
+    paths: ['scripts/axis6-adjacent-st.mjs', 'scripts/axis6-outer-trifecta.mjs', 'scripts/axis6-inside-loss.mjs', 'scripts/axis6-recent-ablation.mjs', 'scripts/axis6-archive-live-audit.mjs', 'scripts/axis6-expansion.mjs', '.github/workflows/axis6-outer-trifecta.yml']
   workflow_dispatch:
 permissions:
   contents: read
