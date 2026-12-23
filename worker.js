@@ -460,9 +460,24 @@ const axisTicketStart='20261221';
 
 const axisTailPolicy='axis6_tail_v2';
 const axisTailStart='20261222';
-function axisPolicyForDate(date){return date>=axisTailStart?axisTailPolicy:axisTicketPolicy;}
+const axisStPolicy='axis6_st_adjacent_v3';
+const axisStStart='20261224';
+function axisPolicyForDate(date){return date>=axisStStart?axisStPolicy:date>=axisTailStart?axisTailPolicy:axisTicketPolicy;}
+function axisStAdjacentOrders(rule,row,base,ranked){
+ if(rule?.method!=='combined'||rule.reserve||!rule.rank?.slice(0,2).some(b=>b>=5)||!Array.isArray(base)||base.length!==10||!Array.isArray(ranked)||ranked.length!==120)return base;
+ const stats=row.raceCard?.statsByBoat;
+ if(!Array.isArray(stats)||stats.length!==6||stats.map(x=>x.boat).sort().join('')!=='123456')return base;
+ const st=stats.slice().sort((a,b)=>a.boat-b.boat).map(x=>Number(x.averageST));
+ if(!st.every(x=>Number.isFinite(x)&&x>0&&x<=.5))return base;
+ const excluded=new Set();
+ for(let i=1;i<6;i++)if(Math.abs(Math.round(st[i]*100)-Math.round(st[i-1]*100))<=2)excluded.add(i+1);
+ const valid=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6)&&!excluded.has(t[0]);
+ const out=base.filter(valid),seen=new Set(out.map(String));
+ for(const t of ranked){if(out.length===10)break;if(valid(t)&&!seen.has(String(t))){out.push(t);seen.add(String(t));}}
+ return out.length===10?out:base;
+}
 function axisPolicyValid(policy,date){
- return policy===axisTicketPolicy?date>=axisTicketStart:policy===axisTailPolicy&&date>=axisTailStart;
+ return policy===axisStPolicy?date>=axisStStart:policy===axisTicketPolicy?date>=axisTicketStart:policy===axisTailPolicy&&date>=axisTailStart;
 }
 function axisTailHistory(m,seed){
  const roster=m?.raceCard?.racers;
@@ -638,11 +653,12 @@ function axisPolicyOrders(row,phase,rule,reserve,wide,fallback,policy=axisTicket
  const keys=list=>list.map(t=>t.join(''));
  const picks=axisCategoryTickets(k,keys(a),keys(wide),keys(rank),pts,boats,keys(axisFusionMix(a,wide,percent)));
  if(picks.length!==10||new Set(picks).size!==10||!picks.every(t=>/^[1-6]{3}$/.test(t)&&new Set(t).size===3))return fallback;
- if(policy===axisTailPolicy&&k!=='chaos'){
+ if((policy===axisTailPolicy||policy===axisStPolicy)&&k!=='chaos'){
   const category=rule?'single':'main';
   return axisTailTen(category,picks,keys(rank),axisTailInputs(row,phase,category)).map(t=>Array.from(t,Number));
  }
- return picks.map(t=>Array.from(t,Number));
+ const base=picks.map(t=>Array.from(t,Number));
+ return policy===axisStPolicy&&k==='chaos'?axisStAdjacentOrders(rule,row,base,rank):base;
 }
 function axisPolicyMain(p,r,policy){
  if(!p||!policy)return p;
