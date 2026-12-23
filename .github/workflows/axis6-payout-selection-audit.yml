@@ -28,12 +28,13 @@ jobs:
           const file='./.axis6-payout-replay.mjs';
           await fs.writeFile(file,(await fs.readFile('worker.js','utf8')).replace("const axisOpenStart='20261222';","const axisOpenStart='20261201';")+'\nexport {axisG2MorningRows,axisPairBatchRead,axisFusionPlan,axisPolicyFocus,payoutScore,axisNewResearchSettlement};\n',{flag:'wx'});
           try{
-            const w=await import(file), totals={}, periods={}, candidates=[], outer={}, controls={}, ability={},attack={},coverage={known:0,missing:0};
+            const w=await import(file), totals={}, periods={}, candidates=[], outer={}, controls={}, ability={},attack={},priorAttack={},axisAttackReplay={},coverage={known:0,missing:0};
             for(let day=6;day<=23;day++){
               const date='202612'+String(day).padStart(2,'0');
               const [state,archive,raw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
               if(!Array.isArray(state?.records)||!archive||!raw){console.log('MISSING '+date);continue;}
               const records=state.records,now=Date.now(),pair=w.axisPairBatchRead(raw,records,date,now);
+              const prior=JSON.parse(JSON.stringify(attack));
               for(const [id,a] of Object.entries(archive.records||{})){
                 if(archive.exclusions?.[id]||a.verified!==true||a.refundStatus!=='none'||!Array.isArray(a.finishOrder)||a.finishOrder.length!==6||new Set(a.finishOrder).size!==6)continue;
                 const method=a.raceTraits?.kimarite,ids=a.racerIdentities,course=a.raceTraits?.rows;
@@ -55,6 +56,15 @@ jobs:
                   if(prob===null||!Array.isArray(orders)||orders.length!==10||new Set(orders.map(String)).size!==10)continue;
                   const q=w.axisNewResearchSettlement({order:orders[0],orders},r,archive,date,now);
                   const rank=r.morningNewResearch?.scenarioOrders;
+                  const racers=r.raceCard?.racers||[];
+                  const eligible=racers.filter(x=>Object.values(prior[String(x.racerId)]?.courses||{}).reduce((s,t)=>s+t.makuri+t.makurizashi,0)>=2);
+                  if(q.status==='settled'&&eligible.length&&Array.isArray(rank)&&rank.length===120&&rank.every(o=>Array.isArray(o)&&o.length===3)){
+                    const axis=eligible.slice().sort((a,b)=>Object.values(prior[String(b.racerId)].courses).reduce((s,t)=>s+t.makuri+t.makurizashi,0)-Object.values(prior[String(a.racerId)].courses).reduce((s,t)=>s+t.makuri+t.makurizashi,0)||a.boat-b.boat)[0].boat;
+                    const pool=[...orders,...rank].filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i);
+                    for(const [mode,os] of [['base',orders],['first',pool.filter(o=>o[0]===axis).slice(0,10)],['top2',pool.filter(o=>o.slice(0,2).includes(axis)).slice(0,10)],['podium',pool.filter(o=>o.includes(axis)).slice(0,10)]]){
+                      if(os.length!==10)continue;const k=category+':'+mode;const t=axisAttackReplay[k]??={n:0,hit:0,pay:0,axisPlace:0};const hit=os.some(o=>String(o)===String(q.actual));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.axisPlace+=+q.actual.includes(axis);
+                    }
+                  }
                   const agreement=Array.isArray(rank)?orders.filter(o=>rank.slice(0,20).some(t=>String(t)===String(o))).length:0;
                   if(q.status==='settled')candidates.push({date,category,venue:r.venue,reserve:p.rule.reserve||'strict',rank:p.rule.rank,st:r.raceCard?.statsByBoat?.map(b=>({boat:b.boat,st:Number(b.averageST)})),prob,agreement,hit:orders.some(o=>String(o)===String(q.actual)),payout:q.payout,hasRank:Array.isArray(rank)&&rank.length===120});
                   for(const threshold of [0,.3,.4,.5,.6])for(const min of [0,2,4,6,8]){
@@ -82,6 +92,7 @@ jobs:
             console.log('AXIS_OUTER_ST '+JSON.stringify(outer));
             console.log('AXIS_OUTER_CONTROL '+JSON.stringify(controls));
             console.log('AXIS_OUTER_ABILITY '+JSON.stringify(ability));
+            console.log('AXIS_ATTACK_REPLAY '+JSON.stringify(axisAttackReplay));
             console.log('AXIS_ATTACK_COVERAGE '+JSON.stringify(coverage));
             for(const [id,b] of Object.entries(attack))if(Object.values(b.courses).some(t=>t.makuri||t.makurizashi))console.log('AXIS_ATTACK '+JSON.stringify({id,...b}));
           }finally{await fs.unlink(file);}
