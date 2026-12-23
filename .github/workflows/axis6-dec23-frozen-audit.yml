@@ -16,6 +16,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Syntax check integrated worker
+        run: node --check worker.js
       - name: Audit December 23 frozen batch assignments
         if: ${{ github.event_name == 'push' }}
         env:
@@ -38,7 +40,7 @@ jobs:
           try {
             const w=await import(file);
             const totals=[];
-            for(const date of ['20261216','20261217','20261218','20261219','20261220']){
+            for(const date of ['20261221','20261222','20261223']){
               const [state,archive,raw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
               if(state?.date!==date||!Array.isArray(state.records)){console.log('AXIS_FROZEN_BATCH '+JSON.stringify({date,status:'missing_morning'}));continue;}
               const records=state.records,now=Date.now(),pair=w.axisPairBatchRead(raw,records,date,now);
