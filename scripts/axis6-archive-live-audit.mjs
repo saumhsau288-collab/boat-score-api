@@ -1350,7 +1350,8 @@ async function frameReport(kv,archive,replay){
   x.lists={role:x.role?.map(t=>t.join('')),six:lookup.get(id(x))};
   if(chosen)x.lists[chosen.category]=chosen.tickets;
  }
- for(const [period,part] of Map.groupBy(data,x=>x.day<'20261221'?'history':'forward')){
+ const policyLearned=new Map();
+ for(const [period,part] of [...Map.groupBy(data,x=>x.day<'20261221'?'history':'forward')].sort(([a],[b])=>a==='history'?-1:b==='history'?1:0)){
   const covered=part.filter(x=>x.h),groups={};
   for(const [origin,rows] of Map.groupBy(covered,x=>x.origin)){
    const s=groups[origin]={n:rows.length,correct:0,tie:0,wrong:0};
@@ -1367,7 +1368,7 @@ async function frameReport(kv,archive,replay){
   await courseChecks(kv,part,period);
   fusionReport(part,period);
   chaosReport(part,period);
-  comparePolicies(part,period);
+  comparePolicies(part,period,policyLearned);
   const report={};
   for(const k of ['role','six','main','single','combined']){
    const list=part.filter(x=>x.lists[k]);
@@ -2101,10 +2102,10 @@ function policyAlternatives(k,app,orders,h,frame,signals,entry){
  }
  return out;
 }
-function comparePolicies(rows,period){
+function comparePolicies(rows,period,learned=new Map()){
  const fields=[];
  const w=frameReport.worker,groups={},coverage={eligible:0,noPolicy:0,matched:0,different:0,savedPhase:0,batch:0},diffs=[],days={};
- const byDay=Map.groupBy(rows,x=>x.day), learned=new Map();
+ const byDay=Map.groupBy(rows,x=>x.day);
  for(const day of [...byDay.keys()].sort()){
   const list=byDay.get(day), pending=[];
   const previous=new Date(Date.UTC(+day.slice(0,4),+day.slice(4,6)-1,+day.slice(6)-1)).toISOString().slice(0,10).replaceAll('-','');
@@ -2181,6 +2182,31 @@ function comparePolicies(rows,period){
     assert.equal(new Set(out).size,10);
     assert(out.every((t,i)=>[0,1,2].every(j=>j===pos||t[j]===app[i][j])));
     plans[name]=out;
+   }
+   // Compare independent pre-race signals and their combination.
+   for(const mode of ['course','st','local','joint'])for(const limit of [1,3]){
+    const out=app.slice(), h=x.course10;
+    const valid=h?.length===6&&h.every(v=>v.runs>0)&&avg?.length===6&&avg.every(v=>v>0&&v<=.5);
+    const local=Array.from({length:6},(_,i)=>stats.find(v=>v.boat===i+1)?.local?.winRate);
+    const localValid=local.every(v=>Number.isFinite(v)&&v>0);
+    if(valid&&(!['local','joint'].includes(mode)||localValid)){
+     const score=t=>{
+      const i=Number(t[2])-1,v=h[i];
+      const course=(v.counts.slice(0,3).reduce((a,b)=>a+b,0)+3)/(v.runs+6);
+      const st=(.5-avg[i])/.5;
+      const loc=localValid?local[i]/10:0;
+      return mode==='course'?course:mode==='st'?st:mode==='local'?loc:(course+st+loc)/3;
+     };
+     let changed=0;
+     for(let i=9;i>=7&&changed<limit;i--){
+      const old=out[i], choices=ranking.slice(0,20).filter(t=>t.slice(0,2)===old.slice(0,2)&&!out.includes(t)&&score(t)>score(old)+.03);
+      choices.sort((a,b)=>score(b)-score(a)||ranking.indexOf(a)-ranking.indexOf(b));
+      if(choices.length){out[i]=choices[0];changed++;}
+     }
+    }
+    assert.equal(new Set(out).size,10);
+    assert(out.every((t,i)=>t.slice(0,2)===app[i].slice(0,2)&&(i>=7||t===app[i])));
+    plans['third_'+mode+'_'+limit]=out;
    }
    for(const name of ['learned10','learnedVenue10','learned20to10']){
     plans[name]??=app;
