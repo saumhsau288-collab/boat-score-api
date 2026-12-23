@@ -719,6 +719,8 @@ function cardAudit(focus,forwardOnly=false){
   const current=await replayIntegrated(states,results,key);
   const testStates=states.filter(s=>s.date>='20261220');
   if(testStates.length){
+   // Run independent shortlist on forward dates before legacy agreement assertion.
+   await replayIntegrated(testStates,results,key,true,true,true,true);
    const {auditExpansion}=await import('./axis6-expansion.mjs');
    const isolated={...focus,comparison:focus.comparison.filter(r=>r.day>='20261220').map(r=>({...r}))};
    // Compare the independently screened list including every unsettled race.
