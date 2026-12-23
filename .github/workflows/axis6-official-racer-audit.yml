@@ -75,6 +75,7 @@ jobs:
           const report={date,races:0,completeIdentity:0,matched:0,missing:0,courseUsable:0,settled:0,excluded:0,scope:'retrospective identity diagnostic; official publication date unverified'};
           const metrics=Object.fromEntries(['baseline','ability','course','combined','fusion'].map(k=>[k,{n:0,hits:0,first:0,second:0,third:0,paid:0,payoutMissing:0,gained:0,lost:0}]));
           const cohorts={};const missingPool={};const abilityRanks={};const pure={};const profiles={};
+          const screen={};
           for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
             if(!s.morning)continue;
             report.races++;
@@ -112,6 +113,28 @@ jobs:
               report.settled++;
               const actualAll=s.result.finishOrder.slice(0,3);
               const paidAll=s.result.payouts?.find(p=>p.combination===actualAll.join('-'))?.yen;
+              // Payout-label audit only: include complete settled races even if course data is missing.
+              const tags=['all'];
+              const observed=Number.isFinite(paidAll)&&paidAll>0;
+              if(a.rows.length===6&&a.rows.every(p=>Number.isFinite(p.official?.ability))){
+                tags.push('ability6');
+                const ranked=a.rows.slice().sort((x,y)=>y.official.ability-x.official.ability||x.boat-y.boat);
+                const one=ranked.find(p=>p.boat===1),outer=ranked.slice(0,2).filter(p=>p.boat>=4);
+                const wide=ranked.indexOf(one)>=3&&outer.length>=1,strict=wide&&outer.length===2;
+                const fast=outer.some(p=>Number.isFinite(p.official.st)&&Number.isFinite(one.official.st)&&p.official.st>0&&one.official.st>0&&one.official.st-p.official.st>=.02-1e-9);
+                const local=outer.some(p=>{const h=localHistory.get(String(s.venue)+':'+String(p.racerId));return h&&h.n>=5&&h.res[2]/(h.n+10)>=.05;});
+                const strong=outer.some(p=>{
+                  const c=official[p.racerId]?.courses?.find(c=>c.course===p.boat),b=courseBase[p.boat];
+                  return c&&b&&c.n>=10&&Array.isArray(c.finishes)&&c.finishes.length>=3&&c.finishes.every(v=>Number.isFinite(v)&&v>=0)&&c.finishes.reduce((a,v)=>a+v,0)<=c.n&&(c.finishes[0]+20*b[0])/(c.n+20)-b[0]>=.10;
+                });
+                const allCourse=a.rows.every(p=>['first','second','third'].every(k=>Number.isFinite(p.official[k])));
+                for(const [label,ok] of Object.entries({course6:allCourse,wide,strict,wide_st:wide&&fast,wide_local:wide&&local,wide_strong:wide&&strong,wide_st_local:wide&&fast&&local,strict_local:strict&&local,strict_st:strict&&fast,wide_course_available:wide&&allCourse}))if(ok)tags.push(label);
+              }
+              for(const tag of tags){
+                for(const key of [tag,tag+'_venue_'+s.venue]){
+                  const q=screen[key]??={n:0,high:0,missing:0};q.n++;if(!observed)q.missing++;else q.high+=+(paidAll>=3000);
+                }
+              }
               if(a.rows.length===6&&a.rows.every(p=>['ability','first','second','third'].every(k=>Number.isFinite(p.official?.[k])))){
                 const ranked=a.rows.slice().sort((x,y)=>y.official.ability-x.official.ability||x.boat-y.boat);
                 const one=a.rows.find(p=>p.boat===1);
@@ -181,6 +204,7 @@ jobs:
           }
           console.log('AXIS_LOCAL_HISTORY_DAY '+JSON.stringify({date,priorDayOnly:true,groups:Object.fromEntries(Object.entries(localDaily).filter(([k])=>k.startsWith('boat')))}));
           assert.equal(report.matched+report.missing,report.completeIdentity*6);
+          console.log('AXIS_PAYOUT_SCREEN_ALL '+JSON.stringify({date,screen}));
           console.log('AXIS_OFFICIAL_PROFILES '+JSON.stringify({date,profiles}));
           console.log('AXIS_OFFICIAL_PURE '+JSON.stringify({date,pure}));
           console.log('AXIS_OFFICIAL_ABILITY_RANKS '+JSON.stringify({date,abilityRanks}));
