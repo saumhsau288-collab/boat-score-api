@@ -281,6 +281,10 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  const focus=await makePool();
  const runCards=cardAudit(focus);
  const pairedRows=await runPairedAudit(kv,focus);
+ const {outerNeighborPodium}=await import('./axis6-outer-neighbor-podium.mjs');
+ console.log('AXIS_OUTER_NEIGHBOR_SCHEMA '+JSON.stringify({keys:Object.keys(pairedRows[0]??{}),n:pairedRows.length}));
+ console.log('AXIS_OUTER_NEIGHBOR_PODIUM '+JSON.stringify(outerNeighborPodium(pairedRows)));
+
  const {reportPayouts,payoutOrders,checkWeakOne,reportRouting,sixDailyReplay,auditLate}=await import('./axis6-payout-scan.mjs');
  reportPayouts(pairedRows);
  const {auditHole}=await import('./axis6-hole-screen.mjs');
