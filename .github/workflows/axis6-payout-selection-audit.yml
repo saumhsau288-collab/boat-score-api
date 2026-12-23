@@ -35,7 +35,7 @@ jobs:
               if(!Array.isArray(state?.records)||!archive||!raw){console.log('MISSING '+date);continue;}
               const records=state.records,now=Date.now(),pair=w.axisPairBatchRead(raw,records,date,now);
               if(!pair){console.log('INVALID_PAIR '+date);continue;}
-              const at=Date.parse(pair.savedAt),rows=w.axisG2MorningRows(records,date,archive,now);
+              const at=Date.parse(pair.savedAt),rows=w.axisG2MorningRows(records,date,archive,now).map(g=>({...g,g2Saved:true}));
               const plan=w.axisFusionPlan(records,rows,pair.rows.slice(),at,date,false);
               const daily={};
               console.log('AXIS_DIAGNOSTIC '+JSON.stringify({date,records:records.length,rows:rows.length,g2:rows.filter(x=>x.g2Saved).length,eligible:plan.eligible,groups:Object.fromEntries(Object.entries(plan.groups).map(([k,v])=>[k,v.length])),scoreValid:records.filter(r=>w.payoutScore(r)!==null).length}));
