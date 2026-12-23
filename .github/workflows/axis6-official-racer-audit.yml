@@ -54,7 +54,20 @@ jobs:
             if(!r.ok)throw Error('Archive HTTP '+r.status);
             return r.json();
           }
+          // Prior-day racer/venue residuals: no current-day results in the features.
+          const localHistory=new Map(), courseBase={};
+          for(let i=1;i<=6;i++){
+            const cs=Object.values(official).map(r=>r.courses?.find(c=>c.course===i)).filter(c=>c?.n>=10&&Array.isArray(c.finishes)&&c.finishes.length>=3&&c.finishes.every(v=>Number.isFinite(v)&&v>=0)&&c.finishes.reduce((a,b)=>a+b,0)<=c.n);
+            const n=cs.reduce((a,c)=>a+c.n,0);
+            if(n)courseBase[i]=[1,2,3].map(j=>cs.reduce((a,c)=>a+c.finishes.slice(0,j).reduce((x,y)=>x+y,0),0)/n);
+          }
+          const localTotal={};const localCoverage={n:0,courseUsable:0,history5:0,history10:0};
+          function track(bucket,key,actual,expected){
+            const q=bucket[key]??={n:0,actual:[0,0,0],expected:[0,0,0]};
+            q.n++;for(let j=0;j<3;j++){q.actual[j]+=actual[j];q.expected[j]+=expected[j];}
+          }
           for(let day=1;day<=22;day++){
+          const dayPending=[], localDaily={};
           const date='202612'+String(day).padStart(2,'0');
           const [morning,results]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
           if(!morning){console.log('AXIS_OFFICIAL_MISSING_DAY '+date);continue;}
@@ -73,6 +86,29 @@ jobs:
             report.courseUsable+=a.rows.filter(p=>p.official?.first!=null).length;
             if(s.exclusion||s.result?.refundStatus==='yes')report.excluded++;
             else if(s.result?.refundStatus==='none'){
+              const order=s.result.finishOrder;
+              if(Array.isArray(order)&&order.length>=3&&new Set(order.slice(0,3)).size===3&&order.slice(0,3).every(b=>Number.isInteger(b)&&b>=1&&b<=6)){
+                for(const p of a.rows){
+                  if(p.boat>1)localCoverage.n++;
+                  const c=official[p.racerId]?.courses?.find(c=>c.course===p.boat),base=courseBase[p.boat];
+                  if(!p.official||!base||!c||c.n<10||!Array.isArray(c.finishes)||c.finishes.length<3||c.finishes.some(v=>!Number.isFinite(v)||v<0)||c.finishes.reduce((x,y)=>x+y,0)>c.n)continue;
+                  const expected=[1,2,3].map((j,k)=>(c.finishes.slice(0,j).reduce((x,y)=>x+y,0)+20*base[k])/(c.n+20));
+                  const actual=[1,2,3].map(j=>+order.slice(0,j).includes(p.boat));
+                  const key=String(s.venue)+':'+String(p.racerId);
+                  const h=localHistory.get(key)??{n:0,res:[0,0,0]};
+                  if(p.boat>1){
+                    localCoverage.courseUsable++;if(h.n>=5)localCoverage.history5++;if(h.n>=10)localCoverage.history10++;
+                    for(let j=0;j<3;j++){
+                      const courseBand=expected[j]-base[j]>=.10?'strong':expected[j]-base[j]<=-.05?'weak':'other';
+                      const localBand=h.n<5?'insufficient':h.res[j]/(h.n+10)>=.05?'positive':h.res[j]/(h.n+10)<=-.05?'negative':'neutral';
+                      const k='boat'+p.boat+'_top'+(j+1)+'_course_'+courseBand+'_venue_'+localBand;
+                      const x='venue'+s.venue+'_'+k;
+                      for(const bucket of [localDaily,localTotal]){track(bucket,k,actual,expected);track(bucket,x,actual,expected);}
+                    }
+                  }
+                  dayPending.push({key,actual,expected});
+                }
+              }
               report.settled++;
               const actualAll=s.result.finishOrder.slice(0,3);
               const paidAll=s.result.payouts?.find(p=>p.combination===actualAll.join('-'))?.yen;
@@ -139,6 +175,11 @@ jobs:
               }
             }
           }
+          for(const {key,actual,expected} of dayPending){
+            const h=localHistory.get(key)??{n:0,res:[0,0,0]};
+            h.n++;for(let j=0;j<3;j++)h.res[j]+=actual[j]-expected[j];localHistory.set(key,h);
+          }
+          console.log('AXIS_LOCAL_HISTORY_DAY '+JSON.stringify({date,priorDayOnly:true,groups:Object.fromEntries(Object.entries(localDaily).filter(([k])=>k.startsWith('boat')))}));
           assert.equal(report.matched+report.missing,report.completeIdentity*6);
           console.log('AXIS_OFFICIAL_PROFILES '+JSON.stringify({date,profiles}));
           console.log('AXIS_OFFICIAL_PURE '+JSON.stringify({date,pure}));
@@ -147,6 +188,9 @@ jobs:
           console.log('AXIS_OFFICIAL_IDENTITY '+JSON.stringify(report));
           console.log('AXIS_OFFICIAL_ORDER_SHADOW '+JSON.stringify({date,scope:'retrospective raw morning ranking, not frozen category picks; publication date unverified',metrics}));
           }
+          console.log('AXIS_LOCAL_HISTORY_TOTAL '+JSON.stringify({scope:'boat proxy, prior-day venue residuals; retrospective diagnostic',coverage:localCoverage,groups:Object.fromEntries(Object.entries(localTotal).filter(([k])=>k.startsWith('boat')))}));
+          const {writeFileSync}=await import('node:fs');
+          writeFileSync('outer-venue-history.json',JSON.stringify({coverage:localCoverage,groups:localTotal}));
           NODE
       - name: Audit course characteristics and sample reliability
         run: |
@@ -187,4 +231,5 @@ jobs:
             racer-abilities.json
             course-characteristics.json
             outer-course-profiles.json
+            outer-venue-history.json
           retention-days: 7
