@@ -1595,7 +1595,8 @@ export function auditExpansion(base,focus,results,key,orders,cards,current,forwa
    ['chaos','adjacent',plans.chaos.adjacent,0],
    ['hole','pair',plans.hole.pair,0],
    ['main','inside',candidates.main.inside,0],
-   ['chaos','fourOne',plans.chaos.one,50],
+   ['chaos','fourOnePrimary',r=>plans.chaos.one(r)&&r.c>=8&&r.c<10,80],
+   ['chaos','fourOne',r=>plans.chaos.one(r)&&!(r.c>=8&&r.c<10),50],
    ['hole','twoOne',plans.hole.two,100]
   ]){
    const added=[];
