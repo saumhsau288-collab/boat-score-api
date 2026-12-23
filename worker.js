@@ -4247,6 +4247,22 @@ function axisMain15D(layout){
  if(layout.g?.i.boat===1&&axisStrictFavoriteLayout(layout))return {pair:[1,5],gap};
  return axisSampleLabel(layout.rows)==='D'?{pair:[2,1],gap}:null;
 }
+// Independent research selection; does not remove boats or alter existing tickets.
+function axisAdjacentAbilityTrial(row){
+ const boats=row?.raceCard?.statsByBoat;
+ if(!Array.isArray(boats)||boats.length!==6)return null;
+ const b=[1,2,3,4,5,6].map(i=>boats.find(x=>x.boat===i));
+ if(!b.every(x=>typeof x?.averageST==='number'&&x.averageST>0&&x.averageST<=.5))return null;
+ const gap=(a,z)=>typeof a==='number'&&typeof z==='number'&&a>0&&z>0?a-z:null;
+ const flags=[];
+ for(let i=1;i<6;i++){
+  const a=b[i-1],z=b[i],local=gap(a.local?.winRate,z.local?.winRate);
+  if(Math.abs(a.averageST-z.averageST)<=.02+1e-9&&local!==null&&local>=.5-1e-9)flags.push(i+1);
+ }
+ if(flags.length!==1||![3,5,6].includes(flags[0]))return null;
+ const outer=flags[0],national=gap(b[outer-2].nationwide?.winRate,b[outer-1].nationwide?.winRate);
+ return national!==null&&national>=.5-1e-9?{version:'adjacent_ability_trial_v1',outer,national}:null;
+}
 function axisIndividualRaceFit(row,phase=null){
  try{
   const layout=axisFavoriteLayout(row),g=layout?.g;
@@ -4275,10 +4291,10 @@ function axisIndividualRaceFit(row,phase=null){
      axisPolicyOrders(row,phase,rule,selected?.reserve||rule?.reserve,wide,original,axisPolicyForDate(row.date)):original;
     const type=selected?.reserve||rule?.reserve||(rule?.method==='combined'&&wide?'mix80':'dedicated');
     const recommendation=orders?{type,selectionLabel:policy&&wide?axisPolicyLabel(selected?'main':rule.method):axisSelectionLabel(selected?'main':rule.method,type),orders,order:orders[0],predictedOrder:axisCompleteForecastOrder(orders[0],ranked?scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat):null)}:null;
-    return {date:row.date,venue:row.venue,race:row.race,main:selected,
+    return {adjacentAbilityTrial:axisAdjacentAbilityTrial(row),date:row.date,venue:row.venue,race:row.race,main:selected,
      hole:rule?{...rule,focused:true,...(orders?{orders}:{})}:null,recommendation,incomplete:!ranked||!layout};
    }
-   return {date:row.date,venue:row.venue,race:row.race,main:primary,
+   return {adjacentAbilityTrial:axisAdjacentAbilityTrial(row),date:row.date,venue:row.venue,race:row.race,main:primary,
     hole:rule?{...rule,focused:true,...(open?{orders:focusOrders(rule)}:{})}:null,incomplete:!ranked||!layout};
   }
   const hole=ranked?axisMotorPairEvidence(row):null;
@@ -4287,7 +4303,7 @@ function axisIndividualRaceFit(row,phase=null){
    const v=row.raceCard?.statsByBoat?.find(x=>x.boat===b)?.motor?.secondPlaceRate;
    return !(['number','string'].includes(typeof v)&&Number(v)>=.01&&Number(v)<=100);
   });
-  return {date:row.date,venue:row.venue,race:row.race,main:main?{pair:[g.i.boat,g.o.boat],gap:Math.round(g.gap*10)/10}:null,
+  return {adjacentAbilityTrial:axisAdjacentAbilityTrial(row),date:row.date,venue:row.venue,race:row.race,main:main?{pair:[g.i.boat,g.o.boat],gap:Math.round(g.gap*10)/10}:null,
    hole:hole?{method:hole.method,rankedFour:hole.rankedFour}:null,incomplete:!layout||!ranked||missingMotor};
  }catch{return null;}
 }
