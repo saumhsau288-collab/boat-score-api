@@ -2137,7 +2137,8 @@ function comparePolicies(rows,period){
     agreement:prior.filter(i=>i<10).length,covered:app.some(t=>+t[0]===fastest),head,primary:!reserve};
    const hits=plans.integrated.includes(finish);
    fields.push({features,hits,paid:hits?x.yen:0});
-   for(const tag of ['all','pooled','pool_'+(day>'20261218'?'frozen':'previousDay'),...(batch?['batch']:[]),day>'20261218'?'frozen':'previousDay',...(x.h?['frame']:[]),...(reserve?['reserve']:['primary'])]){
+   const selectionType=reserve??(k==='main'?(w.axisMain15D(w.axisFavoriteLayout(x.m))?.pair?.join('')==='15'?'main15':'mainD'):(k==='single'?'gap34':'gap23_four'));
+   for(const tag of ['selection_'+selectionType,'all','pooled','pool_'+(day>'20261218'?'frozen':'previousDay'),...(batch?['batch']:[]),day>'20261218'?'frozen':'previousDay',...(x.h?['frame']:[]),...(reserve?['reserve']:['primary'])]){
     const g=groups[tag.startsWith('pool')||tag==='batch'?tag:k+'_'+tag]??={n:0,methods:{},daily:{}};
     g.n++;const d=g.daily[day]??={};
     for(const [method,t] of Object.entries(plans)){
