@@ -84,7 +84,11 @@ jobs:
                   const fused=attackFusion(orders,rank,racers,history,date,category);
                   if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
                     const count=x=>Object.values(prior[String(x.racerId)]?.courses||{}).reduce((n,t)=>n+t.makurizashi,0);
-                    const axis=racers.filter(x=>x.boat>=2&&count(x)>0).sort((a,b)=>count(b)-count(a)||a.boat-b.boat)[0];
+                    const stats=x=>Object.values(prior[String(x.racerId)]?.courses||{}).reduce((a,t)=>({n:a.n+t.n,w:a.w+t.makurizashi}),{n:0,w:0});
+                    const courseStats=x=>prior[String(x.racerId)]?.courses?.[x.boat]||{n:0,makurizashi:0};
+                    for(const method of ['count','rate','smoothed','course']){
+                    const score=x=>{const t=stats(x),c=courseStats(x);return method==='count'?t.w:method==='rate'?t.w/t.n:method==='smoothed'?t.w/(t.n+10):c.makurizashi/(c.n+5);};
+                    const axis=racers.filter(x=>x.boat>=2&&count(x)>0&&(method!=='course'||courseStats(x).makurizashi>0)&&(method!=='rate'||stats(x).n>=5)).sort((a,b)=>score(b)-score(a)||a.boat-b.boat)[0];
                     if(axis){
                       const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
                       const fast=st(axis.boat)>0&&st(axis.boat-1)>0&&Math.round(st(axis.boat-1)*100)-Math.round(st(axis.boat)*100)>=2;
@@ -97,9 +101,10 @@ jobs:
                         const mix=[...orders.slice(0,10-n),...extra];
                         if(new Set(mix.map(String)).size!==10)continue;
                         for(const scope of scopes)for(const period of ['all',day<=19?'early':'late',date<'20261206'?'holdout':'original', 'venue'+r.venue]){
-                          const k=[category,scope,period,n,mode].join(':');const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0};const hit=mix.some(o=>String(o)===String(q.actual)),baseHit=orders.some(o=>String(o)===String(q.actual));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.baseHit+=+baseHit;t.basePay+=baseHit?q.payout:0;const delta=(hit? q.payout:0)-(baseHit?q.payout:0);t.maxGain=Math.max(t.maxGain||0,delta);t.minGain=Math.min(t.minGain||0,delta);t.gained=(t.gained||0)+Number(hit&&!baseHit);t.lost=(t.lost||0)+Number(baseHit&&!hit);
+                          const k=[category,method==='count'?scope:method+'_'+scope,period,n,mode].join(':');const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0};const hit=mix.some(o=>String(o)===String(q.actual)),baseHit=orders.some(o=>String(o)===String(q.actual));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.baseHit+=+baseHit;t.basePay+=baseHit?q.payout:0;const delta=(hit? q.payout:0)-(baseHit?q.payout:0);t.maxGain=Math.max(t.maxGain||0,delta);t.minGain=Math.min(t.minGain||0,delta);t.gained=(t.gained||0)+Number(hit&&!baseHit);t.lost=(t.lost||0)+Number(baseHit&&!hit);
                         }
                       }
+                    }
                     }
                   }
                   if(q.status==='settled'&&fused!==orders){
