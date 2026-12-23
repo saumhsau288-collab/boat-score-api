@@ -1144,6 +1144,13 @@ async function replayIntegrated(states,results,key,fused=false,policy=false,prev
      const y=results.get(id),valid=base.length===10&&next.length===10;
      const baseHit=!!y&&base.some(t=>String(t)===String(y.actual)),hit=!!y&&valid&&next.some(t=>String(t)===String(y.actual));
      console.log('AXIS_ST_SHORTLIST '+JSON.stringify({id,date,venue:r.venue,race:r.race,existing:selected.get(id)??'unselected',removed,valid,settled:!!y,baseHit,hit,basePaid:baseHit?y.yen:0,paid:hit?y.yen:0}));
+     if(removed.length===1&&[3,5,6].includes(removed[0])){
+      const outer=b[removed[0]-1],inner=b[removed[0]-2];
+      const diff=(u,v)=>typeof u==='number'&&typeof v==='number'&&u>0&&v>0?u-v:null;
+      const national=diff(inner.nationwide?.winRate,outer.nationwide?.winRate),motor=diff(inner.motor?.secondPlaceRate,outer.motor?.secondPlaceRate);
+      const scores=Array.isArray(r.rankedScores)?r.rankedScores.slice().sort((a,b)=>b.score-a.score):[];
+      console.log('AXIS_ST_ABILITY '+JSON.stringify({id,date,venue:r.venue,existing:selected.get(id)??'unselected',removed,national,motor,outerRank:scores.findIndex(x=>x.boat===outer.boat)+1,innerRank:scores.findIndex(x=>x.boat===inner.boat)+1,valid,settled:!!y,baseHit,hit,basePaid:baseHit?y.yen:0,paid:hit?y.yen:0}));
+     }
     }
    }
    const seen=new Set(),summary={date,fused,open};
