@@ -460,9 +460,11 @@ const axisTicketStart='20261221';
 
 const axisTailPolicy='axis6_tail_v2';
 const axisTailStart='20261222';
-function axisPolicyForDate(date){return date>=axisTailStart?axisTailPolicy:axisTicketPolicy;}
+const axisRepairPolicy='axis6_hole_third_v4';
+const axisRepairStart='20261224';
+function axisPolicyForDate(date){return date>=axisRepairStart?axisRepairPolicy:date>=axisTailStart?axisTailPolicy:axisTicketPolicy;}
 function axisPolicyValid(policy,date){
- return policy===axisTicketPolicy?date>=axisTicketStart:policy===axisTailPolicy&&date>=axisTailStart;
+ return policy===axisRepairPolicy?date>=axisRepairStart:policy===axisTicketPolicy?date>=axisTicketStart:policy===axisTailPolicy&&date>=axisTailStart;
 }
 function axisTailHistory(m,seed){
  const roster=m?.raceCard?.racers;
@@ -638,9 +640,13 @@ function axisPolicyOrders(row,phase,rule,reserve,wide,fallback,policy=axisTicket
  const keys=list=>list.map(t=>t.join(''));
  const picks=axisCategoryTickets(k,keys(a),keys(wide),keys(rank),pts,boats,keys(axisFusionMix(a,wide,percent)));
  if(picks.length!==10||new Set(picks).size!==10||!picks.every(t=>/^[1-6]{3}$/.test(t)&&new Set(t).size===3))return fallback;
- if(policy===axisTailPolicy&&k!=='chaos'){
+ if((policy===axisTailPolicy||policy===axisRepairPolicy)&&k!=='chaos'){
   const category=rule?'single':'main';
-  return axisTailTen(category,picks,keys(rank),axisTailInputs(row,phase,category)).map(t=>Array.from(t,Number));
+  const base=axisTailTen(category,picks,keys(rank),axisTailInputs(row,phase,category)).map(t=>Array.from(t,Number));
+  if(policy!==axisRepairPolicy||category!=='single')return base;
+  const seen=new Set(base.map(String));
+  const candidate=rank.find(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6)&&!seen.has(String(o))&&[4,6].includes(o[2])&&base.some(b=>b[0]===o[0]&&b[1]===o[1]));
+  return candidate?[...base.slice(0,9),candidate]:base;
  }
  return picks.map(t=>Array.from(t,Number));
 }
