@@ -1,0 +1,67 @@
+name: AXIS6 payout selection replay
+on:
+  push:
+    branches: [test-axis6-payout-selection-20261224]
+    paths: [.github/workflows/axis6-payout-selection-audit.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read-only historical replay
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.ok(ACCOUNT&&TOKEN&&KV);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.json();}
+          const file='./.axis6-payout-replay.mjs';
+          await fs.writeFile(file,await fs.readFile('worker.js','utf8')+'\nexport {axisG2MorningRows,axisPairBatchRead,axisFusionPlan,axisPolicyFocus,payoutScore,axisNewResearchSettlement};\n',{flag:'wx'});
+          try{
+            const w=await import(file), totals={};
+            for(let day=18;day<=23;day++){
+              const date='202612'+day;
+              const [state,archive,raw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
+              if(!Array.isArray(state?.records)||!archive||!raw){console.log('MISSING '+date);continue;}
+              const records=state.records,now=Date.now(),pair=w.axisPairBatchRead(raw,records,date,now);
+              if(!pair){console.log('INVALID_PAIR '+date);continue;}
+              const at=Date.parse(pair.savedAt),rows=w.axisG2MorningRows(records,date,archive,at);
+              const plan=w.axisFusionPlan(records,rows,pair.rows.slice(),at,date,false);
+              const daily={};
+              for(const [category,list] of Object.entries(plan.groups)){
+                for(const p of list){
+                  const r=records.find(r=>r.venue===p.venue&&r.race===p.race);
+                  const prob=w.payoutScore(r),orders=w.axisPolicyFocus(p.rule,r,'axis6_hole_st_v5');
+                  if(prob===null||!Array.isArray(orders)||orders.length!==10||new Set(orders.map(String)).size!==10)continue;
+                  const q=w.axisNewResearchSettlement({order:orders[0],orders},r,archive,date,now);
+                  const rank=r.morningNewResearch?.scenarioOrders;
+                  const agreement=Array.isArray(rank)?orders.filter(o=>rank.slice(0,20).some(t=>String(t)===String(o))).length:0;
+                  for(const threshold of [0,.4,.5,.6])for(const min of [0,2,4,6]){
+                    if(prob<threshold||agreement<min)continue;
+                    const k=category+':'+threshold+':'+min;
+                    for(const bucket of [daily,totals]){
+                      const b=bucket[k]??={selected:0,n:0,hit:0,pay:0,high:0,highHit:0,excluded:0};
+                      b.selected++;
+                      if(q.status==='excluded'){b.excluded++;continue;}
+                      if(q.status!=='settled')continue;
+                      const hit=orders.some(o=>String(o)===String(q.actual));
+                      b.n++;b.hit+=+hit;b.pay+=hit?q.payout:0;b.high+=+(q.payout>=3000);b.highHit+=+(hit&&q.payout>=3000);
+                    }
+                  }
+                }
+              }
+              console.log('AXIS_PAYOUT_DAILY '+JSON.stringify({date,daily}));
+            }
+            console.log('AXIS_PAYOUT_TOTAL '+JSON.stringify(totals));
+          }finally{await fs.unlink(file);}
+          NODE
