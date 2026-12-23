@@ -727,6 +727,18 @@ function cardAudit(focus,forwardOnly=false){
    const expected=auditExpansion({main:[],chaos:[],hole:[]},isolated,results,key,focusOrders,cards,current,true,forwardOnly?'forward':'partial20');
    const actual=await replayIntegrated(testStates,results,key,true);
    const tickets=Object.entries(actual).flatMap(([k,list])=>list.map(p=>[k,key(p),(p.forecast?.orders??p.orders).map(String).sort()])).sort();
+   const expectedMap=new Map(expected.map(([k,id,t])=>[k+'/'+id,t]));
+   const actualMap=new Map(tickets.map(([k,id,t])=>[k+'/'+id,t]));
+   for(const id of new Set([...expectedMap.keys(),...actualMap.keys()])){
+    const a=actualMap.get(id),e=expectedMap.get(id);
+    if(JSON.stringify(a)===JSON.stringify(e))continue;
+    const [category,...parts]=id.split('/'),raceId=parts.join('/');
+    const p=actual[category]?.find(q=>key(q)===raceId);
+    const prior=current[category]?.find(q=>key(q)===raceId);
+    const record=testStates.flatMap(s=>s.records).find(q=>key(q)===raceId);
+    const research=isolated.comparison.find(q=>key(q)===raceId);
+    console.log('AXIS_AGREEMENT_DIFF '+JSON.stringify({id,actual:a,expected:e,rule:p?.rule,reserve:p?.reserve,prior:prior?.forecast?.orders??prior?.orders,appDedicated:p?.rule?focusOrders(p.rule):record?.morningNewResearch?.favorite?.orders,appWide:record?.morningWideDiverse?.orders,appTop20:record?.morningNewResearch?.scenarioOrders?.slice(0,20),researchWide:research?.w?.picks,researchTop20:research?.w?.top20,researchRank:research?.rank,researchStored:research?.w?.verified}));
+   }
    assert.deepEqual(tickets,expected);
    console.log('AXIS_ADJACENT_MATCH '+JSON.stringify({races:tickets.length,policy:'agreement2_adjacent_v2'}));
    const integrated=await replayIntegrated(testStates,results,key,true,true);
