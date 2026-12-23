@@ -158,6 +158,7 @@ async function auditSavedCategory40(kv,now=Date.now()){
   assert.equal(demo.agreement2_v1.days,1);
   assert.equal(demo.agreement2_adjacent_v2.groups.hole.graded,fixture.graded);
   const shadow=[];
+  const selectionRows=[];
   const daily=[];
   for(let d=21;d<=31;d++){
    const date='202612'+d;
@@ -199,6 +200,10 @@ async function auditSavedCategory40(kv,now=Date.now()){
      assert.equal(new Set(pred.orders.map(String)).size,10);
      const q=w.axisNewResearchSettlement(pred,index.get(id),archive,date,now);
      const matched=!!q.actual&&pred.orders.some(t=>String(t)===String(q.actual));
+     if(q.status==='settled'&&date<today){
+      const {normalizeSavedRace}=await import('./axis6-selection-saved-adapter.mjs');
+      selectionRows.push(normalizeSavedRace({category:k==='main'?'main':k==='hole'?'single':'combined',pred,row:index.get(id),settlement:q}));
+     }
      if(k==='chaos'&&q.status==='settled'){
       const v=localThirdComparison(index.get(id),p,q.actual);
       if(!v)localThird.missing++;
@@ -242,6 +247,11 @@ async function auditSavedCategory40(kv,now=Date.now()){
     }
     for(const m of misses)missTotals[m.k][m.first-1]++;
    }
+  }
+  if(process.env.AXIS_SELECTION_EXPORT){
+   const {writeFile}=await import('node:fs/promises');
+   await writeFile(process.env.AXIS_SELECTION_EXPORT,JSON.stringify({rows:selectionRows}));
+   console.log('AXIS_SELECTION_EXPORTED '+selectionRows.length);
   }
   console.log('AXIS_CHAOS_LOCAL_SHADOW '+JSON.stringify({source:'complete-saved-only',days:shadow}));
   report.completedDays=report.days.filter(d=>d.status==='complete').length;
