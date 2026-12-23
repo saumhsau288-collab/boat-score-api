@@ -1,0 +1,80 @@
+name: AXIS6 December 23 frozen audit
+on:
+  push:
+    branches: [test-axis6-st-integration-20261223]
+    paths: [.github/workflows/axis6-dec23-frozen-audit.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - name: Checkout frozen batch audit source
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit December 23 frozen batch assignments
+        if: ${{ github.event_name == 'push' }}
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async key=>JSON.parse(await kv.get(key)||'null');
+          const file='./.axis6-readonly-audit-temp.mjs';
+          await fs.writeFile(file,await fs.readFile('./worker.js','utf8')+'\nexport {axisG2MorningRows,axisPairBatchRead,axisG2MorningDisplaySelection,axisNewResearchAssignments,axisPairBatchOverlay,axisNewResearchSaved,axisNewResearchSettlement};\n',{flag:'wx'});
+          try {
+            const w=await import(file);
+            const totals=[];
+            for(const date of ['20261223']){
+              const [state,archive,raw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
+              if(state?.date!==date||!Array.isArray(state.records)){console.log('AXIS_FROZEN_BATCH '+JSON.stringify({date,status:'missing_morning'}));continue;}
+              const records=state.records,now=Date.now(),pair=w.axisPairBatchRead(raw,records,date,now);
+              const morning=w.axisG2MorningRows(records,date,archive,now);
+              const view=await w.axisG2MorningDisplaySelection(kv,date,morning,{main:[],upset:[],chaos:[]},[],pair,records);
+              const groups=w.axisNewResearchAssignments(date,records,archive,view,now);
+              groups.main=w.axisPairBatchOverlay(pair,records,archive,[],now,[]);
+              const ids=new Set((groups.main||[]).map(p=>p.venue+':'+p.race));
+              for(const k of ['single','combined'])if(groups[k])groups[k]=groups[k].filter(p=>!ids.has(p.venue+':'+p.race));
+              const result={date,pairVerified:!!pair,payoutStatus:view.g2PayoutTrialStatus,groups:{}};
+              for(const k of ['main','single','combined']){
+                const rows=groups[k];if(!Array.isArray(rows)){result.groups[k]={status:'unverified'};continue;}
+                const t={selected:rows.length,settled:0,hit:0,miss:0,excluded:0,pending:0,missing:0,stake:0,payout:0};
+                for(const row of rows){const p=row.morning;if(!p||!Array.isArray(p.orders)||p.orders.length!==10||new Set(p.orders.map(o=>o.join('-'))).size!==10){t.missing++;continue;}if(p.status==='excluded'){t.excluded++;continue;}if(p.status!=='settled'||typeof p.matched!=='boolean'||!Number.isSafeInteger(p.payout)||p.payout<=0){t.pending++;continue;}t.settled++;t.hit+=Number(p.matched);t.miss+=Number(!p.matched);if(!p.matched&&Array.isArray(p.actual)){const a=p.actual;const stage=!p.orders.some(o=>o[0]===a[0])?'first':!p.orders.some(o=>o[0]===a[0]&&o[1]===a[1])?'second':'third';t[stage]=(t[stage]||0)+1;}t.stake+=1000;t.payout+=p.matched?p.payout:0;}
+                result.groups[k]={...t,hitRate:t.settled?100*t.hit/t.settled:null,roi:t.stake?100*t.payout/t.stake:null};totals.push(t);
+              }
+              // Compare identical frozen role forecasts in selected and unselected cohorts.
+              const membership=new Set(Object.keys(result.groups).flatMap(k=>(groups[k]||[]).map(p=>p.venue+':'+p.race)));
+              const counts=new Map();for(const row of records){const k=row.venue+':'+row.race;counts.set(k,(counts.get(k)||0)+1);}
+              const buckets={};
+              for(const cohort of ['selected','unselected'])for(const role of ['favorite','general'])buckets[cohort+'_'+role]={n:0,hit:0,excluded:0,pending:0,missing:0,payout:0,first:0};
+              for(const row of records){
+                const k=row.venue+':'+row.race,cohort=membership.has(k)?'selected':'unselected';
+                const p=counts.get(k)===1?w.axisNewResearchSaved(row.morningNewResearch,row,date,'morning',null,null,now):null;
+                const q=p?w.axisNewResearchSettlement(p,row,archive,date,now):null;
+                for(const role of ['favorite','general']){
+                  const b=buckets[cohort+'_'+role],a=role==='favorite'?q?.favorite:q;
+                  if(!q||!a){b.missing++;continue;}if(q.status==='excluded'){b.excluded++;continue;}if(q.status!=='settled'){b.pending++;continue;}
+                  b.n++;const hit=a.orders.some(o=>o.join('-')===q.actual.join('-'));b.hit+=+hit;b.payout+=hit?q.payout:0;b.first+=+a.orders.some(o=>o[0]===q.actual[0]);
+                }
+              }
+              for(const b of Object.values(buckets)){b.hitRate=b.n?100*b.hit/b.n:null;b.roi=b.n?b.payout/(10*b.n):null;}
+              console.log('AXIS_SELECTION_COHORT '+JSON.stringify({date,selectionVerified:!!pair&&view.g2PayoutTrialStatus==='verified',uniqueSelected:membership.size,buckets}));
+              console.log('AXIS_FROZEN_BATCH '+JSON.stringify(result));
+            }
+            const total=totals.reduce((a,b)=>{for(const k of Object.keys(b))a[k]=(a[k]||0)+b[k];return a;},{});
+            console.log('AXIS_FROZEN_BATCH_TOTAL '+JSON.stringify({...total,hitRate:total.settled?100*total.hit/total.settled:null,roi:total.stake?100*total.payout/total.stake:null}));
+          } finally {await fs.unlink(file);}
+          NODE
