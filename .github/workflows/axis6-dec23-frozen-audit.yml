@@ -38,7 +38,7 @@ jobs:
           try {
             const w=await import(file);
             const totals=[];
-            for(const date of ['20261223']){
+            for(const date of ['20261221','20261222','20261223']){
               const [state,archive,raw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
               if(state?.date!==date||!Array.isArray(state.records)){console.log('AXIS_FROZEN_BATCH '+JSON.stringify({date,status:'missing_morning'}));continue;}
               const records=state.records,now=Date.now(),pair=w.axisPairBatchRead(raw,records,date,now);
@@ -52,7 +52,19 @@ jobs:
               for(const k of ['main','single','combined']){
                 const rows=groups[k];if(!Array.isArray(rows)){result.groups[k]={status:'unverified'};continue;}
                 const t={selected:rows.length,settled:0,hit:0,miss:0,excluded:0,pending:0,missing:0,stake:0,payout:0};
-                for(const row of rows){const p=row.morning;if(!p||!Array.isArray(p.orders)||p.orders.length!==10||new Set(p.orders.map(o=>o.join('-'))).size!==10){t.missing++;continue;}if(p.status==='excluded'){t.excluded++;continue;}if(p.status!=='settled'||typeof p.matched!=='boolean'||!Number.isSafeInteger(p.payout)||p.payout<=0){t.pending++;continue;}t.settled++;t.hit+=Number(p.matched);t.miss+=Number(!p.matched);if(!p.matched&&Array.isArray(p.actual)){const a=p.actual;const stage=!p.orders.some(o=>o[0]===a[0])?'first':!p.orders.some(o=>o[0]===a[0]&&o[1]===a[1])?'second':'third';t[stage]=(t[stage]||0)+1;const key=a.join('-');const same=p.orders.some(o=>o.slice().sort().join('-')===a.slice().sort().join('-'));const rank=records.find(x=>x.venue===row.venue&&x.race===row.race)?.rankedScores?.slice().sort((x,y)=>y.score-x.score||x.boat-y.boat).map(x=>x.boat);console.log('AXIS_MISS_DETAIL '+JSON.stringify({category:k,venue:row.venue,race:row.race,actual:key,stage,sameBoats:same,rank,orders:p.orders,payout:p.payout}));}t.stake+=1000;t.payout+=p.matched?p.payout:0;}
+                for(const row of rows){const p=row.morning;if(!p||!Array.isArray(p.orders)||p.orders.length!==10||new Set(p.orders.map(o=>o.join('-'))).size!==10){t.missing++;continue;}if(p.status==='excluded'){t.excluded++;continue;}if(p.status!=='settled'||typeof p.matched!=='boolean'||!Number.isSafeInteger(p.payout)||p.payout<=0){t.pending++;continue;}const source=records.find(x=>x.venue===row.venue&&x.race===row.race);
+                  const ranked=source?.morningNewResearch?.scenarioOrders;
+                  if(Array.isArray(ranked)&&ranked.length===120&&Array.isArray(p.actual)){
+                    const base=p.orders, key=o=>o.join('-'), set=o=>o.slice().sort().join('-');
+                    for(const count of [1,2]){
+                      const out=base.slice(),seen=new Set(out.map(key));
+                      const candidates=ranked.filter(o=>Array.isArray(o)&&o.length===3&&!seen.has(key(o))&&(k==='single'?base.some(b=>b[0]===o[0]&&b[1]===o[1])&&[4,6].includes(o[2]):k==='combined'?base.some(b=>set(b)===set(o)):base.some(b=>b[0]===o[1]&&b[1]===o[0]&&b[2]===o[2])));
+                      let changed=0;
+                      for(const o of candidates){if(changed>=count)break;const i=out.length-1-changed;if(seen.has(key(o)))continue;out[i]=o;seen.add(key(o));changed++;}
+                      console.log('AXIS_REPAIR_REPLAY '+JSON.stringify({date,category:k,venue:row.venue,race:row.race,count,changed,base:p.matched,hit:out.some(o=>key(o)===key(p.actual)),payout:p.payout}));
+                    }
+                  }
+                  t.settled++;t.hit+=Number(p.matched);t.miss+=Number(!p.matched);if(!p.matched&&Array.isArray(p.actual)){const a=p.actual;const stage=!p.orders.some(o=>o[0]===a[0])?'first':!p.orders.some(o=>o[0]===a[0]&&o[1]===a[1])?'second':'third';t[stage]=(t[stage]||0)+1;const key=a.join('-');const same=p.orders.some(o=>o.slice().sort().join('-')===a.slice().sort().join('-'));const rank=records.find(x=>x.venue===row.venue&&x.race===row.race)?.rankedScores?.slice().sort((x,y)=>y.score-x.score||x.boat-y.boat).map(x=>x.boat);console.log('AXIS_MISS_DETAIL '+JSON.stringify({category:k,venue:row.venue,race:row.race,actual:key,stage,sameBoats:same,rank,orders:p.orders,payout:p.payout}));}t.stake+=1000;t.payout+=p.matched?p.payout:0;}
                 result.groups[k]={...t,hitRate:t.settled?100*t.hit/t.settled:null,roi:t.stake?100*t.payout/t.stake:null};totals.push(t);
               }
               // Compare identical frozen role forecasts in selected and unselected cohorts.
