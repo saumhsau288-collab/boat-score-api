@@ -2165,6 +2165,23 @@ function comparePolicies(rows,period){
      plans[name]=pool.slice().sort((a,b)=>(score(b)*weight+local(b)*venueWeight-Math.log1p(ranking.indexOf(b)/10))-(score(a)*weight+local(a)*venueWeight-Math.log1p(ranking.indexOf(a)/10))).slice(0,10);
     }
    }
+   // Partial replacements: preserve the other two finish positions.
+   for(const pos of [0,1,2])for(const limit of [1,2,3]){
+    const name='partial'+(pos+1)+'_'+limit, out=app.slice();
+    if(hist.length>=15&&rankBoats.length===6&&new Set(rankBoats).size===6){
+     const count=t=>hist.filter(v=>v.finish[pos]===t[pos]).length+hist.filter(v=>v.rank[pos]===rankKey(t)[pos]).length;
+     let changed=0;
+     for(let i=9;i>=0&&changed<limit;i--){
+      const old=out[i];
+      const candidates=ranking.slice(0,20).filter(t=>!out.includes(t)&&[0,1,2].every(j=>j===pos||t[j]===old[j])&&count(t)>count(old));
+      candidates.sort((a,b)=>count(b)-count(a)||ranking.indexOf(a)-ranking.indexOf(b));
+      if(candidates.length){out[i]=candidates[0];changed++;}
+     }
+    }
+    assert.equal(new Set(out).size,10);
+    assert(out.every((t,i)=>[0,1,2].every(j=>j===pos||t[j]===app[i][j])));
+    plans[name]=out;
+   }
    for(const name of ['learned10','learnedVenue10','learned20to10']){
     plans[name]??=app;
     assert.equal(new Set(plans[name]).size,10);
