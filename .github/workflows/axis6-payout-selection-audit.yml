@@ -94,9 +94,16 @@ jobs:
                       const fast=st(axis.boat)>0&&st(axis.boat-1)>0&&Math.round(st(axis.boat-1)*100)-Math.round(st(axis.boat)*100)>=2;
                       const pos=r.rankedScores?.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).findIndex(x=>x.boat===axis.boat);
                       const top=pos>=0&&pos<2;
-                      const scopes=['all',...(fast?['fast']:[]),...(pos>=0?['rank'+Math.floor(pos/2)]:[]),'boat'+axis.boat, ...(fast&&top?['fastAndTop']:[]),...(fast||top?['fastOrTop']:[]),...(fast&&!top?['fastOnly']:[]),...(top&&!fast?['topOnly']:[])];
-                      for(const n of [1,2,3])for(const mode of ['first','top2','podium']){
-                        const extra=rank.filter(o=>!orders.some(t=>String(t)===String(o))&&(mode==='first'?o[0]===axis.boat:mode==='top2'?o.slice(0,2).includes(axis.boat):o.includes(axis.boat))).slice(0,n);
+                      const scores=r.rankedScores||[];
+                      const val=b=>scores.find(x=>x.boat===b)?.score;
+                      const gap=Number.isFinite(val(axis.boat))&&Number.isFinite(val(axis.boat-1))?val(axis.boat)-val(axis.boat-1):null;
+                      const stgap=st(axis.boat)>0&&st(axis.boat-1)>0?Math.round(st(axis.boat-1)*100)-Math.round(st(axis.boat)*100):null;
+                      const similar=gap!==null&&Math.abs(gap)<=5;
+                      const equalST=stgap!==null&&Math.abs(stgap)<=2;
+                      const relation=[...(gap!==null?[gap>=5?'outerStrong':gap<=-5?'innerStrong':'nearScore']:[]),...(equalST?['equalST']:[]),...(similar&&equalST?['equalAbilityST']:[]),...(fast&&gap!==null&&gap>=5?['fastOuterStrong']:[]),...(axis.boat===4?['corner']:axis.boat>=5?['dash']:[])];
+                      const scopes=['all',...(fast?['fast']:[]),...(pos>=0?['rank'+Math.floor(pos/2)]:[]),'boat'+axis.boat, ...(fast&&top?['fastAndTop']:[]),...(fast||top?['fastOrTop']:[]),...(fast&&!top?['fastOnly']:[]),...(top&&!fast?['topOnly']:[]),...relation];
+                      for(const n of [1,2,3])for(const mode of ['first','top2','podium','top2NoEqualOuterFirst']){
+                        const extra=rank.filter(o=>!orders.some(t=>String(t)===String(o))&&(mode==='first'?o[0]===axis.boat:mode==='top2'?o.slice(0,2).includes(axis.boat):mode==='top2NoEqualOuterFirst'?o.slice(0,2).includes(axis.boat)&&!(equalST&&o[0]===axis.boat):o.includes(axis.boat))).slice(0,n);
                         if(extra.length!==n)continue;
                         const mix=[...orders.slice(0,10-n),...extra];
                         if(new Set(mix.map(String)).size!==10)continue;
