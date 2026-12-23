@@ -81,6 +81,25 @@ jobs:
                   const rank=r.morningNewResearch?.scenarioOrders;
                   const racers=r.raceCard?.racers||[];
                   const fused=attackFusion(orders,rank,racers,history,date,category);
+                  if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
+                    const count=x=>Object.values(prior[String(x.racerId)]?.courses||{}).reduce((n,t)=>n+t.makurizashi,0);
+                    const axis=racers.filter(x=>x.boat>=2&&count(x)>0).sort((a,b)=>count(b)-count(a)||a.boat-b.boat)[0];
+                    if(axis){
+                      const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
+                      const fast=st(axis.boat)>0&&st(axis.boat-1)>0&&Math.round(st(axis.boat-1)*100)-Math.round(st(axis.boat)*100)>=2;
+                      const pos=r.rankedScores?.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).findIndex(x=>x.boat===axis.boat);
+                      const scopes=['all',...(fast?['fast']:[]),...(pos>=0?['rank'+Math.floor(pos/2)]:[]),'boat'+axis.boat];
+                      for(const n of [1,2,3])for(const mode of ['first','top2','podium']){
+                        const extra=rank.filter(o=>!orders.some(t=>String(t)===String(o))&&(mode==='first'?o[0]===axis.boat:mode==='top2'?o.slice(0,2).includes(axis.boat):o.includes(axis.boat))).slice(0,n);
+                        if(extra.length!==n)continue;
+                        const mix=[...orders.slice(0,10-n),...extra];
+                        if(new Set(mix.map(String)).size!==10)continue;
+                        for(const scope of scopes)for(const period of ['all',day<=19?'early':'late']){
+                          const k=[category,scope,period,n,mode].join(':');const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0};const hit=mix.some(o=>String(o)===String(q.actual)),baseHit=orders.some(o=>String(o)===String(q.actual));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.baseHit+=+baseHit;t.basePay+=baseHit?q.payout:0;
+                        }
+                      }
+                    }
+                  }
                   if(q.status==='settled'&&fused!==orders){
                     assert.equal(fused.length,10);assert.equal(new Set(fused.map(String)).size,10);
                     assert.deepEqual(fused.slice(0,7),orders.slice(0,7));
