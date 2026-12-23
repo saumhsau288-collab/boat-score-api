@@ -965,6 +965,11 @@ function cardAudit(focus,forwardOnly=false){
       positions:y.actual.map(b=>rank.indexOf(b)+1).join(''),st34,yen:y.yen,
       miss:hit.base?0:miss+1,swapped:!hit.base&&same,tickets:base.map(t=>t.join(''))}));
     }
+    if(['hole','chaos','outer'].includes(name)){
+     const {neighborReplay}=await import('./axis6-neighbor-ticket-replay.mjs');
+     const ranked=triples.slice().sort((a,b)=>learned[floor](b,rank,'rank')-learned[floor](a,rank,'rank'));
+     console.log('AXIS_NEIGHBOR_REPLAY '+JSON.stringify({name,id:key(r),day:r.day,...neighborReplay(base,ranked,y.actual,y.yen)}));
+    }
     if(outer&&r.tags?.includes('23')&&card){
      const {retainAndRefill}=await import('./axis6-adjacent-retain.mjs');
      for(const [metric,values,limits] of [['win',card.win,[.1,.2,.25,.3,.5]],['st',card.st,[1,2,3]]]){
