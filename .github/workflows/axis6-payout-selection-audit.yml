@@ -53,7 +53,12 @@ jobs:
                   const count=x=>Object.values(prior[String(x.racerId)]?.courses||{}).reduce((s,t)=>s+(method==='both'?t.makuri+t.makurizashi:t[method]),0);
                   const eligible=racers.filter(x=>x.boat>=2&&count(x)>=threshold&&(!gap||(()=>{const a=Number(stats.find(t=>t.boat===x.boat)?.averageST),b=Number(stats.find(t=>t.boat===x.boat-1)?.averageST);return a>0&&b>0&&Math.round(b*100)-Math.round(a*100)>=2;})())).sort((a,b)=>count(b)-count(a)||a.boat-b.boat);
                   if(!eligible.length)continue;const axis=eligible[0].boat;
-                  for(const [mode,os] of [['base',rank.slice(0,10)],['first',rank.filter(o=>o[0]===axis).slice(0,10)],['top2',rank.filter(o=>o.slice(0,2).includes(axis)).slice(0,10)],['podium',rank.filter(o=>o.includes(axis)).slice(0,10)]]){
+                  const variants=[['base',rank.slice(0,10)],['first',rank.filter(o=>o[0]===axis).slice(0,10)],['top2',rank.filter(o=>o.slice(0,2).includes(axis)).slice(0,10)],['podium',rank.filter(o=>o.includes(axis)).slice(0,10)]];
+                  for(const n of [1,2,3,4])for(const [tag,test] of [['first',o=>o[0]===axis],['top2',o=>o.slice(0,2).includes(axis)],['podium',o=>o.includes(axis)]]){
+                    const base=rank.slice(0,10-n),extra=rank.slice(10).filter(o=>test(o)&&!base.some(t=>String(t)===String(o))).slice(0,n);
+                    variants.push(['mix'+n+'_'+tag,[...base,...extra]]);
+                  }
+                  for(const [mode,os] of variants){
                     if(os.length!==10||new Set(os.map(String)).size!==10)continue;
                     for(const period of ['all',day<=19?'early':'late']){const k=[method,threshold,gap,period,mode].join(':');const t=wideAttack[k]??={n:0,hit:0,pay:0,axisPlace:0};const hit=os.some(o=>String(o)===String(q.actual));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.axisPlace+=+q.actual.includes(axis);}
                   }
