@@ -31,8 +31,8 @@ jobs:
           await fs.writeFile(file,(await fs.readFile('worker.js','utf8')).replace("const axisOpenStart='20261222';","const axisOpenStart='20261201';")+'\nexport {axisG2MorningRows,axisPairBatchRead,axisFusionPlan,axisPolicyFocus,payoutScore,axisNewResearchSettlement};\n',{flag:'wx'});
           try{
             const w=await import(file), totals={}, periods={}, candidates=[], outer={}, controls={}, ability={},attack={},priorAttack={},axisAttackReplay={},wideAttack={},coverage={known:0,missing:0};
-            for(let day=6;day<=23;day++){
-              const date='202612'+String(day).padStart(2,'0');
+            for(let dt=new Date('2026-11-15T00:00:00Z');dt<=new Date('2026-12-23T00:00:00Z');dt.setUTCDate(dt.getUTCDate()+1)){
+              const date=dt.toISOString().slice(0,10).replace(/-/g,'');const day=date<'20261206'?0:Number(date.slice(-2));
               const [state,archive,raw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
               if(!Array.isArray(state?.records)||!archive||!raw){console.log('MISSING '+date);continue;}
               const records=state.records,now=Date.now(),pair=w.axisPairBatchRead(raw,records,date,now);
@@ -95,7 +95,7 @@ jobs:
                         if(extra.length!==n)continue;
                         const mix=[...orders.slice(0,10-n),...extra];
                         if(new Set(mix.map(String)).size!==10)continue;
-                        for(const scope of scopes)for(const period of ['all',day<=19?'early':'late']){
+                        for(const scope of scopes)for(const period of ['all',day<=19?'early':'late',date<'20261206'?'holdout':'original', 'venue'+r.venue]){
                           const k=[category,scope,period,n,mode].join(':');const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0};const hit=mix.some(o=>String(o)===String(q.actual)),baseHit=orders.some(o=>String(o)===String(q.actual));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.baseHit+=+baseHit;t.basePay+=baseHit?q.payout:0;const delta=(hit? q.payout:0)-(baseHit?q.payout:0);t.maxGain=Math.max(t.maxGain||0,delta);t.minGain=Math.min(t.minGain||0,delta);t.gained=(t.gained||0)+Number(hit&&!baseHit);t.lost=(t.lost||0)+Number(baseHit&&!hit);
                         }
                       }
