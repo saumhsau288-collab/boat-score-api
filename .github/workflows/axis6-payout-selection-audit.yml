@@ -47,7 +47,7 @@ jobs:
                   const q=w.axisNewResearchSettlement({order:orders[0],orders},r,archive,date,now);
                   const rank=r.morningNewResearch?.scenarioOrders;
                   const agreement=Array.isArray(rank)?orders.filter(o=>rank.slice(0,20).some(t=>String(t)===String(o))).length:0;
-                  if(q.status==='settled')candidates.push({date,category,prob,agreement,hit:orders.some(o=>String(o)===String(q.actual)),payout:q.payout,hasRank:Array.isArray(rank)&&rank.length===120});
+                  if(q.status==='settled')candidates.push({date,category,venue:r.venue,reserve:p.rule.reserve||'strict',rank:p.rule.rank,st:r.raceCard?.statsByBoat?.map(b=>({boat:b.boat,st:Number(b.averageST)})),prob,agreement,hit:orders.some(o=>String(o)===String(q.actual)),payout:q.payout,hasRank:Array.isArray(rank)&&rank.length===120});
                   for(const threshold of [0,.3,.4,.5,.6])for(const min of [0,2,4,6,8]){
                     if(prob<threshold||agreement<min)continue;
                     const k=category+':'+threshold+':'+min;
@@ -67,5 +67,8 @@ jobs:
             console.log('AXIS_PAYOUT_TOTAL '+JSON.stringify(totals));
             for(const [period,b] of Object.entries(periods))console.log('AXIS_PERIOD '+JSON.stringify({period,results:Object.fromEntries(Object.entries(b).filter(([k])=>['single:0.4:0','single:0.5:0','combined:0:6','combined:0.5:0','combined:0:0'].includes(k)))}));
             for(const category of ['single','combined'])for(const mode of ['all','rankOnly']){const a=candidates.filter(x=>x.category===category&&(mode==='all'||x.hasRank));for(const [name,test] of [['current',x=>x.prob>=.5],['candidate',x=>category==='single'?x.prob>=.4:x.agreement>=6]]){const b=a.filter(test),pay=b.reduce((s,x)=>s+(x.hit?x.payout:0),0),max=Math.max(0,...b.filter(x=>x.hit).map(x=>x.payout));console.log('AXIS_ROBUST '+JSON.stringify({category,mode,name,n:b.length,hit:b.filter(x=>x.hit).length,pay,max,withoutMax:pay-max}));}}
+            const strata={};
+            for(const x of candidates){const st=x.st?.slice().sort((a,b)=>a.boat-b.boat);const adjacent=st?.length===6&&st.every(b=>b.st>0&&b.st<=.5)?st.slice(1).filter((b,i)=>Math.abs(Math.round(b.st*100)-Math.round(st[i].st*100))<=2).length:null;const selected=x.category==='single'?x.prob>=.4:x.agreement>=6;for(const [name,value] of [['venue',x.venue],['reserve',x.reserve],['top',x.rank?.[0]??'unknown'],['outerTop2',x.rank?.slice(0,2).some(b=>b>=5)??false],['adjacentST',adjacent===null?'unknown':Math.min(adjacent,2)]]){for(const mode of ['all',...(selected?['candidate']:[]),...(x.prob>=.5?['current']:[])]){const k=[x.category,name,value,mode].join(':');const b=strata[k]??={n:0,hit:0,pay:0,max:0,high:0,highHit:0};b.n++;b.hit+=+x.hit;b.pay+=x.hit?x.payout:0;b.max=Math.max(b.max,x.hit?x.payout:0);b.high+=+(x.payout>=3000);b.highHit+=+(x.hit&&x.payout>=3000);}}}
+            console.log('AXIS_STRATA '+JSON.stringify(strata));
           }finally{await fs.unlink(file);}
           NODE
