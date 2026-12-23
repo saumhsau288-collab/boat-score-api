@@ -2366,13 +2366,83 @@ function chooseMorning(pool,hist){
  }
  return picks;
 }
-function morningPool(w,state,day,at,history,closed){
+// Research only. Keep the production assignment first. Widen by one band
+// only for otherwise unassigned rows, without displacing any category.
+function extraFavorite(layout){
+ if(!layout)return null;
+ const [a,b,c]=layout.rows,gap=b.score-c.score;
+ if(a.boat===1&&b.boat===2&&a.win>=b.win&&gap>=20&&gap<25)return 'inside12';
+ if(gap<15||gap>=20)return null;
+ if(a.boat===2&&b.boat===1&&c.boat!==6)return 'mainD';
+ if(layout.g?.i.boat===1&&layout.g.o.boat===5&&[2,4].includes(c.boat))return 'main15';
+ return null;
+}
+function studyThird(w,m,app,ranking){
+ const past=priorCourses(m,w.AXIS_UNIFIED_PROFILE_SEED);
+ if(!past?.every(a=>a.length))return app;
+ const hist=courseSample(past,10),out=app.slice();
+ const score=t=>{const v=hist[Number(t[2])-1];return (v.counts[2]+1)/(v.runs+6);};
+ let changed=0;
+ for(let i=9;i>=7&&changed<2;i--){
+  const old=out[i],choices=ranking.slice(0,20).filter(t=>!out.includes(t)&&t.slice(0,2)===old.slice(0,2)&&score(t)>score(old)+.03);
+  choices.sort((a,b)=>score(b)-score(a)||ranking.indexOf(a)-ranking.indexOf(b));
+  if(choices.length){out[i]=choices[0];changed++;}
+ }
+ assert.equal(new Set(out).size,10);
+ assert(out.every((t,i)=>i<7?t===app[i]:t.slice(0,2)===app[i].slice(0,2)));
+ return out;
+}
+function studySelection(w,v,layout,rule,reserve,extra,wide,orders){
+ const {row:m,features:f}=v;
+ const type=extra||reserve||(f.k==='main'?(w.axisMain15D(layout).pair[0]===1?'main15':'mainD'):f.k==='single'?'gap34':'gap23_four');
+ const overlap=rule?savedSpecialist(rule).filter(t=>wide.some(u=>String(t)===String(u))).length:null;
+ const key=t=>t.join(''),app=v.tickets.map(key);
+ const alt=f.k==='combined'?studyThird(w,m,app,orders.map(key)):app;
+ const st=n=>{const x=Number(m.raceCard.statsByBoat.find(b=>b.boat===n)?.averageST);return x>0&&x<=.5?Math.round(x*100):null;};
+ const [a,b]=m.rankedScores.slice().sort((x,y)=>y.score-x.score||x.boat-y.boat);
+ const delta=st(4)===null||st(3)===null?null:st(4)-st(3);
+ return {v,type,extra:!!extra,overlap,delta,adj:Math.abs(a.boat-b.boat)===1,lead:Math.round(100*(a.score-b.score))/100,app,alt};
+}
+// The overlap is specialist vs wide before fusion. Minimum ten across all
+// categories when possible. Freeze every variant before reading the archive.
+function lockSelection(items){
+ const variants={};
+ for(const [name,expand,hole,chaos] of [['open',false,2,2],['hole3',false,3,2],['chaos3',false,2,3],['both3',false,3,3],['both4',false,4,4],['expand',true,2,2]]){
+  const rows=items.filter(x=>expand||!x.extra);
+  const selected=new Set(rows.filter(x=>x.overlap===null||x.overlap>=(x.v.features.k==='single'?hole:chaos)));
+  const rest=rows.filter(x=>!selected.has(x)).sort((x,y)=>{
+   const a=x.v.features,b=y.v.features;
+   return y.overlap-x.overlap||a.deadline-b.deadline||a.venue-b.venue||a.race-b.race;
+  });
+  for(const x of rest)if(selected.size<10)selected.add(x);
+  assert(selected.size>=Math.min(rows.length,10));
+  variants[name]=selected;
+ }
+ return variants;
+}
+function logSelection(w,day,items,variants,archive,now){
+ const rows=items.map(x=>{
+  const {row,features:f,tickets}=x.v;
+  const q=w.axisNewResearchSettlement({order:tickets[0],orders:tickets},row,archive,day,now);
+  const settled=q.status==='settled',finish=settled?q.actual.join(''):null;
+  const miss=settled?[1,2,3].find(n=>!x.app.some(t=>t.startsWith(finish.slice(0,n))))||0:null;
+  const selected=Object.keys(variants).filter(k=>variants[k].has(x));
+  return [f.venue,f.race,x.type,x.extra,x.overlap,x.delta,x.adj,x.lead,selected,q.status,miss,settled?q.payout:null,
+   x.alt.some((t,i)=>t!==x.app[i]),settled?x.alt.includes(finish):null];
+ });
+ assert.equal(new Set(rows.map(r=>r[0]+':'+r[1])).size,rows.length);
+ // Avoid long log lines. Never publish racer IDs or raw forecast records.
+ for(let i=0;i<rows.length;i+=20)console.log('AXIS_SELECT_AUDIT '+JSON.stringify({day,rows:rows.slice(i,i+20)}));
+}
+function morningPool(w,state,day,at,history,closed,study){
  const pool=[],byId=Map.groupBy(state?.records??[],r=>r.venue+':'+r.race);
  for(const group of byId.values()){
   const m=group[0],deadline=Date.parse(m.deadlineAt),timestamp=Date.parse(m.capturedAt);
   if(group.length!==1||!w.validSavedMorningRecord(m,day)||timestamp<at-3600000||timestamp>=at||deadline<=at+120000)continue;
-  const {category:k,rule,reserve}=policyAssignment(w,m);
-  if(k==='skip')continue;
+  const assigned=policyAssignment(w,m),layout=w.axisFavoriteLayout(m);
+  const extra=assigned.category==='skip'?extraFavorite(layout):null;
+  if(assigned.category==='skip'&&!extra)continue;
+  const k=extra?'main':assigned.category,rule=assigned.rule,reserve=extra==='inside12'?extra:assigned.reserve;
   let phase=w.axisNewResearchSaved(m.morningNewResearch,m,day,'morning',null,null,at);
   if(!phase?.scenarioOrders&&closed)phase=w.axisNewResearchForecastCore(m,day,null,null,false,null,true);
   if(!phase?.favorite||phase.scenarioOrders?.length!==120)continue;
@@ -2388,7 +2458,9 @@ function morningPool(w,state,day,at,history,closed){
   const fastest=avg.every(v=>v>0&&v<=.5)?1+avg.indexOf(Math.min(...avg)):0;
   const features={day,venue:m.venue,race:m.race,k,deadline,agreement:base.filter(t=>ranking.indexOf(String(t))<10).length,
    covered:base.some(t=>t[0]===fastest),head:base.filter(t=>t[0]===1).length,primary:!reserve};
-  pool.push({features,tickets,base,row:m});
+  const v={features,tickets,base,row:m};
+  study.push(studySelection(w,v,layout,rule,reserve,extra,wide,orders));
+  if(!extra)pool.push(v);
  }
  return pool;
 }
@@ -2596,12 +2668,14 @@ async function morningFieldAudit(kv,w){
   if(at>now)break;
   const state=await read('morning:'+day);
   if(state)assert.equal(state.date,day);
-  const pool=i?morningPool(w,state,day,at,history,day<today):[];
+  const study=[],pool=i?morningPool(w,state,day,at,history,day<today,study):[];
+  const variants=lockSelection(study);
   assert(hist.every(v=>v.features.day<day));
   const selected=chooseMorning(pool,hist);
   const outerCards=i?outer3456Card(w,state,day,at,history,await read('before-archive:v1:'+day),now):[];
   // No result archive is passed to either selector. Never replace excluded or pending races.
   const archive=await read('result-archive:v1:'+day);
+  if(i)logSelection(w,day,study,variants,archive,now);
   for(const {m,tags,test,screens,ret} of outerCards){
    const q=w.axisNewResearchSettlement({order:[],orders:[]},m,archive,day,now);
    four.push({day,tags,test,screens,ret,actual:q.actual,payout:q.payout,status:q.status,match:q.status==='settled'&&q.actual.length===3&&q.actual.every(b=>b>=3&&b<=6)});
