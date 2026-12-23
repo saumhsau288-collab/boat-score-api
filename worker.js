@@ -3132,6 +3132,7 @@ function axisCopyOrderText(items){
 }
 // A non-breaking hyphen keeps each triple together. Copy buttons still use plain ASCII.
 function axisDuplicateColors(root,groups){
+ if(!root||typeof document.createTreeWalker!=='function'||typeof document.createDocumentFragment!=='function'||typeof NodeFilter==='undefined')return;
  const counts=new Map();
  for(const items of groups){const unique=new Set((items||[]).filter(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(n=>Number.isInteger(n)&&n>=1&&n<=6)).map(t=>t.join('-')));for(const k of unique)counts.set(k,(counts.get(k)||0)+1);}
  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
