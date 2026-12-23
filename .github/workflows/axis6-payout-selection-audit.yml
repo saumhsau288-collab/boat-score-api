@@ -34,8 +34,9 @@ jobs:
             for(let dt=new Date('2026-11-15T00:00:00Z');dt<=new Date('2026-12-23T00:00:00Z');dt.setUTCDate(dt.getUTCDate()+1)){
               const date=dt.toISOString().slice(0,10).replace(/-/g,'');const day=date<'20261206'?0:Number(date.slice(-2));
               const [state,archive,raw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
-              if(!Array.isArray(state?.records)||!archive||!raw){console.log('MISSING '+date);continue;}
-              const records=state.records,now=Date.now(),pair=w.axisPairBatchRead(raw,records,date,now);
+              console.log('AXIS_SOURCE_COVERAGE '+JSON.stringify({date,morning:Array.isArray(state?.records),morningN:state?.records?.length??0,archive:!!archive,archiveN:Object.keys(archive?.records||{}).length,pair:!!raw}));
+              if(!Array.isArray(state?.records)||!archive){if(archive)for(const [id,a] of Object.entries(archive.records||{}))if(!archive.exclusions?.[id]&&a.raceTraits?.verified===true)history.push({...a,date});console.log('MISSING '+date);continue;}
+              const records=state.records,now=Date.now(),pair=raw?w.axisPairBatchRead(raw,records,date,now):null;
               const prior=JSON.parse(JSON.stringify(attack));
               for(const [id,a] of Object.entries(archive.records||{}))if(!archive.exclusions?.[id]&&a.raceTraits?.verified===true)history.push({...a,date});
               for(const [id,a] of Object.entries(archive.records||{})){
