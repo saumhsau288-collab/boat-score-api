@@ -873,9 +873,9 @@ function payoutShortlist(result,records){
    seen.add(id);
    pool.push({...p,payoutScore:Math.round(score*1e9)});
   }
-  groups[method]=pool.sort((a,b)=>b.payoutScore-a.payoutScore||a.venue-b.venue||a.race-b.race).slice(0,10);
+  groups[method]=pool.sort((a,b)=>b.payoutScore-a.payoutScore||a.venue-b.venue||a.race-b.race).filter(p=>p.payoutScore>=500000000);
  }
- return {...result,shortlist:'payout3000_separate_v1',groups};
+ return {...result,shortlist:'payout3000_open_v2',groups};
 }
 
 function axisMorningShortlist(result,records,mainCount,date){
@@ -910,7 +910,8 @@ function axisFocusRead(saved,date,rows,pair,records,now){
  if(saved.ticketPolicy!==pair.ticketPolicy||saved.ticketPolicy!==undefined&&!axisPolicyValid(saved.ticketPolicy,date))return null;
  const official=['axis6_official_venue_v1','axis6_official_national_v1'].includes(saved.selectionPolicy)&&date>='20261223';
  if(saved.selectionPolicy!==undefined&&!official||official&&saved.shortlist!==undefined)return null;
- const screened=saved.shortlist==='payout3000_separate_v1'&&date>='20261224';
+ const payoutOpen=saved.shortlist==='payout3000_open_v2'&&date>='20261224';
+ const screened=(saved.shortlist==='payout3000_separate_v1'&&date>='20261224')||payoutOpen;
  const open=saved.shortlist==='agreement2_open_v3'&&date>=axisOpenStart;
  if(!screened&&!open&&saved.shortlist!==undefined&&saved.shortlist!=='agreement2_v1'&&
     !(saved.shortlist==='agreement2_adjacent_v2'&&date>=axisAdjacentStart))return null;
@@ -918,7 +919,7 @@ function axisFocusRead(saved,date,rows,pair,records,now){
  for(const r of records)source.set(id(r),source.has(id(r))?null:r);
  for(const g of rows)index.set(id(g),index.has(id(g))?null:g);
  for(const method of ['single','combined']){
-  const a=saved.groups?.[method];if(!Array.isArray(a)||a.length>(screened?10:open||official?288:20))return null;
+  const a=saved.groups?.[method];if(!Array.isArray(a)||a.length>(payoutOpen?288:screened?10:open||official?288:20))return null;
   groups[method]=[];
   for(const p of a){
    if(!p)return null;
@@ -935,7 +936,7 @@ function axisFocusRead(saved,date,rows,pair,records,now){
    // Check integrity against the frozen algorithm. Never repair, reselect or write on read.
    if(screened){
     const prob=payoutScore(r),prev=groups[method].at(-1);
-    if(prob===null||p.payoutScore!==Math.round(prob*1e9)||prev&&(prev.payoutScore<p.payoutScore||
+    if(prob===null||payoutOpen&&p.payoutScore<500000000||p.payoutScore!==Math.round(prob*1e9)||prev&&(prev.payoutScore<p.payoutScore||
        prev.payoutScore===p.payoutScore&&(prev.venue>p.venue||prev.venue===p.venue&&prev.race>p.race)))return null;
    }
    if(!screened&&saved.shortlist&&((!open&&p.agreement<2)||p.agreement!==axisMorningAgreement(p,r)))return null;
@@ -3360,7 +3361,7 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
  const titles=current?{main:'厳選本命予想',single:'厳選穴狙い',combined:'厳選荒れ狙い'}:{main:'本命予想',single:'単独方式',combined:'総合方式'};
  if(current)head.textContent='朝イチ一斉予想';
  const openField=s?.shortlist==='agreement2_open_v3';
- const screened=s?.shortlist==='payout3000_separate_v1';
+ const screened=['payout3000_separate_v1','payout3000_open_v2'].includes(s?.shortlist);
  note.textContent=screened?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 3,000円以上の発生予測順に穴・荒れを別々に最大10Rずつ選定。各10点。':openField?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 合計最低10R・上限なし・各10点。本命と、2方式で2点以上一致した穴・荒れを全件選定。10R未満のときだけ区分条件を満たす次点を一致数順に補充。':s?.shortlist==='agreement2_adjacent_v2'?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各レース10点。荒れ・穴は2方式で2点以上一致。本命と荒れで10R未満なら穴を追加。穴の評価上位2艇が離れていて点差が5点未満なら、上位2艇が隣り合い点差が5点以上の候補がある場合に限り入れ替えます。':s?.shortlist==='agreement2_v1'?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各レース10点。荒れ・穴は専用10点と20点から絞った10点が2点以上一致。 本命と荒れの合計が10R未満の日は、一致数が多い穴から10Rまで追加します。':focused?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 各レース10点、各区分最大20R。厳選分を優先し、10R未満の区分は条件に合うレースだけ追加します。本命の追加は評価順1→2、2位と3位の差25点以上、1号艇の勝率が2号艇以上。荒れの融合は共通の買い目を残し、残りを専用と20→10点から選びます。直前は比較用です。':motorPair?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 本命を除く候補 '+s.eligible+'R。上位②⑥・④⑤で評価3・4位の平均モーター2連率が上位2艇を上回るレース。評価3位が4位より内なら穴狙い、外なら荒れ狙い。各最大30R。':s?'朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 選定対象 '+s.eligible+'R ／ 学習 '+s.trainingN+'R。単独・総合は条件適合のみ最大30R、重複は比較用に保持。本命専用・新規研究方式は暫定の独立検証。':(current?'穴狙い・荒れ狙い ':'単独・総合：')+({not_saved:'朝固定保存未確認',invalid:'保存検証不一致',unavailable:'取得不可'}[view.g2PayoutTrialStatus]||'未確認')+'。未保存分を後から選定しません。';
  const audit=view.g2ResearchAudit;
  if(audit?.version==='axis_independent_quality_v1'){
@@ -3938,7 +3939,7 @@ async function loadMemberMorning(){
   note.textContent+='（取得 '+((performance.now()-started)/1000).toFixed(1)+'秒）';
   const renderStarted=performance.now();
   const openMorningRace=p=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();};
-  const payout=axisSharedG2PayoutTrialSection(d,names,openMorningRace);if(payout){host.append(payout);note.textContent=d.g2PayoutTrial?.shortlist==='payout3000_separate_v1'?'本命・穴・荒れを別枠で表示。':d.g2PayoutTrial?.version==='axis_motor_pair_26_45_v1'?'本命・穴狙い・荒れ狙いは朝の選定を維持。':'本命・単独・総合の朝固定比較試験。単独・総合は最大30R。';}
+  const payout=axisSharedG2PayoutTrialSection(d,names,openMorningRace);if(payout){host.append(payout);note.textContent=['payout3000_separate_v1','payout3000_open_v2'].includes(d.g2PayoutTrial?.shortlist)?'本命・穴・荒れを別枠で表示。':d.g2PayoutTrial?.version==='axis_motor_pair_26_45_v1'?'本命・穴狙い・荒れ狙いは朝の選定を維持。':'本命・単独・総合の朝固定比較試験。単独・総合は最大30R。';}
   if(date>='20261218'){note.textContent='朝イチ統合予想・締切前固定保存のみ（取得 '+((performance.now()-started)/1000).toFixed(1)+'秒）';renderMemberRecovery(host,d.recovery);return;}
   const unified=payout?null:axisSharedG2UnifiedSection(d,names,openMorningRace,'/api/member/morning',date);if(unified)host.append(unified);
   for(const [key,label] of (payout?[['boatOne','1号艇1着期待度']]:[['main','本命'],['upset','穴'],['chaos','荒れ'],['boatOne','1号艇1着期待度']])){
