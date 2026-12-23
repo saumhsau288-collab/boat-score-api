@@ -2104,8 +2104,9 @@ function policyAlternatives(k,app,orders,h,frame,signals,entry){
 function comparePolicies(rows,period){
  const fields=[];
  const w=frameReport.worker,groups={},coverage={eligible:0,noPolicy:0,matched:0,different:0,savedPhase:0,batch:0},diffs=[],days={};
- const byDay=Map.groupBy(rows,x=>x.day);
- for(const [day,list] of byDay){
+ const byDay=Map.groupBy(rows,x=>x.day), learned=new Map();
+ for(const day of [...byDay.keys()].sort()){
+  const list=byDay.get(day), pending=[];
   const previous=new Date(Date.UTC(+day.slice(0,4),+day.slice(4,6)-1,+day.slice(6)-1)).toISOString().slice(0,10).replaceAll('-','');
   const history={};
   for(const x of byDay.get(previous)??[]){
@@ -2150,6 +2151,25 @@ function comparePolicies(rows,period){
    const hits=plans.integrated.includes(finish);
    fields.push({features,hits,paid:hits?x.yen:0});
    const selectionType=reserve??(k==='main'?(w.axisMain15D(w.axisFavoriteLayout(x.m))?.pair?.join('')==='15'?'main15':'mainD'):(k==='single'?'gap34':'gap23_four'));
+   // Prior completed days only; never train on today's finishes.
+   const type=k+'_'+selectionType, hist=learned.get(type)??[];
+   const venueHist=hist.filter(v=>v.venue===x.venue);
+   const rankBoats=x.m.rankedScores?.map(v=>String(v.boat))??[];
+   const rankKey=t=>[...t].map(v=>rankBoats.indexOf(v)+1).join('');
+   if(rankBoats.length===6&&new Set(rankBoats).size===6&&hist.length>=15){
+    const freq=(a,key,field)=>a.filter(v=>v[field]===key).length;
+    const score=t=>Math.log1p(120*(freq(hist,t,'finish')+freq(hist,rankKey(t),'rank'))/(2*hist.length+30));
+    const local=t=>Math.log1p(120*freq(venueHist,t,'finish')/(venueHist.length+30));
+    for(const [name,weight,venueWeight] of [['learned10',1,0],['learnedVenue10',1,.5],['learned20to10',1,0]]){
+     const pool=name==='learned20to10'?ranking.slice(0,20):ranking;
+     plans[name]=pool.slice().sort((a,b)=>(score(b)*weight+local(b)*venueWeight-Math.log1p(ranking.indexOf(b)/10))-(score(a)*weight+local(a)*venueWeight-Math.log1p(ranking.indexOf(a)/10))).slice(0,10);
+    }
+   }
+   for(const name of ['learned10','learnedVenue10','learned20to10']){
+    plans[name]??=app;
+    assert.equal(new Set(plans[name]).size,10);
+   }
+   if(rankBoats.length===6&&new Set(rankBoats).size===6)pending.push({type,venue:x.venue,finish,rank:rankKey(finish)});
    for(const tag of ['selection_'+selectionType,'all','pooled','pool_'+(day>'20261218'?'frozen':'previousDay'),...(batch?['batch']:[]),day>'20261218'?'frozen':'previousDay',...(x.h?['frame']:[]),...(reserve?['reserve']:['primary'])]){
     const g=groups[tag.startsWith('pool')||tag==='batch'?tag:k+'_'+tag]??={n:0,methods:{},daily:{}};
     g.n++;const d=g.daily[day]??={};
@@ -2163,6 +2183,7 @@ function comparePolicies(rows,period){
     }
    }
   }
+  for(const v of pending){if(!learned.has(v.type))learned.set(v.type,[]);learned.get(v.type).push(v);}
  }
  for(const [key,{n,methods,daily}] of Object.entries(groups)){
   for(const [k,s] of Object.entries(methods)){
