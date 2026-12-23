@@ -1,0 +1,28 @@
+name: AXIS6 adjacent research read only
+on:
+  push:
+    branches: [test-axis6-selection-20261223]
+    paths: ['.github/workflows/axis6-adjacent-research-test.yml','scripts/axis6-adjacent-*.mjs','scripts/axis6-archive-live-audit.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/test-axis6-selection-20261223'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check scripts/axis6-archive-live-audit.mjs
+      - name: Historical comparison
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: node scripts/axis6-archive-live-audit.mjs --full
