@@ -204,6 +204,39 @@ jobs:
                   return {r,priority:Number(!!primary),gap:layout.rows[1].score-layout.rows[2].score};
                 }).filter(Boolean).sort((a,b)=>b.priority-a.priority||b.gap-a.gap||id(a.r).localeCompare(id(b.r)));
                 const screenOrder=[...pair.rows.map(p=>records.find(r=>id(r)===id(p))).filter(Boolean),...rankedMain.map(x=>x.r)];
+                // Paired selection/order replay: same eligible cohort, same daily quota.
+                {
+                  const cohort=screenOrder.map((r,i)=>{
+                    const base=r.morningNewResearch?.favorite?.orders, rank=r.morningNewResearch?.scenarioOrders;
+                    const layout=w.axisFavoriteLayout(r);
+                    if(!layout||!Array.isArray(base)||base.length!==10||new Set(base.map(String)).size!==10||!Array.isArray(rank)||rank.length!==120||new Set(rank.map(String)).size!==120||!rank.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6)))return null;
+                    const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score, st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
+                    if(![1,2,3,4,5,6].every(b=>Number.isFinite(sc(b))&&st(b)>0&&st(b)<=.5))return null;
+                    const sorted=[1,2,3,4,5,6].sort((a,b)=>sc(b)-sc(a));
+                    const ex=adjacent(st,sc,2,5);
+                    const rows=r.courseStats?.rows, cs=r.courseStats;
+                    const courseOK=cs?.ready===true&&typeof cs.periodEnd==='string'&&cs.periodEnd.replace(/-/g,'')<date&&Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&rows.every(x=>x.status==='available'&&Array.isArray(x.rates)&&x.rates.length===3&&x.rates.every(v=>Number.isFinite(v)&&v>=0&&v<=100));
+                    const attack=b=>{const racer=r.raceCard?.racers?.find(x=>x.boat===b);const t=prior[String(racer?.racerId)]?.courses?.[b];return t?(t.makuri+t.makurizashi)/(10+t.n):0;};
+                    const pool=rank.slice(0,20);
+                    const score=o=>pool.indexOf(o)/20+.15*Number(ex.includes(o[0]))-.15*attack(o[0])-(courseOK?.25*o.reduce((v,b,j)=>v+rows.find(x=>x.boat===b).rates[j]/100,0)/3:0);
+                    const next=pool.slice().sort((a,b)=>score(a)-score(b)).slice(0,10);
+                    const quality=2*Number(!!w.axisMain15D(layout))+(sc(sorted[1])-sc(sorted[2]))/10-.5*Number(ex.includes(sorted[0]))-.5*Math.max(...sorted.slice(2).map(attack))+(courseOK?rows.find(x=>x.boat===sorted[0]).rates[0]/100:0);
+                    return {r,i,base,next,quality};
+                  }).filter(Boolean);
+                  for(const quota of [10,20])for(const selection of ['old','new']){
+                    const chosen=cohort.slice().sort((a,b)=>selection==='old'?a.i-b.i:b.quality-a.quality||a.i-b.i).slice(0,quota);
+                    for(const order of ['old','new'])for(const x of chosen){
+                      const os=order==='old'?x.base:x.next;
+                      const q=w.axisNewResearchSettlement({order:os[0],orders:os},x.r,archive,date,now);
+                      for(const period of ['all',day<=19?'early':'late']){
+                        const k=['favorite','jointReplay',quota,selection,order,period].join(':');
+                        const t=pointSweep[k]??={selected:0,n:0,hit:0,pay:0,stake:0};
+                        t.selected++;if(q.status!=='settled'||!Number.isFinite(q.payout))continue;
+                        addResult(t,hasOrder(os,q.actual),q.payout);t.stake+=1000;
+                      }
+                    }
+                  }
+                }
                 for(const [i,r] of screenOrder.entries()){
                   const orders=r.morningNewResearch?.favorite?.orders;
                   if(!Array.isArray(orders)||!orders.length)continue;
