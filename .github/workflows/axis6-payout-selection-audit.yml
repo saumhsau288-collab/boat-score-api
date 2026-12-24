@@ -216,15 +216,25 @@ jobs:
                     if(Array.isArray(main)&&main.length===10&&new Set(main.map(String)).size===10){
                       const mainSet=new Set(main.map(String)),pool=[...new Map([...orders,...rank].map(o=>[String(o),o])).values()];
                       const target=category==='single'?2000:3000;
-                      for(const limit of [0,2,5,10]){
+                      for(const limit of [0,1,2,3,4,5,6,7,8,9,10]){
                         const excluded=new Set(main.slice(0,limit).map(String));
-                        const os=pool.filter(o=>!excluded.has(String(o))).slice(0,10);
+                        for(const mode of ['retain','rank','balanced']){
+                        const source=mode==='retain'?pool:rank;
+                        const candidates=source.filter(o=>!excluded.has(String(o))).slice(0,20);
+                        const os=[],remaining=candidates.slice(),counts=[new Map(),new Map(),new Map()];
+                        const weights=category==='single'?[1.5,.5,1]:[3,0,3];
+                        const keys=o=>[String(o[0]),String(o.slice(0,2)),String(o[2])];
+                        while(os.length<10&&remaining.length){
+                          if(mode==='balanced'){const score=o=>candidates.indexOf(o)/20+keys(o).reduce((v,k,i)=>v+weights[i]*(counts[i].get(k)||0)/10,0);remaining.sort((a,b)=>score(a)-score(b)||candidates.indexOf(a)-candidates.indexOf(b));}
+                          const o=remaining.shift();os.push(o);keys(o).forEach((k,i)=>counts[i].set(k,(counts[i].get(k)||0)+1));
+                        }
                         assert.equal(os.length,10);
                         for(const period of ['all',day<=19?'early':'late']){
-                          const k=[category,'mainExclusion',savedMain?'saved':'favorite',limit,period].join(':');
+                          const k=[category,'mainExclusion',savedMain?'saved':'favorite',mode,limit,period].join(':');
                           const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0,targetN:0,targetHit:0,targetPay:0,overlap:0};
                           const hit=hasOrder(os,q.actual);addResult(t,hit,q.payout);t.stake+=1000;t.targetN+=Number(q.payout>=target);t.targetHit+=Number(hit&&q.payout>=target);t.targetPay+=hit&&q.payout>=target?q.payout:0;t.overlap+=os.filter(o=>mainSet.has(String(o))).length;
                         }
+                      }
                       }
                     }
                   }
