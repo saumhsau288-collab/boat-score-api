@@ -463,7 +463,9 @@ const axisTailStart='20261222';
 const axisRepairPolicy='axis6_hole_third_v4';
 const axisRepairStart='20261224';
 const axisCombinedStPolicy='axis6_hole_st_v5';
-function axisPolicyForDate(date){return date>=axisRepairStart?axisCombinedStPolicy:date>=axisTailStart?axisTailPolicy:axisTicketPolicy;}
+const axisRerankStart='20261225';
+const axisRerankPolicy='axis6_rerank_v6';
+function axisPolicyForDate(date){return date>=axisRerankStart?axisRerankPolicy:date>=axisRepairStart?axisCombinedStPolicy:date>=axisTailStart?axisTailPolicy:axisTicketPolicy;}
 function axisStAdjacentOrders(rule,row,base,ranked){
  if(rule?.method!=='combined'||rule.reserve||!rule.rank?.slice(0,2).some(b=>b>=5)||!Array.isArray(base)||base.length!==10||!Array.isArray(ranked)||ranked.length!==120)return base;
  const stats=row.raceCard?.statsByBoat;
@@ -478,6 +480,7 @@ function axisStAdjacentOrders(rule,row,base,ranked){
  return out.length===10?out:base;
 }
 function axisPolicyValid(policy,date){
+ if(policy===axisRerankPolicy)return date>=axisRerankStart;
  return (policy===axisRepairPolicy||policy===axisCombinedStPolicy)?date>=axisRepairStart:policy===axisTicketPolicy?date>=axisTicketStart:policy===axisTailPolicy&&date>=axisTailStart;
 }
 function axisTailHistory(m,seed){
