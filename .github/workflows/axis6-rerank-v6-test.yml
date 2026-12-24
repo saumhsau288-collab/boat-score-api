@@ -29,5 +29,12 @@ jobs:
           assert.equal(f(row,{scenarioOrders:Array(120).fill(rank[0])},{method:'combined'},base),base);
           const separated={...row,rankedScores:row.rankedScores.map((x,i)=>({...x,score:i*10}))};
           assert.equal(f(separated,phase,{method:'single'},base),base);
+          const policySource=s.slice(s.indexOf("const axisTicketPolicy="),s.indexOf("function axisTailHistory("));
+          const p=new Function(policySource+";return {axisPolicyForDate,axisPolicyValid}")();
+          assert.equal(p.axisPolicyForDate('20261224'),'axis6_hole_st_v5');
+          assert.equal(p.axisPolicyForDate('20261225'),'axis6_rerank_v6');
+          assert.equal(p.axisPolicyValid('axis6_rerank_v6','20261224'),false);
+          assert.equal(p.axisPolicyValid('axis6_rerank_v6','20261225'),true);
+          assert.equal(p.axisPolicyValid('axis6_hole_st_v5','20261225'),true);
           console.log('v6 invariant tests passed');
           JS
