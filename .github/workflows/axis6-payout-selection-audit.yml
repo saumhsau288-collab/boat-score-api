@@ -24,6 +24,19 @@ jobs:
           import {attackFusion} from './scripts/axis6-attack-fusion.mjs';
           const history=[],fusionTotals={};
           const pointSweep={};
+          function sweepPoints(category,orders,rank,q,day){
+          if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120&&new Set(rank.map(String)).size===120){
+            const unique=a=>[...new Map(a.map(o=>[String(o),o])).values()];
+            const pools={rank:rank,retain:unique([...orders,...rank])};
+            for(const [mode,pool] of Object.entries(pools))for(let n=10;n<=30;n++){
+              const os=pool.slice(0,n);if(os.length!==n)continue;
+              for(const period of ['all',day<=19?'early':'late']){
+                const k=[category,mode,period,n].join(':');const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0,first:0,pair:0};
+                addResult(t,hasOrder(os,q.actual),q.payout);t.stake+=n*100;t.first+=Number(os.some(o=>o[0]===q.actual[0]));t.pair+=Number(os.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));
+              }
+            }
+          }
+          }
           const orderTraces=new Map();
           const traceOrders=(key,orders)=>{const trace=orderTraces.get(key)||[];trace.push(orders.map(String).sort().join('|'));orderTraces.set(key,trace);};
           const addResult=(t,hit,payout)=>{t.n++;t.hit+=Number(hit);t.pay+=hit?payout:0;};
@@ -79,6 +92,12 @@ jobs:
               if(!pair){console.log('INVALID_PAIR '+date);continue;}
               const at=Date.parse(pair.savedAt),rows=w.axisG2MorningRows(records,date,archive,now).map(g=>({...g,g2Saved:true}));
               const plan=w.axisFusionPlan(records,rows,pair.rows.slice(),at,date,false);
+              for(const p of pair.rows){
+                const r=records.find(r=>r.venue===p.venue&&r.race===p.race);
+                if(!r||!Array.isArray(p.orders)||p.orders.length!==10||new Set(p.orders.map(String)).size!==10)continue;
+                const q=w.axisNewResearchSettlement({order:p.orders[0],orders:p.orders},r,archive,date,now);
+                sweepPoints('favorite',p.orders,r.morningNewResearch?.scenarioOrders,q,day);
+              }
               const daily={};
               console.log('AXIS_DIAGNOSTIC '+JSON.stringify({date,records:records.length,rows:rows.length,g2:rows.filter(x=>x.g2Saved).length,eligible:plan.eligible,groups:Object.fromEntries(Object.entries(plan.groups).map(([k,v])=>[k,v.length])),scoreValid:records.filter(r=>w.payoutScore(r)!==null).length}));
               for(const [category,list] of Object.entries(plan.groups)){
@@ -89,17 +108,7 @@ jobs:
                   const q=w.axisNewResearchSettlement({order:orders[0],orders},r,archive,date,now);
                   const rank=r.morningNewResearch?.scenarioOrders;
                   const racers=r.raceCard?.racers||[];
-                  if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120&&new Set(rank.map(String)).size===120){
-                    const unique=a=>[...new Map(a.map(o=>[String(o),o])).values()];
-                    const pools={rank:rank,retain:unique([...orders,...rank])};
-                    for(const [mode,pool] of Object.entries(pools))for(let n=10;n<=30;n++){
-                      const os=pool.slice(0,n);if(os.length!==n)continue;
-                      for(const period of ['all',day<=19?'early':'late']){
-                        const k=[category,mode,period,n].join(':');const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0,first:0,pair:0};
-                        addResult(t,hasOrder(os,q.actual),q.payout);t.stake+=n*100;t.first+=Number(os.some(o=>o[0]===q.actual[0]));t.pair+=Number(os.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));
-                      }
-                    }
-                  }
+                  sweepPoints(category==='single'?'hole':category==='combined'?'rough':category,orders,rank,q,day);
                   if(q.status==='settled'){
                     const cs=r.courseStats;
                     const rows=cs?.rows;
