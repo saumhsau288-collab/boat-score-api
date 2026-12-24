@@ -151,7 +151,7 @@ jobs:
           const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
           async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.json();}
           const file='./.axis6-payout-replay.mjs';
-          await fs.writeFile(file,(await fs.readFile('worker.js','utf8')).replace("const axisOpenStart='20261222';","const axisOpenStart='20261201';")+'\nexport {axisG2MorningRows,axisPairBatchRead,axisFusionPlan,axisPolicyFocus,payoutScore,axisNewResearchSettlement};\n',{flag:'wx'});
+          await fs.writeFile(file,(await fs.readFile('worker.js','utf8')).replace("const axisOpenStart='20261222';","const axisOpenStart='20261201';")+'\nexport {axisG2MorningRows,axisPairBatchRead,axisFusionPlan,axisPolicyFocus,payoutScore,axisNewResearchSettlement,axisMain15D,axisFavoriteLayout};\n',{flag:'wx'});
           try{
             const w=await import(file), totals={}, periods={}, candidates=[], outer={}, controls={}, ability={},attack={},priorAttack={},axisAttackReplay={},wideAttack={},coverage={known:0,missing:0};
             for(let dt=new Date('2026-11-15T00:00:00Z');dt<=new Date('2026-12-23T00:00:00Z');dt.setUTCDate(dt.getUTCDate()+1)){
@@ -212,6 +212,13 @@ jobs:
                             const k=['favorite','sixCompare',mode,period].join(':');
                             const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0};
                             addResult(t,hasOrder(tickets,q.actual),q.payout);t.stake+=600;
+                            const primary=w.axisMain15D(w.axisFavoriteLayout(r));
+                            const group=primary?(primary.pair.join('-')==='1-5'?'15':'D'):'other';
+                            for(const label of [group,...(primary?['15D']:[])]){
+                              const key=['favorite','sixIntegrated',label,mode,period].join(':');
+                              const u=pointSweep[key]??={n:0,hit:0,pay:0,stake:0};
+                              addResult(u,hasOrder(tickets,q.actual),q.payout);u.stake+=600;
+                            }
                           }
                         }
                       }
