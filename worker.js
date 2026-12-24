@@ -1,3 +1,4 @@
+import {freezeJointFavorite} from './scripts/axis6-joint-favorite-store.mjs';
 import {focusStart,focusVersion,focusRule,focusOrders,selectFocus} from './axis6-focused-orders.mjs';
 import {selectFromOfficialIndex,officialComparisonGroups} from './axis6-official-race-selection.mjs';
 // Staged official selection entry point; existing saved predictions remain unchanged.
@@ -5424,6 +5425,13 @@ const workerHandler = {
           const shared={};
           if(axisG2MorningFreezeWindow(date,Date.now()))try{status.g2MorningSelection=await freezeAxisG2MorningSelection(env,date);}catch(e){status.g2MorningSelection='failed';console.warn('g2_morning_selection_failed',String(e?.name||'Error'));}
           let pairMain=null;if(date>='20261216'&&axisG2MorningFreezeWindow(date,Date.now()))try{pairMain=await freezeAxisPairBatch(env,date);status.pairBatch=pairMain?'saved_or_verified':'unavailable';}catch(e){status.pairBatch='failed';console.warn('pair_batch_failed',String(e?.name||'Error'));}
+          // Explicit opt-in shadow snapshot; never changes existing batch tickets.
+          if(env.AXIS_JOINT_FAVORITE_SHADOW==='1'&&pairMain&&axisG2MorningFreezeWindow(date,Date.now()))try{
+            const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
+            const records=state?.date===date&&Array.isArray(state.records)?state.records.filter(r=>validSavedMorningRecord(r,date)):[];
+            const joint=await freezeJointFavorite(env.MORNING_KV,records,date,r=>axisFavoriteLayout(r),axisMain15D);
+            status.jointFavorite=joint?{status:'saved_or_verified',count:joint.rows.length}:'unavailable';
+          }catch(e){status.jointFavorite='failed';console.warn('joint_favorite_shadow_failed',String(e?.name||'Error'));}
           if(date>=AXIS_PAYOUT_TRIAL_START&&axisG2MorningFreezeWindow(date,Date.now()))try{status.g2PayoutTrial=pairMain?await freezeAxisG2PayoutTrial(env,date,()=>Date.now(),pairMain):'pair_main_unavailable';}catch(e){status.g2PayoutTrial='failed';console.warn('g2_payout_trial_failed',String(e?.name||'Error'));}
           status.beforeArchive=await runScheduledBeforeArchive(env,scheduledTime,shared);
           if(!['cooldown','access_denied'].includes(status.beforeArchive?.status))status.resultArchive=await runScheduledResultArchive(env,scheduledTime,true,shared);
