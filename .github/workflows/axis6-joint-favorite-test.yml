@@ -1,0 +1,20 @@
+name: AXIS6 joint favorite regression
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - 'scripts/axis6-joint-favorite-integration*.mjs'
+      - '.github/workflows/axis6-joint-favorite-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check scripts/axis6-joint-favorite-integration.mjs
+      - run: node scripts/axis6-joint-favorite-integration.test.mjs
