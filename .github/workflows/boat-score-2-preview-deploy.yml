@@ -157,6 +157,7 @@ jobs:
             AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
           )
           node scripts/test-g2-inverse-integration.mjs
+          node scripts/axis6-joint-favorite-integration.test.mjs
           echo 'AXIS_G2_INTEGRATION_GATE passed'
       - name: Prepare public host and optionally deploy after explicit confirmation
         env:
@@ -441,6 +442,7 @@ jobs:
             AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
           )
           node scripts/test-g2-inverse-integration.mjs
+          node scripts/axis6-joint-favorite-integration.test.mjs
           echo 'AXIS_G2_INTEGRATION_GATE passed'
       - name: Test yellow prediction and beforeinfo lifecycle offline
         run: node scripts/test-partial-beforeinfo-chain.mjs
@@ -738,6 +740,7 @@ jobs:
           AXIS_DEPLOYMENT_MODE = "preview"
           AXIS_OFFICIAL_SELECTION_ENABLED = "1"
           AXIS_OFFICIAL_COMPARISON_ENABLED = "1"
+          AXIS_JOINT_FAVORITE_FUSION = "1"
           AXIS_ACCESS_REQUIRED = "1"
           AXIS_DIRECTORY_REQUIRED = "1"
           AXIS_MEMBER_PILOT = "1"
@@ -986,6 +989,7 @@ jobs:
             AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
           )
           node scripts/test-g2-inverse-integration.mjs
+          node scripts/axis6-joint-favorite-integration.test.mjs
           echo 'AXIS_G2_INTEGRATION_GATE passed'
       - name: Test actual Worker access lifecycle offline
         run: |
@@ -1229,6 +1233,7 @@ jobs:
           preview_urls = false
           [vars]
           AXIS_DEPLOYMENT_MODE = "preview"
+          AXIS_JOINT_FAVORITE_FUSION = "1"
           AXIS_ACCESS_REQUIRED = "1"
           AXIS_DIRECTORY_REQUIRED = "1"
           AXIS_MEMBER_PILOT = "1"
