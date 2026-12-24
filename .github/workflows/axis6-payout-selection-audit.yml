@@ -262,6 +262,26 @@ jobs:
                       const target=category==='single'?2000:3000;
                       const favoriteSelected=pair.rows.some(x=>x.venue===p.venue&&x.race===p.race);
                       assert.equal(favoriteSelected,false,'focus selection overlaps saved favorite');
+                      const scores=r.rankedScores;
+                      if(Array.isArray(scores)&&scores.length===6&&scores.every(x=>Number.isFinite(x.score))&&new Set(scores.map(x=>x.boat)).size===6){
+                        const pos=new Map(scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map((x,i)=>[x.boat,i]));
+                        const clean=rank.filter(o=>!mainSet.has(String(o)));
+                        const variants={
+                          baseline:orders,
+                          exclude:pool.filter(o=>!mainSet.has(String(o))).slice(0,10),
+                          reverseAll:clean.slice().reverse().slice(0,10),
+                          reverseWinner:clean.slice().sort((a,b)=>pos.get(b[0])-pos.get(a[0])).slice(0,10)
+                        };
+                        for(const [mode,os] of Object.entries(variants)){
+                          assert.equal(new Set(os.map(String)).size,10);
+                          if(mode!=='baseline')assert.ok(os.every(o=>!mainSet.has(String(o))));
+                          for(const period of ['all',day<=19?'early':'late']){
+                            const k=[category,'reverseTrial',mode,period].join(':');
+                            const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0,targetN:0,targetHit:0,targetPay:0};
+                            const hit=hasOrder(os,q.actual);addResult(t,hit,q.payout);t.stake+=1000;t.targetN+=Number(q.payout>=target);t.targetHit+=Number(hit&&q.payout>=target);t.targetPay+=hit&&q.payout>=target?q.payout:0;
+                          }
+                        }
+                      }
                       for(const limit of [0,1,2,3,4,5,6,7,8,9,10]){
                         const excluded=new Set(main.slice(0,limit).map(String));
                         for(const mode of ['retain','rank','balanced']){
