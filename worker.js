@@ -640,6 +640,18 @@ function axisCategoryTickets(k,a,w,rank,pts,boats,initial){
  const mid=[...new Set([...keep,...reps,...sorted])].slice(0,20);
  return keep.concat(mid.filter(t=>!keep.includes(t)).sort((x,y)=>priority(x)-priority(y))).slice(0,10);
 }
+// Experimental v6: rerank only on validated adjacent ability/ST evidence.
+function axisRerankV6(row,phase,rule,base){
+ if(!rule||!['single','combined'].includes(rule.method))return base;
+ const scores=row.rankedScores,stats=row.raceCard?.statsByBoat,rank=phase?.scenarioOrders;
+ if(!Array.isArray(scores)||scores.length!==6||scores.map(x=>x.boat).sort().join('')!=='123456'||!scores.every(x=>Number.isFinite(x.score))||!Array.isArray(stats)||stats.length!==6||stats.map(x=>x.boat).sort().join('')!=='123456'||!Array.isArray(rank)||rank.length!==120)return base;
+ const st=b=>Number(stats.find(x=>x.boat===b).averageST),sc=b=>scores.find(x=>x.boat===b).score;
+ if(![1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5))return base;
+ if(![2,3,4,5,6].some(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=3&&Math.abs(sc(b)-sc(b-1))<=5))return base;
+ const valid=o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+ if(!rank.every(valid)||new Set(rank.map(String)).size!==120)return base;
+ return rank.slice(0,10);
+}
 function axisPolicyOrders(row,phase,rule,reserve,wide,fallback,policy=axisTicketPolicy){
  const scores=row.rankedScores,stats=row.raceCard?.statsByBoat;
  if(!wide||!Array.isArray(scores)||scores.length!==6||!scores.every(x=>Number.isFinite(x?.score))||
