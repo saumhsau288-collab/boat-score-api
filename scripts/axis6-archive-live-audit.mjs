@@ -1093,7 +1093,7 @@ async function replayIntegrated(states,results,key,fused=false,policy=false,prev
   for(const state of states){
    const {date,records}=state,at=Date.parse('2026-12-'+date.slice(6)+'T09:00:00+09:00');
    const mem=new Map([['morning:'+date,JSON.stringify(state)]]);
-   const env={MORNING_KV:{get:k=>mem.get(k),put:(k,v)=>mem.set(k,v)}};
+   const env={AXIS_PAYOUT_SCREEN_DISABLED:'1',MORNING_KV:{get:k=>mem.get(k),put:(k,v)=>mem.set(k,v)}};
    const pair=await w.freezeAxisPairBatch(env,date,()=>at);
    if(!pair){console.log('AXIS_INTEGRATED unavailable '+date);continue;}
    assert.deepEqual(w.axisPairBatchRead(JSON.parse(mem.get('axis-pair-batch:v1:'+date)),records,date,at),pair);
