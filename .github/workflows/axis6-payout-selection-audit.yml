@@ -23,6 +23,7 @@ jobs:
           import assert from 'node:assert/strict';
           import {attackFusion} from './scripts/axis6-attack-fusion.mjs';
           const history=[],fusionTotals={};
+          const pointSweep={};
           const orderTraces=new Map();
           const traceOrders=(key,orders)=>{const trace=orderTraces.get(key)||[];trace.push(orders.map(String).sort().join('|'));orderTraces.set(key,trace);};
           const addResult=(t,hit,payout)=>{t.n++;t.hit+=Number(hit);t.pay+=hit?payout:0;};
@@ -88,6 +89,17 @@ jobs:
                   const q=w.axisNewResearchSettlement({order:orders[0],orders},r,archive,date,now);
                   const rank=r.morningNewResearch?.scenarioOrders;
                   const racers=r.raceCard?.racers||[];
+                  if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120&&new Set(rank.map(String)).size===120){
+                    const unique=a=>[...new Map(a.map(o=>[String(o),o])).values()];
+                    const pools={rank:rank,retain:unique([...orders,...rank])};
+                    for(const [mode,pool] of Object.entries(pools))for(let n=10;n<=30;n++){
+                      const os=pool.slice(0,n);if(os.length!==n)continue;
+                      for(const period of ['all',day<=19?'early':'late']){
+                        const k=[category,mode,period,n].join(':');const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0,first:0,pair:0};
+                        addResult(t,hasOrder(os,q.actual),q.payout);t.stake+=n*100;t.first+=Number(os.some(o=>o[0]===q.actual[0]));t.pair+=Number(os.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));
+                      }
+                    }
+                  }
                   if(q.status==='settled'){
                     const cs=r.courseStats;
                     const rows=cs?.rows;
@@ -324,6 +336,7 @@ jobs:
             console.log('AXIS_OUTER_CONTROL '+JSON.stringify(controls));
             console.log('AXIS_OUTER_ABILITY '+JSON.stringify(ability));
             const groups=new Map();for(const [key,trace] of orderTraces){const scope=key.split(':').slice(0,-1).join(':');const sig=JSON.stringify([scope,trace]);const group=groups.get(sig)||[];group.push(key);groups.set(sig,group);}console.log('AXIS_ORDER_DUPLICATES '+JSON.stringify([...groups.values()].filter(g=>g.length>1)));
+            console.log('AXIS_POINT_SWEEP '+JSON.stringify(pointSweep));
             console.log('AXIS_FUSION_ACTUAL '+JSON.stringify(fusionTotals));
             console.log('AXIS_ATTACK_WIDE '+JSON.stringify(wideAttack));
             console.log('AXIS_ATTACK_REPLAY '+JSON.stringify(axisAttackReplay));
