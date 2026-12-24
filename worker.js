@@ -3531,6 +3531,19 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
 function axisSharedG2MorningSelection(data,names,onSelect){
  const root=document.createElement('section'),view=data?.g2MorningView||data,head=document.createElement('h3'),note=document.createElement('p');
  head.textContent='朝イチ G2 保存予想';root.append(head,note);const legend=document.createElement('small');legend.textContent='レース枠・的中率：本命は本命10点、穴・荒れは穴10点。緑＝的中／赤＝ハズレ／白＝照合前／灰＝集計対象外。青の外枠＝開催場別10点の過去比較（少数参考、的中保証なし）。🎯は本命・穴の合計20点に含まれる場合のみ。';root.append(legend);
+ const joint=view?.jointFavorite;
+ if(joint?.version==='axis6_joint_favorite_snapshot_v1'&&Array.isArray(joint.rows)){
+  const section=document.createElement('details'),title=document.createElement('summary'),info=document.createElement('p'),t=joint.totals;
+  title.textContent='新・厳選本命予想（比較試験） '+joint.rows.length+'R';section.append(title,info);
+  info.textContent='朝固定 '+axisSharedMorningDeadline(joint.savedAt)+' ／ 照合 '+t.settled+'R ／ 的中 '+t.hit+'R ／ 除外 '+t.excluded+'R ／ 的中率 '+(t.settled?(100*t.hit/t.settled).toFixed(1)+'%':'集計待ち')+' ／ 回収率 '+(t.settled?(t.payout/(10*t.settled)).toFixed(1)+'%':'集計待ち');
+  for(const [i,p] of joint.rows.entries()){
+   const frame=axisSharedMorningRaceFrame(p.status==='excluded'?'excluded':p.status==='settled'?(p.matched?'hit':'miss'):p.status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),detail=document.createElement('p');
+   button.onclick=()=>onSelect(p,button);detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
+   detail.textContent=['締切 '+axisSharedMorningDeadline(p.deadlineAt),'予想10点：'+axisCompactBatchTickets(p.orders),'公式着順：'+(p.actual?.join('-')||'未確定')+' ／ 払戻金：'+axisSharedMorningPayout(p.payout),p.status==='excluded'?'集計対象外':p.matched===true?'🎯':p.matched===false?'不的中':'照合前'].join(String.fromCharCode(10));
+   frame.append(button,detail);section.append(frame);
+  }
+  root.append(section);
+ }
  const payout=axisSharedG2PayoutTrialSection(view,names,onSelect);if(payout)root.append(payout);if(String(data?.date||view?.date||view?.g2PayoutTrial?.date||'')>='20261218'){head.textContent='朝イチ 統合予想';legend.textContent='締切前保存の統合着順と結果照合。';if(!payout)note.textContent='統合選定の固定保存未確認';return root;}const unified=payout?null:axisSharedG2UnifiedSection(view,names,onSelect,'/api/morning/snapshot',data?.date);if(unified)root.append(unified);
  const categories=view?.g2Categories;
  if(!categories){note.textContent='朝G2選定データ未確認';return root;}
