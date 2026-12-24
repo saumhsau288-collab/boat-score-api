@@ -227,17 +227,7 @@ jobs:
                       const mainSet=new Set(main.map(String)),pool=[...new Map([...orders,...rank].map(o=>[String(o),o])).values()];
                       const target=category==='single'?2000:3000;
                       const favoriteSelected=pair.rows.some(x=>x.venue===p.venue&&x.race===p.race);
-                      if(!favoriteSelected){
-                        for(const n of [6,10]){
-                          const excluded=new Set(main.slice(0,n).map(String));
-                          const os=pool.filter(o=>!excluded.has(String(o))).slice(0,10);
-                          for(const period of ['all',day<=19?'early':'late']){
-                            const key=[category,'nonFavoriteSelected',n,period].join(':');
-                            const t=pointSweep[key]??={n:0,hit:0,pay:0,stake:0,targetN:0,targetHit:0};
-                            const hit=hasOrder(os,q.actual);addResult(t,hit,q.payout);t.stake+=1000;t.targetN+=Number(q.payout>=target);t.targetHit+=Number(hit&&q.payout>=target);
-                          }
-                        }
-                      }
+                      assert.equal(favoriteSelected,false,'focus selection overlaps saved favorite');
                       for(const limit of [0,1,2,3,4,5,6,7,8,9,10]){
                         const excluded=new Set(main.slice(0,limit).map(String));
                         for(const mode of ['retain','rank','balanced']){
