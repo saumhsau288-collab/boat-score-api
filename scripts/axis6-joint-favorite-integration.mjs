@@ -61,6 +61,17 @@ export function axisJointFavoritePatternSelect(records,date,at,prior,layoutOf,pr
  return {version:'axis6_joint_favorite_patterns_trial_v1',groups,rows:[...merged.values()].sort((a,b)=>b.quality-a.quality||String(a.venue).localeCompare(String(b.venue))||a.race-b.race)};
 }
 
+// Shared production candidate selector: same predicate as the historical fusion A audit.
+export function axisJointFavoriteFusionA(records,date,at,prior,layoutOf,primaryOf){
+ if(!Array.isArray(records))return [];
+ const selection=axisJointFavoritePatternSelect(records,date,at,prior,layoutOf,primaryOf);
+ return selection.rows.filter(axisJointFavoriteFusionAMatch);
+}
+function axisJointFavoriteFusionAMatch(r){
+ const has=id=>r.patterns.includes(id);
+ return has('strict')||(has('balanced')&&has('start'))||(has('expanded')&&has('ability'));
+}
+
 // Offline audit only: caller supplies verified official settlements keyed by date:venue:race.
 // Never use settlement data to select or rank tickets.
 export function axisJointFavoritePatternAudit(selection,settlements){
@@ -69,7 +80,7 @@ export function axisJointFavoritePatternAudit(selection,settlements){
  // Exploratory unions: nested thresholds are not independent evidence.
  const has=(r,id)=>r.patterns.includes(id);
  const extra=r=>has(r,'balanced')&&has(r,'start')||has(r,'expanded')&&has(r,'ability');
- groups.push({id:'fusion_strict_plus_two',rows:selection.rows.filter(r=>has(r,'strict')||extra(r))});
+ groups.push({id:'fusion_strict_plus_two',rows:selection.rows.filter(axisJointFavoriteFusionAMatch)});
  groups.push({id:'fusion_strict_plus_three',rows:selection.rows.filter(r=>has(r,'strict')||extra(r)||has(r,'expanded')&&has(r,'start'))});
  groups.push({id:'fusion_increment_only',rows:selection.rows.filter(r=>!has(r,'strict')&&(extra(r)||has(r,'expanded')&&has(r,'start')))});
  groups.push({id:'independent_two',rows:selection.rows.filter(r=>Number(has(r,'expanded'))+Number(has(r,'ability'))+Number(has(r,'start'))+Number(has(r,'course'))>=2)});
