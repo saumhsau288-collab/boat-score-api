@@ -85,6 +85,27 @@ jobs:
                   if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
                     const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
                     const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
+                    if([1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))&&[2,3,4,5,6].some(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=3&&Math.abs(sc(b)-sc(b-1))<=5)){
+                      const base=rank.slice(0,10);
+                      for(const width of [10,20,120])for(const count of [1,2,3,4]){
+                        const pool=rank.slice(0,width);
+                        const boats=[...new Set(pool.map(o=>o[0]))].slice(0,count);
+                        const chosen=[...boats.map(b=>pool.find(o=>o[0]===b)),...pool.filter(o=>boats.includes(o[0])),...pool,...rank].filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i).slice(0,10);
+                        assert.equal(chosen.length,10);
+                        for(const period of ['all',day<=19?'early':'late'])for(const threshold of [0,2000,3000,5000]){
+                          if(q.payout<threshold)continue;
+                          const key=[category,'winnerCoverage',width,count,period,threshold].join(':');
+                          const t=fusionTotals[key]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,first:0,baseFirst:0};
+                          const h=chosen.some(o=>String(o)===String(q.actual)),bh=base.some(o=>String(o)===String(q.actual));
+                          t.n++;t.hit+=Number(h);t.pay+=h?q.payout:0;t.baseHit+=Number(bh);t.basePay+=bh?q.payout:0;
+                          t.first+=Number(chosen.some(o=>o[0]===q.actual[0]));t.baseFirst+=Number(base.some(o=>o[0]===q.actual[0]));
+                        }
+                      }
+                    }
+                  }
+                  if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
+                    const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
+                    const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
                     if([1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))){
                       const ex=[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=3&&Math.abs(sc(b)-sc(b-1))<=5);
                       if(ex.length){
