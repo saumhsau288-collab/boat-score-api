@@ -19,3 +19,21 @@ assert.equal(axisJointFavoriteSelect(many,date,at,prior,layout,primary).length,2
 assert.equal(axisJointFavoriteSelect([{...row,deadlineAt:new Date(at).toISOString()}],date,at,prior,layout,primary).length,0);
 assert.deepEqual(axisJointFavoriteCandidate(row,{},true,prior,date),p);
 console.log('AXIS6 joint favorite regression checks passed');
+
+import {axisJointFavoriteFusionA,axisJointFavoritePatternSelect,axisJointFavoritePatternAudit} from './axis6-joint-favorite-integration.mjs';
+import {axisJointFavoriteFusionSnapshot,axisJointFavoriteFusionSnapshotRead,axisJointFavoriteSnapshotRead} from './axis6-joint-favorite-snapshot.mjs';
+import {readJointFavoriteFusion,readJointFavorite} from './axis6-joint-favorite-store.mjs';
+const history={version:'axis6_joint_prior_v1',date,prior,coverage:1};
+const fusion=axisJointFavoriteFusionSnapshot(many,date,at,history,layout,primary);
+assert.equal(fusion.rows.length,24);
+assert.equal(fusion.version,'axis6_joint_favorite_snapshot_fusion_a_v2');
+assert.deepEqual(fusion.rows,axisJointFavoriteFusionA(many,date,at,prior,layout,primary));
+assert.equal(axisJointFavoritePatternAudit(axisJointFavoritePatternSelect(many,date,at,prior,layout,primary),{}).find(x=>x.id==='fusion_strict_plus_two').selected,24);
+assert.deepEqual(axisJointFavoriteFusionSnapshotRead(fusion,many,date,at+1000,layout,primary),fusion);
+assert.equal(axisJointFavoriteSnapshotRead(fusion,many,date,at+1000,layout,primary),null);
+assert.equal(axisJointFavoriteFusionSnapshotRead({...fusion,rows:[]},many,date,at+1000,layout,primary),null);
+const memory=new Map([['axis-joint-favorite:fusion-a:v2:'+date,JSON.stringify(fusion)]]);
+const kv={get:async k=>memory.get(k)};
+assert.deepEqual(await readJointFavoriteFusion(kv,many,date,at+1000,layout,primary),fusion);
+assert.equal(await readJointFavorite(kv,many,date,at+1000,layout,primary),null);
+console.log('Fusion A snapshot and KV isolation checks passed');
