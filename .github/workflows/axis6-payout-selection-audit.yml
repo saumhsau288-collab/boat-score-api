@@ -1,7 +1,7 @@
 name: AXIS6 payout selection replay
 on:
   push:
-    branches: [test-axis6-payout-selection-20261224]
+    branches: [test-axis6-payout-selection-20261224, research-axis6-dedup-20261224]
     paths: [.github/workflows/axis6-payout-selection-audit.yml]
 permissions:
   contents: read
