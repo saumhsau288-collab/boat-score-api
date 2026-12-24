@@ -653,6 +653,10 @@ function axisRerankV6(row,phase,rule,base){
  return rank.slice(0,10);
 }
 function axisPolicyOrders(row,phase,rule,reserve,wide,fallback,policy=axisTicketPolicy){
+ if(policy==='axis6_rerank_v6'){
+  const base=axisPolicyOrders(row,phase,rule,reserve,wide,fallback,axisCombinedStPolicy);
+  return axisRerankV6(row,phase,rule,base);
+ }
  const scores=row.rankedScores,stats=row.raceCard?.statsByBoat;
  if(!wide||!Array.isArray(scores)||scores.length!==6||!scores.every(x=>Number.isFinite(x?.score))||
     scores.map(x=>x.boat).sort().join('')!=='123456'||!Array.isArray(stats)||stats.length!==6)return fallback;
