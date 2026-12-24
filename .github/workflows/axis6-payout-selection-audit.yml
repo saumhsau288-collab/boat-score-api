@@ -210,6 +210,24 @@ jobs:
                   const q=w.axisNewResearchSettlement({order:orders[0],orders},r,archive,date,now);
                   const rank=r.morningNewResearch?.scenarioOrders;
                   const racers=r.raceCard?.racers||[];
+                  if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
+                    const savedMain=pair.rows.find(x=>x.venue===p.venue&&x.race===p.race)?.orders;
+                    const main=savedMain||r.morningNewResearch?.favorite?.orders;
+                    if(Array.isArray(main)&&main.length===10&&new Set(main.map(String)).size===10){
+                      const mainSet=new Set(main.map(String)),pool=[...new Map([...orders,...rank].map(o=>[String(o),o])).values()];
+                      const target=category==='single'?2000:3000;
+                      for(const limit of [0,2,5,10]){
+                        const excluded=new Set(main.slice(0,limit).map(String));
+                        const os=pool.filter(o=>!excluded.has(String(o))).slice(0,10);
+                        assert.equal(os.length,10);
+                        for(const period of ['all',day<=19?'early':'late']){
+                          const k=[category,'mainExclusion',savedMain?'saved':'favorite',limit,period].join(':');
+                          const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0,targetN:0,targetHit:0,targetPay:0,overlap:0};
+                          const hit=hasOrder(os,q.actual);addResult(t,hit,q.payout);t.stake+=1000;t.targetN+=Number(q.payout>=target);t.targetHit+=Number(hit&&q.payout>=target);t.targetPay+=hit&&q.payout>=target?q.payout:0;t.overlap+=os.filter(o=>mainSet.has(String(o))).length;
+                        }
+                      }
+                    }
+                  }
                   sweepPoints(category==='single'?'hole':category==='combined'?'rough':category,orders,rank,q,day,r,date,prior);
                   if(q.status==='settled'){
                     const cs=r.courseStats;
