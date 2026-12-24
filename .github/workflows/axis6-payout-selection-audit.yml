@@ -82,6 +82,26 @@ jobs:
                   const rank=r.morningNewResearch?.scenarioOrders;
                   const racers=r.raceCard?.racers||[];
                   const fused=attackFusion(orders,rank,racers,history,date,category);
+                  if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
+                    const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
+                    const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
+                    if([1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))){
+                      const ex=[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=3&&Math.abs(sc(b)-sc(b-1))<=5);
+                      if(ex.length){
+                        const strict=os=>[...os,...rank].filter(o=>!ex.includes(o[0])).filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i).slice(0,10);
+                        for(const [mode,os] of [['base',orders],['feature',fused],['exclude',strict(orders)],['both',strict(fused)],['rerank',strict(rank)]]){
+                          assert.equal(os.length,10);assert.equal(new Set(os.map(String)).size,10);
+                          for(const period of ['all',day<=19?'early':'late']){
+                            const key=[category,'jointAudit','pairs'+ex.length,period,mode].join(':');
+                            const t=fusionTotals[key]??={n:0,hit:0,pay:0,first:0,pair:0,excludedFirst:0,excludedSecond:0,excludedThird:0};
+                            t.n++;const hit=os.some(o=>String(o)===String(q.actual));t.hit+=Number(hit);t.pay+=hit?q.payout:0;
+                            t.first+=Number(os.some(o=>o[0]===q.actual[0]));t.pair+=Number(os.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));
+                            t.excludedFirst+=Number(ex.includes(q.actual[0]));t.excludedSecond+=Number(ex.includes(q.actual[1]));t.excludedThird+=Number(ex.includes(q.actual[2]));
+                          }
+                        }
+                      }
+                    }
+                  }
                   if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120&&orders.length===10){
                     const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
                     const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
