@@ -31,7 +31,10 @@ jobs:
             const sizes=category==='favorite'?[20,26]:category==='hole'?[20,25]:[18,19];
             for(const [source,pool] of Object.entries(pools))for(const size of sizes){
               const candidates=pool.slice(0,size);
-              for(const [mode,weights] of Object.entries({rank:[0,0,0],first:[3,0,0],pair:[0,3,0],third:[0,0,3],balanced:[2,2,2]})){
+              const variants={rank:[0,0,0],first:[3,0,0],pair:[0,3,0],third:[0,0,3],balanced:[2,2,2]};
+              const grid=category==='favorite'?[[0],[0,.5,1],[0,.5,1,1.5]]:category==='hole'?[[.5,1,1.5,2,2.5,3,4],[0,.5,1],[0,.5,1]]:[[0,1,2,3],[0,1,2,3],[0,1,2,3]];
+              for(const a of grid[0])for(const b of grid[1])for(const c of grid[2])variants['w'+a+'_'+b+'_'+c]=[a,b,c];
+              for(const [mode,weights] of Object.entries(variants)){
                 const selected=[],remaining=candidates.slice(),counts=[new Map(),new Map(),new Map()];
                 const keys=o=>[String(o[0]),String(o.slice(0,2)),String(o[2])];
                 while(selected.length<10&&remaining.length){
