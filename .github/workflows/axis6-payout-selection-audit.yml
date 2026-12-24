@@ -76,6 +76,17 @@ jobs:
                   const o=remaining.shift();selected.push(o);keys(o).forEach((k,i)=>counts[i].set(k,(counts[i].get(k)||0)+1));
                 }
                 assert.equal(new Set(selected.map(String)).size,10);
+                if((category==='favorite'&&scope==='group'&&minimum===1&&mode==='winner'&&boost===.15)||(category!=='favorite'&&scope==='exact'&&minimum===1&&mode==='control'&&boost===.15)){
+                  for(const n of [10,12,14,16,18,20]){
+                    const os=unique([...selected,...remaining,...source]).slice(0,n);
+                    assert.equal(os.length,n);
+                    const hit=hasOrder(os,q.actual),target=category==='rough'?3000:category==='hole'?2000:0;
+                    for(const period of ['all',day<=19?'early':'late']){
+                      const k=[category,'target',period,n].join(':');const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0,targetN:0,targetHit:0,targetPay:0};
+                      addResult(t,hit,q.payout);t.stake+=n*100;t.targetN+=Number(q.payout>=target);t.targetHit+=Number(hit&&q.payout>=target);t.targetPay+=hit&&q.payout>=target?q.payout:0;
+                    }
+                  }
+                }
                 traceOrders(['conditional',category,scope,minimum,mode,boost].join(':'),selected);
                 for(const period of ['all',day<=19?'early':'late','venue'+r.venue,'venue'+r.venue+'_'+(day<=19?'early':'late')]){
                   const k=[category,scope,minimum,mode,boost,period].join(':');const t=conditionalBalance[k]??={n:0,hit:0,pay:0,stake:0,baseHit:0,basePay:0,eligible:0};
