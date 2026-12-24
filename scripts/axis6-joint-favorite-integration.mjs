@@ -60,3 +60,27 @@ export function axisJointFavoritePatternSelect(records,date,at,prior,layoutOf,pr
  }
  return {version:'axis6_joint_favorite_patterns_trial_v1',groups,rows:[...merged.values()].sort((a,b)=>b.quality-a.quality||String(a.venue).localeCompare(String(b.venue))||a.race-b.race)};
 }
+
+// Offline audit only: caller supplies verified official settlements keyed by date:venue:race.
+// Never use settlement data to select or rank tickets.
+export function axisJointFavoritePatternAudit(selection,settlements){
+ const groups=selection.groups.map(g=>({id:g.id,rows:g.rows}));
+ groups.push({id:'union',rows:selection.rows});
+ for(let n=2;n<=selection.groups.length;n++)groups.push({id:'agreement_'+n,rows:selection.rows.filter(r=>r.patterns.length>=n)});
+ for(let i=0;i<selection.groups.length;i++)for(let j=i+1;j<selection.groups.length;j++){
+  const a=selection.groups[i].id,b=selection.groups[j].id;
+  groups.push({id:a+'+'+b,rows:selection.rows.filter(r=>r.patterns.includes(a)&&r.patterns.includes(b))});
+ }
+ return groups.map(g=>{
+  let settled=0,hit=0,excluded=0,pending=0,payout=0;
+  for(const r of g.rows){
+   const f=settlements?.[r.date+':'+r.venue+':'+r.race];
+   if(f?.excluded===true||f?.refundStatus==='yes'||f?.excludedBoats?.length||f?.boats?.some(b=>/転覆|フライング|返還|^F$/.test(String(b?.status)))){excluded++;continue;}
+   const o=f?.finishOrder?.slice(0,3),p=f?.payouts?.length===1?f.payouts[0]:null;
+   if(f?.verified!==true||f.refundStatus!=='none'||!Array.isArray(o)||o.length!==3||new Set(o).size!==3||!o.every(b=>Number.isInteger(b)&&b>=1&&b<=6)||p?.combination!==o.join('-')||!Number.isSafeInteger(p.yen)||p.yen<=0){pending++;continue;}
+   settled++;
+   if(r.orders.some(t=>t.join('-')===o.join('-'))){hit++;payout+=p.yen;}
+  }
+  return {id:g.id,selected:g.rows.length,settled,hit,excluded,pending,payout,stake:1000*settled,hitRate:settled?100*hit/settled:null,returnRate:settled?payout/(10*settled):null};
+ });
+}
