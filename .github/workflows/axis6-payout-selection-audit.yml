@@ -88,16 +88,17 @@ jobs:
                     for(const gap of [1,2,3])for(const mode of ['st','both'])for(const abilityGap of (mode==='st'?[5]:[1,2,3,4,5,6,8,10])){
                       if(![1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&(mode==='st'||Number.isFinite(sc(b)))))continue;
                       const excluded=[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=gap&&(mode==='st'||Math.abs(sc(b)-sc(b-1))<=abilityGap));
-                      if(!excluded.length)continue;
+                      if(!excluded.length&&(mode!=='both'||abilityGap!==5||gap!==3))continue;
                       const keep=orders.filter(o=>!excluded.includes(o[0]));
-                      for(const refill of ['retain','rerank','retainPodium','unrestricted','rerankIfChanged']){
+                      for(const refill of ['retain','rerank','retainPodium','unrestricted','rerankIfChanged','keepFirst','keepFirstSecond']){
                       if(refill!=='retain'&&(mode!=='both'||abilityGap!==5||gap!==3))continue;
                       const eligible=rank.filter(o=>!excluded.includes(o[0]));
                       const podium=eligible.filter(o=>excluded.some(b=>o.slice(1).includes(b)));
-                      const pool=(refill==='unrestricted'?rank:refill==='rerankIfChanged'?(keep.length===10?orders:eligible):refill==='rerank'?eligible:refill==='retainPodium'?[...keep,...podium,...eligible]:[...keep,...eligible]).filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i).slice(0,10);
+                      const firstSet=new Set(orders.map(o=>o[0]));const pairSet=new Set(orders.map(o=>String(o.slice(0,2))));
+                      const pool=(refill==='keepFirst'?[...rank.filter(o=>firstSet.has(o[0])),...orders]:refill==='keepFirstSecond'?[...rank.filter(o=>pairSet.has(String(o.slice(0,2)))),...orders]:refill==='unrestricted'?rank:refill==='rerankIfChanged'?(keep.length===10?orders:eligible):refill==='rerank'?eligible:refill==='retainPodium'?[...keep,...podium,...eligible]:[...keep,...eligible]).filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i).slice(0,10);
                       if(pool.length!==10)continue;
-                      assert.equal(new Set(pool.map(String)).size,10);if(refill!=='unrestricted')assert.ok(pool.every(o=>!excluded.includes(o[0])));
-                      for(const scope of ['all','pairs'+excluded.length,...(excluded.some(b=>excluded.includes(b-1))?['overlap']:['disjoint'])])for(const period of ['all',day<=19?'early':'late','venue'+r.venue]){
+                      assert.equal(new Set(pool.map(String)).size,10);if(!['unrestricted','keepFirst','keepFirstSecond'].includes(refill))assert.ok(pool.every(o=>!excluded.includes(o[0])));
+                      for(const scope of [...(excluded.length?['all']:['noPairs']),'pairs'+excluded.length,...(excluded.some(b=>excluded.includes(b-1))?['overlap']:['disjoint'])])for(const period of ['all',day<=19?'early':'late','venue'+r.venue]){
                         const k=[category,'fullExclude_'+mode+'_'+gap+'_ability'+abilityGap+'_'+scope,period,10,refill==='retain'?'first':refill].join(':');
                         const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,removed:0,changed:0,maxGain:0,gained:0,lost:0};
                         const hit=pool.some(o=>String(o)===String(q.actual)),baseHit=orders.some(o=>String(o)===String(q.actual));
