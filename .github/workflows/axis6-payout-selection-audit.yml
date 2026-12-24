@@ -23,6 +23,8 @@ jobs:
           import assert from 'node:assert/strict';
           import {attackFusion} from './scripts/axis6-attack-fusion.mjs';
           const history=[],fusionTotals={};
+          const orderTraces=new Map();
+          const traceOrders=(key,orders)=>{const trace=orderTraces.get(key)||[];trace.push(orders.map(String).sort().join('|'));orderTraces.set(key,trace);};
           const addResult=(t,hit,payout)=>{t.n++;t.hit+=Number(hit);t.pay+=hit?payout:0;};
           const addComparison=(t,hit,baseHit,payout)=>{addResult(t,hit,payout);t.baseHit+=Number(baseHit);t.basePay+=baseHit?payout:0;};
           const hasOrder=(orders,actual)=>orders.some(o=>String(o)===String(actual));
@@ -232,6 +234,7 @@ jobs:
                       if(refill==='coverFirst')assert.ok([...firstSet].every(b=>pool.some(o=>o[0]===b)));if(refill==='coverFirstSecond')assert.ok([...pairSet].every(k=>pool.some(o=>String(o.slice(0,2))===k)));
                       for(const scope of ['overall',...(excluded.length?['all']:['noPairs']),'pairs'+excluded.length,...(excluded.some(b=>excluded.includes(b-1))?['overlap']:['disjoint'])])for(const period of ['all',day<=19?'early':'late','venue'+r.venue,'venue'+r.venue+'_'+(day<=19?'early':'late')]){
                         const k=[category,'fullExclude_'+mode+'_'+gap+'_ability'+abilityGap+'_'+scope,period,10,refill==='retain'?'first':refill].join(':');
+                        if(period==='all')traceOrders(k,pool);
                         const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,removed:0,changed:0,maxGain:0,gained:0,lost:0};
                         const hit=hasOrder(pool,q.actual),baseHit=hasOrder(orders,q.actual);
                         t.firstHit=(t.firstHit||0)+Number(pool.some(o=>o[0]===q.actual[0]));t.firstSecondHit=(t.firstSecondHit||0)+Number(pool.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));t.baseFirstHit=(t.baseFirstHit||0)+Number(orders.some(o=>o[0]===q.actual[0]));t.baseFirstSecondHit=(t.baseFirstSecondHit||0)+Number(orders.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));addComparison(t,hit,baseHit,q.payout);t.removed+=10-keep.length;t.changed+=Number(pool.some(o=>!orders.some(x=>String(x)===String(o))));t.maxGain=Math.max(t.maxGain,(hit?q.payout:0)-(baseHit?q.payout:0));t.gained+=+(hit&&!baseHit);t.lost+=+(baseHit&&!hit);for(const threshold of [2000,3000,5000,10000]){const h=t['payout'+threshold]??={n:0,hit:0,baseHit:0,pay:0,basePay:0};if(q.payout>=threshold){addComparison(h,hit,baseHit,q.payout);
@@ -320,6 +323,7 @@ jobs:
             console.log('AXIS_OUTER_ST '+JSON.stringify(outer));
             console.log('AXIS_OUTER_CONTROL '+JSON.stringify(controls));
             console.log('AXIS_OUTER_ABILITY '+JSON.stringify(ability));
+            const groups=new Map();for(const [key,trace] of orderTraces){const scope=key.split(':').slice(0,-1).join(':');const sig=JSON.stringify([scope,trace]);const group=groups.get(sig)||[];group.push(key);groups.set(sig,group);}console.log('AXIS_ORDER_DUPLICATES '+JSON.stringify([...groups.values()].filter(g=>g.length>1)));
             console.log('AXIS_FUSION_ACTUAL '+JSON.stringify(fusionTotals));
             console.log('AXIS_ATTACK_WIDE '+JSON.stringify(wideAttack));
             console.log('AXIS_ATTACK_REPLAY '+JSON.stringify(axisAttackReplay));
