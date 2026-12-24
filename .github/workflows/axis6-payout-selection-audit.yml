@@ -223,6 +223,21 @@ jobs:
                     const quality=2*Number(!!w.axisMain15D(layout))+(sc(sorted[1])-sc(sorted[2]))/10-.5*Number(ex.includes(sorted[0]))-.5*Math.max(...sorted.slice(2).map(attack))+(courseOK?rows.find(x=>x.boat===sorted[0]).rates[0]/100:0);
                     return {r,i,base,next,quality};
                   }).filter(Boolean);
+                  // Absolute thresholds, no daily quota; compare both order methods.
+                  for(const threshold of [1,2,3,4,5,6])for(const order of ['old','new']){
+                    const chosen=cohort.filter(x=>x.quality>=threshold);
+                    for(const period of ['all',day<=19?'early':'late']){
+                      const k=['favorite','jointOpen',threshold,order,period].join(':');
+                      const t=pointSweep[k]??={days:0,selected:0,min:999,max:0,n:0,hit:0,pay:0,stake:0};
+                      t.days++;t.selected+=chosen.length;t.min=Math.min(t.min,chosen.length);t.max=Math.max(t.max,chosen.length);
+                      for(const x of chosen){
+                        const os=order==='old'?x.base:x.next;
+                        const q=w.axisNewResearchSettlement({order:os[0],orders:os},x.r,archive,date,now);
+                        if(q.status!=='settled'||!Number.isFinite(q.payout))continue;
+                        addResult(t,hasOrder(os,q.actual),q.payout);t.stake+=1000;
+                      }
+                    }
+                  }
                   for(const quota of [10,20])for(const selection of ['old','new']){
                     const chosen=cohort.slice().sort((a,b)=>selection==='old'?a.i-b.i:b.quality-a.quality||a.i-b.i).slice(0,quota);
                     for(const order of ['old','new'])for(const x of chosen){
