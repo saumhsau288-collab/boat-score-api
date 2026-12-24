@@ -23,11 +23,29 @@ jobs:
           import assert from 'node:assert/strict';
           import {attackFusion} from './scripts/axis6-attack-fusion.mjs';
           const history=[],fusionTotals={};
-          const pointSweep={};
+          const pointSweep={},balanceSweep={};
           function sweepPoints(category,orders,rank,q,day){
           if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120&&new Set(rank.map(String)).size===120){
             const unique=a=>[...new Map(a.map(o=>[String(o),o])).values()];
             const pools={rank:rank,retain:unique([...orders,...rank])};
+            const sizes=category==='favorite'?[20,26]:category==='hole'?[20,25]:[18,19];
+            for(const [source,pool] of Object.entries(pools))for(const size of sizes){
+              const candidates=pool.slice(0,size);
+              for(const [mode,weights] of Object.entries({rank:[0,0,0],first:[3,0,0],pair:[0,3,0],third:[0,0,3],balanced:[2,2,2]})){
+                const selected=[],remaining=candidates.slice(),counts=[new Map(),new Map(),new Map()];
+                const keys=o=>[String(o[0]),String(o.slice(0,2)),String(o[2])];
+                while(selected.length<10&&remaining.length){
+                  const score=o=>candidates.indexOf(o)/size+keys(o).reduce((v,k,i)=>v+weights[i]*(counts[i].get(k)||0)/10,0);
+                  remaining.sort((a,b)=>score(a)-score(b)||candidates.indexOf(a)-candidates.indexOf(b));
+                  const o=remaining.shift();selected.push(o);keys(o).forEach((k,i)=>counts[i].set(k,(counts[i].get(k)||0)+1));
+                }
+                assert.equal(new Set(selected.map(String)).size,10);
+                for(const period of ['all',day<=19?'early':'late']){
+                  const k=[category,source,size,mode,period].join(':');const t=balanceSweep[k]??={n:0,hit:0,pay:0,stake:0,baseHit:0,basePay:0};
+                  addComparison(t,hasOrder(selected,q.actual),hasOrder(orders,q.actual),q.payout);t.stake+=1000;
+                }
+              }
+            }
             for(const [mode,pool] of Object.entries(pools))for(let n=10;n<=30;n++){
               const os=pool.slice(0,n);if(os.length!==n)continue;
               for(const period of ['all',day<=19?'early':'late']){
@@ -345,6 +363,7 @@ jobs:
             console.log('AXIS_OUTER_CONTROL '+JSON.stringify(controls));
             console.log('AXIS_OUTER_ABILITY '+JSON.stringify(ability));
             const groups=new Map();for(const [key,trace] of orderTraces){const scope=key.split(':').slice(0,-1).join(':');const sig=JSON.stringify([scope,trace]);const group=groups.get(sig)||[];group.push(key);groups.set(sig,group);}console.log('AXIS_ORDER_DUPLICATES '+JSON.stringify([...groups.values()].filter(g=>g.length>1)));
+            console.log('AXIS_BALANCE_SWEEP '+JSON.stringify(balanceSweep));
             console.log('AXIS_POINT_SWEEP '+JSON.stringify(pointSweep));
             console.log('AXIS_FUSION_ACTUAL '+JSON.stringify(fusionTotals));
             console.log('AXIS_ATTACK_WIDE '+JSON.stringify(wideAttack));
