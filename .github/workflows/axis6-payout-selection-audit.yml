@@ -216,7 +216,24 @@ jobs:
                       coverage.n++;
                       if(!Array.isArray(rank)||rank.length!==120||new Set(rank.map(String)).size!==120||!rank.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6)))continue;
                       coverage.valid++;
-                      for(const start of [0,40,50,60,70,80,90,100,110]){
+                      if(i<50){
+                        const actualRank=rank.findIndex(o=>String(o)===String(q.actual))+1;
+                        const hit=(actualRank>=41&&actualRank<=50)||(actualRank>=91&&actualRank<=100);
+                        const k=['favorite','deepFeature',period,hit?'hit':'miss'].join(':');
+                        const t=pointSweep[k]??={n:0,venues:{},patterns:{},stGap:{},scoreGap:{},boats:{}};
+                        t.n++;const bump=(obj,key)=>obj[key]=(obj[key]||0)+1;
+                        bump(t.venues,r.venue);bump(t.boats,q.actual.join('-'));
+                        const rs=r.rankedScores;
+                        if(Array.isArray(rs)&&rs.length===6&&rs.every(x=>Number.isFinite(x.score))){
+                          const sorted=rs.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);
+                          bump(t.patterns,q.actual.map(b=>sorted.findIndex(x=>x.boat===b)+1).join('-'));
+                          for(let b=2;b<=6;b++){const a=rs.find(x=>x.boat===b-1)?.score,c=rs.find(x=>x.boat===b)?.score;if(Number.isFinite(a)&&Number.isFinite(c))bump(t.scoreGap,b+':'+(Math.abs(a-c)<=5?'near':c>a?'outer':'inner'));}
+                        }
+                        const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
+                        for(let b=2;b<=6;b++)if(st(b)>0&&st(b-1)>0){const d=Math.round(st(b)*100)-Math.round(st(b-1)*100);bump(t.stGap,b+':'+(Math.abs(d)<=2?'near':d<0?'outerFast':'innerFast'));}
+                      }
+
+                      for(const start of [0,10,20,30,40,50,60,70,80,90,100,110]){
                         const os=rank.slice(start,start+10),hit=hasOrder(os,q.actual);
                         for(const group of ['41+',i<50?'41-50':i<60?'51-60':'61+']){
                           const k=['favorite','screenDeepRank',group,start+1,period].join(':');
