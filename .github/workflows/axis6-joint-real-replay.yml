@@ -1,0 +1,60 @@
+name: AXIS6 joint real archive replay
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-joint-real-replay.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read-only real archive replay
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          import {axisJointAttackHistory} from './scripts/axis6-joint-attack-history.mjs';
+          import {axisJointFavoriteSnapshot,axisJointFavoriteSnapshotRead} from './scripts/axis6-joint-favorite-snapshot.mjs';
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.ACCOUNT+'/storage/kv/namespaces/'+process.env.KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+process.env.TOKEN},signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.json();}
+          const file='./.joint-real-replay.mjs';
+          await fs.writeFile(file,(await fs.readFile('worker.js','utf8'))+'\nexport {axisFavoriteLayout,axisMain15D,validSavedMorningRecord,axisNewResearchSettlement};\n');
+          try{
+            const w=await import(file),days=[],report=[],total={selected:0,settled:0,hit:0,oldHit:0,payout:0,oldPayout:0,excluded:0};
+            for(let dt=new Date('2026-11-15');dt<=new Date('2026-12-24');dt.setUTCDate(dt.getUTCDate()+1)){
+              const date=dt.toISOString().slice(0,10).replace(/-/g,'');
+              const [state,archive,pair]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
+              if(state?.date!==date||archive?.date!==date||!Array.isArray(state.records))continue;
+              const records=state.records.filter(r=>w.validSavedMorningRecord(r,date)),at=Date.parse(pair?.savedAt),prior=axisJointAttackHistory(days,date);
+              if(Number.isFinite(at)&&prior){
+                const saved=axisJointFavoriteSnapshot(records,date,at,{version:'axis6_joint_prior_v1',date,prior,coverage:days.length},w.axisFavoriteLayout,w.axisMain15D);
+                if(saved){
+                  assert.ok(axisJointFavoriteSnapshotRead(JSON.parse(JSON.stringify(saved)),records,date,Date.now(),w.axisFavoriteLayout,w.axisMain15D));
+                  const t={date,selected:saved.rows.length,settled:0,hit:0,oldHit:0,payout:0,oldPayout:0,excluded:0};
+                  for(const p of saved.rows){
+                    assert.equal(new Set(p.orders.map(String)).size,10);
+                    const r=records.find(r=>r.venue===p.venue&&r.race===p.race),q=w.axisNewResearchSettlement(p,r,archive,date);
+                    if(q.status==='excluded')t.excluded++;
+                    if(q.status!=='settled')continue;
+                    t.settled++;
+                    if(p.orders.some(o=>String(o)===String(q.actual))){t.hit++;t.payout+=q.payout;}
+                    if(r.morningNewResearch.favorite.orders.some(o=>String(o)===String(q.actual))){t.oldHit++;t.oldPayout+=q.payout;}
+                  }
+                  report.push(t);for(const k of Object.keys(total))total[k]+=t[k];
+                }
+              }
+              days.push({date,state,archive});
+            }
+            console.log('JOINT_REAL_REPLAY '+JSON.stringify({report,total}));
+            assert.ok(report.length>0&&total.selected>0&&total.settled>0,'no actual selected settled archive races');
+          }finally{await fs.unlink(file);}
+          NODE
