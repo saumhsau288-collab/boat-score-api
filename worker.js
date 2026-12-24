@@ -3799,7 +3799,7 @@ function axisSharedG2Cards(host,data){
   host.append(panel);
  }
  const joint=batch?.jointFavorite;
- if(data&&batch?.date===data.date&&Number(batch.venue)===Number(data.venue)&&Number(batch.race)===Number(data.race)&&joint?.version==='axis6_joint_favorite_snapshot_v1'&&validList(joint.morning?.orders)){
+ if(data&&batch&&joint&&batch.date===data.date&&Number(batch.venue)===Number(data.venue)&&Number(batch.race)===Number(data.race)&&joint?.version==='axis6_joint_favorite_snapshot_v1'&&validList(joint.morning?.orders)){
   const p=joint.morning,panel=document.createElement('article'),title=document.createElement('h3');
   panel.style.cssText='flex:0 0 100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid #64748b;border-radius:8px;overflow-wrap:anywhere';
   title.textContent='新・厳選本命予想（朝固定・比較試験）';panel.append(title);
