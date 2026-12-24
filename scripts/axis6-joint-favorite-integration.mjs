@@ -31,3 +31,17 @@ export function axisJointFavoriteSelect(records,date,at,prior,layoutOf,primaryOf
     return p?[{date,venue:r.venue,race:r.race,capturedAt:r.capturedAt,deadlineAt:r.deadlineAt,...p}]:[];
   }).sort((a,b)=>b.quality-a.quality||id(a).localeCompare(id(b)));
 }
+
+// Independent comparison patterns. Existing frozen v1 selection remains unchanged.
+// Thresholds are research hypotheses, not measured hit probabilities.
+export function axisJointFavoritePatternSelect(records,date,at,prior,layoutOf,primaryOf){
+ const patterns=[{id:'strict',threshold:3},{id:'balanced',threshold:2.5},{id:'expanded',threshold:2}];
+ const groups=patterns.map(p=>({...p,rows:axisJointFavoriteSelect(records,date,at,prior,layoutOf,primaryOf,p.threshold)}));
+ const merged=new Map();
+ for(const g of groups)for(const r of g.rows){
+  const id=r.date+':'+r.venue+':'+r.race;
+  if(!merged.has(id))merged.set(id,{...r,patterns:[]});
+  merged.get(id).patterns.push(g.id);
+ }
+ return {version:'axis6_joint_favorite_patterns_trial_v1',groups,rows:[...merged.values()].sort((a,b)=>b.quality-a.quality||String(a.venue).localeCompare(String(b.venue))||a.race-b.race)};
+}
