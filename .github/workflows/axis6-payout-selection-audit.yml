@@ -76,7 +76,7 @@ jobs:
                   const o=remaining.shift();selected.push(o);keys(o).forEach((k,i)=>counts[i].set(k,(counts[i].get(k)||0)+1));
                 }
                 assert.equal(new Set(selected.map(String)).size,10);
-                for(const period of ['all',day<=19?'early':'late']){
+                for(const period of ['all',day<=19?'early':'late','venue'+r.venue,'venue'+r.venue+'_'+(day<=19?'early':'late')]){
                   const k=[category,scope,minimum,mode,boost,period].join(':');const t=conditionalBalance[k]??={n:0,hit:0,pay:0,stake:0,baseHit:0,basePay:0,eligible:0};
                   addComparison(t,hasOrder(selected,q.actual),hasOrder(orders,q.actual),q.payout);t.stake+=1000;t.eligible+=Number(!!axis);
                 }
