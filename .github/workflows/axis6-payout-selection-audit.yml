@@ -100,16 +100,20 @@ jobs:
                       const eligible=[1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))&&[2,3,4,5,6].some(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=3&&Math.abs(sc(b)-sc(b-1))<=5);
                       const base=eligible?rank.slice(0,10):orders;
                       const rate=(b,i)=>rows.find(x=>x.boat===b).rates[i]/100;
+                      const blendHits=new Map();
+                      const baseHit=base.some(o=>String(o)===String(q.actual));
                       for(const mask of [1,2,4,7])for(const weight of [0,10,25,40,50,60,75,100])for(const width of [10,20,120]){
                         const pool=rank.slice(0,width);
                         const score=(o,i)=>(1-weight/100)*(1-i/(width-1))+(weight/100)*Math.exp(o.reduce((v,b,j)=>v+((mask&(1<<j))?Math.log(Math.max(.001,rate(b,j))):0),0)/[0,1,2].filter(j=>mask&(1<<j)).length);
-                        const chosen=pool.map((o,i)=>({o,s:score(o,i)})).sort((a,b)=>b.s-a.s).slice(0,10).map(x=>x.o);
+                        const chosen=weight===0||width===10?rank.slice(0,10):pool.map((o,i)=>({o,s:score(o,i)})).sort((a,b)=>b.s-a.s).slice(0,10).map(x=>x.o);
+                        const signature=chosen.map(String).sort().join('|');
+                        if(!blendHits.has(signature))blendHits.set(signature,chosen.some(o=>String(o)===String(q.actual)));
                         assert.equal(new Set(chosen.map(String)).size,10);
                         for(const period of ['all',day<=19?'early':'late'])for(const threshold of [0,3000]){
                           if(q.payout<threshold)continue;
                           const key=[category,'courseBlend',mask,weight,width,period,threshold].join(':');
                           const t=fusionTotals[key]??={n:0,hit:0,pay:0,baseHit:0,basePay:0};
-                          const h=chosen.some(o=>String(o)===String(q.actual)),bh=base.some(o=>String(o)===String(q.actual));
+                          const h=blendHits.get(signature),bh=baseHit;
                           t.n++;t.hit+=Number(h);t.pay+=h?q.payout:0;t.baseHit+=Number(bh);t.basePay+=bh?q.payout:0;
                         }
                       }
