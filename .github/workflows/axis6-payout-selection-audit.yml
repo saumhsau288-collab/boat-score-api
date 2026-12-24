@@ -199,6 +199,16 @@ jobs:
                 if(!r||!Array.isArray(p.orders)||p.orders.length!==10||new Set(p.orders.map(String)).size!==10)continue;
                 const q=w.axisNewResearchSettlement({order:p.orders[0],orders:p.orders},r,archive,date,now);
                 sweepPoints('favorite',p.orders,r.morningNewResearch?.scenarioOrders,q,day,r,date,prior);
+                if(q.status==='settled'){
+                  for(const n of [4,6,8,10]){
+                    const os=p.orders.slice(0,n);
+                    for(const period of ['all',day<=19?'early':'late']){
+                      const k=['favorite','selectedPoints',n,period].join(':');
+                      const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0};
+                      addResult(t,hasOrder(os,q.actual),q.payout);t.stake+=n*100;
+                    }
+                  }
+                }
               }
               const daily={};
               console.log('AXIS_DIAGNOSTIC '+JSON.stringify({date,records:records.length,rows:rows.length,g2:rows.filter(x=>x.g2Saved).length,eligible:plan.eligible,groups:Object.fromEntries(Object.entries(plan.groups).map(([k,v])=>[k,v.length])),scoreValid:records.filter(r=>w.payoutScore(r)!==null).length}));
@@ -216,6 +226,18 @@ jobs:
                     if(Array.isArray(main)&&main.length===10&&new Set(main.map(String)).size===10){
                       const mainSet=new Set(main.map(String)),pool=[...new Map([...orders,...rank].map(o=>[String(o),o])).values()];
                       const target=category==='single'?2000:3000;
+                      const favoriteSelected=pair.rows.some(x=>x.venue===p.venue&&x.race===p.race);
+                      if(!favoriteSelected){
+                        for(const n of [6,10]){
+                          const excluded=new Set(main.slice(0,n).map(String));
+                          const os=pool.filter(o=>!excluded.has(String(o))).slice(0,10);
+                          for(const period of ['all',day<=19?'early':'late']){
+                            const key=[category,'nonFavoriteSelected',n,period].join(':');
+                            const t=pointSweep[key]??={n:0,hit:0,pay:0,stake:0,targetN:0,targetHit:0};
+                            const hit=hasOrder(os,q.actual);addResult(t,hit,q.payout);t.stake+=1000;t.targetN+=Number(q.payout>=target);t.targetHit+=Number(hit&&q.payout>=target);
+                          }
+                        }
+                      }
                       for(const limit of [0,1,2,3,4,5,6,7,8,9,10]){
                         const excluded=new Set(main.slice(0,limit).map(String));
                         for(const mode of ['retain','rank','balanced']){
