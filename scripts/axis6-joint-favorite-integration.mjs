@@ -37,6 +37,21 @@ export function axisJointFavoriteSelect(records,date,at,prior,layoutOf,primaryOf
 export function axisJointFavoritePatternSelect(records,date,at,prior,layoutOf,primaryOf){
  const patterns=[{id:'strict',threshold:3},{id:'balanced',threshold:2.5},{id:'expanded',threshold:2}];
  const groups=patterns.map(p=>({...p,rows:axisJointFavoriteSelect(records,date,at,prior,layoutOf,primaryOf,p.threshold)}));
+ const eligible=axisJointFavoriteSelect(records,date,at,prior,layoutOf,primaryOf,-Infinity);
+ const index=new Map(records.filter(Boolean).map(r=>[r.venue+':'+r.race,r]));
+ const evidence=p=>{
+  const r=index.get(p.venue+':'+p.race);
+  const ranked=r.rankedScores.slice().sort((a,b)=>b.score-a.score);
+  const [a,b,c]=ranked;
+  const st=boat=>Number(r.raceCard.statsByBoat.find(x=>x.boat===boat)?.averageST);
+  const cs=r.courseStats, rates=cs?.rows?.find(x=>x.boat===a.boat)?.rates;
+  return {
+   ability:a.score-b.score>=5&&b.score-c.score>=5,
+   start:st(a.boat)+.02<=Math.min(...[1,2,3,4,5,6].filter(x=>x!==a.boat).map(st)),
+   course:cs?.ready===true&&typeof cs.periodEnd==='string'&&cs.periodEnd.replace(/-/g,'')<date&&Array.isArray(rates)&&rates.length===3&&rates.every(v=>Number.isFinite(v)&&v>=0&&v<=100)&&rates[0]>=50
+  };
+ };
+ for(const id of ['ability','start','course'])groups.push({id,threshold:null,rows:eligible.filter(p=>evidence(p)[id])});
  const merged=new Map();
  for(const g of groups)for(const r of g.rows){
   const id=r.date+':'+r.venue+':'+r.race;
