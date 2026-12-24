@@ -66,6 +66,14 @@ export function axisJointFavoritePatternSelect(records,date,at,prior,layoutOf,pr
 export function axisJointFavoritePatternAudit(selection,settlements){
  const groups=selection.groups.map(g=>({id:g.id,rows:g.rows}));
  groups.push({id:'union',rows:selection.rows});
+ // Exploratory unions: nested thresholds are not independent evidence.
+ const has=(r,id)=>r.patterns.includes(id);
+ const extra=r=>has(r,'balanced')&&has(r,'start')||has(r,'expanded')&&has(r,'ability');
+ groups.push({id:'fusion_strict_plus_two',rows:selection.rows.filter(r=>has(r,'strict')||extra(r))});
+ groups.push({id:'fusion_strict_plus_three',rows:selection.rows.filter(r=>has(r,'strict')||extra(r)||has(r,'expanded')&&has(r,'start'))});
+ groups.push({id:'fusion_increment_only',rows:selection.rows.filter(r=>!has(r,'strict')&&(extra(r)||has(r,'expanded')&&has(r,'start')))});
+ groups.push({id:'independent_two',rows:selection.rows.filter(r=>Number(has(r,'expanded'))+Number(has(r,'ability'))+Number(has(r,'start'))+Number(has(r,'course'))>=2)});
+
  for(let n=2;n<=selection.groups.length;n++)groups.push({id:'agreement_'+n,rows:selection.rows.filter(r=>r.patterns.length>=n)});
  for(let i=0;i<selection.groups.length;i++)for(let j=i+1;j<selection.groups.length;j++){
   const a=selection.groups[i].id,b=selection.groups[j].id;
