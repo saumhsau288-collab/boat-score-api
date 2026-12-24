@@ -23,6 +23,8 @@ jobs:
           import assert from 'node:assert/strict';
           import {attackFusion} from './scripts/axis6-attack-fusion.mjs';
           const history=[],fusionTotals={};
+          const adjacent=(st,sc,gap,ability,stOnly=false)=>[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=gap&&(stOnly||Math.abs(sc(b)-sc(b-1))<=ability));
+          const validAdjacent=(st,sc)=>[1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))&&adjacent(st,sc,3,5).length>0;
           const {ACCOUNT,TOKEN,KV}=process.env;
           assert.ok(ACCOUNT&&TOKEN&&KV);
           const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
@@ -97,7 +99,7 @@ jobs:
                     const cs=r.courseStats,rows=cs?.rows;
                     if(cs?.ready===true&&typeof cs.periodEnd==='string'&&cs.periodEnd.replace(/-/g,'')<date&&Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&rows.every(x=>x.status==='available'&&Array.isArray(x.rates)&&x.rates.length===3&&x.rates.every(v=>Number.isFinite(v)&&v>=0&&v<=100))){
                       const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST),sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
-                      const eligible=[1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))&&[2,3,4,5,6].some(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=3&&Math.abs(sc(b)-sc(b-1))<=5);
+                      const eligible=validAdjacent(st,sc);
                       const base=eligible?rank.slice(0,10):orders;
                       const rate=(b,i)=>rows.find(x=>x.boat===b).rates[i]/100;
                       const blendHits=new Map();
@@ -122,12 +124,12 @@ jobs:
                   if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
                     const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
                     const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
-                    if([1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))&&[2,3,4,5,6].some(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=3&&Math.abs(sc(b)-sc(b-1))<=5)){
+                    if(validAdjacent(st,sc)){
                       const base=rank.slice(0,10);
 
                       if(category==='combined'){
                         for(const gap of [1,2,3])for(const ability of [1,3,5,8])for(const pairs of [1,2,3])for(const pos of [1,2]){
-                          const ex=[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=gap&&Math.abs(sc(b)-sc(b-1))<=ability);
+                          const ex=adjacent(st,sc,gap,ability);
                           if(ex.length!==pairs)continue;
                           const chosen=base.slice();
                           const candidate=rank.slice(10,20).find(o=>ex.includes(o[pos])&&base.some(b=>b.every((v,i)=>i===pos||v===o[i])));
@@ -190,7 +192,7 @@ jobs:
                     const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
                     const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
                     if([1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))){
-                      const ex=[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=3&&Math.abs(sc(b)-sc(b-1))<=5);
+                      const ex=adjacent(st,sc,3,5);
                       if(ex.length){
                         const strict=os=>[...os,...rank].filter(o=>!ex.includes(o[0])).filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i).slice(0,10);
                         for(const [mode,os] of [['base',orders],['feature',fused],['exclude',strict(orders)],['both',strict(fused)],['rerank',strict(rank)]]){
@@ -211,7 +213,7 @@ jobs:
                     const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
                     for(const gap of [1,2,3])for(const mode of ['st','both'])for(const abilityGap of (mode==='st'?[5]:[1,2,3,4,5,6,8,10])){
                       if(![1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&(mode==='st'||Number.isFinite(sc(b)))))continue;
-                      const excluded=[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=gap&&(mode==='st'||Math.abs(sc(b)-sc(b-1))<=abilityGap));
+                      const excluded=adjacent(st,sc,gap,abilityGap,mode==='st');
                       if(!excluded.length&&(mode!=='both'||abilityGap!==5||gap!==3))continue;
                       const keep=orders.filter(o=>!excluded.includes(o[0]));
                       for(const refill of ['retain','rerank','retainPodium','unrestricted','rerankIfChanged','keepFirst','keepFirstSecond','coverFirst','coverFirstSecond','hybrid']){
