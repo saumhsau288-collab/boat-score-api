@@ -265,6 +265,7 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
   for(const row of compareAdjacentST(index))console.log('AXIS_ADJACENT_ST '+JSON.stringify({date,...row}));
  }
  await auditSavedCategory40(kv);
+ await auditJointFavoritePatterns(kv,frameReport.worker);
  const {runPairedAudit}=await import('./axis6-paired-holdout.mjs');
  const {makePool,replay}=await import('./axis6-focus-replay.mjs');
  // Check the Worker selection against the replay before looking up results.
@@ -2721,4 +2722,36 @@ async function morningFieldAudit(kv,w){
  log3456(closedFour);
  reportChaos3456(closedFour);
  console.log('AXIS_AM_DAYS '+JSON.stringify(daily));
+}
+
+async function auditJointFavoritePatterns(kv,w){
+ const {axisJointFavoritePatternSelect,axisJointFavoritePatternAudit}=await import('./axis6-joint-favorite-integration.mjs');
+ const {axisJointPriorFromKV}=await import('./axis6-joint-prior-kv.mjs');
+ const cache=new Map(),read={async get(k){if(!cache.has(k))cache.set(k,await kv.get(k));return cache.get(k);}};
+ const today=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-','');
+ const totals=new Map(),days=[];
+ for(let d=1;d<=31;d++){
+  const date='202612'+String(d).padStart(2,'0');if(date>=today)break;
+  const state=JSON.parse(await read.get('morning:'+date)||'null');
+  if(state?.date!==date||!Array.isArray(state.records)){days.push({date,status:'missing_morning'});continue;}
+  const history=await axisJointPriorFromKV(read,date);
+  if(!history?.coverage){days.push({date,status:'missing_prior'});continue;}
+  const at=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T09:00:00+09:00');
+  const records=state.records.filter(r=>w.validSavedMorningRecord(r,date));
+  const selection=axisJointFavoritePatternSelect(records,date,at,history.prior,w.axisFavoriteLayout,w.axisMain15D);
+  const archive=JSON.parse(await read.get('result-archive:v1:'+date)||'null');
+  const settlements={};
+  for(const p of selection.rows){
+   const row=records.find(r=>r.venue===p.venue&&r.race===p.race);
+   const q=w.axisNewResearchSettlement(p,row,archive,date,Date.now());
+   const key=date+':'+p.venue+':'+p.race;
+   if(q.status==='excluded')settlements[key]={excluded:true};
+   else if(q.status==='settled')settlements[key]={verified:true,refundStatus:'none',finishOrder:q.actual,payouts:[{combination:q.actual.join('-'),yen:q.payout}]};
+  }
+  const metrics=axisJointFavoritePatternAudit(selection,settlements);
+  days.push({date,records:records.length,priorDays:history.coverage,metrics});
+  for(const m of metrics){const t=totals.get(m.id)||{id:m.id,selected:0,settled:0,hit:0,excluded:0,pending:0,payout:0,stake:0};for(const k of ['selected','settled','hit','excluded','pending','payout','stake'])t[k]+=m[k];totals.set(m.id,t);}
+ }
+ console.log('AXIS_JOINT_PATTERN_DAYS '+JSON.stringify(days));
+ console.log('AXIS_JOINT_PATTERN_TOTAL '+JSON.stringify([...totals.values()].map(t=>({...t,hitRate:t.settled?100*t.hit/t.settled:null,returnRate:t.stake?100*t.payout/t.stake:null}))));
 }
