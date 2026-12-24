@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Read-only real archive replay
+      - name: Read-only real archive replay with production freeze window
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
