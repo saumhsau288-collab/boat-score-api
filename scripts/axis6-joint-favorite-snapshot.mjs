@@ -3,7 +3,7 @@ const version='axis6_joint_favorite_snapshot_v1';
 export function axisJointFavoriteSnapshot(records,date,at,history,layoutOf,primaryOf){
  if(history?.version!=='axis6_joint_prior_v1'||history.date!==date||!history.prior||!Number.isFinite(at)||history.coverage<1)return null;
  const local=new Date(at+32400000);
- if(local.toISOString().slice(0,10).replace(/-/g,'')!==date||![8,9].includes(local.getUTCHours()))return null;
+ if(local.toISOString().slice(0,10).replace(/-/g,'')!==date||(local.getUTCHours()!==9||local.getUTCMinutes()>=15))return null;
  const rows=axisJointFavoriteSelect(records,date,at,history.prior,layoutOf,primaryOf,3);
  return {version,date,savedAt:new Date(at).toISOString(),history,rows};
 }
