@@ -85,16 +85,16 @@ jobs:
                   if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120&&orders.length===10){
                     const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
                     const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
-                    for(const gap of [1,2,3])for(const mode of ['st','both']){
+                    for(const gap of [1,2,3])for(const mode of ['st','both'])for(const abilityGap of (mode==='st'?[5]:[1,2,3,4,5,6,8,10])){
                       if(![1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&(mode==='st'||Number.isFinite(sc(b)))))continue;
-                      const excluded=[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=gap&&(mode==='st'||Math.abs(sc(b)-sc(b-1))<=5));
+                      const excluded=[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=gap&&(mode==='st'||Math.abs(sc(b)-sc(b-1))<=abilityGap));
                       if(!excluded.length)continue;
                       const keep=orders.filter(o=>!excluded.includes(o[0]));
                       const pool=[...keep,...rank.filter(o=>!excluded.includes(o[0]))].filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i).slice(0,10);
                       if(pool.length!==10)continue;
                       assert.equal(new Set(pool.map(String)).size,10);assert.ok(pool.every(o=>!excluded.includes(o[0])));
-                      for(const scope of ['all','pairs'+excluded.length])for(const period of ['all',day<=19?'early':'late']){
-                        const k=[category,'fullExclude_'+mode+'_'+gap+'_'+scope,period,10,'first'].join(':');
+                      for(const scope of ['all','pairs'+excluded.length,...(excluded.some(b=>excluded.includes(b-1))?['overlap']:['disjoint'])])for(const period of ['all',day<=19?'early':'late','venue'+r.venue]){
+                        const k=[category,'fullExclude_'+mode+'_'+gap+'_ability'+abilityGap+'_'+scope,period,10,'first'].join(':');
                         const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,removed:0,changed:0,maxGain:0,gained:0,lost:0};
                         const hit=pool.some(o=>String(o)===String(q.actual)),baseHit=orders.some(o=>String(o)===String(q.actual));
                         t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.baseHit+=+baseHit;t.basePay+=baseHit?q.payout:0;t.removed+=10-keep.length;t.changed+=+(keep.length<10);t.maxGain=Math.max(t.maxGain,(hit?q.payout:0)-(baseHit?q.payout:0));t.gained+=+(hit&&!baseHit);t.lost+=+(baseHit&&!hit);
