@@ -23,6 +23,7 @@ jobs:
           import assert from 'node:assert/strict';
           import {attackFusion} from './scripts/axis6-attack-fusion.mjs';
           const history=[],fusionTotals={};
+          const hasOrder=(orders,actual)=>orders.some(o=>String(o)===String(actual));
           const adjacent=(st,sc,gap,ability,stOnly=false)=>[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=gap&&(stOnly||Math.abs(sc(b)-sc(b-1))<=ability));
           const validAdjacent=(st,sc)=>[1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))&&adjacent(st,sc,3,5).length>0;
           const {ACCOUNT,TOKEN,KV}=process.env;
@@ -66,7 +67,7 @@ jobs:
                   }
                   for(const [mode,os] of variants){
                     if(os.length!==10||new Set(os.map(String)).size!==10)continue;
-                    for(const period of ['all',day<=19?'early':'late']){const k=[method,threshold,gap,period,mode].join(':');const t=wideAttack[k]??={n:0,hit:0,pay:0,axisPlace:0};const hit=os.some(o=>String(o)===String(q.actual));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.axisPlace+=+q.actual.includes(axis);}
+                    for(const period of ['all',day<=19?'early':'late']){const k=[method,threshold,gap,period,mode].join(':');const t=wideAttack[k]??={n:0,hit:0,pay:0,axisPlace:0};const hit=hasOrder(os,q.actual);t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.axisPlace+=+q.actual.includes(axis);}
                   }
                 }
               }
@@ -103,13 +104,13 @@ jobs:
                       const base=eligible?rank.slice(0,10):orders;
                       const rate=(b,i)=>rows.find(x=>x.boat===b).rates[i]/100;
                       const blendHits=new Map();
-                      const baseHit=base.some(o=>String(o)===String(q.actual));
+                      const baseHit=hasOrder(base,q.actual);
                       for(const mask of [1,2,4,7])for(const weight of [0,10,25,40,50,60,75,100])for(const width of [10,20,120]){
                         const pool=rank.slice(0,width);
                         const score=(o,i)=>(1-weight/100)*(1-i/(width-1))+(weight/100)*Math.exp(o.reduce((v,b,j)=>v+((mask&(1<<j))?Math.log(Math.max(.001,rate(b,j))):0),0)/[0,1,2].filter(j=>mask&(1<<j)).length);
                         const chosen=weight===0||width===10?rank.slice(0,10):pool.map((o,i)=>({o,s:score(o,i)})).sort((a,b)=>b.s-a.s).slice(0,10).map(x=>x.o);
                         const signature=chosen.map(String).sort().join('|');
-                        if(!blendHits.has(signature))blendHits.set(signature,chosen.some(o=>String(o)===String(q.actual)));
+                        if(!blendHits.has(signature))blendHits.set(signature,hasOrder(chosen,q.actual));
                         assert.equal(new Set(chosen.map(String)).size,10);
                         for(const period of ['all',day<=19?'early':'late'])for(const threshold of [0,3000]){
                           if(q.payout<threshold)continue;
@@ -141,7 +142,7 @@ jobs:
                           for(const period of ['all',day<=19?'early':'late']){
                             const key=[category,'conditionalTail',gap,ability,pairs,pos,period].join(':');
                             const t=fusionTotals[key]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,changed:0};
-                            const h=chosen.some(o=>String(o)===String(q.actual)),bh=base.some(o=>String(o)===String(q.actual));
+                            const h=hasOrder(chosen,q.actual),bh=hasOrder(base,q.actual);
                             t.n++;t.hit+=Number(h);t.pay+=h?q.payout:0;t.baseHit+=Number(bh);t.basePay+=bh?q.payout:0;t.changed+=Number(!!candidate);
                           }
                         }
@@ -167,7 +168,7 @@ jobs:
                             if(q.payout<threshold)continue;
                             const key=[category,'tailSwapV6',mode,swaps,period,threshold].join(':');
                             const t=fusionTotals[key]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,changed:0};
-                            const h=chosen.some(o=>String(o)===String(q.actual)),bh=base.some(o=>String(o)===String(q.actual));
+                            const h=hasOrder(chosen,q.actual),bh=hasOrder(base,q.actual);
                             t.n++;t.hit+=Number(h);t.pay+=h?q.payout:0;t.baseHit+=Number(bh);t.basePay+=bh?q.payout:0;t.changed+=Number(changed>0);
                           }
                         }
@@ -181,7 +182,7 @@ jobs:
                           if(q.payout<threshold)continue;
                           const key=[category,'winnerCoverage',width,count,period,threshold].join(':');
                           const t=fusionTotals[key]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,first:0,baseFirst:0};
-                          const h=chosen.some(o=>String(o)===String(q.actual)),bh=base.some(o=>String(o)===String(q.actual));
+                          const h=hasOrder(chosen,q.actual),bh=hasOrder(base,q.actual);
                           t.n++;t.hit+=Number(h);t.pay+=h?q.payout:0;t.baseHit+=Number(bh);t.basePay+=bh?q.payout:0;
                           t.first+=Number(chosen.some(o=>o[0]===q.actual[0]));t.baseFirst+=Number(base.some(o=>o[0]===q.actual[0]));
                         }
@@ -200,7 +201,7 @@ jobs:
                           for(const period of ['all',day<=19?'early':'late']){
                             const key=[category,'jointAudit','pairs'+ex.length,period,mode].join(':');
                             const t=fusionTotals[key]??={n:0,hit:0,pay:0,first:0,pair:0,excludedFirst:0,excludedSecond:0,excludedThird:0};
-                            t.n++;const hit=os.some(o=>String(o)===String(q.actual));t.hit+=Number(hit);t.pay+=hit?q.payout:0;
+                            t.n++;const hit=hasOrder(os,q.actual);t.hit+=Number(hit);t.pay+=hit?q.payout:0;
                             t.first+=Number(os.some(o=>o[0]===q.actual[0]));t.pair+=Number(os.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));
                             t.excludedFirst+=Number(ex.includes(q.actual[0]));t.excludedSecond+=Number(ex.includes(q.actual[1]));t.excludedThird+=Number(ex.includes(q.actual[2]));
                           }
@@ -230,7 +231,7 @@ jobs:
                       for(const scope of ['overall',...(excluded.length?['all']:['noPairs']),'pairs'+excluded.length,...(excluded.some(b=>excluded.includes(b-1))?['overlap']:['disjoint'])])for(const period of ['all',day<=19?'early':'late','venue'+r.venue,'venue'+r.venue+'_'+(day<=19?'early':'late')]){
                         const k=[category,'fullExclude_'+mode+'_'+gap+'_ability'+abilityGap+'_'+scope,period,10,refill==='retain'?'first':refill].join(':');
                         const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,removed:0,changed:0,maxGain:0,gained:0,lost:0};
-                        const hit=pool.some(o=>String(o)===String(q.actual)),baseHit=orders.some(o=>String(o)===String(q.actual));
+                        const hit=hasOrder(pool,q.actual),baseHit=hasOrder(orders,q.actual);
                         t.firstHit=(t.firstHit||0)+Number(pool.some(o=>o[0]===q.actual[0]));t.firstSecondHit=(t.firstSecondHit||0)+Number(pool.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));t.baseFirstHit=(t.baseFirstHit||0)+Number(orders.some(o=>o[0]===q.actual[0]));t.baseFirstSecondHit=(t.baseFirstSecondHit||0)+Number(orders.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.baseHit+=+baseHit;t.basePay+=baseHit?q.payout:0;t.removed+=10-keep.length;t.changed+=Number(pool.some(o=>!orders.some(x=>String(x)===String(o))));t.maxGain=Math.max(t.maxGain,(hit?q.payout:0)-(baseHit?q.payout:0));t.gained+=+(hit&&!baseHit);t.lost+=+(baseHit&&!hit);for(const threshold of [2000,3000,5000,10000]){const h=t['payout'+threshold]??={n:0,hit:0,baseHit:0,pay:0,basePay:0};if(q.payout>=threshold){h.n++;h.hit+=+hit;h.baseHit+=+baseHit;h.pay+=hit?q.payout:0;h.basePay+=baseHit?q.payout:0;
                         if(refill==='hybrid'){
                           const idx=rank.findIndex(o=>String(o)===String(q.actual));
@@ -269,7 +270,7 @@ jobs:
                         const mix=[...orders.slice(0,10-n),...extra];
                         if(new Set(mix.map(String)).size!==10)continue;
                         for(const scope of scopes)for(const period of ['all',day<=19?'early':'late',date<'20261206'?'holdout':'original', 'venue'+r.venue]){
-                          const k=[category,method==='count'?scope:method+'_'+scope,period,n,mode].join(':');const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0};const hit=mix.some(o=>String(o)===String(q.actual)),baseHit=orders.some(o=>String(o)===String(q.actual));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.baseHit+=+baseHit;t.basePay+=baseHit?q.payout:0;const delta=(hit? q.payout:0)-(baseHit?q.payout:0);t.maxGain=Math.max(t.maxGain||0,delta);t.minGain=Math.min(t.minGain||0,delta);t.gained=(t.gained||0)+Number(hit&&!baseHit);t.lost=(t.lost||0)+Number(baseHit&&!hit);
+                          const k=[category,method==='count'?scope:method+'_'+scope,period,n,mode].join(':');const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0};const hit=hasOrder(mix,q.actual),baseHit=hasOrder(orders,q.actual);t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.baseHit+=+baseHit;t.basePay+=baseHit?q.payout:0;const delta=(hit? q.payout:0)-(baseHit?q.payout:0);t.maxGain=Math.max(t.maxGain||0,delta);t.minGain=Math.min(t.minGain||0,delta);t.gained=(t.gained||0)+Number(hit&&!baseHit);t.lost=(t.lost||0)+Number(baseHit&&!hit);
                         }
                       }
                     }
@@ -279,7 +280,7 @@ jobs:
                     assert.equal(fused.length,10);assert.equal(new Set(fused.map(String)).size,10);
                     assert.deepEqual(fused.slice(0,7),orders.slice(0,7));
                     for(const [mode,os] of [['base',orders],['fusion',fused]]){
-                      const k=category+':'+mode;const t=fusionTotals[k]??={n:0,hit:0,pay:0};const hit=os.some(o=>String(o)===String(q.actual));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;
+                      const k=category+':'+mode;const t=fusionTotals[k]??={n:0,hit:0,pay:0};const hit=hasOrder(os,q.actual);t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;
                     }
                   }
                   const eligible=racers.filter(x=>Object.values(prior[String(x.racerId)]?.courses||{}).reduce((s,t)=>s+t.makuri+t.makurizashi,0)>=2);
@@ -287,11 +288,11 @@ jobs:
                     const axis=eligible.slice().sort((a,b)=>Object.values(prior[String(b.racerId)].courses).reduce((s,t)=>s+t.makuri+t.makurizashi,0)-Object.values(prior[String(a.racerId)].courses).reduce((s,t)=>s+t.makuri+t.makurizashi,0)||a.boat-b.boat)[0].boat;
                     const pool=[...orders,...rank].filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i);
                     for(const [mode,os] of [['base',orders],['first',pool.filter(o=>o[0]===axis).slice(0,10)],['top2',pool.filter(o=>o.slice(0,2).includes(axis)).slice(0,10)],['podium',pool.filter(o=>o.includes(axis)).slice(0,10)]]){
-                      if(os.length!==10)continue;const k=category+':'+mode;const t=axisAttackReplay[k]??={n:0,hit:0,pay:0,axisPlace:0};const hit=os.some(o=>String(o)===String(q.actual));t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.axisPlace+=+q.actual.includes(axis);
+                      if(os.length!==10)continue;const k=category+':'+mode;const t=axisAttackReplay[k]??={n:0,hit:0,pay:0,axisPlace:0};const hit=hasOrder(os,q.actual);t.n++;t.hit+=+hit;t.pay+=hit?q.payout:0;t.axisPlace+=+q.actual.includes(axis);
                     }
                   }
                   const agreement=Array.isArray(rank)?orders.filter(o=>rank.slice(0,20).some(t=>String(t)===String(o))).length:0;
-                  if(q.status==='settled')candidates.push({date,category,venue:r.venue,reserve:p.rule.reserve||'strict',rank:p.rule.rank,st:r.raceCard?.statsByBoat?.map(b=>({boat:b.boat,st:Number(b.averageST)})),prob,agreement,hit:orders.some(o=>String(o)===String(q.actual)),payout:q.payout,hasRank:Array.isArray(rank)&&rank.length===120});
+                  if(q.status==='settled')candidates.push({date,category,venue:r.venue,reserve:p.rule.reserve||'strict',rank:p.rule.rank,st:r.raceCard?.statsByBoat?.map(b=>({boat:b.boat,st:Number(b.averageST)})),prob,agreement,hit:hasOrder(orders,q.actual),payout:q.payout,hasRank:Array.isArray(rank)&&rank.length===120});
                   for(const threshold of [0,.3,.4,.5,.6])for(const min of [0,2,4,6,8]){
                     if(prob<threshold||agreement<min)continue;
                     const k=category+':'+threshold+':'+min;
@@ -300,7 +301,7 @@ jobs:
                       b.selected++;
                       if(q.status==='excluded'){b.excluded++;continue;}
                       if(q.status!=='settled')continue;
-                      const hit=orders.some(o=>String(o)===String(q.actual));
+                      const hit=hasOrder(orders,q.actual);
                       b.n++;b.hit+=+hit;b.pay+=hit?q.payout:0;b.high+=+(q.payout>=3000);b.highHit+=+(hit&&q.payout>=3000);
                     }
                   }
