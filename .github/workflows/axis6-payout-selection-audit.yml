@@ -76,6 +76,7 @@ jobs:
                   const o=remaining.shift();selected.push(o);keys(o).forEach((k,i)=>counts[i].set(k,(counts[i].get(k)||0)+1));
                 }
                 assert.equal(new Set(selected.map(String)).size,10);
+                traceOrders(['conditional',category,scope,minimum,mode,boost].join(':'),selected);
                 for(const period of ['all',day<=19?'early':'late','venue'+r.venue,'venue'+r.venue+'_'+(day<=19?'early':'late')]){
                   const k=[category,scope,minimum,mode,boost,period].join(':');const t=conditionalBalance[k]??={n:0,hit:0,pay:0,stake:0,baseHit:0,basePay:0,eligible:0};
                   addComparison(t,hasOrder(selected,q.actual),hasOrder(orders,q.actual),q.payout);t.stake+=1000;t.eligible+=Number(!!axis);
@@ -435,6 +436,7 @@ jobs:
             console.log('AXIS_OUTER_CONTROL '+JSON.stringify(controls));
             console.log('AXIS_OUTER_ABILITY '+JSON.stringify(ability));
             const groups=new Map();for(const [key,trace] of orderTraces){const scope=key.split(':').slice(0,-1).join(':');const sig=JSON.stringify([scope,trace]);const group=groups.get(sig)||[];group.push(key);groups.set(sig,group);}console.log('AXIS_ORDER_DUPLICATES '+JSON.stringify([...groups.values()].filter(g=>g.length>1)));
+            for(const category of ['favorite','hole','rough']){const entries=[...orderTraces].filter(([k])=>k.startsWith('conditional:'+category+':'));const groups=new Map();for(const [k,t] of entries){const sig=JSON.stringify(t);const g=groups.get(sig)||[];g.push(k);groups.set(sig,g);}const reps=[...groups.values()];const pairs=[];for(let i=0;i<reps.length;i++)for(let j=i+1;j<reps.length;j++){const a=orderTraces.get(reps[i][0]),b=orderTraces.get(reps[j][0]);assert.equal(a.length,b.length);let common=0,exact=0;for(let k=0;k<a.length;k++){const x=a[k].split('|'),y=new Set(b[k].split('|'));common+=x.filter(o=>y.has(o)).length;exact+=Number(a[k]===b[k]);}pairs.push({a:reps[i][0],b:reps[j][0],n:a.length,common,exact});}console.log('AXIS_CONDITIONAL_ORDER_OVERLAP '+JSON.stringify({category,groups:reps,pairs}));}
             console.log('AXIS_CONDITIONAL_BALANCE '+JSON.stringify(conditionalBalance));
             console.log('AXIS_FEATURE_BALANCE '+JSON.stringify(featureBalance));
             console.log('AXIS_ADJ_BALANCE '+JSON.stringify(adjBalance));
