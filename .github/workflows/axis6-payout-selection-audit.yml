@@ -56,8 +56,15 @@ jobs:
               const attack=b=>{const x=racers.find(x=>x.boat===b);const ts=Object.values(prior[String(x?.racerId)]?.courses||{});return ts.reduce((v,t)=>v+t.makuri+t.makurizashi,0)/(10+ts.reduce((v,t)=>v+t.n,0));};
               const ex=category==='rough'&&valid?adjacent(st,sc,2,5):[];
               const candidates=source.filter(o=>!ex.includes(o[0])).slice(0,size);
-              const trait=b=>prior[String(racers.find(x=>x.boat===b)?.racerId)]?.courses?.[b]||{};
-              const axes=racers.filter(x=>x.boat>=2&&!ex.includes(x.boat)&&((trait(x.boat).makuri||0)+(trait(x.boat).makurizashi||0)>=2)).sort((a,b)=>attack(b.boat)-attack(a.boat)||a.boat-b.boat);
+              for(const scope of ['exact','group','all'])for(const minimum of [1,2]){
+              const trait=b=>{
+                const courses=prior[String(racers.find(x=>x.boat===b)?.racerId)]?.courses||{};
+                const group=b<=2?[1,2]:b<=4?[3,4]:[5,6];
+                const ts=Object.entries(courses).filter(([c])=>scope==='all'||(scope==='exact'?Number(c)===b:group.includes(Number(c)))).map(([,t])=>t);
+                return ts.reduce((a,t)=>{for(const k of ['n','makuri','makurizashi','followMakuri','followMakurizashi'])a[k]+=(t[k]||0);return a;},{n:0,makuri:0,makurizashi:0,followMakuri:0,followMakurizashi:0});
+              };
+              const strength=b=>{const t=trait(b);return (t.makuri+t.makurizashi)/(10+t.n);};
+              const axes=racers.filter(x=>x.boat>=2&&!ex.includes(x.boat)&&trait(x.boat).makuri+trait(x.boat).makurizashi>=minimum).sort((a,b)=>strength(b.boat)-strength(a.boat)||a.boat-b.boat);
               const axis=axes[0]?.boat;
               for(const mode of ['control','winner','follow','both'])for(const boost of [.15,.35,.6]){
                 const selected=[],remaining=candidates.slice(),counts=[new Map(),new Map(),new Map()];
@@ -70,9 +77,10 @@ jobs:
                 }
                 assert.equal(new Set(selected.map(String)).size,10);
                 for(const period of ['all',day<=19?'early':'late']){
-                  const k=[category,mode,boost,period].join(':');const t=conditionalBalance[k]??={n:0,hit:0,pay:0,stake:0,baseHit:0,basePay:0,eligible:0};
+                  const k=[category,scope,minimum,mode,boost,period].join(':');const t=conditionalBalance[k]??={n:0,hit:0,pay:0,stake:0,baseHit:0,basePay:0,eligible:0};
                   addComparison(t,hasOrder(selected,q.actual),hasOrder(orders,q.actual),q.payout);t.stake+=1000;t.eligible+=Number(!!axis);
                 }
+              }
               }
               for(const mask of [0,1,2,4,7])for(const cw of [0,.1,.25])for(const aw of [0,.1,.25]){
                 if(mask===0&&cw!==0||mask!==0&&cw===0)continue;
