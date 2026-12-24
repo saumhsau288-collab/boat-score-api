@@ -23,12 +23,32 @@ jobs:
           import assert from 'node:assert/strict';
           import {attackFusion} from './scripts/axis6-attack-fusion.mjs';
           const history=[],fusionTotals={};
-          const pointSweep={},balanceSweep={};
-          function sweepPoints(category,orders,rank,q,day){
+          const pointSweep={},balanceSweep={},adjBalance={};
+          function sweepPoints(category,orders,rank,q,day,r){
           if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120&&new Set(rank.map(String)).size===120){
             const unique=a=>[...new Map(a.map(o=>[String(o),o])).values()];
             const pools={rank:rank,retain:unique([...orders,...rank])};
             const sizes=category==='favorite'?[20,26]:category==='hole'?[20,25]:[18,19];
+            const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST),sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
+            const valid=[1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)));
+            const source=category==='rough'?pools.retain:pools.rank,size=category==='rough'?18:20,weights=category==='rough'?[3,0,3]:category==='hole'?[1.5,.5,1]:[0,0,0];
+            for(const [mode,gap,ability] of [['control',0,0],['st2',2,Infinity],['both2',2,5],['both3',3,5]]){
+              const excluded=mode==='control'||!valid?[]:adjacent(st,sc,gap,ability,mode==='st2');
+              const candidates=source.filter(o=>!excluded.includes(o[0])).slice(0,size);
+              if(candidates.length<10)throw Error('insufficient fusion candidates');
+              const selected=[],remaining=candidates.slice(),counts=[new Map(),new Map(),new Map()];
+              const keys=o=>[String(o[0]),String(o.slice(0,2)),String(o[2])];
+              while(selected.length<10){
+                const score=o=>candidates.indexOf(o)/size+keys(o).reduce((v,k,i)=>v+weights[i]*(counts[i].get(k)||0)/10,0);
+                remaining.sort((a,b)=>score(a)-score(b)||candidates.indexOf(a)-candidates.indexOf(b));
+                const o=remaining.shift();selected.push(o);keys(o).forEach((k,i)=>counts[i].set(k,(counts[i].get(k)||0)+1));
+              }
+              assert.equal(new Set(selected.map(String)).size,10);
+              for(const period of ['all',day<=19?'early':'late']){
+                const k=[category,mode,period].join(':');const t=adjBalance[k]??={n:0,hit:0,pay:0,stake:0,baseHit:0,basePay:0,applied:0,valid:0};
+                addComparison(t,hasOrder(selected,q.actual),hasOrder(orders,q.actual),q.payout);t.stake+=1000;t.applied+=Number(excluded.length>0);t.valid+=Number(valid);
+              }
+            }
             for(const [source,pool] of Object.entries(pools))for(const size of sizes){
               const candidates=pool.slice(0,size);
               const variants={rank:[0,0,0],first:[3,0,0],pair:[0,3,0],third:[0,0,3],balanced:[2,2,2]};
@@ -117,7 +137,7 @@ jobs:
                 const r=records.find(r=>r.venue===p.venue&&r.race===p.race);
                 if(!r||!Array.isArray(p.orders)||p.orders.length!==10||new Set(p.orders.map(String)).size!==10)continue;
                 const q=w.axisNewResearchSettlement({order:p.orders[0],orders:p.orders},r,archive,date,now);
-                sweepPoints('favorite',p.orders,r.morningNewResearch?.scenarioOrders,q,day);
+                sweepPoints('favorite',p.orders,r.morningNewResearch?.scenarioOrders,q,day,r);
               }
               const daily={};
               console.log('AXIS_DIAGNOSTIC '+JSON.stringify({date,records:records.length,rows:rows.length,g2:rows.filter(x=>x.g2Saved).length,eligible:plan.eligible,groups:Object.fromEntries(Object.entries(plan.groups).map(([k,v])=>[k,v.length])),scoreValid:records.filter(r=>w.payoutScore(r)!==null).length}));
@@ -129,7 +149,7 @@ jobs:
                   const q=w.axisNewResearchSettlement({order:orders[0],orders},r,archive,date,now);
                   const rank=r.morningNewResearch?.scenarioOrders;
                   const racers=r.raceCard?.racers||[];
-                  sweepPoints(category==='single'?'hole':category==='combined'?'rough':category,orders,rank,q,day);
+                  sweepPoints(category==='single'?'hole':category==='combined'?'rough':category,orders,rank,q,day,r);
                   if(q.status==='settled'){
                     const cs=r.courseStats;
                     const rows=cs?.rows;
@@ -366,6 +386,7 @@ jobs:
             console.log('AXIS_OUTER_CONTROL '+JSON.stringify(controls));
             console.log('AXIS_OUTER_ABILITY '+JSON.stringify(ability));
             const groups=new Map();for(const [key,trace] of orderTraces){const scope=key.split(':').slice(0,-1).join(':');const sig=JSON.stringify([scope,trace]);const group=groups.get(sig)||[];group.push(key);groups.set(sig,group);}console.log('AXIS_ORDER_DUPLICATES '+JSON.stringify([...groups.values()].filter(g=>g.length>1)));
+            console.log('AXIS_ADJ_BALANCE '+JSON.stringify(adjBalance));
             console.log('AXIS_BALANCE_SWEEP '+JSON.stringify(balanceSweep));
             console.log('AXIS_POINT_SWEEP '+JSON.stringify(pointSweep));
             console.log('AXIS_FUSION_ACTUAL '+JSON.stringify(fusionTotals));
