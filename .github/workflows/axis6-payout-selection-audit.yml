@@ -87,6 +87,26 @@ jobs:
                     const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
                     if([1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))&&[2,3,4,5,6].some(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=3&&Math.abs(sc(b)-sc(b-1))<=5)){
                       const base=rank.slice(0,10);
+
+                      if(category==='combined'){
+                        for(const gap of [1,2,3])for(const ability of [1,3,5,8])for(const pairs of [1,2,3])for(const pos of [1,2]){
+                          const ex=[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=gap&&Math.abs(sc(b)-sc(b-1))<=ability);
+                          if(ex.length!==pairs)continue;
+                          const chosen=base.slice();
+                          const candidate=rank.slice(10,20).find(o=>ex.includes(o[pos])&&base.some(b=>b.every((v,i)=>i===pos||v===o[i])));
+                          if(candidate){
+                            const i=base.findLastIndex(b=>b.every((v,j)=>j===pos||v===candidate[j]));
+                            if(i>=0)chosen[i]=candidate;
+                          }
+                          assert.equal(new Set(chosen.map(String)).size,10);
+                          for(const period of ['all',day<=19?'early':'late']){
+                            const key=[category,'conditionalTail',gap,ability,pairs,pos,period].join(':');
+                            const t=fusionTotals[key]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,changed:0};
+                            const h=chosen.some(o=>String(o)===String(q.actual)),bh=base.some(o=>String(o)===String(q.actual));
+                            t.n++;t.hit+=Number(h);t.pay+=h?q.payout:0;t.baseHit+=Number(bh);t.basePay+=bh?q.payout:0;t.changed+=Number(!!candidate);
+                          }
+                        }
+                      }
                       if(category==='combined'){
                         for(const swaps of [1,2,3])for(const mode of ['first','pair']){
                           const chosen=base.slice();
