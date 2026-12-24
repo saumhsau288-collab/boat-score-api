@@ -217,6 +217,20 @@ jobs:
                       if(q.status!=='settled')continue;
                       const target=category==='single'?2000:3000;
                       for(const period of ['all',day<=19?'early':'late']){
+                        if(q.payout>=target&&Array.isArray(q.actual)&&q.actual.length===3){
+                          const scores=r.rankedScores;
+                          const layout=w.axisFavoriteLayout(r);
+                          const sets={evaluation:Array.isArray(scores)&&scores.length===6?scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat):null,ability:layout?.rows};
+                          for(const [basis,rs] of Object.entries(sets)){
+                            if(!rs||rs.length!==6)continue;
+                            const ranks=q.actual.map(b=>rs.findIndex(x=>x.boat===b)+1);
+                            if(ranks.some(x=>x===0))continue;
+                            const key=[category,'wideMainDistribution',cap,basis,period].join(':');
+                            const d=pointSweep[key]??={n:0,positions:[{}, {}, {}],patterns:{},boats:[{}, {}, {}]};
+                            d.n++;ranks.forEach((v,i)=>{d.positions[i][v]=(d.positions[i][v]||0)+1;const b=q.actual[i];d.boats[i][b]=(d.boats[i][b]||0)+1;});
+                            const pattern=ranks.join('-');d.patterns[pattern]=(d.patterns[pattern]||0)+1;
+                          }
+                        }
                         const k=[category,'wideMainScreen',cap,period].join(':');
                         const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0,targetN:0,targetHit:0,targetPay:0};
                         const hit=hasOrder(orders,q.actual);addResult(t,hit,q.payout);t.stake+=1000;t.targetN+=Number(q.payout>=target);t.targetHit+=Number(hit&&q.payout>=target);t.targetPay+=hit&&q.payout>=target?q.payout:0;
