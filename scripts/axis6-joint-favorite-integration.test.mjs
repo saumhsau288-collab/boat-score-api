@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {axisJointFavoriteCandidate,axisJointFavoriteSelect} from './axis6-joint-favorite-integration.mjs';
 const boats=[1,2,3,4,5,6];
 const rank=boats.flatMap(a=>boats.filter(b=>b!==a).flatMap(b=>boats.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
-const date='20261226',at=Date.parse('2026-12-25T23:05:00Z');
-const row={date,venue:1,race:1,collectionPhase:'morning_08',capturedAt:'2026-12-25T23:01:00Z',deadlineAt:'2026-12-26T01:00:00Z',morningNewResearch:{favorite:{orders:rank.slice(0,10)},scenarioOrders:rank},rankedScores:boats.map((boat,i)=>({boat,score:[90,80,50,40,30,20][i]})),raceCard:{statsByBoat:boats.map(boat=>({boat,averageST:.15})),racers:boats.map(boat=>({boat,racerId:1000+boat}))}};
+const date='20261226',at=Date.parse('2026-12-26T00:05:00Z');
+const row={date,venue:1,race:1,collectionPhase:'morning_08',capturedAt:'2026-12-26T00:01:00Z',deadlineAt:'2026-12-26T01:00:00Z',morningNewResearch:{favorite:{orders:rank.slice(0,10)},scenarioOrders:rank},rankedScores:boats.map((boat,i)=>({boat,score:[90,80,50,40,30,20][i]})),raceCard:{statsByBoat:boats.map(boat=>({boat,averageST:.15})),racers:boats.map(boat=>({boat,racerId:1000+boat}))}};
 const prior={'1001':{courses:{1:{n:10,makuri:1,makurizashi:0}}}},layout=()=>({}),primary=()=>true;
 const p=axisJointFavoriteCandidate(row,{},true,prior,date);
 assert.equal(p.orders.length,10);
@@ -25,6 +25,7 @@ import {axisJointFavoriteFusionSnapshot,axisJointFavoriteFusionSnapshotRead,axis
 import {readJointFavoriteFusion,readJointFavorite} from './axis6-joint-favorite-store.mjs';
 const history={version:'axis6_joint_prior_v1',date,prior,coverage:1};
 const fusion=axisJointFavoriteFusionSnapshot(many,date,at,history,layout,primary);
+assert.ok(fusion,'valid JST 09:05 snapshot');
 assert.equal(fusion.rows.length,24);
 assert.equal(fusion.version,'axis6_joint_favorite_snapshot_fusion_a_v2');
 assert.deepEqual(fusion.rows,axisJointFavoriteFusionA(many,date,at,prior,layout,primary));
