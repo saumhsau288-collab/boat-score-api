@@ -21,12 +21,15 @@ export function axisJointFavoriteSnapshotRead(saved,records,date,now,layoutOf,pr
  export function axisJointFavoriteFusionSnapshot(records,date,at,history,layoutOf,primaryOf){
   const base=axisJointFavoriteSnapshot(records,date,at,history,layoutOf,primaryOf);
   if(!base)return null;
-  return {...base,version:fusionVersion,rows:axisJointFavoriteFusionA(records,date,at,history.prior,layoutOf,primaryOf)};
+  return {...base,version:fusionVersion,rows:axisJointFavoriteFusionA(records,date,at,history.prior,layoutOf,primaryOf),frozenRecords:JSON.parse(JSON.stringify(records))};
  }
  export function axisJointFavoriteFusionSnapshotRead(saved,records,date,now,layoutOf,primaryOf){
   if(saved?.version!==fusionVersion||saved.date!==date||!Number.isFinite(now)||!Array.isArray(saved.rows))return null;
   const at=Date.parse(saved.savedAt);
   if(!Number.isFinite(at)||at>now)return null;
-  const expected=axisJointFavoriteFusionSnapshot(records,date,at,saved.history,layoutOf,primaryOf);
+  const frozen=Object.hasOwn(saved,'frozenRecords');
+  if(frozen&&!Array.isArray(saved.frozenRecords))return null;
+  const expected=axisJointFavoriteFusionSnapshot(frozen?saved.frozenRecords:records,date,at,saved.history,layoutOf,primaryOf);
+  if(expected&&!frozen)delete expected.frozenRecords;
   return expected&&JSON.stringify(expected)===JSON.stringify(saved)?saved:null;
  }
