@@ -17,7 +17,7 @@ export async function freezeJointFavorite(kv,records,date,layoutOf,primaryOf,clo
  if(new TextEncoder().encode(raw).length>24*1024*1024)throw Error('joint snapshot too large');
  if(await kv.get(key(date)))return readJointFavorite(kv,records,date,clock(),layoutOf,primaryOf);
  const now=clock();
- if(saved.rows.some(r=>Date.parse(r.deadlineAt)<=now+120000)||![8,9].includes(new Date(now+32400000).getUTCHours()))return null;
+ if(saved.rows.some(r=>Date.parse(r.deadlineAt)<=now+120000)||(new Date(now+32400000).getUTCHours()!==9||new Date(now+32400000).getUTCMinutes()>=15||new Date(now+32400000).toISOString().slice(0,10).replace(/-/g,'')!==date))return null;
  await kv.put(key(date),raw,{expirationTtl:31536000});
  return saved;
 }
