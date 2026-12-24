@@ -1,4 +1,4 @@
-import {freezeJointFavorite,readJointFavorite} from './scripts/axis6-joint-favorite-store.mjs';
+import {freezeJointFavorite,readJointFavorite,freezeJointFavoriteFusion,readJointFavoriteFusion} from './scripts/axis6-joint-favorite-store.mjs';
 import {focusStart,focusVersion,focusRule,focusOrders,selectFocus} from './axis6-focused-orders.mjs';
 import {selectFromOfficialIndex,officialComparisonGroups} from './axis6-official-race-selection.mjs';
 // Staged official selection entry point; existing saved predictions remain unchanged.
@@ -1714,7 +1714,7 @@ function axisNewResearchSettlement(p,row,archive,date,now=Date.now()){
 async function axisJointFavoriteResultView(env,state,archive,date,now=Date.now()){
  if(!env?.MORNING_KV||state?.date!==date||!Array.isArray(state.records))return null;
  const records=state.records.filter(r=>validSavedMorningRecord(r,date));
- const saved=await readJointFavorite(env.MORNING_KV,records,date,now,r=>axisFavoriteLayout(r),axisMain15D);
+ const saved=(env.AXIS_JOINT_FAVORITE_FUSION==='1'?await readJointFavoriteFusion(env.MORNING_KV,records,date,now,r=>axisFavoriteLayout(r),axisMain15D):null)||await readJointFavorite(env.MORNING_KV,records,date,now,r=>axisFavoriteLayout(r),axisMain15D);
  if(!saved)return null;
  const index=new Map(records.map(r=>[r.venue+':'+r.race,r]));
  const totals={selected:saved.rows.length,settled:0,hit:0,excluded:0,pending:0,upcoming:0,payout:0};
@@ -3532,9 +3532,9 @@ function axisSharedG2MorningSelection(data,names,onSelect){
  const root=document.createElement('section'),view=data?.g2MorningView||data,head=document.createElement('h3'),note=document.createElement('p');
  head.textContent='朝イチ G2 保存予想';root.append(head,note);const legend=document.createElement('small');legend.textContent='レース枠・的中率：本命は本命10点、穴・荒れは穴10点。緑＝的中／赤＝ハズレ／白＝照合前／灰＝集計対象外。青の外枠＝開催場別10点の過去比較（少数参考、的中保証なし）。🎯は本命・穴の合計20点に含まれる場合のみ。';root.append(legend);
  const joint=view?.jointFavorite;
- if(joint?.version==='axis6_joint_favorite_snapshot_v1'&&Array.isArray(joint.rows)){
+ if(['axis6_joint_favorite_snapshot_v1','axis6_joint_favorite_snapshot_fusion_a_v2'].includes(joint?.version)&&Array.isArray(joint.rows)){
   const section=document.createElement('details'),title=document.createElement('summary'),info=document.createElement('p'),t=joint.totals;
-  title.textContent='新・厳選本命予想（比較試験） '+joint.rows.length+'R';section.append(title,info);
+  title.textContent=(joint.version==='axis6_joint_favorite_snapshot_fusion_a_v2'?'新・厳選本命予想（融合A・比較試験） ':'新・厳選本命予想（比較試験） ')+joint.rows.length+'R';section.append(title,info);
   info.textContent='朝固定 '+axisSharedMorningDeadline(joint.savedAt)+' ／ 照合 '+t.settled+'R ／ 的中 '+t.hit+'R ／ 除外 '+t.excluded+'R ／ 的中率 '+(t.settled?(100*t.hit/t.settled).toFixed(1)+'%':'集計待ち')+' ／ 回収率 '+(t.settled?(t.payout/(10*t.settled)).toFixed(1)+'%':'集計待ち');
   for(const [i,p] of joint.rows.entries()){
    const frame=axisSharedMorningRaceFrame(p.status==='excluded'?'excluded':p.status==='settled'?(p.matched?'hit':'miss'):p.status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),detail=document.createElement('p');
@@ -3799,10 +3799,10 @@ function axisSharedG2Cards(host,data){
   host.append(panel);
  }
  const joint=batch?.jointFavorite;
- if(data&&batch&&joint&&batch.date===data.date&&Number(batch.venue)===Number(data.venue)&&Number(batch.race)===Number(data.race)&&joint?.version==='axis6_joint_favorite_snapshot_v1'&&validList(joint.morning?.orders)){
+ if(data&&batch&&joint&&batch.date===data.date&&Number(batch.venue)===Number(data.venue)&&Number(batch.race)===Number(data.race)&&['axis6_joint_favorite_snapshot_v1','axis6_joint_favorite_snapshot_fusion_a_v2'].includes(joint?.version)&&validList(joint.morning?.orders)){
   const p=joint.morning,panel=document.createElement('article'),title=document.createElement('h3');
   panel.style.cssText='flex:0 0 100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid #64748b;border-radius:8px;overflow-wrap:anywhere';
-  title.textContent='新・厳選本命予想（朝固定・比較試験）';panel.append(title);
+  title.textContent=joint.version==='axis6_joint_favorite_snapshot_fusion_a_v2'?'新・厳選本命予想（融合A・朝固定）':'新・厳選本命予想（朝固定・比較試験）';panel.append(title);
   const line=t=>{const el=document.createElement('p');el.style.cssText='white-space:pre-wrap;margin:6px 0';el.textContent=t;panel.append(el);};
   line('保存 '+axisSharedMorningDeadline(joint.savedAt));
   line(p.orders.map(t=>t.join('-')).join(String.fromCharCode(10)));
@@ -5475,7 +5475,7 @@ const workerHandler = {
           if(env.AXIS_JOINT_FAVORITE_SHADOW!=='0'&&pairMain&&axisG2MorningFreezeWindow(date,Date.now()))try{
             const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
             const records=state?.date===date&&Array.isArray(state.records)?state.records.filter(r=>validSavedMorningRecord(r,date)):[];
-            const joint=await freezeJointFavorite(env.MORNING_KV,records,date,r=>axisFavoriteLayout(r),axisMain15D);
+            const joint=await (env.AXIS_JOINT_FAVORITE_FUSION==='1'?freezeJointFavoriteFusion:freezeJointFavorite)(env.MORNING_KV,records,date,r=>axisFavoriteLayout(r),axisMain15D);
             status.jointFavorite=joint?{status:'saved_or_verified',count:joint.rows.length}:'unavailable';
           }catch(e){status.jointFavorite='failed';console.warn('joint_favorite_shadow_failed',String(e?.name||'Error'));}
           if(date>=AXIS_PAYOUT_TRIAL_START&&axisG2MorningFreezeWindow(date,Date.now()))try{status.g2PayoutTrial=pairMain?await freezeAxisG2PayoutTrial(env,date,()=>Date.now(),pairMain):'pair_main_unavailable';}catch(e){status.g2PayoutTrial='failed';console.warn('g2_payout_trial_failed',String(e?.name||'Error'));}
