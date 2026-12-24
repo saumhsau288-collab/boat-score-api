@@ -202,6 +202,19 @@ jobs:
                 if(q.status==='settled'){
                   for(const n of [4,6,8,10]){
                     const os=p.orders.slice(0,n);
+                    const fullRank=r.morningNewResearch?.scenarioOrders;
+                    if(Array.isArray(fullRank)&&fullRank.length===120){
+                      const primary=w.axisMain15D(w.axisFavoriteLayout(r));
+                      const group=primary?(primary.pair.join('-')==='1-5'?'15':'D'):'other';
+                      const ranked=p.orders.slice().sort((a,b)=>fullRank.findIndex(o=>String(o)===String(a))-fullRank.findIndex(o=>String(o)===String(b)));
+                      for(const [mode,tickets] of Object.entries({saved:os,ranked:ranked.slice(0,n),global:fullRank.slice(0,n)})){
+                        for(const period of ['all',day<=19?'early':'late']){
+                          const k=['favorite','integratedPointCount',group,mode,n,period].join(':');
+                          const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0};
+                          addResult(t,hasOrder(tickets,q.actual),q.payout);t.stake+=n*100;
+                        }
+                      }
+                    }
                     if(n===6){
                       const rank=r.morningNewResearch?.scenarioOrders;
                       if(Array.isArray(rank)&&rank.length===120){
