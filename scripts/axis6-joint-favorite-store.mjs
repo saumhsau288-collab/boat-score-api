@@ -1,0 +1,23 @@
+import {axisJointPriorFromKV} from './axis6-joint-prior-kv.mjs';
+import {axisJointFavoriteSnapshot,axisJointFavoriteSnapshotRead} from './axis6-joint-favorite-snapshot.mjs';
+const key=date=>'axis-joint-favorite:v1:'+date;
+export async function readJointFavorite(kv,records,date,now,layoutOf,primaryOf){
+ const raw=await kv.get(key(date));
+ return raw?axisJointFavoriteSnapshotRead(JSON.parse(raw),records,date,now,layoutOf,primaryOf):null;
+}
+// Invoke only from the existing serialized morning freeze job.
+// KV is not a transactional lock; do not invoke concurrently.
+export async function freezeJointFavorite(kv,records,date,layoutOf,primaryOf,clock=Date.now){
+ const old=await kv.get(key(date));
+ if(old)return axisJointFavoriteSnapshotRead(JSON.parse(old),records,date,clock(),layoutOf,primaryOf);
+ const history=await axisJointPriorFromKV(kv,date);
+ const at=clock(),saved=axisJointFavoriteSnapshot(records,date,at,history,layoutOf,primaryOf);
+ if(!saved)return null;
+ const raw=JSON.stringify(saved);
+ if(new TextEncoder().encode(raw).length>24*1024*1024)throw Error('joint snapshot too large');
+ if(await kv.get(key(date)))return readJointFavorite(kv,records,date,clock(),layoutOf,primaryOf);
+ const now=clock();
+ if(saved.rows.some(r=>Date.parse(r.deadlineAt)<=now+120000)||new Date(now+32400000).getUTCHours()!==8)return null;
+ await kv.put(key(date),raw,{expirationTtl:31536000});
+ return saved;
+}
