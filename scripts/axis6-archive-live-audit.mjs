@@ -1080,6 +1080,8 @@ async function replayIntegrated(states,results,key,fused=false,policy=false,prev
  const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
  const file=new URL('../.axis-integrated-'+Number(fused)+'-'+Number(policy)+'-'+Number(previewTail)+'-'+Number(open)+'-'+process.pid+'.mjs',import.meta.url);
  const src=readFileSync(new URL('../worker.js',import.meta.url),'utf8')
+  .replace("const axisRepairStart='20261224';","const axisRepairStart='99999999';")
+  .replace("const axisRerankStart='20261225';","const axisRerankStart='99999999';")
   .replace("const axisOpenStart='20261222';",open?"const axisOpenStart='20261220';":"const axisOpenStart='99999999';")
   .replace("const axisAdjacentStart='20261221';","const axisAdjacentStart='20261220';")
   .replace("const axisTailStart='20261222';",previewTail?"const axisTailStart='20261220';":"const axisTailStart='20261222';")
