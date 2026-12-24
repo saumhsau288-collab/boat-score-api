@@ -1,4 +1,4 @@
-import {freezeJointFavorite} from './scripts/axis6-joint-favorite-store.mjs';
+import {freezeJointFavorite,readJointFavorite} from './scripts/axis6-joint-favorite-store.mjs';
 import {focusStart,focusVersion,focusRule,focusOrders,selectFocus} from './axis6-focused-orders.mjs';
 import {selectFromOfficialIndex,officialComparisonGroups} from './axis6-official-race-selection.mjs';
 // Staged official selection entry point; existing saved predictions remain unchanged.
@@ -1709,6 +1709,23 @@ function axisNewResearchSettlement(p,row,archive,date,now=Date.now()){
    f?.boats?.some(b=>/転覆|フライング|返還|^F$/.test(String(b?.status)))){status='excluded';const q=e||f,display=excludedDisplayOrder(q,date,row.venue,row.race);actual=display?display.split('-').map(Number):null;const pay=q.payouts?.length===1?q.payouts[0]:null;if(actual&&pay?.combination===display&&Number.isSafeInteger(pay.yen)&&pay.yen>0)payout=pay.yen;exclusionReason=q.refundStatus==='yes'?'返還':(q.boats||q.excludedBoats||[]).map(x=>x.status).filter(Boolean).join('、')||'事故等';}
  else if(f?.verified===true&&f.refundStatus==='none'&&validOrder(f.finishOrder)){const pay=f.payouts?.length===1?f.payouts[0]:null;if(pay?.combination===f.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(pay.yen)&&pay.yen>0){status='settled';actual=f.finishOrder.slice(0,3);}}
  return {...p,status,actual,payout:status==='settled'?f.payouts[0].yen:payout,exclusionReason,positionMatches:actual?p.order.map((v,i)=>v===actual[i]):null,exact:actual?p.order.every((v,i)=>v===actual[i]):null};
+}
+// Read-only settlement for the independently frozen joint favorite snapshot.
+async function axisJointFavoriteResultView(env,state,archive,date,now=Date.now()){
+ if(!env?.MORNING_KV||state?.date!==date||!Array.isArray(state.records))return null;
+ const records=state.records.filter(r=>validSavedMorningRecord(r,date));
+ const saved=await readJointFavorite(env.MORNING_KV,records,date,now,r=>axisFavoriteLayout(r),axisMain15D);
+ if(!saved)return null;
+ const index=new Map(records.map(r=>[r.venue+':'+r.race,r]));
+ const totals={selected:saved.rows.length,settled:0,hit:0,excluded:0,pending:0,upcoming:0,payout:0};
+ const rows=saved.rows.map(p=>{
+  const r=index.get(p.venue+':'+p.race),q=axisNewResearchSettlement(p,r,archive,date,now);
+  const matched=q.actual?q.orders.some(o=>o.join('-')===q.actual.join('-')):null;
+  if(Object.hasOwn(totals,q.status))totals[q.status]++;
+  if(q.status==='settled'&&matched){totals.hit++;totals.payout+=q.payout;}
+  return {...q,matched};
+ });
+ return {version:saved.version,date,savedAt:saved.savedAt,rows,totals};
 }
 function axisNewResearchIndividual(row,date,archive,before,manual,frozen,recent=null){
  const morning=axisNewResearchSettlement(axisNewResearchSaved(row.morningNewResearch,row,date,'morning'),row,archive,date);
