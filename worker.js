@@ -3798,6 +3798,20 @@ function axisSharedG2Cards(host,data){
   }
   host.append(panel);
  }
+ const joint=batch?.jointFavorite;
+ if(data&&batch?.date===data.date&&Number(batch.venue)===Number(data.venue)&&Number(batch.race)===Number(data.race)&&joint?.version==='axis6_joint_favorite_snapshot_v1'&&validList(joint.morning?.orders)){
+  const p=joint.morning,panel=document.createElement('article'),title=document.createElement('h3');
+  panel.style.cssText='flex:0 0 100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid #64748b;border-radius:8px;overflow-wrap:anywhere';
+  title.textContent='新・厳選本命予想（朝固定・比較試験）';panel.append(title);
+  const line=t=>{const el=document.createElement('p');el.style.cssText='white-space:pre-wrap;margin:6px 0';el.textContent=t;panel.append(el);};
+  line('保存 '+axisSharedMorningDeadline(joint.savedAt));
+  line(p.orders.map(t=>t.join('-')).join(String.fromCharCode(10)));
+  if(p.actual)line('公式 '+p.actual.join('-')+' ／ 払戻 '+axisSharedMorningPayout(p.payout)+' ／ '+(p.matched?'的中🎯':'不的中'));
+  else line('照合前');
+  if(p.status==='excluded')line('集計対象外（事故・返還）');
+  axisCopyControls(panel,[['新・厳選本命 朝10点',p.orders]]);
+  host.append(panel);
+ }
  if(researchCount){researchSummary.textContent='保存・入力確認済みの研究比較 '+researchCount+'方式（開く）';host.append(researchGroup);}
  axisApplyG2VenueComparison(host,data,axisSharedG2Cards.venueRates);
 }
