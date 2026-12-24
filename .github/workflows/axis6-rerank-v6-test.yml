@@ -1,0 +1,33 @@
+name: AXIS6 v6 isolated test
+on:
+  push:
+    branches: [test-axis6-rerank-v6-20261224]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          cp worker.js /tmp/worker.mjs
+          node --check /tmp/worker.mjs
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const s=fs.readFileSync('worker.js','utf8');
+          const f=new Function(s.slice(s.indexOf('function axisRerankV6('),s.indexOf('function axisPolicyOrders('))+';return axisRerankV6')();
+          const rank=[];
+          for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)rank.push([a,b,c]);
+          const base=rank.slice(10,20),phase={scenarioOrders:rank};
+          const row={rankedScores:Array.from({length:6},(_,i)=>({boat:i+1,score:50+i})),raceCard:{statsByBoat:Array.from({length:6},(_,i)=>({boat:i+1,averageST:.15}))}};
+          for(const method of ['single','combined'])assert.deepEqual(f(row,phase,{method},base),rank.slice(0,10));
+          assert.equal(f(row,phase,null,base),base);
+          assert.equal(f({},phase,{method:'single'},base),base);
+          assert.equal(f(row,{scenarioOrders:rank.slice(1)},{method:'single'},base),base);
+          assert.equal(f(row,{scenarioOrders:Array(120).fill(rank[0])},{method:'combined'},base),base);
+          const separated={...row,rankedScores:row.rankedScores.map((x,i)=>({...x,score:i*10}))};
+          assert.equal(f(separated,phase,{method:'single'},base),base);
+          console.log('v6 invariant tests passed');
+          JS
