@@ -1,0 +1,328 @@
+name: AXIS6 payout selection replay
+on:
+  push:
+    branches: [test-axis6-payout-selection-20261224, research-axis6-dedup-20261224]
+    paths: [.github/workflows/axis6-payout-selection-audit.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read-only historical replay
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          import {attackFusion} from './scripts/axis6-attack-fusion.mjs';
+          const history=[],fusionTotals={};
+          const addResult=(t,hit,payout)=>{t.n++;t.hit+=Number(hit);t.pay+=hit?payout:0;};
+          const hasOrder=(orders,actual)=>orders.some(o=>String(o)===String(actual));
+          const adjacent=(st,sc,gap,ability,stOnly=false)=>[2,3,4,5,6].filter(b=>Math.abs(Math.round(st(b)*100)-Math.round(st(b-1)*100))<=gap&&(stOnly||Math.abs(sc(b)-sc(b-1))<=ability));
+          const validAdjacent=(st,sc)=>[1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))&&adjacent(st,sc,3,5).length>0;
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.ok(ACCOUNT&&TOKEN&&KV);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.json();}
+          const file='./.axis6-payout-replay.mjs';
+          await fs.writeFile(file,(await fs.readFile('worker.js','utf8')).replace("const axisOpenStart='20261222';","const axisOpenStart='20261201';")+'\nexport {axisG2MorningRows,axisPairBatchRead,axisFusionPlan,axisPolicyFocus,payoutScore,axisNewResearchSettlement};\n',{flag:'wx'});
+          try{
+            const w=await import(file), totals={}, periods={}, candidates=[], outer={}, controls={}, ability={},attack={},priorAttack={},axisAttackReplay={},wideAttack={},coverage={known:0,missing:0};
+            for(let dt=new Date('2026-11-15T00:00:00Z');dt<=new Date('2026-12-23T00:00:00Z');dt.setUTCDate(dt.getUTCDate()+1)){
+              const date=dt.toISOString().slice(0,10).replace(/-/g,'');const day=date<'20261206'?0:Number(date.slice(-2));
+              const [state,archive,raw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
+              console.log('AXIS_SOURCE_COVERAGE '+JSON.stringify({date,morning:Array.isArray(state?.records),morningN:state?.records?.length??0,archive:!!archive,archiveN:Object.keys(archive?.records||{}).length,pair:!!raw}));
+              if(!Array.isArray(state?.records)||!archive){if(archive)for(const [id,a] of Object.entries(archive.records||{}))if(!archive.exclusions?.[id]&&a.raceTraits?.verified===true)history.push({...a,date});console.log('MISSING '+date);continue;}
+              const records=state.records,now=Date.now(),pair=raw?w.axisPairBatchRead(raw,records,date,now):null;
+              const prior=JSON.parse(JSON.stringify(attack));
+              for(const [id,a] of Object.entries(archive.records||{}))if(!archive.exclusions?.[id]&&a.raceTraits?.verified===true)history.push({...a,date});
+              for(const [id,a] of Object.entries(archive.records||{})){
+                if(archive.exclusions?.[id]||a.verified!==true||a.refundStatus!=='none'||!Array.isArray(a.finishOrder)||a.finishOrder.length!==6||new Set(a.finishOrder).size!==6)continue;
+                const method=a.raceTraits?.kimarite,ids=a.racerIdentities,course=a.raceTraits?.rows;
+                if(!method||!Array.isArray(ids)||ids.length!==6||new Set(ids.map(x=>String(x.racerId))).size!==6||!ids.every(x=>/^\d{4}$/.test(String(x.racerId)))||a.raceTraits?.verified!==true||!Array.isArray(course)||course.length!==6||new Set(course.map(x=>x.course)).size!==6){coverage.missing++;continue;}
+                coverage.known++;
+                for(const x of ids){const c=course.find(y=>y.boat===x.boat)?.course;if(!Number.isInteger(c)||c<1||c>6)continue;const p=a.finishOrder.indexOf(x.boat);if(p<0)continue;const k=String(x.racerId);const b=attack[k]??={name:x.name||x.racerName||null,courses:{}};const t=b.courses[c]??={n:0,makuri:0,makurizashi:0,followMakuri:0,followMakurizashi:0};t.n++;if(method==='まくり'){if(p===0)t.makuri++;else if(p<3)t.followMakuri++;}if(method==='まくり差し'){if(p===0)t.makurizashi++;else if(p<3)t.followMakurizashi++;}}
+              }
+              for(const r of records){const st=r.raceCard?.statsByBoat?.slice().sort((a,b)=>a.boat-b.boat);if(st?.length!==6||st.map(b=>b.boat).join('')!=='123456'||!st.every(b=>Number(b.averageST)>0&&Number(b.averageST)<=.5))continue;const q=w.axisNewResearchSettlement({order:[1,2,3],orders:[[1,2,3]]},r,archive,date,now);if(q.status!=='settled'||!Array.isArray(q.actual)||q.actual.length!==3)continue;const ticks=st.map(b=>Math.round(Number(b.averageST)*100));const scores=r.rankedScores;const validRank=Array.isArray(scores)&&scores.length===6&&scores.every(x=>Number.isFinite(x.score));const rank=validRank?scores.slice().sort((a,b)=>b.score-a.score).map(x=>x.boat):[];const slowIndices=[1,2,3,4].filter(i=>ticks[i]-ticks[i-1]>=2);for(let v=3;v<=6;v++){const inside=slowIndices.filter(i=>i+1<v);const win=Number(st[v-1].nationwide?.winRate);const group=inside.length===0?'none':inside.length===1?'one':'multiple';const pos=q.actual.indexOf(v);const faster=inside.some(i=>ticks[i]-ticks[v-1]>=2);const rankBand=rank.includes(v)?Math.floor(rank.indexOf(v)/2):'unknown';const advantage=inside.length?Math.max(...inside.map(i=>ticks[i]-ticks[v-1])):null;const speed=advantage===null?'none':advantage>=4?'4plus':advantage>=2?'2to3':'under2';const jointKey=['joint',v,rankBand,group,speed].join(':');const joint=ability[jointKey]??={n:0,place:0,first:0,second:0,third:0,high:0,highPlace:0};joint.n++;joint.place+=+(pos>=0);if(pos>=0)joint[['first','second','third'][pos]]++;joint.high+=+(q.payout>=3000);joint.highPlace+=+(q.payout>=3000&&pos>=0);for(const [feature,value] of [['rank',rank.includes(v)?rank.indexOf(v)<2?'top2':rank.indexOf(v)<4?'mid2':'bottom2':'unknown'],['win',win>0?win>=6?'6plus':win>=5?'5to6':'under5':'unknown'],['relativeST',inside.length?faster?'faster':'notFaster':'none']]){const k=[v,feature,value,group].join(':');const b=ability[k]??={n:0,place:0,first:0,second:0,third:0,high:0,highPlace:0};b.n++;b.place+=+(pos>=0);if(pos>=0)b[['first','second','third'][pos]]++;b.high+=+(q.payout>=3000);b.highPlace+=+(q.payout>=3000&&pos>=0);}}for(const gap of [1,2,3]){const slowSet=[1,2,3,4].filter(i=>ticks[i]-ticks[i-1]>=gap);for(let i=1;i<5;i++){const slow=slowSet.includes(i);const group=slow?'slow':'control';const out=st.slice(i+1).map(b=>b.boat);const placed=out.filter(v=>q.actual.includes(v));for(const scope of ['all',...(q.payout>=3000?['high']:[])])for(const mode of ['all',...(slow&&slowSet.length>=2?['multiple']:[]),...(slow&&slowSet.length===1?['single']:[])]){const k=[gap,i+1,scope,group,mode].join(':');const b=controls[k]??={n:0,multi:0,boats:{}};b.n++;b.multi+=+(placed.length>=2);for(const v of out){const t=b.boats[v]??={n:0,place:0,first:0,second:0,third:0};t.n++;const pos=q.actual.indexOf(v);t.place+=+(pos>=0);if(pos>=0)t[['first','second','third'][pos]]++;}}}}for(const gap of [1,2,3])for(let i=0;i<5;i++){const slow=Math.round(Number(st[i].averageST)*100);if(i===0||slow-Math.round(Number(st[i-1].averageST)*100)<gap)continue;const boats=st.slice(i+1).map(b=>b.boat);for(const scope of ['all',...(q.payout>=3000?['high']:[])]){const k=[gap,i+1,scope].join(':');const b=outer[k]??={n:0,any:0,multi:0,boats:{},patterns:{}};b.n++;const placed=boats.filter(v=>q.actual.includes(v));b.any+=+(placed.length>0);b.multi+=+(placed.length>=2);const pat=placed.join('')||'none';b.patterns[pat]=(b.patterns[pat]||0)+1;for(const v of boats){const t=b.boats[v]??={n:0,first:0,second:0,third:0,place:0,fast:0,fastPlace:0};t.n++;const pos=q.actual.indexOf(v);t.place+=+(pos>=0);if(pos>=0)t[['first','second','third'][pos]]++;const fast=slow-Math.round(Number(st[v-1].averageST)*100)>=gap;t.fast+=+fast;t.fastPlace+=+(fast&&pos>=0);}}}}
+
+              
+              for(const r of records){
+                const q=w.axisNewResearchSettlement({order:[1,2,3],orders:[[1,2,3]]},r,archive,date,now);
+                const rank=r.morningNewResearch?.scenarioOrders, racers=r.raceCard?.racers||[],stats=r.raceCard?.statsByBoat||[];
+                if(q.status!=='settled'||!Array.isArray(rank)||rank.length!==120||!rank.every(o=>Array.isArray(o)&&o.length===3))continue;
+                for(const method of ['both','makuri','makurizashi'])for(const threshold of [1,2])for(const gap of [false,true]){
+                  const count=x=>Object.values(prior[String(x.racerId)]?.courses||{}).reduce((s,t)=>s+(method==='both'?t.makuri+t.makurizashi:t[method]),0);
+                  const eligible=racers.filter(x=>x.boat>=2&&count(x)>=threshold&&(!gap||(()=>{const a=Number(stats.find(t=>t.boat===x.boat)?.averageST),b=Number(stats.find(t=>t.boat===x.boat-1)?.averageST);return a>0&&b>0&&Math.round(b*100)-Math.round(a*100)>=2;})())).sort((a,b)=>count(b)-count(a)||a.boat-b.boat);
+                  if(!eligible.length)continue;const axis=eligible[0].boat;
+                  const variants=[['base',rank.slice(0,10)],['first',rank.filter(o=>o[0]===axis).slice(0,10)],['top2',rank.filter(o=>o.slice(0,2).includes(axis)).slice(0,10)],['podium',rank.filter(o=>o.includes(axis)).slice(0,10)]];
+                  for(const n of [1,2,3,4])for(const [tag,test] of [['first',o=>o[0]===axis],['top2',o=>o.slice(0,2).includes(axis)],['podium',o=>o.includes(axis)]]){
+                    const base=rank.slice(0,10-n),extra=rank.slice(10).filter(o=>test(o)&&!base.some(t=>String(t)===String(o))).slice(0,n);
+                    variants.push(['mix'+n+'_'+tag,[...base,...extra]]);
+                  }
+                  for(const [mode,os] of variants){
+                    if(os.length!==10||new Set(os.map(String)).size!==10)continue;
+                    for(const period of ['all',day<=19?'early':'late']){const k=[method,threshold,gap,period,mode].join(':');const t=wideAttack[k]??={n:0,hit:0,pay:0,axisPlace:0};const hit=hasOrder(os,q.actual);addResult(t,hit,q.payout);t.axisPlace+=+q.actual.includes(axis);}
+                  }
+                }
+              }
+              if(!pair){console.log('INVALID_PAIR '+date);continue;}
+              const at=Date.parse(pair.savedAt),rows=w.axisG2MorningRows(records,date,archive,now).map(g=>({...g,g2Saved:true}));
+              const plan=w.axisFusionPlan(records,rows,pair.rows.slice(),at,date,false);
+              const daily={};
+              console.log('AXIS_DIAGNOSTIC '+JSON.stringify({date,records:records.length,rows:rows.length,g2:rows.filter(x=>x.g2Saved).length,eligible:plan.eligible,groups:Object.fromEntries(Object.entries(plan.groups).map(([k,v])=>[k,v.length])),scoreValid:records.filter(r=>w.payoutScore(r)!==null).length}));
+              for(const [category,list] of Object.entries(plan.groups)){
+                for(const p of list){
+                  const r=records.find(r=>r.venue===p.venue&&r.race===p.race);
+                  const prob=w.payoutScore(r),orders=w.axisPolicyFocus(p.rule,r,'axis6_hole_st_v5');
+                  if(prob===null||!Array.isArray(orders)||orders.length!==10||new Set(orders.map(String)).size!==10)continue;
+                  const q=w.axisNewResearchSettlement({order:orders[0],orders},r,archive,date,now);
+                  const rank=r.morningNewResearch?.scenarioOrders;
+                  const racers=r.raceCard?.racers||[];
+                  if(q.status==='settled'){
+                    const cs=r.courseStats;
+                    const rows=cs?.rows;
+                    const prior=typeof cs?.periodEnd==='string'&&cs.periodEnd.replace(/-/g,'')<date;
+                    const valid=cs?.ready===true&&prior&&Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&rows.every(x=>x.status==='available'&&Array.isArray(x.rates)&&x.rates.length===3&&x.rates.every(v=>Number.isFinite(v)&&v>=0&&v<=100));
+                    for(const period of ['all',day<=19?'early':'late']){
+                      const key=[category,'courseCoverage',period].join(':');
+                      const t=fusionTotals[key]??={n:0,present:0,ready:0,prior:0,complete:0,verifiedCourse:0};
+                      t.n++;t.present+=Number(!!cs);t.ready+=Number(cs?.ready===true);t.prior+=Number(prior);t.complete+=Number(valid);t.verifiedCourse+=Number(cs?.courseBasis==='verified_exhibition_course');
+                    }
+                  }
+                  const fused=attackFusion(orders,rank,racers,history,date,category);
+                  if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
+                    const cs=r.courseStats,rows=cs?.rows;
+                    if(cs?.ready===true&&typeof cs.periodEnd==='string'&&cs.periodEnd.replace(/-/g,'')<date&&Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&rows.every(x=>x.status==='available'&&Array.isArray(x.rates)&&x.rates.length===3&&x.rates.every(v=>Number.isFinite(v)&&v>=0&&v<=100))){
+                      const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST),sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
+                      const eligible=validAdjacent(st,sc);
+                      const base=eligible?rank.slice(0,10):orders;
+                      const rate=(b,i)=>rows.find(x=>x.boat===b).rates[i]/100;
+                      const blendHits=new Map();
+                      const baseHit=hasOrder(base,q.actual);
+                      for(const mask of [1,2,4,7])for(const weight of [0,10,25,40,50,60,75,100])for(const width of [10,20,120]){
+                        const pool=rank.slice(0,width);
+                        const score=(o,i)=>(1-weight/100)*(1-i/(width-1))+(weight/100)*Math.exp(o.reduce((v,b,j)=>v+((mask&(1<<j))?Math.log(Math.max(.001,rate(b,j))):0),0)/[0,1,2].filter(j=>mask&(1<<j)).length);
+                        const chosen=weight===0||width===10?rank.slice(0,10):pool.map((o,i)=>({o,s:score(o,i)})).sort((a,b)=>b.s-a.s).slice(0,10).map(x=>x.o);
+                        const signature=chosen.map(String).sort().join('|');
+                        if(!blendHits.has(signature))blendHits.set(signature,hasOrder(chosen,q.actual));
+                        assert.equal(new Set(chosen.map(String)).size,10);
+                        for(const period of ['all',day<=19?'early':'late'])for(const threshold of [0,3000]){
+                          if(q.payout<threshold)continue;
+                          const key=[category,'courseBlend',mask,weight,width,period,threshold].join(':');
+                          const t=fusionTotals[key]??={n:0,hit:0,pay:0,baseHit:0,basePay:0};
+                          const h=blendHits.get(signature),bh=baseHit;
+                          addResult(t,h,q.payout);t.baseHit+=Number(bh);t.basePay+=bh?q.payout:0;
+                        }
+                      }
+                    }
+                  }
+                  if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
+                    const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
+                    const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
+                    if(validAdjacent(st,sc)){
+                      const base=rank.slice(0,10);
+
+                      if(category==='combined'){
+                        for(const gap of [1,2,3])for(const ability of [1,3,5,8])for(const pairs of [1,2,3])for(const pos of [1,2]){
+                          const ex=adjacent(st,sc,gap,ability);
+                          if(ex.length!==pairs)continue;
+                          const chosen=base.slice();
+                          const candidate=rank.slice(10,20).find(o=>ex.includes(o[pos])&&base.some(b=>b.every((v,i)=>i===pos||v===o[i])));
+                          if(candidate){
+                            const i=base.findLastIndex(b=>b.every((v,j)=>j===pos||v===candidate[j]));
+                            if(i>=0)chosen[i]=candidate;
+                          }
+                          assert.equal(new Set(chosen.map(String)).size,10);
+                          for(const period of ['all',day<=19?'early':'late']){
+                            const key=[category,'conditionalTail',gap,ability,pairs,pos,period].join(':');
+                            const t=fusionTotals[key]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,changed:0};
+                            const h=hasOrder(chosen,q.actual),bh=hasOrder(base,q.actual);
+                            addResult(t,h,q.payout);t.baseHit+=Number(bh);t.basePay+=bh?q.payout:0;t.changed+=Number(!!candidate);
+                          }
+                        }
+                      }
+                      if(category==='combined'){
+                        for(const swaps of [1,2,3])for(const mode of ['first','pair']){
+                          const chosen=base.slice();
+                          const keyOf=o=>mode==='first'?String(o[0]):String(o.slice(0,2));
+                          const keys=new Set(base.map(keyOf));
+                          const firsts=new Set(base.map(o=>o[0]));
+                          let changed=0;
+                          for(const candidate of rank.slice(10,20)){
+                            if(changed>=swaps)break;
+                            if(!keys.has(keyOf(candidate))||chosen.some(o=>String(o)===String(candidate)))continue;
+                            let i=chosen.length-1;
+                            while(i>=0&&(String(chosen[i])!==String(base[i])||!chosen.some((o,j)=>j!==i&&o[0]===chosen[i][0])))i--;
+                            if(i<0)break;
+                            chosen[i]=candidate;changed++;
+                          }
+                          assert.equal(new Set(chosen.map(String)).size,10);
+                          assert.ok([...firsts].every(b=>chosen.some(o=>o[0]===b)));
+                          for(const period of ['all',day<=19?'early':'late'])for(const threshold of [0,2000,3000,5000]){
+                            if(q.payout<threshold)continue;
+                            const key=[category,'tailSwapV6',mode,swaps,period,threshold].join(':');
+                            const t=fusionTotals[key]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,changed:0};
+                            const h=hasOrder(chosen,q.actual),bh=hasOrder(base,q.actual);
+                            addResult(t,h,q.payout);t.baseHit+=Number(bh);t.basePay+=bh?q.payout:0;t.changed+=Number(changed>0);
+                          }
+                        }
+                      }
+                      for(const width of [10,20,120])for(const count of [1,2,3,4]){
+                        const pool=rank.slice(0,width);
+                        const boats=[...new Set(pool.map(o=>o[0]))].slice(0,count);
+                        const chosen=[...boats.map(b=>pool.find(o=>o[0]===b)),...pool.filter(o=>boats.includes(o[0])),...pool,...rank].filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i).slice(0,10);
+                        assert.equal(chosen.length,10);
+                        for(const period of ['all',day<=19?'early':'late'])for(const threshold of [0,2000,3000,5000]){
+                          if(q.payout<threshold)continue;
+                          const key=[category,'winnerCoverage',width,count,period,threshold].join(':');
+                          const t=fusionTotals[key]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,first:0,baseFirst:0};
+                          const h=hasOrder(chosen,q.actual),bh=hasOrder(base,q.actual);
+                          addResult(t,h,q.payout);t.baseHit+=Number(bh);t.basePay+=bh?q.payout:0;
+                          t.first+=Number(chosen.some(o=>o[0]===q.actual[0]));t.baseFirst+=Number(base.some(o=>o[0]===q.actual[0]));
+                        }
+                      }
+                    }
+                  }
+                  if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
+                    const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
+                    const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
+                    if([1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&Number.isFinite(sc(b)))){
+                      const ex=adjacent(st,sc,3,5);
+                      if(ex.length){
+                        const strict=os=>[...os,...rank].filter(o=>!ex.includes(o[0])).filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i).slice(0,10);
+                        for(const [mode,os] of [['base',orders],['feature',fused],['exclude',strict(orders)],['both',strict(fused)],['rerank',strict(rank)]]){
+                          assert.equal(os.length,10);assert.equal(new Set(os.map(String)).size,10);
+                          for(const period of ['all',day<=19?'early':'late']){
+                            const key=[category,'jointAudit','pairs'+ex.length,period,mode].join(':');
+                            const t=fusionTotals[key]??={n:0,hit:0,pay:0,first:0,pair:0,excludedFirst:0,excludedSecond:0,excludedThird:0};
+                            t.n++;const hit=hasOrder(os,q.actual);t.hit+=Number(hit);t.pay+=hit?q.payout:0;
+                            t.first+=Number(os.some(o=>o[0]===q.actual[0]));t.pair+=Number(os.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));
+                            t.excludedFirst+=Number(ex.includes(q.actual[0]));t.excludedSecond+=Number(ex.includes(q.actual[1]));t.excludedThird+=Number(ex.includes(q.actual[2]));
+                          }
+                        }
+                      }
+                    }
+                  }
+                  if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120&&orders.length===10){
+                    const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
+                    const sc=b=>r.rankedScores?.find(x=>x.boat===b)?.score;
+                    for(const gap of [1,2,3])for(const mode of ['st','both'])for(const abilityGap of (mode==='st'?[5]:[1,2,3,4,5,6,8,10])){
+                      if(![1,2,3,4,5,6].every(b=>st(b)>0&&st(b)<=.5&&(mode==='st'||Number.isFinite(sc(b)))))continue;
+                      const excluded=adjacent(st,sc,gap,abilityGap,mode==='st');
+                      if(!excluded.length&&(mode!=='both'||abilityGap!==5||gap!==3))continue;
+                      const keep=orders.filter(o=>!excluded.includes(o[0]));
+                      for(const refill of ['retain','rerank','retainPodium','unrestricted','rerankIfChanged','keepFirst','keepFirstSecond','coverFirst','coverFirstSecond','hybrid']){
+                      if(refill!=='retain'&&(mode!=='both'||abilityGap!==5||gap!==3))continue;
+                      const eligible=rank.filter(o=>!excluded.includes(o[0]));
+                      const podium=eligible.filter(o=>excluded.some(b=>o.slice(1).includes(b)));
+                      const firstSet=new Set(orders.map(o=>o[0]));const pairSet=new Set(orders.map(o=>String(o.slice(0,2))));
+                      const unique=a=>a.filter((o,i)=>a.findIndex(t=>String(t)===String(o))===i);
+                      const cover=key=>{const keys=new Set(orders.map(key));const allowed=unique([...rank.filter(o=>keys.has(key(o))),...orders]);return unique([...Array.from(keys,k=>allowed.find(o=>key(o)===k)),...allowed]).slice(0,10);};
+                      const pool=(refill==='hybrid'?(excluded.length?rank:category==='single'?cover(o=>String(o.slice(0,2))):orders):refill==='coverFirst'?cover(o=>o[0]):refill==='coverFirstSecond'?cover(o=>String(o.slice(0,2))):refill==='keepFirst'?[...rank.filter(o=>firstSet.has(o[0])),...orders]:refill==='keepFirstSecond'?[...rank.filter(o=>pairSet.has(String(o.slice(0,2)))),...orders]:refill==='unrestricted'?rank:refill==='rerankIfChanged'?(keep.length===10?orders:eligible):refill==='rerank'?eligible:refill==='retainPodium'?[...keep,...podium,...eligible]:[...keep,...eligible]).filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i).slice(0,10);
+                      if(pool.length!==10)continue;
+                      assert.equal(new Set(pool.map(String)).size,10);if(!['unrestricted','keepFirst','keepFirstSecond','coverFirst','coverFirstSecond','hybrid'].includes(refill))assert.ok(pool.every(o=>!excluded.includes(o[0])));
+                      if(refill==='coverFirst')assert.ok([...firstSet].every(b=>pool.some(o=>o[0]===b)));if(refill==='coverFirstSecond')assert.ok([...pairSet].every(k=>pool.some(o=>String(o.slice(0,2))===k)));
+                      for(const scope of ['overall',...(excluded.length?['all']:['noPairs']),'pairs'+excluded.length,...(excluded.some(b=>excluded.includes(b-1))?['overlap']:['disjoint'])])for(const period of ['all',day<=19?'early':'late','venue'+r.venue,'venue'+r.venue+'_'+(day<=19?'early':'late')]){
+                        const k=[category,'fullExclude_'+mode+'_'+gap+'_ability'+abilityGap+'_'+scope,period,10,refill==='retain'?'first':refill].join(':');
+                        const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0,removed:0,changed:0,maxGain:0,gained:0,lost:0};
+                        const hit=hasOrder(pool,q.actual),baseHit=hasOrder(orders,q.actual);
+                        t.firstHit=(t.firstHit||0)+Number(pool.some(o=>o[0]===q.actual[0]));t.firstSecondHit=(t.firstSecondHit||0)+Number(pool.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));t.baseFirstHit=(t.baseFirstHit||0)+Number(orders.some(o=>o[0]===q.actual[0]));t.baseFirstSecondHit=(t.baseFirstSecondHit||0)+Number(orders.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]));addResult(t,hit,q.payout);t.baseHit+=+baseHit;t.basePay+=baseHit?q.payout:0;t.removed+=10-keep.length;t.changed+=Number(pool.some(o=>!orders.some(x=>String(x)===String(o))));t.maxGain=Math.max(t.maxGain,(hit?q.payout:0)-(baseHit?q.payout:0));t.gained+=+(hit&&!baseHit);t.lost+=+(baseHit&&!hit);for(const threshold of [2000,3000,5000,10000]){const h=t['payout'+threshold]??={n:0,hit:0,baseHit:0,pay:0,basePay:0};if(q.payout>=threshold){h.n++;h.hit+=+hit;h.baseHit+=+baseHit;h.pay+=hit?q.payout:0;h.basePay+=baseHit?q.payout:0;
+                        if(refill==='hybrid'){
+                          const idx=rank.findIndex(o=>String(o)===String(q.actual));
+                          h.top20=(h.top20||0)+Number(idx>=0&&idx<20);
+                          h.top20Miss=(h.top20Miss||0)+Number(!hit&&idx>=0&&idx<20);
+                          if(!hit){const first=pool.some(o=>o[0]===q.actual[0]);const pair=pool.some(o=>o[0]===q.actual[0]&&o[1]===q.actual[1]);const miss=!first?'missFirst':!pair?'missSecond':'missThird';h[miss]=(h[miss]||0)+1;
+                          const winnerRank=r.rankedScores?.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).findIndex(x=>x.boat===q.actual[0]);const key='winnerRank'+(winnerRank==null?'unknown':winnerRank+1);h[key]=(h[key]||0)+1;const boatKey='winnerBoat'+q.actual[0];h[boatKey]=(h[boatKey]||0)+1;}
+                        }}}
+                      }
+                      }
+                    }
+                  }
+                  if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
+                    const count=x=>Object.values(prior[String(x.racerId)]?.courses||{}).reduce((n,t)=>n+t.makurizashi,0);
+                    const stats=x=>Object.values(prior[String(x.racerId)]?.courses||{}).reduce((a,t)=>({n:a.n+t.n,w:a.w+t.makurizashi}),{n:0,w:0});
+                    const courseStats=x=>prior[String(x.racerId)]?.courses?.[x.boat]||{n:0,makurizashi:0};
+                    for(const method of ['count','rate','smoothed','course']){
+                    const score=x=>{const t=stats(x),c=courseStats(x);return method==='count'?t.w:method==='rate'?t.w/t.n:method==='smoothed'?t.w/(t.n+10):c.makurizashi/(c.n+5);};
+                    const axis=racers.filter(x=>x.boat>=2&&count(x)>0&&(method!=='course'||courseStats(x).makurizashi>0)&&(method!=='rate'||stats(x).n>=5)).sort((a,b)=>score(b)-score(a)||a.boat-b.boat)[0];
+                    if(axis){
+                      const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
+                      const fast=st(axis.boat)>0&&st(axis.boat-1)>0&&Math.round(st(axis.boat-1)*100)-Math.round(st(axis.boat)*100)>=2;
+                      const pos=r.rankedScores?.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).findIndex(x=>x.boat===axis.boat);
+                      const top=pos>=0&&pos<2;
+                      const scores=r.rankedScores||[];
+                      const val=b=>scores.find(x=>x.boat===b)?.score;
+                      const gap=Number.isFinite(val(axis.boat))&&Number.isFinite(val(axis.boat-1))?val(axis.boat)-val(axis.boat-1):null;
+                      const stgap=st(axis.boat)>0&&st(axis.boat-1)>0?Math.round(st(axis.boat-1)*100)-Math.round(st(axis.boat)*100):null;
+                      const similar=gap!==null&&Math.abs(gap)<=5;
+                      const equalST=stgap!==null&&Math.abs(stgap)<=2;
+                      const relation=[...(gap!==null?[gap>=5?'outerStrong':gap<=-5?'innerStrong':'nearScore']:[]),...(equalST?['equalST']:[]),...(similar&&equalST?['equalAbilityST']:[]),...(fast&&gap!==null&&gap>=5?['fastOuterStrong']:[]),...(axis.boat===4?['corner']:axis.boat>=5?['dash']:[])];
+                      const scopes=['all',...(fast?['fast']:[]),...(pos>=0?['rank'+Math.floor(pos/2)]:[]),'boat'+axis.boat, ...(fast&&top?['fastAndTop']:[]),...(fast||top?['fastOrTop']:[]),...(fast&&!top?['fastOnly']:[]),...(top&&!fast?['topOnly']:[]),...relation];
+                      for(const n of [1,2,3])for(const mode of ['first','top2','podium','top2NoEqualOuterFirst']){
+                        const extra=rank.filter(o=>!orders.some(t=>String(t)===String(o))&&(mode==='first'?o[0]===axis.boat:mode==='top2'?o.slice(0,2).includes(axis.boat):mode==='top2NoEqualOuterFirst'?o.slice(0,2).includes(axis.boat)&&!(equalST&&o[0]===axis.boat):o.includes(axis.boat))).slice(0,n);
+                        if(extra.length!==n)continue;
+                        const mix=[...orders.slice(0,10-n),...extra];
+                        if(new Set(mix.map(String)).size!==10)continue;
+                        for(const scope of scopes)for(const period of ['all',day<=19?'early':'late',date<'20261206'?'holdout':'original', 'venue'+r.venue]){
+                          const k=[category,method==='count'?scope:method+'_'+scope,period,n,mode].join(':');const t=fusionTotals[k]??={n:0,hit:0,pay:0,baseHit:0,basePay:0};const hit=hasOrder(mix,q.actual),baseHit=hasOrder(orders,q.actual);addResult(t,hit,q.payout);t.baseHit+=+baseHit;t.basePay+=baseHit?q.payout:0;const delta=(hit? q.payout:0)-(baseHit?q.payout:0);t.maxGain=Math.max(t.maxGain||0,delta);t.minGain=Math.min(t.minGain||0,delta);t.gained=(t.gained||0)+Number(hit&&!baseHit);t.lost=(t.lost||0)+Number(baseHit&&!hit);
+                        }
+                      }
+                    }
+                    }
+                  }
+                  if(q.status==='settled'&&fused!==orders){
+                    assert.equal(fused.length,10);assert.equal(new Set(fused.map(String)).size,10);
+                    assert.deepEqual(fused.slice(0,7),orders.slice(0,7));
+                    for(const [mode,os] of [['base',orders],['fusion',fused]]){
+                      const k=category+':'+mode;const t=fusionTotals[k]??={n:0,hit:0,pay:0};const hit=hasOrder(os,q.actual);addResult(t,hit,q.payout);
+                    }
+                  }
+                  const eligible=racers.filter(x=>Object.values(prior[String(x.racerId)]?.courses||{}).reduce((s,t)=>s+t.makuri+t.makurizashi,0)>=2);
+                  if(q.status==='settled'&&eligible.length&&Array.isArray(rank)&&rank.length===120&&rank.every(o=>Array.isArray(o)&&o.length===3)){
+                    const axis=eligible.slice().sort((a,b)=>Object.values(prior[String(b.racerId)].courses).reduce((s,t)=>s+t.makuri+t.makurizashi,0)-Object.values(prior[String(a.racerId)].courses).reduce((s,t)=>s+t.makuri+t.makurizashi,0)||a.boat-b.boat)[0].boat;
+                    const pool=[...orders,...rank].filter((o,i,a)=>a.findIndex(t=>String(t)===String(o))===i);
+                    for(const [mode,os] of [['base',orders],['first',pool.filter(o=>o[0]===axis).slice(0,10)],['top2',pool.filter(o=>o.slice(0,2).includes(axis)).slice(0,10)],['podium',pool.filter(o=>o.includes(axis)).slice(0,10)]]){
+                      if(os.length!==10)continue;const k=category+':'+mode;const t=axisAttackReplay[k]??={n:0,hit:0,pay:0,axisPlace:0};const hit=hasOrder(os,q.actual);addResult(t,hit,q.payout);t.axisPlace+=+q.actual.includes(axis);
+                    }
+                  }
+                  const agreement=Array.isArray(rank)?orders.filter(o=>rank.slice(0,20).some(t=>String(t)===String(o))).length:0;
+                  if(q.status==='settled')candidates.push({date,category,venue:r.venue,reserve:p.rule.reserve||'strict',rank:p.rule.rank,st:r.raceCard?.statsByBoat?.map(b=>({boat:b.boat,st:Number(b.averageST)})),prob,agreement,hit:hasOrder(orders,q.actual),payout:q.payout,hasRank:Array.isArray(rank)&&rank.length===120});
+                  for(const threshold of [0,.3,.4,.5,.6])for(const min of [0,2,4,6,8]){
+                    if(prob<threshold||agreement<min)continue;
+                    const k=category+':'+threshold+':'+min;
+                    for(const bucket of [daily,totals,periods[day<=19?'early':'late']??={}]){
+                      const b=bucket[k]??={selected:0,n:0,hit:0,pay:0,high:0,highHit:0,excluded:0};
+                      b.selected++;
+                      if(q.status==='excluded'){b.excluded++;continue;}
+                      if(q.status!=='settled')continue;
+                      const hit=hasOrder(orders,q.actual);
+                      b.n++;b.hit+=+hit;b.pay+=hit?q.payout:0;b.high+=+(q.payout>=3000);b.highHit+=+(hit&&q.payout>=3000);
+                    }
+                  }
+                }
+              }
+              console.log('AXIS_PAYOUT_DAILY '+JSON.stringify({date,daily}));
+            }
+            console.log('AXIS_PAYOUT_TOTAL '+JSON.stringify(totals));
+            for(const [period,b] of Object.entries(periods))console.log('AXIS_PERIOD '+JSON.stringify({period,results:Object.fromEntries(Object.entries(b).filter(([k])=>['single:0.4:0','single:0.5:0','combined:0:6','combined:0.5:0','combined:0:0'].includes(k)))}));
+            for(const category of ['single','combined'])for(const mode of ['all','rankOnly']){const a=candidates.filter(x=>x.category===category&&(mode==='all'||x.hasRank));for(const [name,test] of [['current',x=>x.prob>=.5],['candidate',x=>category==='single'?x.prob>=.4:x.agreement>=6]]){const b=a.filter(test),pay=b.reduce((s,x)=>s+(x.hit?x.payout:0),0),max=Math.max(0,...b.filter(x=>x.hit).map(x=>x.payout));console.log('AXIS_ROBUST '+JSON.stringify({category,mode,name,n:b.length,hit:b.filter(x=>x.hit).length,pay,max,withoutMax:pay-max}));}}
+            const strata={};
+            for(const x of candidates){const st=x.st?.slice().sort((a,b)=>a.boat-b.boat);const adjacent=st?.length===6&&st.every(b=>b.st>0&&b.st<=.5)?st.slice(1).filter((b,i)=>Math.abs(Math.round(b.st*100)-Math.round(st[i].st*100))<=2).length:null;const selected=x.category==='single'?x.prob>=.4:x.agreement>=6;for(const [name,value] of [['venue',x.venue],['reserve',x.reserve],['top',x.rank?.[0]??'unknown'],['outerTop2',x.rank?.slice(0,2).some(b=>b>=5)??false],['adjacentST',adjacent===null?'unknown':Math.min(adjacent,2)]]){for(const mode of ['all',...(selected?['candidate']:[]),...(x.prob>=.5?['current']:[])]){const k=[x.category,name,value,mode].join(':');const b=strata[k]??={n:0,hit:0,pay:0,max:0,high:0,highHit:0};b.n++;b.hit+=+x.hit;b.pay+=x.hit?x.payout:0;b.max=Math.max(b.max,x.hit?x.payout:0);b.high+=+(x.payout>=3000);b.highHit+=+(x.hit&&x.payout>=3000);}}}
+            console.log('AXIS_STRATA '+JSON.stringify(strata));
+            console.log('AXIS_OUTER_ST '+JSON.stringify(outer));
+            console.log('AXIS_OUTER_CONTROL '+JSON.stringify(controls));
+            console.log('AXIS_OUTER_ABILITY '+JSON.stringify(ability));
+            console.log('AXIS_FUSION_ACTUAL '+JSON.stringify(fusionTotals));
+            console.log('AXIS_ATTACK_WIDE '+JSON.stringify(wideAttack));
+            console.log('AXIS_ATTACK_REPLAY '+JSON.stringify(axisAttackReplay));
+            console.log('AXIS_ATTACK_COVERAGE '+JSON.stringify(coverage));
+            for(const [id,b] of Object.entries(attack))if(Object.values(b.courses).some(t=>t.makuri||t.makurizashi))console.log('AXIS_ATTACK '+JSON.stringify({id,...b}));
+          }finally{await fs.unlink(file);}
+          NODE
