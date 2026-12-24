@@ -209,6 +209,23 @@ jobs:
                   if(!Array.isArray(orders)||!orders.length)continue;
                   const q=w.axisNewResearchSettlement({order:orders[0],orders},r,archive,date,now);
                   if(q.status!=='settled'||!Number.isFinite(q.payout))continue;
+                  if(i>=40){
+                    const rank=r.morningNewResearch?.scenarioOrders;
+                    for(const period of ['all',day<=19?'early':'late']){
+                      const coverage=pointSweep[['favorite','screenDeepCoverage',period].join(':')]??={n:0,valid:0};
+                      coverage.n++;
+                      if(!Array.isArray(rank)||rank.length!==120||new Set(rank.map(String)).size!==120||!rank.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6)))continue;
+                      coverage.valid++;
+                      for(const start of [0,40,50,60,70,80,90,100,110]){
+                        const os=rank.slice(start,start+10),hit=hasOrder(os,q.actual);
+                        for(const group of ['41+',i<50?'41-50':i<60?'51-60':'61+']){
+                          const k=['favorite','screenDeepRank',group,start+1,period].join(':');
+                          const t=pointSweep[k]??={n:0,hit:0,pay:0,stake:0,high2000:0,high3000:0,hit2000:0,hit3000:0};
+                          addResult(t,hit,q.payout);t.stake+=1000;t.high2000+=+(q.payout>=2000);t.high3000+=+(q.payout>=3000);t.hit2000+=+(hit&&q.payout>=2000);t.hit3000+=+(hit&&q.payout>=3000);
+                        }
+                      }
+                    }
+                  }
                   const band=i>=60?'61+':String(Math.floor(i/10)*10+1)+'-'+String(Math.floor(i/10)*10+10);
                   for(const period of ['all',day<=19?'early':'late']){
                     const k=['favorite','screenPayoutDistribution',band,period].join(':');
