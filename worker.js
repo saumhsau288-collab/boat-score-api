@@ -1716,7 +1716,7 @@ async function axisJointFavoriteResultView(env,state,archive,date,now=Date.now()
  const records=state.records.filter(r=>validSavedMorningRecord(r,date));
  const saved=(env.AXIS_JOINT_FAVORITE_FUSION==='1'?await readJointFavoriteFusion(env.MORNING_KV,records,date,now,r=>axisFavoriteLayout(r),axisMain15D):null)||await readJointFavorite(env.MORNING_KV,records,date,now,r=>axisFavoriteLayout(r),axisMain15D);
  if(!saved)return null;
- const index=new Map(records.map(r=>[r.venue+':'+r.race,r]));
+ const index=new Map((Array.isArray(saved.frozenRecords)?saved.frozenRecords:records).map(r=>[r.venue+':'+r.race,r]));
  const totals={selected:saved.rows.length,settled:0,hit:0,excluded:0,pending:0,upcoming:0,payout:0};
  const rows=saved.rows.map(p=>{
   const r=index.get(p.venue+':'+p.race),q=axisNewResearchSettlement(p,r,archive,date,now);
