@@ -81,6 +81,17 @@ jobs:
                   const q=w.axisNewResearchSettlement({order:orders[0],orders},r,archive,date,now);
                   const rank=r.morningNewResearch?.scenarioOrders;
                   const racers=r.raceCard?.racers||[];
+                  if(q.status==='settled'){
+                    const cs=r.courseStats;
+                    const rows=cs?.rows;
+                    const prior=typeof cs?.periodEnd==='string'&&cs.periodEnd.replace(/-/g,'')<date;
+                    const valid=cs?.ready===true&&prior&&Array.isArray(rows)&&rows.length===6&&new Set(rows.map(x=>x.boat)).size===6&&rows.every(x=>x.status==='available'&&Array.isArray(x.rates)&&x.rates.length===3&&x.rates.every(v=>Number.isFinite(v)&&v>=0&&v<=100));
+                    for(const period of ['all',day<=19?'early':'late']){
+                      const key=[category,'courseCoverage',period].join(':');
+                      const t=fusionTotals[key]??={n:0,present:0,ready:0,prior:0,complete:0,verifiedCourse:0};
+                      t.n++;t.present+=Number(!!cs);t.ready+=Number(cs?.ready===true);t.prior+=Number(prior);t.complete+=Number(valid);t.verifiedCourse+=Number(cs?.courseBasis==='verified_exhibition_course');
+                    }
+                  }
                   const fused=attackFusion(orders,rank,racers,history,date,category);
                   if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120){
                     const st=b=>Number(r.raceCard?.statsByBoat?.find(x=>x.boat===b)?.averageST);
