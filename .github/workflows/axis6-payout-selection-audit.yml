@@ -23,7 +23,7 @@ jobs:
           import assert from 'node:assert/strict';
           import {attackFusion} from './scripts/axis6-attack-fusion.mjs';
           const history=[],fusionTotals={};
-          const pointSweep={},balanceSweep={},adjBalance={},featureBalance={};
+          const pointSweep={},balanceSweep={},adjBalance={},featureBalance={},conditionalBalance={};
           function sweepPoints(category,orders,rank,q,day,r,date,prior){
           if(q.status==='settled'&&Array.isArray(rank)&&rank.length===120&&new Set(rank.map(String)).size===120){
             const unique=a=>[...new Map(a.map(o=>[String(o),o])).values()];
@@ -56,6 +56,24 @@ jobs:
               const attack=b=>{const x=racers.find(x=>x.boat===b);const ts=Object.values(prior[String(x?.racerId)]?.courses||{});return ts.reduce((v,t)=>v+t.makuri+t.makurizashi,0)/(10+ts.reduce((v,t)=>v+t.n,0));};
               const ex=category==='rough'&&valid?adjacent(st,sc,2,5):[];
               const candidates=source.filter(o=>!ex.includes(o[0])).slice(0,size);
+              const trait=b=>prior[String(racers.find(x=>x.boat===b)?.racerId)]?.courses?.[b]||{};
+              const axes=racers.filter(x=>x.boat>=2&&!ex.includes(x.boat)&&((trait(x.boat).makuri||0)+(trait(x.boat).makurizashi||0)>=2)).sort((a,b)=>attack(b.boat)-attack(a.boat)||a.boat-b.boat);
+              const axis=axes[0]?.boat;
+              for(const mode of ['control','winner','follow','both'])for(const boost of [.15,.35,.6]){
+                const selected=[],remaining=candidates.slice(),counts=[new Map(),new Map(),new Map()];
+                const keys=o=>[String(o[0]),String(o.slice(0,2)),String(o[2])];
+                const bonus=o=>!axis||mode==='control'?0:boost*((mode==='winner'||mode==='both')&&o[0]===axis?1:0)+boost*((mode==='follow'||mode==='both')&&o[0]===axis?o.slice(1).reduce((v,b)=>{const t=trait(b);return v+((t.followMakuri||0)+(t.followMakurizashi||0))/(10+(t.n||0));},0):0);
+                while(selected.length<10){
+                  const score=o=>candidates.indexOf(o)/size+keys(o).reduce((v,k,i)=>v+weights[i]*(counts[i].get(k)||0)/10,0)-bonus(o);
+                  remaining.sort((a,b)=>score(a)-score(b)||candidates.indexOf(a)-candidates.indexOf(b));
+                  const o=remaining.shift();selected.push(o);keys(o).forEach((k,i)=>counts[i].set(k,(counts[i].get(k)||0)+1));
+                }
+                assert.equal(new Set(selected.map(String)).size,10);
+                for(const period of ['all',day<=19?'early':'late']){
+                  const k=[category,mode,boost,period].join(':');const t=conditionalBalance[k]??={n:0,hit:0,pay:0,stake:0,baseHit:0,basePay:0,eligible:0};
+                  addComparison(t,hasOrder(selected,q.actual),hasOrder(orders,q.actual),q.payout);t.stake+=1000;t.eligible+=Number(!!axis);
+                }
+              }
               for(const mask of [0,1,2,4,7])for(const cw of [0,.1,.25])for(const aw of [0,.1,.25]){
                 if(mask===0&&cw!==0||mask!==0&&cw===0)continue;
                 const selected=[],remaining=candidates.slice(),counts=[new Map(),new Map(),new Map()];
@@ -409,6 +427,7 @@ jobs:
             console.log('AXIS_OUTER_CONTROL '+JSON.stringify(controls));
             console.log('AXIS_OUTER_ABILITY '+JSON.stringify(ability));
             const groups=new Map();for(const [key,trace] of orderTraces){const scope=key.split(':').slice(0,-1).join(':');const sig=JSON.stringify([scope,trace]);const group=groups.get(sig)||[];group.push(key);groups.set(sig,group);}console.log('AXIS_ORDER_DUPLICATES '+JSON.stringify([...groups.values()].filter(g=>g.length>1)));
+            console.log('AXIS_CONDITIONAL_BALANCE '+JSON.stringify(conditionalBalance));
             console.log('AXIS_FEATURE_BALANCE '+JSON.stringify(featureBalance));
             console.log('AXIS_ADJ_BALANCE '+JSON.stringify(adjBalance));
             console.log('AXIS_BALANCE_SWEEP '+JSON.stringify(balanceSweep));
