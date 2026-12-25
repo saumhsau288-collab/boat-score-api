@@ -31,6 +31,23 @@ jobs:
           run-id: 51787329043
           github-token: ${{ github.token }}
           path: historical-grade-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: official-racer-grades-dec25
+          run-id: 51797970742
+          github-token: ${{ github.token }}
+          path: grade-dec25-input
+      - name: Merge date-specific official grade maps
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const p='historical-grade-input/extracted/historical-grades.json';
+          const old=JSON.parse(fs.readFileSync(p,'utf8'));
+          const today=JSON.parse(fs.readFileSync('grade-dec25-input/historical-grades.json','utf8'));
+          if (!today['20261225'] || Object.keys(today['20261225']).length!==664) throw Error('December 25 grade coverage mismatch');
+          fs.writeFileSync(p,JSON.stringify({...old,...today}));
+          console.log('GRADE_MERGED',Object.keys(today['20261225']).length);
+          NODE
       - name: Read-only historical comparison
         env:
           AXIS_HISTORICAL_GRADES_FILE: historical-grade-input/extracted/historical-grades.json
