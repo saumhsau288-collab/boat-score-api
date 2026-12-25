@@ -325,7 +325,7 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
      }
     }
 
-    for(const [k,picks] of Object.entries(variants))for(const group of ['all',edges.length>=2?'multiple':'single','pair'+top,edges.length>=2?(edges.some(b=>edges.includes(b+1))?'connected':'independent'):'singleShape'].map(g=>gap+':'+dt+':'+g)){
+    for(const [k,picks] of Object.entries(variants))for(const group of ['all',edges.length>=2?'multiple':'single','pair'+top,edges.length>=2?(edges.some(b=>edges.includes(b+1))?'connected':'independent'):'singleShape',...(gap===5&&dt===0.01?['venue:'+r.venue,'top2:'+r.rank.slice(0,2).join('')]:[])].map(g=>gap+':'+dt+':'+g)){
      const x=pairExclusion[[from,type,group,k].join('|')]??={n:0,h:0,pay:0,stake:0};const hit=picks.some(t=>t.join('')===r.actual.join(''));x.n++;x.h+=+hit;x.pay+=hit?r.yen:0;x.stake+=picks.length*100;
     }
     }
