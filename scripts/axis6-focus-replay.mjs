@@ -215,6 +215,44 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
   }
  }
  print('ADJACENT_RANK_LAYOUTS',{rankLayouts});
+ // Chronological comparison, ten unique orders per model, no outcome used at prediction time.
+ const groupKeys=r=>{
+  const v=r.boatScores;if(!Array.isArray(v)||v.length!==6)return [];
+  const edges=Array.from({length:5},(_,i)=>i+1).filter(b=>Math.abs(v[b-1]-v[b])<=5),runs=[];
+  for(const b of edges){const last=runs.at(-1);if(last&&last.at(-1)===b)last.push(b+1);else runs.push([b,b+1]);}
+  const keys=[];if(runs.map(g=>g.join('')).join('+')==='34+56')keys.push('34+56');
+  for(const g of runs){const k=g.join(''),st=r.preRace?.avg;
+   if(k==='456'&&g.every(b=>st?.[b-1]>0)&&Math.max(...g.map(b=>st[b-1]))-Math.min(...g.map(b=>st[b-1]))<=0.02000001)keys.push('456close');
+   if(['23','45','56'].includes(k)&&g.includes(r.rank[0]))keys.push(k+'top');
+  }return keys;
+ };
+ const comparisons={};
+ for(const [from,to] of [['20261206','20261217'],['20261217','20261220']]){
+  const train=rows.filter(r=>r.day<from),test=rows.filter(r=>r.day>=from&&r.day<to);
+  for(const [type,floor] of [['hole',2000],['chaos',3000]]){
+   const model=fit(train,floor).models.find(m=>m.name==='boat-frequency');
+   const stats={};
+   for(const r of train.filter(r=>r.yen>=floor))for(const g of groupKeys(r)){
+    const x=stats[g]??={n:0,pos:Array.from({length:3},()=>Array(6).fill(0))};x.n++;r.actual.forEach((b,i)=>x.pos[i][b-1]++);
+   }
+   const totals={};
+   for(const r of test){
+    const g=groupKeys(r).find(k=>stats[k]?.n>=5);if(!g)continue;
+    const base=model.orders.map(t=>t.map(b=>model.mode==='boat'?b:r.rank[b-1]));
+    const all=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)all.push([a,b,c]);
+    const x=stats[g],prior=t=>{const i=base.findIndex(o=>o.join('')===t.join(''));return i<0?0.3:1-i*0.04;};
+    const pick=positions=>all.slice().sort((a,b)=>{
+     const weight=t=>prior(t)*positions.reduce((w,i)=>w*(x.pos[i][t[i]-1]+2)/(x.n+12)*6,1);
+     return weight(b)-weight(a);
+    }).slice(0,10);
+    const variants={base,A:pick([0]),B:pick([1,2]),C:pick([0,1,2]),D:all.filter(t=>t[0]!==r.rank[0]).sort((a,b)=>prior(b)-prior(a)).slice(0,10),E:all.filter(t=>!t.includes(r.rank[0])).sort((a,b)=>prior(b)-prior(a)).slice(0,10)};
+    for(const [k,picks] of Object.entries(variants)){const z=totals[k]??={n:0,h:0,pay:0,stake:0};const hit=picks.some(t=>t.join('')===r.actual.join(''));z.n++;z.h+=+hit;z.pay+=hit?r.yen:0;z.stake+=picks.length*100;}
+   }
+   comparisons[from+'|'+type]=totals;
+  }
+ }
+ print('ADJACENT_POSITION_COMPARE',{comparisons});
+
 
 
 
