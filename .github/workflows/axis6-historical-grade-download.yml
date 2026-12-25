@@ -12,18 +12,21 @@ jobs:
     steps:
       - name: Retrieve official historical archive
         run: |
-          curl --fail --location --retry 2 --max-time 90 'https://www.boatrace.jp/owpc/pc/extra/data/static_extra/pc_static/download/data/kibetsu/fan2604.lzh' -o fan2604.lzh
           sudo apt-get update
           sudo apt-get install -y lhasa
-          mkdir extracted
-          cd extracted
-          lha x ../fan2604.lzh
-          ls -l
+          mkdir -p extracted
+          for day in 18 19 20 21 22 23 24; do
+            curl --fail --location --retry 2 --max-time 90 "https://www1.mbrace.or.jp/od2/B/202612/b2612${day}.lzh" -o "b2612${day}.lzh"
+            mkdir -p "extracted/$day"
+            (cd "extracted/$day" && lha x "../../b2612${day}.lzh")
+            test -n "$(find "extracted/$day" -type f -size +0c -print -quit)"
+          done
+          find extracted -type f -printf '%p %s\n'
       - uses: actions/upload-artifact@v4
         with:
-          name: historical-grade-2026-second-half
+          name: historical-grade-race-programs
           path: |
-            fan2604.lzh
+            b2612*.lzh
             extracted/
           if-no-files-found: error
           retention-days: 7
