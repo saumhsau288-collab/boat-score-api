@@ -140,6 +140,21 @@ const specs=[
 const summary=x=>[x.n,x.h,x.pay,x.target,x.th,x.max,...x.miss,x.order,x.one,x.capped];
 const print=(k,x)=>console.log('AXIS_FOCUS_'+k+' '+JSON.stringify(x));
 export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
+ const coverage={},exPairs={};
+ for(const r of allRows){
+  const c=coverage[r.day]??={total:0,verified:0};c.total++;
+  const ex=r.preRace?.exhibition,st=r.preRace?.avg,sc=r.boatScores;
+  if(!Array.isArray(ex)||ex.length!==6||!ex.every(Number.isFinite))continue;
+  c.verified++;
+  if(!Array.isArray(st)||!Array.isArray(sc))continue;
+  for(let i=0;i<5;i++){
+   if(!Number.isFinite(st[i])||!Number.isFinite(st[i+1])||!Number.isFinite(sc[i])||!Number.isFinite(sc[i+1])||Math.abs(sc[i]-sc[i+1])>5||Math.abs(st[i]-st[i+1])>.0200001)continue;
+   const diff=Math.round((ex[i]-ex[i+1])*100),abs=Math.abs(diff),band=abs<=2?'equal':abs<=5?'small':abs<=9?'medium':'large',direction=diff>0?'outerFast':diff<0?'innerFast':'tie';
+   const k=[r.day<'20261206'?'fit':r.day<'20261217'?'screen':'check',String(i+1)+(i+2),band,direction].join('|');
+   const q=exPairs[k]??={n:0,h2:0,h3:0,inner:[0,0,0],outer:[0,0,0]};q.n++;q.h2+=+(r.yen>=2000);q.h3+=+(r.yen>=3000);r.actual.forEach((b,j)=>{q.inner[j]+=+(b===i+1);q.outer[j]+=+(b===i+2)});
+  }
+ }
+ print('EXHIBITION_ADJACENT',{coverage,exPairs});
  const rows=allRows.filter(r=>r.day<'20261220');
  const pool=allPool.filter(r=>r.day>='20261217'&&r.day<'20261220');
  const fitRows=rows.filter(r=>r.day<'20261206');
