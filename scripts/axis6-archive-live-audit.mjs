@@ -2825,6 +2825,20 @@ async function auditJointFavoritePatterns(kv,w){
      const key=(start+1)+'_'+(start+10),m=b.rankWindows[key]??={n:0,hit:0};m.n++;m.hit+=Number(pos>start&&pos<=start+10);
     }
    }
+   if(Array.isArray(scenarios)&&scenarios.length===120&&new Set(scenarios.map(String)).size===120&&scenarios.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(x=>Number.isInteger(x)&&x>=1&&x<=6))&&ranked.length===6&&ranked.every(x=>Number.isFinite(x.score))){
+    const gap=ranked[0].score-ranked[1].score;
+    const outer=ranked.slice(0,2).filter(x=>x.boat>=4).length;
+    const closePairs=[1,2,3,4,5].filter(x=>Math.abs(scores.get(x)-scores.get(x+1))<=5).length;
+    const features=['all','venue_'+row.venue,'leader_'+ranked[0].boat,'outer_'+outer,'gap_'+(gap<=5?'close':gap<=10?'medium':'wide'),'adjacent_'+closePairs,'leader_'+ranked[0].boat+'_outer_'+outer,'outer_'+outer+'_gap_'+(gap<=5?'close':gap<=10?'medium':'wide')];
+    const methods={};
+    for(const [name,start] of Object.entries({main:0,hole:3,chaos:9})){
+     const orders=scenarios.slice(start,start+10);
+     methods[name]=+orders.some(o=>String(o)===String(q.actual));
+    }
+    const base=row.morningNewResearch?.favorite?.orders;
+    if(Array.isArray(base)&&base.length===10&&new Set(base.map(String)).size===10)methods.existing=+base.some(o=>String(o)===String(q.actual));
+    console.log('AXIS_ALL_RACE_SELECTION_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,features,methods,payout:q.payout}));
+   }
    const stats=row.raceCard?.statsByBoat;
    if(!Array.isArray(stats)||stats.length!==6)continue;
    const permutations=[1,2,3,4,5,6].flatMap(a=>[1,2,3,4,5,6].filter(x=>x!==a).flatMap(c=>[1,2,3,4,5,6].filter(x=>x!==a&&x!==c).map(d=>[a,c,d])));
