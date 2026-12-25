@@ -261,6 +261,19 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
   for(const k of keys){const x=adjacent45detail[[period,r.rank[0],k].join('|')]??={n:0,bands:[0,0,0,0,0],pos:Array.from({length:5},()=>Array.from({length:3},()=>Array(6).fill(0))),orders:{}};const b=r.yen<2000?0:r.yen<4000?1:r.yen<6000?2:r.yen<8000?3:4;x.n++;x.bands[b]++;r.actual.forEach((v,i)=>x.pos[b][i][v-1]++);const o=b+':'+r.actual.join('');x.orders[o]=(x.orders[o]||0)+1;}
  }
  print('ADJACENT45_DETAIL',{adjacent45detail});
+ const st45holdout={};
+ for(const r of rows){
+  if(!groupKeys(r).includes('45top'))continue;
+  const st=r.preRace?.avg;if(!(st?.[3]>0&&st?.[4]>0))continue;
+  const period=r.day<'20261206'?'early':r.day<'20261217'?'middle':'late';
+  const close=Math.abs(st[3]-st[4])<=0.02000001;
+  for(const k of ['all',close?'close':'different', (close?'close':'different')+':top'+r.rank[0]]){
+   const x=st45holdout[period+'|'+k]??={n:0,h2:0,h4:0,h8:0,topOut:0,pos:Array.from({length:3},()=>Array(6).fill(0))};
+   x.n++;x.h2+=+(r.yen>=2000);x.h4+=+(r.yen>=4000);x.h8+=+(r.yen>=8000);x.topOut+=+!r.actual.includes(r.rank[0]);r.actual.forEach((b,i)=>x.pos[i][b-1]++);
+  }
+ }
+ print('ADJACENT45_ST_PERIOD',{st45holdout});
+
 
 
 
