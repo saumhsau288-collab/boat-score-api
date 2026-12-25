@@ -2949,6 +2949,9 @@ async function auditJointFavoritePatterns(kv,w){
    const pred={venue:row.venue,race:row.race,order:rank[0],orders:rank.slice(0,10)};
    const q=w.axisNewResearchSettlement(pred,row,archive,date,now);
    candidate.status=q.status;candidate.hit=Number(pred.orders.some(o=>String(o)===String(q.actual)));
+   candidate.actual=q.actual;candidate.actualRank=rank.findIndex(o=>String(o)===String(q.actual))+1;
+   candidate.firstBoatTickets=pred.orders.filter(o=>o[0]===1).length;
+   candidate.st=st;candidate.scores=scores;
    for(const k of keys){const m=independent[k];if(q.status==='excluded')m.excluded++;else if(q.status!=='settled')m.pending++;else{m.n++;m.hit+=Number(pred.orders.some(o=>String(o)===String(q.actual)));}}
   }
   const top30=top30Candidates.sort((a,b)=>b.fit-a.fit||a.gap-b.gap||b.scoreGap-a.scoreGap||String(a.venue).localeCompare(String(b.venue))||Number(a.race)-Number(b.race)).slice(0,30);
@@ -2967,6 +2970,7 @@ async function auditJointFavoritePatterns(kv,w){
    variantResults[name]={selected:list.length,n:list.filter(c=>c.status==='settled').length,hit:list.filter(c=>c.status==='settled'&&c.hit).length};
   }
   console.log('AXIS_INDEPENDENT_FIT_VARIANTS '+JSON.stringify({date,variantResults}));
+  console.log('AXIS_TOP30_MISS_AUDIT '+JSON.stringify({date,rows:top30.filter(c=>c.status==='settled').map(c=>({venue:c.venue,race:c.race,fit:c.fit,flags:c.flags,hit:c.hit,actual:c.actual,actualRank:c.actualRank,firstBoatTickets:c.firstBoatTickets,st:c.st,scores:c.scores}))}));
   const fitProfiles={};
   for(const [i,c] of top30Candidates.entries()){
    if(c.status!=='settled')continue;
