@@ -88,7 +88,7 @@ export async function makePool(){
    const x=classify(m.rankedScores);
    const motor=w.axisMotorPairEvidence(m);
    if(motor)x.tags.push(motor.method);
-   pool.push({...x,rule:focusRule(m.rankedScores),deadlineAt:m.deadlineAt,day:d,venue:m.venue,race:m.race,deadline:Date.parse(m.deadlineAt)});
+   pool.push({...x,ranking:()=>w.axisNewResearchSaved(m.morningNewResearch,m,d,'morning',null,null,at)?.scenarioOrders??w.axisNewResearchForecastCore(m,d,null,null,false,null,true)?.scenarioOrders,rule:focusRule(m.rankedScores),deadlineAt:m.deadlineAt,day:d,venue:m.venue,race:m.race,deadline:Date.parse(m.deadlineAt)});
   }
   if(d>='20261221')return; // Later dates use the integrated joint audit.
   assert(main.length<=20);
@@ -665,19 +665,26 @@ function jointStudy(favorites,pool,results,stats){
     const selected=category==='main'?main:daily(pool,r=>period(r.day)&&!blocked.has(key(r))&&
      r.rule?.method===(hole?'single':'combined')&&(['current','orders'].includes(plan)||r.rule.gap<(hole?7:9)),compare);
     if(category!=='main')for(const r of selected){assert(!blocked.has(key(r)));blocked.add(key(r));}
-    const sample=[];
+    const sample=[],window={n:0,base:0,h:0,basePay:0,pay:0,missing:0};
     for(const r of selected){
      const tickets=category==='main'?r.tickets:alternatives(r.rule,stats[category]);
      const chosen=category==='main'||plan==='current'?'base':hole?(plan==='orders'?'topSix':'base'):'keepTwo';
      const row=results.get(key(r));
      if(!row||category!=='main'&&r.day>='20261216'&&(!row.role||!row.g2))continue;
      sample.push({...row,chosen:tickets[chosen]});
+     if(category!=='main'){
+      const rank=r.ranking?.();
+      if(!Array.isArray(rank)||rank.length!==120||new Set(rank.map(t=>t.join(''))).size!==120){window.missing++;continue;}
+      const picks=rank.slice(hole?3:9,hole?13:19),actual=row.actual.join('');
+      const hit=picks.some(t=>t.join('')===actual),base=tickets[chosen].some(t=>t.join('')===actual);
+      window.n++;window.h+=+hit;window.base+=+base;window.pay+=hit?row.yen:0;window.basePay+=base?row.yen:0;
+     }
     }
     const score=a=>{
      const x=evaluate(a,{source:'chosen'},floor);
      return [x.n,x.h,x.pay,x.max,x.target,x.th,x.miss[hole?0:2]];
     };
-    summary[category]={selected:selected.length,score:score(sample)};
+    summary[category]={selected:selected.length,score:score(sample),window};
     if(name==='recent'&&['current','plusD'].includes(plan)){
      for(const k of ['venue','day'])summary[category][k]=Object.fromEntries([...Map.groupBy(sample,r=>r[k])].map(([v,a])=>[v,score(a)]));
     }
