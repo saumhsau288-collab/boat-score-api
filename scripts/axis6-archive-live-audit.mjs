@@ -2751,6 +2751,30 @@ async function auditJointFavoritePatterns(kv,w){
    else if(q.status==='settled')settlements[key]={verified:true,refundStatus:'none',finishOrder:q.actual,payouts:[{combination:q.actual.join('-'),yen:q.payout}]};
   }
   const metrics=axisJointFavoritePatternAudit(selection,settlements);
+  const pairRaw=JSON.parse(await read.get('axis-pair-batch:v1:'+date)||'null');
+  const trialRaw=JSON.parse(await read.get('g2-payout-trial:v1:'+date)||'null');
+  const now=Date.now(),pair=w.axisPairBatchRead(pairRaw,records,date,now);
+  const morning=w.axisG2MorningRows(records,date,null,now).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
+  const saved=pair&&trialRaw?w.axisFocusRead(trialRaw,date,morning,pair,records,now):null;
+  if(pair&&saved){
+   const id=p=>p.venue+':'+p.race;
+   const fusion=selection.rows.filter(p=>p.patterns.includes('strict')||(p.patterns.includes('balanced')&&p.patterns.includes('start'))||(p.patterns.includes('expanded')&&p.patterns.includes('ability')));
+   const ids=new Set(fusion.map(id));
+   for(const [name,list] of Object.entries({main:pair.rows,hole:saved.groups.single,chaos:saved.groups.combined})){
+    for(const [mode,subset] of Object.entries({all:list,overlap:list.filter(p=>ids.has(id(p))),without:list.filter(p=>!ids.has(id(p)))})){
+     const m={id:'fusion_overlap_'+name+'_'+mode,selected:subset.length,settled:0,hit:0,excluded:0,pending:0,payout:0,stake:0};
+     for(const p of subset){
+      const pred=name==='main'?p:p.forecast,row=records.find(r=>id(r)===id(p));
+      if(!row||!Array.isArray(pred?.orders)||pred.orders.length!==10){m.pending++;continue;}
+      const q=w.axisNewResearchSettlement(pred,row,archive,date,now);
+      if(q.status==='excluded')m.excluded++;
+      else if(q.status==='settled'){m.settled++;m.stake+=1000;if(pred.orders.some(o=>String(o)===String(q.actual))){m.hit++;m.payout+=q.payout;}}
+      else m.pending++;
+     }
+     metrics.push(m);
+    }
+   }
+  }
   days.push({date,records:records.length,priorDays:history.coverage,metrics});
   for(const m of metrics){const t=totals.get(m.id)||{id:m.id,selected:0,settled:0,hit:0,excluded:0,pending:0,payout:0,stake:0};for(const k of ['selected','settled','hit','excluded','pending','payout','stake'])t[k]+=m[k];totals.set(m.id,t);}
  }
