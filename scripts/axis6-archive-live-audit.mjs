@@ -2761,6 +2761,19 @@ async function auditJointFavoritePatterns(kv,w){
    b.n++;
    const add=(obj,key)=>{obj[key]=(obj[key]||0)+1;};
    add(b.boats,q.actual.join('-'));
+   b.shapes??={};b.venues??={};b.winner??={};b.adjacent??={};
+   add(b.venues,String(row.venue));
+   add(b.winner,String(q.actual[0]));
+   add(b.shapes,'outer_4to6_count_'+q.actual.filter(x=>x>=4).length);
+   add(b.shapes,'inner_1to2_count_'+q.actual.filter(x=>x<=2).length);
+   add(b.shapes,'boat1_'+(q.actual.includes(1)?'place_'+(q.actual.indexOf(1)+1):'absent'));
+   add(b.shapes,'adjacent_finish_pairs_'+[[0,1],[0,2],[1,2]].filter(([i,j])=>Math.abs(q.actual[i]-q.actual[j])===1).length);
+   const scores=new Map(row.rankedScores.map(x=>[x.boat,x.score]));
+   for(let x=1;x<6;x++)if(Math.abs(scores.get(x)-scores.get(x+1))<=5){
+    add(b.adjacent,'similar_pair_'+x+'_'+(x+1));
+    if(q.actual[0]===x+1)add(b.adjacent,'outer_winner_'+x+'_'+(x+1));
+    if(q.actual.includes(x)&&q.actual.includes(x+1))add(b.adjacent,'both_placed_'+x+'_'+(x+1));
+   }
    const ranked=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);
    add(b.evaluationRanks,q.actual.map(x=>ranked.findIndex(y=>y.boat===x)+1).join('-'));
    const scenarios=row.morningNewResearch?.scenarioOrders;
@@ -2776,6 +2789,11 @@ async function auditJointFavoritePatterns(kv,w){
    compare('evaluation_only',o=>rankValue.get(o[0])*rankValue.get(o[1])*rankValue.get(o[2])+rankValue.get(o[0])*.01+rankValue.get(o[1])*.001);
    const st=new Map(stats.map(x=>[x.boat,x.averageST]));
    if([...st.values()].every(v=>typeof v==='number'&&v>0&&v<=.5))compare('average_st_only',o=>1/st.get(o[0])+0.7/st.get(o[1])+0.4/st.get(o[2]));
+   const cs=row.courseStats;
+   if(cs?.ready===true&&typeof cs.periodEnd==='string'&&cs.periodEnd.replace(/-/g,'')<date&&Array.isArray(cs.rows)&&cs.rows.length===6&&new Set(cs.rows.map(x=>x.boat)).size===6&&[1,2,3,4,5,6].every(x=>cs.rows.some(y=>y.boat===x))&&cs.rows.every(x=>x.status==='available'&&Array.isArray(x.rates)&&x.rates.length===3&&x.rates.every(v=>Number.isFinite(v)&&v>=0&&v<=100))){
+    const rates=new Map(cs.rows.map(x=>[x.boat,x.rates]));
+    compare('course_only',o=>rates.get(o[0])[0]*rates.get(o[1])[1]*rates.get(o[2])[2]);
+   }
    const base=row.morningNewResearch?.favorite?.orders;
    if(Array.isArray(base)&&base.length===10){const m=b.simple.existing_favorite??={n:0,hit:0};m.n++;m.hit+=Number(base.some(o=>String(o)===String(q.actual)));}
    for(const scope of ['nationwide','local']){
