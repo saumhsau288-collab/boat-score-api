@@ -34,6 +34,8 @@ export async function freezeJointFavoriteFusion(kv,records,date,layoutOf,primary
  const old=await kv.get(fusionKey(date));
  if(old)return axisJointFavoriteFusionSnapshotRead(JSON.parse(old),records,date,clock(),layoutOf,primaryOf);
  const history=await axisJointPriorFromKV(kv,date);
+ // Missing collection is not a completed zero-selection day; allow the next scheduled attempt.
+ if(!Array.isArray(records)||records.length===0)return null;
  const at=clock(),saved=axisJointFavoriteFusionSnapshot(records,date,at,history,layoutOf,primaryOf);
  if(!saved)return null;
  const raw=JSON.stringify(saved);
