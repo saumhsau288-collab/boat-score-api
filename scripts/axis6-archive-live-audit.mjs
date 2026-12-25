@@ -2844,6 +2844,14 @@ async function auditJointFavoritePatterns(kv,w){
     if(Array.isArray(base)&&base.length===10&&names.every(name=>Object.hasOwn(raceHits,name))){
      raceHits.existing_favorite=Number(base.some(o=>String(o)===String(q.actual)));
      b.fusionCommon??={n:0,methods:{}};
+     const gap=ranked[0].score-ranked[1].score;
+     const features=['all','leader_'+ranked[0].boat,'outer_top2_'+ranked.slice(0,2).filter(x=>x.boat>=4).length,'gap_'+(gap<=5?'close':gap<=10?'medium':'wide')];
+     b.fusionFeatures??={};
+     for(const feature of features){
+      const c=b.fusionFeatures[feature]??={n:0,methods:{}};
+      c.n++;
+      for(const name of [...names,'existing_favorite']){const m=c.methods[name]??={hit:0,payout:0};m.hit+=raceHits[name];m.payout+=raceHits[name]*q.payout;}
+     }
      b.fusionCommon.n++;
      for(const name of [...names,'existing_favorite']){const m=b.fusionCommon.methods[name]??={hit:0,payout:0};m.hit+=raceHits[name];m.payout+=raceHits[name]*q.payout;}
     }
