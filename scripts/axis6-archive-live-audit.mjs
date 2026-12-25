@@ -3131,6 +3131,18 @@ async function auditJointFavoritePatterns(kv,w){
         }
        }
       }
+      const tieMethods={};
+      const local=Array.from({length:6},(_,i)=>row.raceCard?.statsByBoat?.find(x=>Number(x.boat)===i+1)?.local?.winRate);
+      const tieVectors={national:inputs.map(v=>v[0]),st:inputs.map(v=>Number.isFinite(v[1])&&v[1]>0?-v[1]:NaN),motor:inputs.map(v=>v[2]),local};
+      for(const [label,points] of Object.entries(models))for(const weights of [[3,2,1],[5,2,1],[1,2,3]])for(const [tie,values] of Object.entries(tieVectors)){
+       if(!values.every(Number.isFinite)|| (tie!=='st'&&values.some(v=>v<=0)))continue;
+       const ranked=a.map(o=>({o,s:o.reduce((sum,b,j)=>sum+weights[j]*points[b-1],0),t:o.reduce((sum,b,j)=>sum+weights[j]*values[b-1],0)})).sort((x,y)=>y.s-x.s||y.t-x.t||String(x.o).localeCompare(String(y.o)));
+       for(const start of [0,3,9]){
+        const orders=ranked.slice(start,start+10).map(x=>x.o);
+        tieMethods[[label,weights.join(''),start,tie].join('_')]={hit:+orders.some(o=>String(o)===String(q.actual)),overlap:orders.filter(o=>keys.has(String(o))).length,boundaryTie:ranked[start+9].s===ranked[start+10].s&&Math.abs(ranked[start+9].t-ranked[start+10].t)<1e-9};
+       }
+      }
+      console.log('AXIS_INDEPENDENT_TIE_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,old,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,methods:tieMethods}));
       console.log('AXIS_INDEPENDENT_GRADE_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,old,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,methods:independent}));
       const mixed={},choices=['none',...Object.keys(models)],zero=Array(6).fill(0);
       for(const f of choices)for(const g of choices)for(const h of choices){
