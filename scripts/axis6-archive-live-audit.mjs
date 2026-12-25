@@ -3007,6 +3007,7 @@ async function auditJointFavoritePatterns(kv,w){
   console.log('AXIS_TOP30_CONDITIONAL_SWAP '+JSON.stringify({date,conditionalSwaps}));
   const coverage=top30.filter(c=>c.status==='settled').map(c=>({venue:c.venue,race:c.race,ids:c.racerIds,inputs:c.scoreInputs}));
   console.log('AXIS_SCORE_INPUT_COVERAGE '+JSON.stringify({date,n:coverage.length,completeIds:coverage.filter(c=>c.ids.every(v=>v!=null&&/^\d{4}$/.test(String(v)))).length,completeInputs:coverage.filter(c=>c.inputs.every(a=>a.every(v=>typeof v==='number'&&Number.isFinite(v)))).length}));
+  // Historical grade comparison must use race-date registration mappings.
   const nineAudit={n:0,missing:0,baseline:0,free:0,fixed:0,payoutBaseline:0,payoutFree:0,payoutFixed:0};
   for(const c of top30.filter(c=>c.status==='settled')){
     if(!c.scoreInputs?.every(a=>a.every(v=>typeof v==='number'&&Number.isFinite(v))&&a[0]>0&&a[1]>0&&a[2]>0)){nineAudit.missing++;continue;}
