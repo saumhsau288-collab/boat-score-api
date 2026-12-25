@@ -2830,6 +2830,24 @@ async function auditJointFavoritePatterns(kv,w){
     const top=permutations.slice().sort((a,b)=>score(b)-score(a)).slice(0,10);
     const m=b.simple[scope]??={n:0,hit:0};m.n++;m.hit+=Number(top.some(o=>String(o)===String(q.actual)));
    }
+   const fusionRates=new Map(stats.map(x=>[x.boat,{national:[x.nationwide?.winRate,x.nationwide?.secondPlaceRate,x.nationwide?.thirdPlaceRate],local:[x.local?.winRate,x.local?.secondPlaceRate,x.local?.thirdPlaceRate]}]));
+   if([...fusionRates.values()].every(v=>[...v.national,...v.local].every(x=>typeof x==='number'&&Number.isFinite(x)&&x>=0))){
+    const f=(boat,scope,i)=>fusionRates.get(boat)[scope][i]/(i===0?10:100);
+    compare('fusion_local_eval_national',o=>f(o[0],'local',0)*rankValue.get(o[1])/6*f(o[2],'national',2));
+    compare('fusion_national_local_national',o=>f(o[0],'national',0)*f(o[1],'local',1)*f(o[2],'national',2));
+    if(Object.hasOwn(raceHits,'course_only')){
+     const cr=new Map(cs.rows.map(x=>[x.boat,x.rates]));
+     compare('fusion_course_eval_local',o=>cr.get(o[0])[0]/100*rankValue.get(o[1])/6*f(o[2],'local',2));
+     compare('fusion_course_national_local',o=>cr.get(o[0])[0]/100*f(o[1],'national',1)*f(o[2],'local',2));
+    }
+    const names=['fusion_local_eval_national','fusion_national_local_national','fusion_course_eval_local','fusion_course_national_local','evaluation_only','course_only'];
+    if(Array.isArray(base)&&base.length===10&&names.every(name=>Object.hasOwn(raceHits,name))){
+     raceHits.existing_favorite=Number(base.some(o=>String(o)===String(q.actual)));
+     b.fusionCommon??={n:0,methods:{}};
+     b.fusionCommon.n++;
+     for(const name of [...names,'existing_favorite']){const m=b.fusionCommon.methods[name]??={hit:0,payout:0};m.hit+=raceHits[name];m.payout+=raceHits[name]*q.payout;}
+    }
+   }
    if(Array.isArray(scenarios)&&scenarios.length===120&&new Set(scenarios.map(String)).size===120&&scenarios.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(x=>Number.isInteger(x)&&x>=1&&x<=6))&&ranked.slice(0,2).every(x=>x.boat>=4)){
     const cohort=prospective.outer_top2_2;
     if(Array.isArray(base)&&base.length===10)raceHits.existing_favorite=Number(base.some(o=>String(o)===String(q.actual)));
