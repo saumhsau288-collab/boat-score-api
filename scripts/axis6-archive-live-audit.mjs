@@ -3008,6 +3008,22 @@ async function auditJointFavoritePatterns(kv,w){
   const coverage=top30.filter(c=>c.status==='settled').map(c=>({venue:c.venue,race:c.race,ids:c.racerIds,inputs:c.scoreInputs}));
   console.log('AXIS_SCORE_INPUT_COVERAGE '+JSON.stringify({date,n:coverage.length,completeIds:coverage.filter(c=>c.ids.every(v=>v!=null&&/^\d{4}$/.test(String(v)))).length,completeInputs:coverage.filter(c=>c.inputs.every(a=>a.every(v=>typeof v==='number'&&Number.isFinite(v)))).length}));
   // Historical grade comparison must use race-date registration mappings.
+  const gradeAudit={n:0,missing:0,matched:0,baseline:0,nineFree:0,nineFixed:0,twelveFree:0,twelveFixed:0,paid:{}};
+  const gradeMap=globalThis.axisHistoricalGrades?.[date]??{};
+  const gradePoints={A1:3,A2:2,B1:1,B2:0};
+  for(const c of top30.filter(c=>c.status==='settled')){
+    if(!c.scoreInputs?.every(a=>a.every(v=>typeof v==='number'&&Number.isFinite(v)&&v>0)))continue;
+    const gp=c.racerIds.map(id=>{const g=gradeMap[String(id)];return gradePoints[typeof g==='string'?g:g?.grade];});
+    gradeAudit.matched+=gp.filter(Number.isFinite).length;
+    if(!gp.every(Number.isFinite)){gradeAudit.missing++;continue;}
+    const nine=c.scoreInputs.map(([w,t,m])=>(w>=7?3:w>=5.5?2:w>=4?1:0)+(t<.14?3:t<.17?2:t<.20?1:0)+(m>=45?3:m>=35?2:m>=25?1:0));
+    const twelve=nine.map((v,i)=>v+gp[i]);
+    const picks=(p,f)=>{const score=o=>3*p[o[0]-1]+2*p[o[1]-1]+p[o[2]-1];return [...c.rankOrders].filter(o=>!f||o[0]===1).sort((a,b)=>score(b)-score(a)).slice(0,10);};
+    const sets={baseline:c.rankOrders.slice(0,10),nineFree:picks(nine,false),nineFixed:picks(nine,true),twelveFree:picks(twelve,false),twelveFixed:picks(twelve,true)};
+    gradeAudit.n++;
+    for(const [k,orders] of Object.entries(sets))if(orders.some(o=>String(o)===String(c.actual))){gradeAudit[k]++;gradeAudit.paid[k]=(gradeAudit.paid[k]??0)+Number(c.payout||0);}
+  }
+  console.log('AXIS_TWELVE_POINT_AUDIT '+JSON.stringify({date,...gradeAudit}));
   const nineAudit={n:0,missing:0,baseline:0,free:0,fixed:0,payoutBaseline:0,payoutFree:0,payoutFixed:0};
   for(const c of top30.filter(c=>c.status==='settled')){
     if(!c.scoreInputs?.every(a=>a.every(v=>typeof v==='number'&&Number.isFinite(v))&&a[0]>0&&a[1]>0&&a[2]>0)){nineAudit.missing++;continue;}
