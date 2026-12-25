@@ -3156,6 +3156,20 @@ async function auditJointFavoritePatterns(kv,w){
         roleTieMethods[[label,weights.join(''),start,pattern].join('_')]={hit:+orders.some(o=>String(o)===String(q.actual)),overlap:orders.filter(o=>keys.has(String(o))).length,boundaryTie:ranked[start+9].s===ranked[start+10].s&&Math.abs(ranked[start+9].t-ranked[start+10].t)<1e-9,orders};
        }
       }
+      const actualKey=String(q.actual);
+      const actualParts=actualKey.split(/[^0-9]+/).filter(Boolean).map(Number);
+      if(actualParts.length===3){
+       const diagnose=orders=>{
+        const masks=orders.map(o=>o.reduce((mask,b,j)=>mask|(Number(b)===actualParts[j]?1<<j:0),0));
+        return {hit:+orders.some(o=>String(o)===actualKey),onePositionMiss:[6,5,3].map(m=>masks.includes(m)),positionCovered:[0,1,2].map(j=>masks.some(m=>m&(1<<j))),maxMatches:Math.max(0,...masks.map(m=>((m&1)>0)+((m&2)>0)+((m&4)>0)))};
+       };
+       const fixed={main:'nine_123_0_B',hole:'gradeDouble_321_3_G',chaos:'nine_321_9_B'}[name];
+       const candidate=roleTieMethods[fixed]?.orders;
+       const incoming=candidate?.filter(o=>!keys.has(String(o)))??[];
+       const count=name==='main'?0:3;
+       const swapped=count&&incoming.length>=count?[...pred.orders.slice(0,10-count),...incoming.slice(0,count)]:pred.orders;
+       console.log('AXIS_POSITION_MISS_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,actual:actualParts,old:diagnose(pred.orders),new:diagnose(swapped),oldOrders:pred.orders,newOrders:swapped,applied:swapped!==pred.orders}));
+      }
       const partialSwap={};
       const original=pred.orders;
       if(original.length===10&&new Set(original.map(String)).size===10){
