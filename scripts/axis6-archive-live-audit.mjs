@@ -2951,6 +2951,8 @@ async function auditJointFavoritePatterns(kv,w){
    candidate.status=q.status;candidate.hit=Number(pred.orders.some(o=>String(o)===String(q.actual)));
    candidate.rankOrders=rank;
    candidate.payout=q.payout;
+   candidate.racerIds=Array.from({length:6},(_,i)=>stats?.find(b=>Number(b.boat)===i+1)?.racerId??row.raceCard?.racers?.find(b=>Number(b.boat)===i+1)?.racerId??null);
+   candidate.scoreInputs=Array.from({length:6},(_,i)=>{const b=stats?.find(b=>Number(b.boat)===i+1);return [b?.nationwide?.winRate,b?.averageST,b?.motor?.secondPlaceRate];});
    candidate.actual=q.actual;candidate.actualRank=rank.findIndex(o=>String(o)===String(q.actual))+1;
    candidate.firstBoatTickets=pred.orders.filter(o=>o[0]===1).length;
    candidate.st=st;candidate.scores=scores;
@@ -3003,6 +3005,8 @@ async function auditJointFavoritePatterns(kv,w){
    }
   }
   console.log('AXIS_TOP30_CONDITIONAL_SWAP '+JSON.stringify({date,conditionalSwaps}));
+  const coverage=top30.filter(c=>c.status==='settled').map(c=>({venue:c.venue,race:c.race,ids:c.racerIds,inputs:c.scoreInputs}));
+  console.log('AXIS_SCORE_INPUT_COVERAGE '+JSON.stringify({date,n:coverage.length,completeIds:coverage.filter(c=>c.ids.every(v=>v!=null&&/^\d{4}$/.test(String(v)))).length,completeInputs:coverage.filter(c=>c.inputs.every(a=>a.every(v=>typeof v==='number'&&Number.isFinite(v)))).length}));
   const innerVariants={};
   for(const name of ['baseline','scoreSecond','scoreThird','stSecond','stThird','balanced','reverseRank']){
    const m=innerVariants[name]={n:0,hit:0,gained:0,lost:0,stake:0,paid:0,payoutMissing:0,bands:[0,0,0,0,0]};
