@@ -2781,6 +2781,12 @@ async function auditJointFavoritePatterns(kv,w){
     const pos=scenarios.findIndex(o=>String(o)===String(q.actual))+1;
     if(pos>0)add(b.scenarioRanks,String(Math.floor((pos-1)/10)*10+1));
     b.rankWindowN=(b.rankWindowN||0)+1;
+    const gap=ranked[0].score-ranked[1].score;
+    const features=['leader_'+(ranked[0].boat<=2?'inner':ranked[0].boat<=4?'middle':'outer'),'gap_'+(gap<=5?'close':gap<=10?'medium':'wide'),'outer_top2_'+ranked.slice(0,2).filter(x=>x.boat>=4).length];
+    b.featureWindows??={};
+    for(const feature of features){
+     const m=b.featureWindows[feature]??={n:0,windows:Array(12).fill(0)};m.n++;if(pos>0)m.windows[Math.floor((pos-1)/10)]++;
+    }
     b.rankWindows??={};
     for(let start=0;start<=110;start+=10){
      const key=(start+1)+'_'+(start+10),m=b.rankWindows[key]??={n:0,hit:0};m.n++;m.hit+=Number(pos>start&&pos<=start+10);
