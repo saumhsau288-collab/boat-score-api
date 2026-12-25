@@ -273,6 +273,17 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
   }
  }
  print('ADJACENT45_ST_PERIOD',{st45holdout});
+ const later45={dates:{},groups:{}};
+ for(const r of allRows.filter(r=>r.day>='20261220')){
+  later45.dates[r.day]=(later45.dates[r.day]||0)+1;
+  if(!groupKeys(r).includes('45top'))continue;
+  const st=r.preRace?.avg;if(!(st?.[3]>0&&st?.[4]>0))continue;
+  const k=Math.abs(st[3]-st[4])<=0.02000001?'close':'different';
+  const x=later45.groups[k]??={n:0,h2:0,h3:0,h8:0,topOut:0,pos:Array.from({length:3},()=>Array(6).fill(0))};
+  x.n++;x.h2+=+(r.yen>=2000);x.h3+=+(r.yen>=3000);x.h8+=+(r.yen>=8000);x.topOut+=+!r.actual.includes(r.rank[0]);r.actual.forEach((b,i)=>x.pos[i][b-1]++);
+ }
+ print('ADJACENT45_LATER_COVERAGE',{later45});
+
 
 
 
