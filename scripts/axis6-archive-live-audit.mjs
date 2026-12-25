@@ -2943,7 +2943,7 @@ async function auditJointFavoritePatterns(kv,w){
    const validRank=Array.isArray(rank)&&rank.length===120&&new Set(rank.map(String)).size===120&&rank.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
    for(const k of keys)independent[k].selected++;
    if(!validRank){for(const k of keys)independent[k].missingRank++;continue;}
-   const pred={venue:row.venue,race:row.race,orders:rank.slice(0,10)};
+   const pred={venue:row.venue,race:row.race,order:rank[0],orders:rank.slice(0,10)};
    const q=w.axisNewResearchSettlement(pred,row,archive,date,now);
    for(const k of keys){const m=independent[k];if(q.status==='excluded')m.excluded++;else if(q.status!=='settled')m.pending++;else{m.n++;m.hit+=Number(pred.orders.some(o=>String(o)===String(q.actual)));}}
   }
