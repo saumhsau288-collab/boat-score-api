@@ -678,6 +678,13 @@ function jointStudy(favorites,pool,results,stats){
       const picks=rank.slice(hole?3:9,hole?13:19),actual=row.actual.join('');
       const hit=picks.some(t=>t.join('')===actual),base=tickets[chosen].some(t=>t.join('')===actual);
       window.n++;window.h+=+hit;window.base+=+base;window.pay+=hit?row.yen:0;window.basePay+=base?row.yen:0;
+      const actualRank=rank.findIndex(t=>t.join('')===actual);
+      if(actualRank>=0){
+       window.hist??=Array(120).fill(0);window.hist[actualRank]++;
+       window.rankPay??=Array(120).fill(0);window.rankPay[actualRank]+=row.yen;
+       window.bands??={};const band=row.yen<2000?'under2000':row.yen<4000?'2000-3999':row.yen<6000?'4000-5999':row.yen<8000?'6000-7999':'8000plus';
+       const hist=window.bands[band]??=Array(120).fill(0);hist[actualRank]++;
+      }
      }
     }
     const score=a=>{
