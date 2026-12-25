@@ -1,5 +1,12 @@
 import {finishModels17} from './axis6-finish-models.mjs';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+if(process.env.AXIS_HISTORICAL_GRADES_FILE){
+ const grades=JSON.parse(readFileSync(process.env.AXIS_HISTORICAL_GRADES_FILE,'utf8'));
+ assert.ok(Object.keys(grades).length);
+ globalThis.axisHistoricalGrades=grades;
+ console.log('AXIS_HISTORICAL_GRADES_LOADED',Object.keys(grades).length);
+}
 import {compareRecentAblation} from './axis6-recent-ablation.mjs';
 import {venueProfiles,selfTest as venueProfileSelfTest} from './axis6-venue-profile.mjs';
 venueProfileSelfTest();
