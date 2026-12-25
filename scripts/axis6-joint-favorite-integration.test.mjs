@@ -38,3 +38,13 @@ const kv={get:async k=>memory.get(k)};
 assert.deepEqual(await readJointFavoriteFusion(kv,many,date,at+1000,layout,primary),fusion);
 assert.equal(await readJointFavorite(kv,many,date,at+1000,layout,primary),null);
 console.log('Fusion A snapshot and KV isolation checks passed');
+
+ // Frozen inputs must survive subsequent morning record changes or removal.
+ assert.deepEqual(axisJointFavoriteFusionSnapshotRead(fusion,[],date,at+1000,layout,primary),fusion);
+ const changed=many.map(r=>({...r,rankedScores:[]}));
+ assert.deepEqual(axisJointFavoriteFusionSnapshotRead(fusion,changed,date,at+1000,layout,primary),fusion);
+ assert.deepEqual(await readJointFavoriteFusion(kv,[],date,at+1000,layout,primary),fusion);
+ const legacyFusion={...fusion};delete legacyFusion.frozenRecords;
+ assert.deepEqual(axisJointFavoriteFusionSnapshotRead(legacyFusion,many,date,at+1000,layout,primary),legacyFusion);
+ assert.equal(axisJointFavoriteFusionSnapshotRead({...fusion,frozenRecords:[]},many,date,at+1000,layout,primary),null);
+ console.log('Frozen fusion input persistence and legacy compatibility checks passed');
