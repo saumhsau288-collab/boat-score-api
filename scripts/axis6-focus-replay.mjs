@@ -315,6 +315,16 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
     const prior=t=>{const i=base.findIndex(o=>o.join('')===t.join(''));return i<0?0.3:1-i*0.04;};
     const ordered=all.sort((a,b)=>prior(b)-prior(a));
     const variants={base:base.slice(0,10),one:ordered.filter(t=>t[0]!==top+1).slice(0,10),allEdges:ordered.filter(t=>!edges.map(b=>b+1).includes(t[0])).slice(0,10),podium:ordered.filter(t=>!t.includes(top+1)).slice(0,10)};
+    if(gap===5&&(dt===0.01||dt===0.03)){
+     const excluded=edges.map(b=>b+1),eligible=ordered.filter(t=>!excluded.includes(t[0]));
+     for(const [name,positions] of [['second',[1]],['third',[2]],['both',[1,2]]]){
+      for(const factor of [1.15,1.35]){
+       const weight=t=>prior(t)*positions.reduce((w,i)=>w*(excluded.includes(t[i])?factor:1),1);
+       variants[name+factor]=eligible.slice().sort((a,b)=>weight(b)-weight(a)).slice(0,10);
+      }
+     }
+    }
+
     for(const [k,picks] of Object.entries(variants))for(const group of ['all',edges.length>=2?'multiple':'single','pair'+top,edges.length>=2?(edges.some(b=>edges.includes(b+1))?'connected':'independent'):'singleShape'].map(g=>gap+':'+dt+':'+g)){
      const x=pairExclusion[[from,type,group,k].join('|')]??={n:0,h:0,pay:0,stake:0};const hit=picks.some(t=>t.join('')===r.actual.join(''));x.n++;x.h+=+hit;x.pay+=hit?r.yen:0;x.stake+=picks.length*100;
     }
