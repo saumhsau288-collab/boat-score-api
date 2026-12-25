@@ -3027,6 +3027,14 @@ async function auditJointFavoritePatterns(kv,w){
     const twelve=nine.map((v,i)=>v+gp[i]);
     const picks=(p,f)=>{const score=o=>3*p[o[0]-1]+2*p[o[1]-1]+p[o[2]-1];return [...c.rankOrders].filter(o=>!f||o[0]===1).sort((a,b)=>score(b)-score(a)).slice(0,10);};
     const sets={baseline:c.rankOrders.slice(0,10),nineFree:picks(nine,false),nineFixed:picks(nine,true),twelveFree:picks(twelve,false),twelveFixed:picks(twelve,true)};
+    for(const mask of [1,2,3,4,5,6,7]){
+      for(const fixed of [false,true]){
+        const key='mix'+mask+(fixed?'Fixed':'Free');
+        const score=o=>o.reduce((sum,b,i)=>sum+(3-i)*((mask&(1<<i))?twelve:nine)[b-1],0);
+        sets[key]=[...c.rankOrders].filter(o=>!fixed||o[0]===1).sort((a,b)=>score(b)-score(a)).slice(0,10);
+        gradeAudit[key]??=0;
+      }
+    }
     gradeAudit.n++;
     const hits=Object.fromEntries(Object.entries(sets).map(([k,orders])=>[k,orders.some(o=>String(o)===String(c.actual))]));
     console.log('AXIS_GRADE_DISAGREEMENT '+JSON.stringify({date,actual:c.actual,payout:c.payout,baselineRank:c.rankOrders.findIndex(o=>String(o)===String(c.actual))+1,nine,twelve,gp,inputs:c.scoreInputs,hits}));
