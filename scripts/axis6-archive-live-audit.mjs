@@ -2759,7 +2759,7 @@ async function auditJointFavoritePatterns(kv,w){
  const today=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-','');
  const totals=new Map(),days=[],splits={train:{},test:{}};
  for(let d=1;d<=31;d++){
-  const date='202612'+String(d).padStart(2,'0');if(date>=today)break;
+  const date='202612'+String(d).padStart(2,'0');if(date>today)break;
   const state=JSON.parse(await read.get('morning:'+date)||'null');
   if(state?.date!==date||!Array.isArray(state.records)){days.push({date,status:'missing_morning'});continue;}
   const history=await axisJointPriorFromKV(read,date);
