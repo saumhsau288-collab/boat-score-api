@@ -2887,8 +2887,8 @@ async function auditJointFavoritePatterns(kv,w){
      }
     }
     console.log('AXIS_TOP_TWO_PLACEMENT_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,actualShape:shape(q.actual),placement}));
-    console.log('AXIS_WINNER_EXCLUSION_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,features,baseline:methods,exclusion,actualWinnerRank:ranked.findIndex(x=>x.boat===q.actual[0])+1}));
-    console.log('AXIS_ALL_CORRECTED_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,features,payout:q.payout,baseline:methods,complete:gradeOK&&sixOK&&motorOK,corrected}));
+    if(process.env.AXIS_VERBOSE_ALL==='1')console.log('AXIS_WINNER_EXCLUSION_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,features,baseline:methods,exclusion,actualWinnerRank:ranked.findIndex(x=>x.boat===q.actual[0])+1}));
+    if(process.env.AXIS_VERBOSE_ALL==='1')console.log('AXIS_ALL_CORRECTED_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,features,payout:q.payout,baseline:methods,complete:gradeOK&&sixOK&&motorOK,corrected}));
     console.log('AXIS_ALL_RACE_SELECTION_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,features,methods,payout:q.payout}));
    }
    const stats=row.raceCard?.statsByBoat;
