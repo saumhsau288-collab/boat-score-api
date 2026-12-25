@@ -34,10 +34,12 @@ function extract(s){
     !Array.isArray(a)||a.length!==6||new Set(a.map(x=>x.boat)).size!==6||
     !a.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))||
     pay?.combination!==key(r.finishOrder.slice(0,3))||!Number.isSafeInteger(pay.yen)||pay.yen<=0)return null;
+ const b=s.before,ex=b?.exhibition,t=Date.parse(b?.capturedAt),d=Date.parse(m.deadlineAt);
+ const exhibition=b?.date===m.date&&b?.venue===m.venue&&b?.race===m.race&&b?.deadlineAt===m.deadlineAt&&t>=Date.parse(m.capturedAt)&&t<d&&d-t<=900000&&ex?.verified===true&&Array.isArray(ex.rows)&&ex.rows.length===6&&[1,2,3,4,5,6].every(n=>ex.rows.some(x=>x.boat===n&&Number.isFinite(x.exhibitionTime)&&x.exhibitionTime>=5&&x.exhibitionTime<=9))?[1,2,3,4,5,6].map(n=>ex.rows.find(x=>x.boat===n).exhibitionTime):null;
  const role=m.morningNewResearch,g=m.morningG2;
  const saved=role?.date===m.date&&role.venue===m.venue&&role.race===m.race&&role.phase==='morning'&&
   role.manual===false&&role.capturedAt===m.capturedAt&&role.deadlineAt===m.deadlineAt&&valid(role.orders);
- return {...classify(a),boatScores:[1,2,3,4,5,6].map(b=>a.find(x=>x.boat===b).score),payoutSignals:morningSignals(m),preRace:{capturedAt:m.capturedAt,deadlineAt:m.deadlineAt,
+ return {...classify(a),boatScores:[1,2,3,4,5,6].map(b=>a.find(x=>x.boat===b).score),payoutSignals:morningSignals(m),preRace:{exhibition,capturedAt:m.capturedAt,deadlineAt:m.deadlineAt,
    avg:[1,2,3,4,5,6].map(n=>Number(m.raceCard?.statsByBoat?.find(b=>b.boat===n)?.averageST)||null)},day:s.date,race:s.race,venue:s.venue,actual:r.finishOrder.slice(0,3),yen:pay.yen,
   role:saved?role.orders:null,g2:g?.capturedAt===m.capturedAt&&valid(g.upset)?g.upset:null};
 }
