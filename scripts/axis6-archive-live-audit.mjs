@@ -2933,6 +2933,21 @@ async function auditJointFavoritePatterns(kv,w){
    const fusion=selection.rows.filter(p=>p.patterns.includes('strict')||(p.patterns.includes('balanced')&&p.patterns.includes('start'))||(p.patterns.includes('expanded')&&p.patterns.includes('ability')));
    const ids=new Set(fusion.map(id));
    for(const [name,list] of Object.entries({main:pair.rows,hole:saved.groups.single,chaos:saved.groups.combined})){
+    // Compare frozen morning selection on identical settled races.
+    const offset={main:0,hole:3,chaos:9}[name];
+    const comparison={date,name,selected:list.length,excluded:0,pending:0,missingRank:0,n:0,oldHit:0,newHit:0,oldPay:0,newPay:0,stake:0};
+    for(const p of list){
+     const pred=name==='main'?p:p.forecast,row=records.find(r=>id(r)===id(p));
+     if(!row||!Array.isArray(pred?.orders)||pred.orders.length!==10){comparison.pending++;continue;}
+     const q=w.axisNewResearchSettlement(pred,row,archive,date,now);
+     if(q.status==='excluded'){comparison.excluded++;continue;}
+     if(q.status!=='settled'){comparison.pending++;continue;}
+     const a=row.morningNewResearch?.scenarioOrders;
+     if(!Array.isArray(a)||a.length!==120||new Set(a.map(String)).size!==120||!a.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6))){comparison.missingRank++;continue;}
+     const old=pred.orders.some(o=>String(o)===String(q.actual)),fresh=a.slice(offset,offset+10).some(o=>String(o)===String(q.actual));
+     comparison.n++;comparison.stake+=1000;comparison.oldHit+=+old;comparison.newHit+=+fresh;comparison.oldPay+=old?q.payout:0;comparison.newPay+=fresh?q.payout:0;
+    }
+    console.log('AXIS_SAVED_RANK_WINDOW '+JSON.stringify(comparison));
     for(const [mode,subset] of Object.entries({all:list,overlap:list.filter(p=>ids.has(id(p))),without:list.filter(p=>!ids.has(id(p)))})){
      const m={id:'fusion_overlap_'+name+'_'+mode,selected:subset.length,settled:0,hit:0,excluded:0,pending:0,payout:0,stake:0};
      for(const p of subset){
