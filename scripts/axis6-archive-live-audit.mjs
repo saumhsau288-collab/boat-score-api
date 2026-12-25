@@ -3007,6 +3007,17 @@ async function auditJointFavoritePatterns(kv,w){
   console.log('AXIS_TOP30_CONDITIONAL_SWAP '+JSON.stringify({date,conditionalSwaps}));
   const coverage=top30.filter(c=>c.status==='settled').map(c=>({venue:c.venue,race:c.race,ids:c.racerIds,inputs:c.scoreInputs}));
   console.log('AXIS_SCORE_INPUT_COVERAGE '+JSON.stringify({date,n:coverage.length,completeIds:coverage.filter(c=>c.ids.every(v=>v!=null&&/^\d{4}$/.test(String(v)))).length,completeInputs:coverage.filter(c=>c.inputs.every(a=>a.every(v=>typeof v==='number'&&Number.isFinite(v)))).length}));
+  const nineAudit={n:0,missing:0,baseline:0,free:0,fixed:0,payoutBaseline:0,payoutFree:0,payoutFixed:0};
+  for(const c of top30.filter(c=>c.status==='settled')){
+    if(!c.scoreInputs?.every(a=>a.every(v=>typeof v==='number'&&Number.isFinite(v))&&a[0]>0&&a[1]>0&&a[2]>0)){nineAudit.missing++;continue;}
+    const points=c.scoreInputs.map(([w,t,m])=>(w>=7?3:w>=5.5?2:w>=4?1:0)+(t<.14?3:t<.17?2:t<.20?1:0)+(m>=45?3:m>=35?2:m>=25?1:0));
+    const score=o=>3*points[o[0]-1]+2*points[o[1]-1]+points[o[2]-1];
+    const ranked=[...c.rankOrders].sort((a,b)=>score(b)-score(a));
+    const sets={baseline:c.rankOrders.slice(0,10),free:ranked.slice(0,10),fixed:ranked.filter(o=>o[0]===1).slice(0,10)};
+    nineAudit.n++;
+    for(const [k,orders] of Object.entries(sets))if(orders.some(o=>String(o)===String(c.actual))){nineAudit[k]++;nineAudit['payout'+k[0].toUpperCase()+k.slice(1)]+=Number(c.payout)||0;}
+  }
+  console.log('AXIS_NINE_POINT_AUDIT '+JSON.stringify({date,...nineAudit}));
   const innerVariants={};
   for(const name of ['baseline','scoreSecond','scoreThird','stSecond','stThird','balanced','reverseRank']){
    const m=innerVariants[name]={n:0,hit:0,gained:0,lost:0,stake:0,paid:0,payoutMissing:0,bands:[0,0,0,0,0]};
