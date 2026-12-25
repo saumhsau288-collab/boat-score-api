@@ -3120,6 +3120,18 @@ async function auditJointFavoritePatterns(kv,w){
        const orders=pool.map((o,i)=>({o,i,s:i-weight*o.reduce((sum,b,j)=>sum+((mask&(1<<j))?(3-j)*points[b-1]:0),0)})).sort((x,y)=>x.s-y.s||x.i-y.i).slice(0,10).map(x=>x.o);
        methods[label+'_'+mask+'_'+weight]=+orders.some(o=>String(o)===String(q.actual));
       }
+      // Independent full 120-order scoring; no saved rank in score or tie break.
+      const independent={};
+      for(const [label,points] of Object.entries(models)){
+       for(const weights of [[3,2,1],[5,2,1],[1,2,3]]){
+        const ranked=a.map(o=>({o,s:o.reduce((sum,b,j)=>sum+weights[j]*points[b-1],0)})).sort((x,y)=>y.s-x.s||String(x.o).localeCompare(String(y.o)));
+        for(const start of [0,3,9]){
+         const orders=ranked.slice(start,start+10).map(x=>x.o);
+         independent[[label,weights.join(''),start].join('_')]={hit:+orders.some(o=>String(o)===String(q.actual)),overlap:orders.filter(o=>keys.has(String(o))).length,boundaryTie:ranked[start+9]?.s===ranked[start+10]?.s};
+        }
+       }
+      }
+      console.log('AXIS_INDEPENDENT_GRADE_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,old,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,methods:independent}));
       const mixed={},choices=['none',...Object.keys(models)],zero=Array(6).fill(0);
       for(const f of choices)for(const g of choices)for(const h of choices){
        const pts=[models[f]??zero,models[g]??zero,models[h]??zero];
