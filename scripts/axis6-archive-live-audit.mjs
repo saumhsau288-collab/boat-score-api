@@ -2856,6 +2856,22 @@ async function auditJointFavoritePatterns(kv,w){
       for(const count of [1,2,3]){const swapped=incoming.length>=count?[...original.slice(0,10-count),...incoming.slice(0,count)]:original;corrected[key+'_swap'+count]=+swapped.some(o=>String(o)===String(q.actual));}
      }
     }
+    const exclusion={};
+    for(const [name,skip] of Object.entries({hole:1,chaos:2})){
+     const blocked=new Set(ranked.slice(0,skip).map(x=>x.boat));
+     const allowed=o=>!blocked.has(o[0]);
+     const base=scenarios.filter(allowed).slice(0,10);
+     exclusion[name+'_base']=+base.some(o=>String(o)===String(q.actual));
+     for(const [label,points] of Object.entries(models))for(const weights of [[3,2,1],[5,2,1],[1,2,3]])for(const [pattern,values] of Object.entries(patterns)){
+      if(values.some(v=>!v))continue;
+      const orders=scenarios.filter(allowed).map(o=>({o,s:o.reduce((sum,b,j)=>sum+weights[j]*points[b-1],0),t:o.reduce((sum,b,j)=>sum+weights[j]*values[j][b-1],0)})).sort((x,y)=>y.s-x.s||y.t-x.t||String(x.o).localeCompare(String(y.o))).slice(0,10).map(x=>x.o);
+      const key=[name,label,weights.join(''),pattern].join('_');
+      exclusion[key]=+orders.some(o=>String(o)===String(q.actual));
+      const keys=new Set(base.map(String)),incoming=orders.filter(o=>!keys.has(String(o)));
+      for(const count of [1,2,3]){const swapped=incoming.length>=count?[...base.slice(0,10-count),...incoming.slice(0,count)]:base;exclusion[key+'_swap'+count]=+swapped.some(o=>String(o)===String(q.actual));}
+     }
+    }
+    console.log('AXIS_WINNER_EXCLUSION_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,features,baseline:methods,exclusion,actualWinnerRank:ranked.findIndex(x=>x.boat===q.actual[0])+1}));
     console.log('AXIS_ALL_CORRECTED_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,features,payout:q.payout,baseline:methods,complete:gradeOK&&sixOK&&motorOK,corrected}));
     console.log('AXIS_ALL_RACE_SELECTION_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,features,methods,payout:q.payout}));
    }
