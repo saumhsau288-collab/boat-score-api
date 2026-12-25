@@ -3127,7 +3127,13 @@ async function auditJointFavoritePatterns(kv,w){
        sets[key]=pool.map((o,i)=>({o,i,s:i-weight*o.reduce((sum,b,j)=>sum+((mask&(1<<j))?(3-j)*points[b-1]:0),0)})).sort((x,y)=>x.s-y.s||x.i-y.i).slice(0,10).map(x=>x.o);
       }
       for(const [key,orders] of Object.entries(sets)){const m=abilityAudit.methods[key]??={hit:0,paid:0,gained:0,lost:0};const hit=orders.some(o=>String(o)===String(q.actual));m.hit+=+hit;m.paid+=hit?Number(q.payout||0):0;m.gained+=+(hit&&!old);m.lost+=+(!hit&&old);}
-     }else abilityAudit.missing++;
+      const chosen={main:'saved_twelve_2_1',hole:'saved_twelve_7_2',chaos:'saved_nine_1_2'}[name];
+      const revised=sets[chosen],hit=revised.some(o=>String(o)===String(q.actual));
+      console.log('AXIS_CATEGORY_PAIRED_DETAIL '+JSON.stringify({date,name,venue:p.venue,race:p.race,actual:q.actual,payout:q.payout,old,hit,chosen,inputs,nine,twelve,before:pred.orders,after:revised,added:revised.filter(o=>!savedKeys.has(String(o))),removed:pred.orders.filter(o=>!revised.some(x=>String(x)===String(o)))}));
+     }else{
+      abilityAudit.missing++;
+      console.log('AXIS_CATEGORY_INPUT_MISSING '+JSON.stringify({date,name,venue:p.venue,race:p.race,missing:inputs.map((v,i)=>({boat:i+1,fields:v.map((x,j)=>Number.isFinite(x)&&(j===3||x>0)?null:['win','st','motor','grade'][j]).filter(Boolean)})).filter(x=>x.fields.length)}));
+     }
      if(name==='main'){const pos=a.findIndex(o=>String(o)===String(q.actual))+1;assert(pos>=1&&pos<=120);mainHistogram[pos-1]++;
      const stats=row.raceCard?.statsByBoat,points=row.rankedScores;
      const boats=Array.from({length:6},(_,i)=>{const boat=i+1,b=stats?.find(x=>Number(x.boat)===boat),v=points?.find(x=>Number(x.boat)===boat);return {boat,score:v?.score??null,st:b?.averageST??null,national:b?.nationwide?.winRate??null,local:b?.local?.winRate??null,motor:b?.motor?.secondPlaceRate??null};});
