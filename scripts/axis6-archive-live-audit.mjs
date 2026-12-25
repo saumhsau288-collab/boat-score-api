@@ -2929,6 +2929,18 @@ async function auditJointFavoritePatterns(kv,w){
     const rates=new Map(cs.rows.map(x=>[x.boat,x.rates]));
     compare('course_only',o=>rates.get(o[0])[0]*rates.get(o[1])[1]*rates.get(o[2])[2]);
    }
+   const independent={};
+   const gradeValues=new Map(stats.map(x=>{const rid=x.racerId??row.raceCard?.racers?.find(y=>Number(y.boat)===Number(x.boat))?.racerId;const g=globalThis.axisHistoricalGrades?.[date]?.[String(rid)];return [Number(x.boat),({A1:4,A2:3,B1:2,B2:1})[typeof g==='string'?g:g?.grade]];}));
+   const gradeReady=gradeValues.size===6&&[1,2,3,4,5,6].every(i=>Number.isFinite(gradeValues.get(i)));
+   const courseReady=Object.hasOwn(raceHits,'course_only');
+   const cr=courseReady?new Map(cs.rows.map(x=>[x.boat,x.rates])):null;
+   const runIndependent=(name,score)=>{const ordered=permutations.slice().sort((a,b)=>score(b)-score(a));independent[name]={hit:+ordered.slice(0,10).some(o=>String(o)===String(q.actual)),tie:score(ordered[9])===score(ordered[10])};};
+   if(gradeReady)runIndependent('grade_only',o=>o.reduce((v,b,j)=>v+[3,2,1][j]*gradeValues.get(b),0));
+   if(courseReady)runIndependent('course_only',o=>o.reduce((v,b,j)=>v*Math.max(.001,cr.get(b)[j]/100),1));
+   if(gradeReady&&courseReady)for(const weight of [.25,.5,1,2])runIndependent('grade_course_'+weight,o=>o.reduce((v,b,j)=>v*Math.max(.001,cr.get(b)[j]/100)*Math.pow(gradeValues.get(b)/4,weight),1));
+   const existing=row.morningNewResearch?.favorite?.orders;
+   console.log('AXIS_GRADE_TRAIT_INDEPENDENT '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,gradeReady,courseReady,independent,baseline:Array.isArray(existing)&&existing.length===10?+existing.some(o=>String(o)===String(q.actual)):null}));
+
    const base=row.morningNewResearch?.favorite?.orders;
    if(Array.isArray(base)&&base.length===10){const m=b.simple.existing_favorite??={n:0,hit:0};m.n++;m.hit+=Number(base.some(o=>String(o)===String(q.actual)));}
    for(const scope of ['nationwide','local']){
