@@ -199,6 +199,23 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
   const floor=type==='hole'?2000:3000,m=fit(fitRows,floor).models.find(m=>m.name==='boat-frequency');
   const check=rows.filter(r=>r.day>='20261217');
   print('MISSING',{type,baseline:evaluate(check,m,floor),role:evaluate(check,{source:'role'},floor)});
+  const variants=['base','swap12','swap23','swap13','full','flow10','flow15','flow20'];
+  const totals=Object.fromEntries(variants.map(k=>[k,{n:0,h:0,pay:0,stake:0}]));
+  for(const r of check){
+   const base=m.orders.map(t=>t.map(b=>m.mode==='boat'?b:r.rank[b-1]));
+   const unique=a=>[...new Map(a.map(t=>[t.join(''),t])).values()];
+   const swap=(t,i,j)=>{const a=t.slice();[a[i],a[j]]=[a[j],a[i]];return a;};
+   const full=unique([...base,...[[0,1],[1,2],[0,2]].flatMap(([i,j])=>base.map(t=>swap(t,i,j))),...base.map(t=>[t[1],t[2],t[0]]),...base.map(t=>[t[2],t[0],t[1]])]);
+   const groups=unique(base.map(t=>t.slice().sort((a,b)=>a-b)));
+   const ordered=unique(groups.flatMap(g=>full.filter(t=>t.slice().sort((a,b)=>a-b).join('')===g.join(''))));
+   const picks={base,swap12:unique(base.map(t=>swap(t,0,1))),swap23:unique(base.map(t=>swap(t,1,2))),swap13:unique(base.map(t=>swap(t,0,2))),full,flow10:ordered.slice(0,10),flow15:ordered.slice(0,15),flow20:ordered.slice(0,20)};
+   for(const [k,a] of Object.entries(picks)){
+    const x=totals[k],hit=a.some(t=>t.join('')===r.actual.join(''));
+    x.n++;x.h+=Number(hit);x.pay+=hit?r.yen:0;x.stake+=a.length*100;
+   }
+  }
+  print('ORDER_FLOW',{type,totals});
+
  }
 }
 if(process.argv.includes('--self-test')){
