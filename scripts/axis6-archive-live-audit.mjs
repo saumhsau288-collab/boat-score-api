@@ -2982,6 +2982,26 @@ async function auditJointFavoritePatterns(kv,w){
    }
   }
   console.log('AXIS_TOP30_SWAP '+JSON.stringify({date,swaps}));
+  const conditionalSwaps={};
+  const conditions={
+   stNotFast:c=>!c.flags.B,
+   scoreNotTop:c=>c.scores.every(Number.isFinite)&&c.scores[0]<Math.max(...c.scores.slice(1)),
+   both:c=>!c.flags.B&&c.scores.every(Number.isFinite)&&c.scores[0]<Math.max(...c.scores.slice(1)),
+   either:c=>!c.flags.B||(c.scores.every(Number.isFinite)&&c.scores[0]<Math.max(...c.scores.slice(1))),
+   threeThreat:c=>c.st.every(v=>typeof v==='number'&&v>0)&&c.scores.every(Number.isFinite)&&c.st[2]<=c.st[1]&&c.st[2]<=c.st[0]&&c.scores[2]>=c.scores[1],
+   fourThreat:c=>c.st.every(v=>typeof v==='number'&&v>0)&&c.scores.every(Number.isFinite)&&c.st[3]<=c.st[2]&&c.st[3]<=c.st[0]&&c.scores[3]>=c.scores[2]
+  };
+  for(const [name,test] of Object.entries(conditions))for(const k of [1,2,3]){
+   const m=conditionalSwaps[name+':'+k]={n:0,triggered:0,hit:0,gained:0,lost:0};
+   for(const c of top30.filter(c=>c.status==='settled')){
+    const inner=c.rankOrders.filter(o=>o[0]===1),outer=c.rankOrders.filter(o=>o[0]!==1);
+    const change=test(c)?k:0;
+    const base=inner.slice(0,10).some(o=>String(o)===String(c.actual));
+    const hit=[...inner.slice(0,10-change),...outer.slice(0,change)].some(o=>String(o)===String(c.actual));
+    m.n++;m.triggered+=Number(change>0);m.hit+=Number(hit);m.gained+=Number(hit&&!base);m.lost+=Number(!hit&&base);
+   }
+  }
+  console.log('AXIS_TOP30_CONDITIONAL_SWAP '+JSON.stringify({date,conditionalSwaps}));
   const fitProfiles={};
   for(const [i,c] of top30Candidates.entries()){
    if(c.status!=='settled')continue;
