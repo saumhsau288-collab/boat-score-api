@@ -3142,6 +3142,21 @@ async function auditJointFavoritePatterns(kv,w){
         tieMethods[[label,weights.join(''),start,tie].join('_')]={hit:+orders.some(o=>String(o)===String(q.actual)),overlap:orders.filter(o=>keys.has(String(o))).length,boundaryTie:ranked[start+9].s===ranked[start+10].s&&Math.abs(ranked[start+9].t-ranked[start+10].t)<1e-9};
        }
       }
+      const roleTieMethods={};
+      const norm=(v,reverse=false)=>{if(!v.every(x=>Number.isFinite(x)&&x>0))return null;const lo=Math.min(...v),hi=Math.max(...v);return v.map(x=>hi===lo?0.5:reverse?(hi-x)/(hi-lo):(x-lo)/(hi-lo));};
+      const N=norm(inputs.map(v=>v[0])),S=norm(inputs.map(v=>v[1]),true),M=norm(inputs.map(v=>v[2]));
+      const blend=(x,y,r)=>x&&y?x.map((v,i)=>r*v+(1-r)*y[i]):null;
+      const F50=blend(N,M,.5),F70=blend(N,M,.7),F30=blend(N,M,.3);
+      const patterns={national:[N,N,N],motor:[M,M,M],st:[S,S,S],A:[N,N,M],B:[N,M,M],C:[M,N,N],D:[N,S,M],E:[F50,F50,F50],F:[N,M,S],G:[M,S,N],H:[S,N,M],fusion70:[F70,F70,F70],fusion30:[F30,F30,F30],roleFusion1:[N,F50,M],roleFusion2:[M,F50,N],roleFusion3:[F70,S,F30]};
+      for(const [label,points] of Object.entries(models))for(const weights of [[3,2,1],[5,2,1],[1,2,3]])for(const [pattern,values] of Object.entries(patterns)){
+       if(values.some(v=>!v))continue;
+       const ranked=a.map(o=>({o,s:o.reduce((sum,b,j)=>sum+weights[j]*points[b-1],0),t:o.reduce((sum,b,j)=>sum+weights[j]*values[j][b-1],0)})).sort((x,y)=>y.s-x.s||y.t-x.t||String(x.o).localeCompare(String(y.o)));
+       for(const start of [0,3,9]){
+        const orders=ranked.slice(start,start+10).map(x=>x.o);
+        roleTieMethods[[label,weights.join(''),start,pattern].join('_')]={hit:+orders.some(o=>String(o)===String(q.actual)),overlap:orders.filter(o=>keys.has(String(o))).length,boundaryTie:ranked[start+9].s===ranked[start+10].s&&Math.abs(ranked[start+9].t-ranked[start+10].t)<1e-9,orders};
+       }
+      }
+      console.log('AXIS_ROLE_TIE_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,old,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,methods:roleTieMethods}));
       console.log('AXIS_INDEPENDENT_TIE_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,old,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,methods:tieMethods}));
       console.log('AXIS_INDEPENDENT_GRADE_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,old,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,methods:independent}));
       const mixed={},choices=['none',...Object.keys(models)],zero=Array(6).fill(0);
