@@ -2941,7 +2941,7 @@ async function auditJointFavoritePatterns(kv,w){
    const keys=Object.keys(flags).filter(k=>flags[k]);if(!keys.length)continue;
    keys.push('union');if(Object.values(flags).filter(Boolean).length>=2)keys.push('multi');
    const fit=(flags.A?1:0)+(flags.B?2:flags.D?1:0)+(scores.every(Number.isFinite)&&scores[0]>=Math.max(...scores)?2:0)+(stats?.length===6&&stats.every(b=>Number(b.motor?.secondPlaceRate)>0)?1:0);
-   const candidate={venue:row.venue,race:row.race,fit,gap,scoreGap:scores.every(Number.isFinite)?scores[0]-Math.max(...scores.slice(1)):-Infinity,status:'missingRank',hit:0};top30Candidates.push(candidate);
+   const candidate={venue:row.venue,race:row.race,flags,fit,gap,scoreGap:scores.every(Number.isFinite)?scores[0]-Math.max(...scores.slice(1)):-Infinity,status:'missingRank',hit:0};top30Candidates.push(candidate);
    const rank=row.morningNewResearch?.scenarioOrders;
    const validRank=Array.isArray(rank)&&rank.length===120&&new Set(rank.map(String)).size===120&&rank.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
    for(const k of keys)independent[k].selected++;
@@ -2952,6 +2952,15 @@ async function auditJointFavoritePatterns(kv,w){
    for(const k of keys){const m=independent[k];if(q.status==='excluded')m.excluded++;else if(q.status!=='settled')m.pending++;else{m.n++;m.hit+=Number(pred.orders.some(o=>String(o)===String(q.actual)));}}
   }
   const top30=top30Candidates.sort((a,b)=>b.fit-a.fit||a.gap-b.gap||b.scoreGap-a.scoreGap||String(a.venue).localeCompare(String(b.venue))||Number(a.race)-Number(b.race)).slice(0,30);
+  const fitProfiles={};
+  for(const [i,c] of top30Candidates.entries()){
+   if(c.status!=='settled')continue;
+   const band=i<10?'01-10':i<15?'11-15':i<20?'16-20':i<25?'21-25':i<30?'26-30':i<40?'31-40':'41+';
+   for(const key of ['band:'+band,'fit:'+c.fit,'gap:'+c.gap,'scoreGap:'+(c.scoreGap>=5?'5+':c.scoreGap>=0?'0-5':'negative'),...Object.keys(c.flags).filter(k=>c.flags[k]).map(k=>'flag:'+k)]){
+    const v=fitProfiles[key]??={n:0,hit:0};v.n++;v.hit+=c.hit;
+   }
+  }
+  console.log('AXIS_INDEPENDENT_FIT_PROFILES '+JSON.stringify({date,fitProfiles}));
   const fitWindows=[10,15,20,25,30,40,50].map(limit=>{const rows=top30Candidates.slice(0,limit);return {limit,selected:rows.length,n:rows.filter(x=>x.status==='settled').length,hit:rows.filter(x=>x.status==='settled'&&x.hit).length,excluded:rows.filter(x=>x.status==='excluded').length,missingRank:rows.filter(x=>x.status==='missingRank').length,pending:rows.filter(x=>x.status!=='settled'&&x.status!=='excluded'&&x.status!=='missingRank').length};});
   console.log('AXIS_INDEPENDENT_FIT_WINDOWS '+JSON.stringify({date,fitWindows}));
   console.log('AXIS_INDEPENDENT_TOP30 '+JSON.stringify({date,selected:top30.length,n:top30.filter(x=>x.status==='settled').length,hit:top30.filter(x=>x.status==='settled'&&x.hit).length,excluded:top30.filter(x=>x.status==='excluded').length,missingRank:top30.filter(x=>x.status==='missingRank').length}));
