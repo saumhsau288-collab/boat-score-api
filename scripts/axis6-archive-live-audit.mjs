@@ -2929,6 +2929,7 @@ async function auditJointFavoritePatterns(kv,w){
   const morning=w.axisG2MorningRows(records,date,null,now).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
   const saved=pair&&trialRaw?w.axisFocusRead(trialRaw,date,morning,pair,records,now):null;
   const independent=Object.fromEntries(['A','B','C','D','E','F','union','multi'].map(k=>[k,{selected:0,n:0,hit:0,excluded:0,pending:0,missingRank:0}]));
+  const top30Candidates=[];
   const mainIds=new Set((pair?.rows??[]).map(p=>p.venue+':'+p.race));
   for(const row of records){
    const stats=row.raceCard?.statsByBoat,points=row.rankedScores;
@@ -2939,14 +2940,19 @@ async function auditJointFavoritePatterns(kv,w){
    const flags={A:mainIds.has(row.venue+':'+row.race),B:gap===0,C:gap===0&&scores.every(Number.isFinite)&&scores[0]>=Math.max(...scores),D:gap<=1,E:gap<=1&&stats?.length===6&&stats.every(b=>Number(b.motor?.secondPlaceRate)>0),F:gap<=2};
    const keys=Object.keys(flags).filter(k=>flags[k]);if(!keys.length)continue;
    keys.push('union');if(Object.values(flags).filter(Boolean).length>=2)keys.push('multi');
+   const fit=(flags.A?1:0)+(flags.B?2:flags.D?1:0)+(scores.every(Number.isFinite)&&scores[0]>=Math.max(...scores)?2:0)+(stats?.length===6&&stats.every(b=>Number(b.motor?.secondPlaceRate)>0)?1:0);
+   const candidate={venue:row.venue,race:row.race,fit,gap,scoreGap:scores.every(Number.isFinite)?scores[0]-Math.max(...scores.slice(1)):-Infinity,status:'missingRank',hit:0};top30Candidates.push(candidate);
    const rank=row.morningNewResearch?.scenarioOrders;
    const validRank=Array.isArray(rank)&&rank.length===120&&new Set(rank.map(String)).size===120&&rank.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
    for(const k of keys)independent[k].selected++;
    if(!validRank){for(const k of keys)independent[k].missingRank++;continue;}
    const pred={venue:row.venue,race:row.race,order:rank[0],orders:rank.slice(0,10)};
    const q=w.axisNewResearchSettlement(pred,row,archive,date,now);
+   candidate.status=q.status;candidate.hit=Number(pred.orders.some(o=>String(o)===String(q.actual)));
    for(const k of keys){const m=independent[k];if(q.status==='excluded')m.excluded++;else if(q.status!=='settled')m.pending++;else{m.n++;m.hit+=Number(pred.orders.some(o=>String(o)===String(q.actual)));}}
   }
+  const top30=top30Candidates.sort((a,b)=>b.fit-a.fit||a.gap-b.gap||b.scoreGap-a.scoreGap||String(a.venue).localeCompare(String(b.venue))||Number(a.race)-Number(b.race)).slice(0,30);
+  console.log('AXIS_INDEPENDENT_TOP30 '+JSON.stringify({date,selected:top30.length,n:top30.filter(x=>x.status==='settled').length,hit:top30.filter(x=>x.status==='settled'&&x.hit).length,excluded:top30.filter(x=>x.status==='excluded').length,missingRank:top30.filter(x=>x.status==='missingRank').length}));
   console.log('AXIS_INDEPENDENT_MAIN_SELECTION '+JSON.stringify({date,records:records.length,hasSavedA:!!pair,independent}));
 
   if(pair&&saved){
