@@ -3110,6 +3110,18 @@ async function auditJointFavoritePatterns(kv,w){
      if(!Array.isArray(a)||a.length!==120||new Set(a.map(String)).size!==120||!a.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6))){comparison.missingRank++;continue;}
      const old=pred.orders.some(o=>String(o)===String(q.actual)),fresh=a.slice(offset,offset+10).some(o=>String(o)===String(q.actual));
      const inputs=Array.from({length:6},(_,i)=>{const b=row.raceCard?.statsByBoat?.find(x=>Number(x.boat)===i+1);const rid=b?.racerId??row.raceCard?.racers?.find(x=>Number(x.boat)===i+1)?.racerId;const g=globalThis.axisHistoricalGrades?.[date]?.[String(rid)];return [b?.nationwide?.winRate,b?.averageST,b?.motor?.secondPlaceRate,({A1:3,A2:2,B1:1,B2:0})[typeof g==='string'?g:g?.grade]];});
+     {
+      const gradeOK=inputs.every(v=>Number.isFinite(v[3])),sixOK=inputs.every(v=>v.slice(0,2).every(x=>Number.isFinite(x)&&x>0)),motorOK=inputs.every(v=>Number.isFinite(v[2])&&v[2]>0);
+      const grade=inputs.map(v=>v[3]),six=inputs.map(([w,t])=>(w>=7?3:w>=5.5?2:w>=4?1:0)+(t<.14?3:t<.17?2:t<.20?1:0));
+      const nine=six.map((v,i)=>v+(inputs[i][2]>=45?3:inputs[i][2]>=35?2:inputs[i][2]>=25?1:0));
+      const models={};if(gradeOK)models.grade=grade;if(sixOK)models.six=six;if(sixOK&&gradeOK)models.sixGrade=six.map((v,i)=>v+grade[i]);if(sixOK&&motorOK)models.nine=nine;if(sixOK&&motorOK&&gradeOK){models.twelve=nine.map((v,i)=>v+grade[i]);models.gradeDouble=nine.map((v,i)=>v+2*grade[i]);}
+      const keys=new Set(pred.orders.map(String)),pool=[...pred.orders,...a.filter(o=>!keys.has(String(o))).slice(0,10)],methods={};
+      for(const [label,points] of Object.entries(models))for(const mask of [1,2,4,7])for(const weight of [0.25,0.5,1,2]){
+       const orders=pool.map((o,i)=>({o,i,s:i-weight*o.reduce((sum,b,j)=>sum+((mask&(1<<j))?(3-j)*points[b-1]:0),0)})).sort((x,y)=>x.s-y.s||x.i-y.i).slice(0,10).map(x=>x.o);
+       methods[label+'_'+mask+'_'+weight]=+orders.some(o=>String(o)===String(q.actual));
+      }
+      console.log('AXIS_GRADE_ONLY_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,old,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,methods}));
+     }
      if(inputs.every(v=>v.slice(0,3).every(x=>Number.isFinite(x)&&x>0)&&Number.isFinite(v[3]))){
       abilityAudit.n++;
       const nine=inputs.map(([w,t,m])=>(w>=7?3:w>=5.5?2:w>=4?1:0)+(t<.14?3:t<.17?2:t<.20?1:0)+(m>=45?3:m>=35?2:m>=25?1:0));
