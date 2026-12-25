@@ -2936,7 +2936,7 @@ async function auditJointFavoritePatterns(kv,w){
     // Compare frozen morning selection on identical settled races.
     const offset={main:0,hole:3,chaos:9}[name];
     const comparison={date,name,selected:list.length,excluded:0,pending:0,missingRank:0,n:0,oldHit:0,newHit:0,oldPay:0,newPay:0,stake:0};
-    const mainWindows={top10:0,rank5to14:0,rank5to15:0};
+    const mainWindows={top10:0,rank5to14:0,rank5to15:0},mainHistogram=Array(120).fill(0),mainMisses=[];
     for(const p of list){
      const pred=name==='main'?p:p.forecast,row=records.find(r=>id(r)===id(p));
      if(!row||!Array.isArray(pred?.orders)||pred.orders.length!==10){comparison.pending++;continue;}
@@ -2946,11 +2946,11 @@ async function auditJointFavoritePatterns(kv,w){
      const a=row.morningNewResearch?.scenarioOrders;
      if(!Array.isArray(a)||a.length!==120||new Set(a.map(String)).size!==120||!a.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6))){comparison.missingRank++;continue;}
      const old=pred.orders.some(o=>String(o)===String(q.actual)),fresh=a.slice(offset,offset+10).some(o=>String(o)===String(q.actual));
-     if(name==='main'){const pos=a.findIndex(o=>String(o)===String(q.actual))+1;assert(pos>=1&&pos<=120);mainWindows.top10+=+(pos<=10);mainWindows.rank5to14+=+(pos>=5&&pos<=14);mainWindows.rank5to15+=+(pos>=5&&pos<=15);}
+     if(name==='main'){const pos=a.findIndex(o=>String(o)===String(q.actual))+1;assert(pos>=1&&pos<=120);mainHistogram[pos-1]++;if(pos>10)mainMisses.push({venue:p.venue,race:p.race,actual:q.actual,rank:pos,top10:a.slice(0,10),payout:q.payout});mainWindows.top10+=+(pos<=10);mainWindows.rank5to14+=+(pos>=5&&pos<=14);mainWindows.rank5to15+=+(pos>=5&&pos<=15);}
      comparison.n++;comparison.stake+=1000;comparison.oldHit+=+old;comparison.newHit+=+fresh;comparison.oldPay+=old?q.payout:0;comparison.newPay+=fresh?q.payout:0;
     }
     console.log('AXIS_SAVED_RANK_WINDOW '+JSON.stringify(comparison));
-    if(name==='main'){assert.equal(mainWindows.top10,comparison.newHit);console.log('AXIS_MAIN_RANK_WINDOWS '+JSON.stringify({...comparison,hits:mainWindows}));}
+    if(name==='main'){assert.equal(mainWindows.top10,comparison.newHit);console.log('AXIS_MAIN_RANK_WINDOWS '+JSON.stringify({...comparison,hits:mainWindows,histogram:mainHistogram,misses:mainMisses}));}
     for(const [mode,subset] of Object.entries({all:list,overlap:list.filter(p=>ids.has(id(p))),without:list.filter(p=>!ids.has(id(p)))})){
      const m={id:'fusion_overlap_'+name+'_'+mode,selected:subset.length,settled:0,hit:0,excluded:0,pending:0,payout:0,stake:0};
      for(const p of subset){
