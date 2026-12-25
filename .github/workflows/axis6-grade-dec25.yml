@@ -1,0 +1,45 @@
+name: AXIS December 25 official racer grades
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-grade-dec25.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download official daily program
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lhasa
+          curl --fail --location --retry 2 --max-time 90 https://www1.mbrace.or.jp/od2/B/202612/b261225.lzh -o b261225.lzh
+          mkdir -p extracted/25
+          (cd extracted/25 && lha x ../../b261225.lzh)
+      - name: Extract verified daily grades
+        run: |
+          python3 - <<'PY'
+          import pathlib,re,json
+          grades={}
+          conflicts=set()
+          for p in pathlib.Path('extracted/25').glob('*'):
+              if not p.is_file(): continue
+              for r in p.read_bytes().splitlines():
+                  m=re.match(rb'^\s*[1-6]\s*(\d{4})',r)
+                  g=re.search(rb'[AB][12](?=\s+\d+\.\d+)',r)
+                  if not m or not g: continue
+                  i=str(int(m[1])); grade=g[0].decode()
+                  if i in grades and grades[i]!=grade: conflicts.add(i)
+                  grades[i]=grade
+          for i in conflicts: grades.pop(i,None)
+          assert grades, 'No official grades extracted'
+          print('GRADE_MAP 20261225',len(grades),'conflicts',len(conflicts))
+          pathlib.Path('extracted/historical-grades.json').write_text(json.dumps({'20261225':grades}))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: official-racer-grades-dec25
+          path: extracted/historical-grades.json
+          if-no-files-found: error
