@@ -2886,6 +2886,24 @@ async function auditJointFavoritePatterns(kv,w){
       placement[name+'_'+key]={n:orders.length,hit:+orders.some(o=>String(o)===String(q.actual)),filledHit:+filled.some(o=>String(o)===String(q.actual))};
      }
     }
+    const allocation={};
+    const layouts=[[4,3,3,0,0],[2,4,4,0,0],[2,2,6,0,0],[2,2,2,2,2]];
+    const labels=['XAB','XXB','XAX','XBA','XBX'];
+    for(const [name,skip] of Object.entries({hole:1,chaos:2})){
+     const blocked=new Set(ranked.slice(0,skip).map(x=>x.boat));
+     const pool=scenarios.filter(o=>!blocked.has(o[0]));
+     const variants={base:pool};
+     for(const [label,points] of Object.entries(models)){
+      if(!['six','sixGrade','gradeDouble'].includes(label))continue;
+      variants[label]=pool.map(o=>({o,s:o.reduce((sum,b,j)=>sum+[3,2,1][j]*points[b-1],0)})).sort((a,b)=>b.s-a.s).map(x=>x.o);
+     }
+     for(const [variant,ordered] of Object.entries(variants))for(const [i,layout] of layouts.entries()){
+      const orders=labels.flatMap((k,j)=>ordered.filter(o=>shape(o)===k).slice(0,layout[j]));
+      if(orders.length!==10)continue;
+      allocation[name+'_'+variant+'_'+(i+1)]=+orders.some(o=>String(o)===String(q.actual));
+     }
+    }
+    console.log('AXIS_PLACEMENT_ALLOCATION_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,allocation}));
     console.log('AXIS_TOP_TWO_PLACEMENT_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,actualShape:shape(q.actual),placement}));
     if(process.env.AXIS_VERBOSE_ALL==='1')console.log('AXIS_WINNER_EXCLUSION_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,features,baseline:methods,exclusion,actualWinnerRank:ranked.findIndex(x=>x.boat===q.actual[0])+1}));
     if(process.env.AXIS_VERBOSE_ALL==='1')console.log('AXIS_ALL_CORRECTED_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,features,payout:q.payout,baseline:methods,complete:gradeOK&&sixOK&&motorOK,corrected}));
