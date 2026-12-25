@@ -314,6 +314,25 @@ if ((process.env.GITHUB_EVENT_NAME==='push'&&!process.argv.includes('--full'))||
  }));
  if(future.comparison.length)await runForward(forwardRows);
  auditHole(focus.screen,pairedRows);
+ // Full scenario ranking audit; distinct from the dedicated favorite ten.
+ const rankAudit=(candidates,outcomes)=>{
+  const key=r=>r.day+':'+r.venue+':'+r.race;
+  const results=new Map(outcomes.map(r=>[key(r),r])),seen=new Set(),groups={};
+  let matched=0,invalid=0,unsettled=0;
+  for(const c of candidates){
+   const k=key(c);if(seen.has(k))continue;seen.add(k);
+   const r=results.get(k);if(!r){unsettled++;continue;}
+   const a=c.ranking();
+   if(!Array.isArray(a)||a.length!==120||new Set(a.map(t=>String(t))).size!==120||!a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6))){invalid++;continue;}
+   const pos=a.findIndex(t=>String(t)===String(r.actual));
+   if(pos<0||!Number.isFinite(r.yen)){invalid++;continue;}
+   matched++;
+   const band=r.yen<2000?'under2000':r.yen<4000?'2000-3999':r.yen<6000?'4000-5999':r.yen<8000?'6000-7999':'8000plus';
+   for(const g of ['all',band]){const q=groups[g]??={n:0,rank:Array(120).fill(0),bands:Array(12).fill(0)};q.n++;q.rank[pos]++;q.bands[Math.floor(pos/10)]++;}
+  }
+  return {matched,invalid,unsettled,groups};
+ };
+ console.log('AXIS_FULL_SCENARIO_RANK '+JSON.stringify(rankAudit([...focus.comparison,...future.comparison],[...pairedRows,...forwardRows])));
  replay(pairedRows,focus.pool,focus.historical,focus.favorites,focus.earlier);
  console.log('AXIS_FOCUS_COMPLETE '+JSON.stringify({through:'20261219',rows:pairedRows.filter(r=>r.day<'20261220').length,coverageThrough:'20261220_partial',venueComparison:'AXIS_FOCUS_VENUE_DELTA',jointPlans:'AXIS_FOCUS_PLANS',stability:'AXIS_FOCUS_EXTENDED',outerAudit:'AXIS_FOCUS_OUTER_CHECK',holeScreen:'AXIS_HOLE_REFIT',secondCoverage:true,morningShapes:'AXIS_PAIRED_SHAPES_TOTAL',recordedTechniques:'AXIS_PAIRED_SHAPES_TECH',scope:'retrospective_only',fusion:'AXIS_MIX',summary:'AXIS_FOCUS_TOTAL'}));
 } else {
