@@ -29,6 +29,34 @@ jobs:
       - name: Validate reused official data
         run: |
           python -c "import json; r=json.load(open('racer-abilities.json')); assert len(r)==1658; assert all(x['end']=='20261031' for x in r.values()); print('AXIS_REUSED_RACERS',len(r))"
+      - uses: actions/download-artifact@v4
+        with:
+          name: historical-grade-race-programs
+          run-id: 51787329043
+          github-token: ${{ github.token }}
+          path: historical-grade-input
+      - name: Merge dated grades into saved racer abilities
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('racer-abilities.json')
+          rows=json.loads(p.read_text())
+          grades=json.loads(Path('historical-grade-input/extracted/historical-grades.json').read_text())
+          points={'A1':3,'A2':2,'B1':1,'B2':0}
+          count=0
+          for reg,r in rows.items():
+            history=dict(r.get('gradeHistory',{}))
+            for date,day in grades.items():
+              g=day.get(reg)
+              if g in points:
+                history[date]={'grade':g,'gradePoints':points[g],'source':'official_daily_program'}
+                count+=1
+            r['gradeHistory']=history
+          assert count>0
+          p.write_text(json.dumps(rows,ensure_ascii=False))
+          print('AXIS_SAVED_GRADE_HISTORY',count,len(rows))
+          PY
       - name: Read preview archive and audit identity coverage
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
