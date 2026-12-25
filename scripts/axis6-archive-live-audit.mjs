@@ -2928,6 +2928,27 @@ async function auditJointFavoritePatterns(kv,w){
   const now=Date.now(),pair=w.axisPairBatchRead(pairRaw,records,date,now);
   const morning=w.axisG2MorningRows(records,date,null,now).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
   const saved=pair&&trialRaw?w.axisFocusRead(trialRaw,date,morning,pair,records,now):null;
+  const independent=Object.fromEntries(['A','B','C','D','E','F','union','multi'].map(k=>[k,{selected:0,n:0,hit:0,excluded:0,pending:0,missingRank:0}]));
+  const mainIds=new Set((pair?.rows??[]).map(p=>p.venue+':'+p.race));
+  for(const row of records){
+   const stats=row.raceCard?.statsByBoat,points=row.rankedScores;
+   const st=Array.from({length:6},(_,i)=>stats?.find(b=>Number(b.boat)===i+1)?.averageST);
+   const scores=Array.from({length:6},(_,i)=>points?.find(b=>Number(b.boat)===i+1)?.score);
+   const valid=st.every(v=>typeof v==='number'&&v>0&&v<=.5);
+   const gap=valid?Math.round((st[0]-Math.min(...st))*100):Infinity;
+   const flags={A:mainIds.has(row.venue+':'+row.race),B:gap===0,C:gap===0&&scores.every(Number.isFinite)&&scores[0]>=Math.max(...scores),D:gap<=1,E:gap<=1&&stats?.length===6&&stats.every(b=>Number(b.motor?.secondPlaceRate)>0),F:gap<=2};
+   const keys=Object.keys(flags).filter(k=>flags[k]);if(!keys.length)continue;
+   keys.push('union');if(Object.values(flags).filter(Boolean).length>=2)keys.push('multi');
+   const rank=row.morningNewResearch?.scenarioOrders;
+   const validRank=Array.isArray(rank)&&rank.length===120&&new Set(rank.map(String)).size===120&&rank.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
+   for(const k of keys)independent[k].selected++;
+   if(!validRank){for(const k of keys)independent[k].missingRank++;continue;}
+   const pred={venue:row.venue,race:row.race,orders:rank.slice(0,10)};
+   const q=w.axisNewResearchSettlement(pred,row,archive,date,now);
+   for(const k of keys){const m=independent[k];if(q.status==='excluded')m.excluded++;else if(q.status!=='settled')m.pending++;else{m.n++;m.hit+=Number(pred.orders.some(o=>String(o)===String(q.actual)));}}
+  }
+  console.log('AXIS_INDEPENDENT_MAIN_SELECTION '+JSON.stringify({date,records:records.length,hasSavedA:!!pair,independent}));
+
   if(pair&&saved){
    const id=p=>p.venue+':'+p.race;
    const fusion=selection.rows.filter(p=>p.patterns.includes('strict')||(p.patterns.includes('balanced')&&p.patterns.includes('start'))||(p.patterns.includes('expanded')&&p.patterns.includes('ability')));
