@@ -2731,7 +2731,7 @@ async function auditJointFavoritePatterns(kv,w){
  const {axisJointPriorFromKV}=await import('./axis6-joint-prior-kv.mjs');
  const cache=new Map(),read={async get(k){if(!cache.has(k))cache.set(k,await kv.get(k));return cache.get(k);}};
  const today=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-','');
- const totals=new Map(),days=[];
+ const totals=new Map(),days=[],splits={train:{},test:{}};
  for(let d=1;d<=31;d++){
   const date='202612'+String(d).padStart(2,'0');if(date>=today)break;
   const state=JSON.parse(await read.get('morning:'+date)||'null');
@@ -2830,6 +2830,11 @@ async function auditJointFavoritePatterns(kv,w){
     const m=b.simple[scope]??={n:0,hit:0};m.n++;m.hit+=Number(top.some(o=>String(o)===String(q.actual)));
    }
   }
+  const split=splits[d<=14?'train':'test'];
+  for(const [key,m] of Object.entries(prospective)){
+   const t=split[key]??={n:0,high:0,windows:Array.from({length:12},()=>({hit:0,payout:0}))};
+   t.n+=m.n;t.high+=m.high;m.windows.forEach((v,i)=>{t.windows[i].hit+=v.hit;t.windows[i].payout+=v.payout;});
+  }
   console.log('AXIS_PAYOUT_BAND_PROFILE '+JSON.stringify({date,bands,prospective}));
   const pairRaw=JSON.parse(await read.get('axis-pair-batch:v1:'+date)||'null');
   const trialRaw=JSON.parse(await read.get('g2-payout-trial:v1:'+date)||'null');
@@ -2861,6 +2866,11 @@ async function auditJointFavoritePatterns(kv,w){
   days.push({date,records:records.length,priorDays:history.coverage,storage:snapshot?{totalBytes:bytes(snapshot),recordsBytes:bytes(snapshot.frozenRecords),historyBytes:bytes(snapshot.history),limitBytes:24*1024*1024}:null,metrics});
   for(const m of metrics){const t=totals.get(m.id)||{id:m.id,selected:0,settled:0,hit:0,excluded:0,pending:0,payout:0,stake:0};for(const k of ['selected','settled','hit','excluded','pending','payout','stake'])t[k]+=m[k];totals.set(m.id,t);}
  }
+ const holdout=Object.entries(splits.train).filter(([k,m])=>m.n>=30).map(([feature,m])=>{
+  const window=m.windows.map((v,i)=>({...v,i})).sort((a,b)=>b.hit-a.hit||a.i-b.i)[0].i;
+  const t=splits.test[feature];return {feature,window:[window*10+1,window*10+10],train:{n:m.n,high:m.high,...m.windows[window]},test:t?{n:t.n,high:t.high,...t.windows[window]}:null};
+ });
+ console.log('AXIS_PAYOUT_HOLDOUT '+JSON.stringify(holdout));
  console.log('AXIS_JOINT_PATTERN_DAYS '+JSON.stringify(days));
  console.log('AXIS_JOINT_PATTERN_TOTAL '+JSON.stringify([...totals.values()].map(t=>({...t,hitRate:t.settled?100*t.hit/t.settled:null,returnRate:t.stake?100*t.payout/t.stake:null}))));
 }
