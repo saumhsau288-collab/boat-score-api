@@ -2846,6 +2846,9 @@ async function auditJointFavoritePatterns(kv,w){
      b.fusionCommon??={n:0,methods:{}};
      const gap=ranked[0].score-ranked[1].score;
      const features=['all','leader_'+ranked[0].boat,'outer_top2_'+ranked.slice(0,2).filter(x=>x.boat>=4).length,'gap_'+(gap<=5?'close':gap<=10?'medium':'wide')];
+     const outerCount=ranked.slice(0,2).filter(x=>x.boat>=4).length;
+     const gapBand=gap<=5?'close':gap<=10?'medium':'wide';
+     features.push('joint_leader_'+ranked[0].boat+'_outer_'+outerCount,'joint_outer_'+outerCount+'_gap_'+gapBand);
      b.fusionFeatures??={};
      for(const feature of features){
       const c=b.fusionFeatures[feature]??={n:0,methods:{}};
