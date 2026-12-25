@@ -22,10 +22,17 @@ jobs:
             test -n "$(find "extracted/$day" -type f -size +0c -print -quit)"
           done
           find extracted -type f -printf '%p %s\n'
+      - name: Retrieve official period archive
+        run: |
+          curl --fail --location --retry 2 --max-time 90 'https://www.boatrace.jp/static_extra/pc_static/download/data/kibetsu/fan2604.lzh' -o fan2604.lzh
+          mkdir -p extracted/period
+          (cd extracted/period && lha x ../../fan2604.lzh)
+          test -n "$(find extracted/period -type f -size +0c -print -quit)"
       - uses: actions/upload-artifact@v4
         with:
           name: historical-grade-race-programs
           path: |
+            fan2604.lzh
             b2612*.lzh
             extracted/
           if-no-files-found: error
