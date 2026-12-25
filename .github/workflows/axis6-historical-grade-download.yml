@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Retrieve official historical archive
         run: |
-          curl --fail --location --retry 2 --max-time 90 'https://www.boatrace.jp/static_extra/pc_static/download/data/kibetsu/fan2604.lzh' -o fan2604.lzh
+          curl --fail --location --retry 2 --max-time 90 'https://www.boatrace.jp/owpc/pc/extra/data/static_extra/pc_static/download/data/kibetsu/fan2604.lzh' -o fan2604.lzh
           sudo apt-get update
           sudo apt-get install -y lhasa
           mkdir extracted
