@@ -5472,7 +5472,7 @@ const workerHandler = {
           if(axisG2MorningFreezeWindow(date,Date.now()))try{status.g2MorningSelection=await freezeAxisG2MorningSelection(env,date);}catch(e){status.g2MorningSelection='failed';console.warn('g2_morning_selection_failed',String(e?.name||'Error'));}
           let pairMain=null;if(date>='20261216'&&axisG2MorningFreezeWindow(date,Date.now()))try{pairMain=await freezeAxisPairBatch(env,date);status.pairBatch=pairMain?'saved_or_verified':'unavailable';}catch(e){status.pairBatch='failed';console.warn('pair_batch_failed',String(e?.name||'Error'));}
           // Default-enabled shadow snapshot; opt out with AXIS_JOINT_FAVORITE_SHADOW=0; never changes existing batch tickets.
-          if(env.AXIS_JOINT_FAVORITE_SHADOW!=='0'&&pairMain&&axisG2MorningFreezeWindow(date,Date.now()))try{
+          if(env.AXIS_JOINT_FAVORITE_SHADOW!=='0'&&(env.AXIS_JOINT_FAVORITE_FUSION==='1'||pairMain)&&axisG2MorningFreezeWindow(date,Date.now()))try{
             const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
             const records=state?.date===date&&Array.isArray(state.records)?state.records.filter(r=>validSavedMorningRecord(r,date)):[];
             const joint=await (env.AXIS_JOINT_FAVORITE_FUSION==='1'?freezeJointFavoriteFusion:freezeJointFavorite)(env.MORNING_KV,records,date,r=>axisFavoriteLayout(r),axisMain15D);
