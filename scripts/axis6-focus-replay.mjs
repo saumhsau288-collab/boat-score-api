@@ -189,6 +189,33 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
   }
  }
  print('ADJACENT_LAYOUTS',{layouts});
+ const rankLayouts={};
+ for(const r of rows){
+  const v=r.boatScores;if(!Array.isArray(v)||v.length!==6||!v.every(Number.isFinite))continue;
+  const edges=Array.from({length:5},(_,i)=>i+1).filter(b=>Math.abs(v[b-1]-v[b])<=5);
+  const runs=[];for(const b of edges){const last=runs.at(-1);if(last&&last.at(-1)===b)last.push(b+1);else runs.push([b,b+1]);}
+  const shape=runs.map(g=>g.join('')).join('+');
+  const period=r.day<'20261206'?'early':r.day<'20261217'?'middle':'late';
+  const ranks=[1,2,3,4,5,6].map(b=>r.rank.indexOf(b)+1);
+  const groups=[];
+  if(shape==='34+56')groups.push('34+56');
+  for(const g of runs){
+   const k=g.join(''),st=r.preRace?.avg;
+   if(k==='456'&&g.every(b=>st?.[b-1]>0)&&Math.max(...g.map(b=>st[b-1]))-Math.min(...g.map(b=>st[b-1]))<=0.02000001)groups.push('456close');
+   if(['23','45','56'].includes(k)&&g.includes(r.rank[0]))groups.push(k+'top');
+  }
+  for(const g of groups){
+   const patterns=['all','top2:'+r.rank.slice(0,2).join(''),'top3:'+r.rank.slice(0,3).sort((a,b)=>a-b).join(''),'ranks:'+ranks.join('')];
+   for(const pattern of patterns){
+    const x=rankLayouts[[period,g,pattern].join('|')]??={n:0,high:0,topLost:0,rankPos:Array.from({length:3},()=>Array(6).fill(0)),boatPos:Array.from({length:3},()=>Array(6).fill(0)),topFinish:[0,0,0,0]};
+    x.n++;if(r.yen<3000)continue;x.high++;
+    x.topLost+=+(r.actual[0]!==r.rank[0]);x.topFinish[r.actual.includes(r.rank[0])?r.actual.indexOf(r.rank[0]):3]++;
+    r.actual.forEach((b,i)=>{x.rankPos[i][ranks[b-1]-1]++;x.boatPos[i][b-1]++;});
+   }
+  }
+ }
+ print('ADJACENT_RANK_LAYOUTS',{rankLayouts});
+
 
 
  const results=new Map(allRows.map(r=>[r.day+':'+id(r),r]));
