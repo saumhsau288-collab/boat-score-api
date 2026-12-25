@@ -283,6 +283,23 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
   x.n++;x.h2+=+(r.yen>=2000);x.h3+=+(r.yen>=3000);x.h8+=+(r.yen>=8000);x.topOut+=+!r.actual.includes(r.rank[0]);r.actual.forEach((b,i)=>x.pos[i][b-1]++);
  }
  print('ADJACENT45_LATER_COVERAGE',{later45});
+ const pairGrid={};
+ for(const r of allRows){
+  const v=r.boatScores,st=r.preRace?.avg;if(!Array.isArray(v)||v.length!==6||!v.every(Number.isFinite))continue;
+  const period=r.day<'20261206'?'early':r.day<'20261217'?'middle':r.day<'20261220'?'late':'later';
+  for(let b=1;b<=5;b++){
+   if(!(st?.[b-1]>0&&st?.[b]>0))continue;
+   for(const gap of [2,5,8])for(const dt of [0.01,0.02,0.03]){
+    if(Math.abs(v[b-1]-v[b])>gap||Math.abs(st[b-1]-st[b])>dt+1e-8)continue;
+    const top=r.rank[0],p=top===b?'inner':top===b+1?'outer':top<b?'inside':'outside';
+    const key=[period,b,gap,dt,p].join('|');
+    const x=pairGrid[key]??={n:0,h2:0,h3:0,innerWin:0,outerWin:0,topOut:0,pos:Array.from({length:3},()=>Array(6).fill(0))};
+    x.n++;x.h2+=+(r.yen>=2000);x.h3+=+(r.yen>=3000);x.innerWin+=+(r.actual[0]===b);x.outerWin+=+(r.actual[0]===b+1);x.topOut+=+!r.actual.includes(top);r.actual.forEach((a,i)=>x.pos[i][a-1]++);
+   }
+  }
+ }
+ print('ADJACENT_PAIR_GRID',{pairGrid});
+
 
 
 
