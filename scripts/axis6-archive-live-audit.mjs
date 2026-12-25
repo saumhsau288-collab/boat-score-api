@@ -2777,7 +2777,15 @@ async function auditJointFavoritePatterns(kv,w){
    const ranked=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);
    add(b.evaluationRanks,q.actual.map(x=>ranked.findIndex(y=>y.boat===x)+1).join('-'));
    const scenarios=row.morningNewResearch?.scenarioOrders;
-   if(Array.isArray(scenarios)&&scenarios.length===120){const pos=scenarios.findIndex(o=>String(o)===String(q.actual))+1;if(pos>0)add(b.scenarioRanks,String(Math.floor((pos-1)/10)*10+1));}
+   if(Array.isArray(scenarios)&&scenarios.length===120&&new Set(scenarios.map(String)).size===120&&scenarios.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(x=>Number.isInteger(x)&&x>=1&&x<=6))){
+    const pos=scenarios.findIndex(o=>String(o)===String(q.actual))+1;
+    if(pos>0)add(b.scenarioRanks,String(Math.floor((pos-1)/10)*10+1));
+    b.rankWindowN=(b.rankWindowN||0)+1;
+    b.rankWindows??={};
+    for(let start=0;start<=110;start+=10){
+     const key=(start+1)+'_'+(start+10),m=b.rankWindows[key]??={n:0,hit:0};m.n++;m.hit+=Number(pos>start&&pos<=start+10);
+    }
+   }
    const stats=row.raceCard?.statsByBoat;
    if(!Array.isArray(stats)||stats.length!==6)continue;
    const permutations=[1,2,3,4,5,6].flatMap(a=>[1,2,3,4,5,6].filter(x=>x!==a).flatMap(c=>[1,2,3,4,5,6].filter(x=>x!==a&&x!==c).map(d=>[a,c,d])));
