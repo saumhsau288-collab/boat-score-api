@@ -3028,6 +3028,8 @@ async function auditJointFavoritePatterns(kv,w){
     const picks=(p,f)=>{const score=o=>3*p[o[0]-1]+2*p[o[1]-1]+p[o[2]-1];return [...c.rankOrders].filter(o=>!f||o[0]===1).sort((a,b)=>score(b)-score(a)).slice(0,10);};
     const sets={baseline:c.rankOrders.slice(0,10),nineFree:picks(nine,false),nineFixed:picks(nine,true),twelveFree:picks(twelve,false),twelveFixed:picks(twelve,true)};
     gradeAudit.n++;
+    const hits=Object.fromEntries(Object.entries(sets).map(([k,orders])=>[k,orders.some(o=>String(o)===String(c.actual))]));
+    console.log('AXIS_GRADE_DISAGREEMENT '+JSON.stringify({date,actual:c.actual,payout:c.payout,baselineRank:c.rankOrders.findIndex(o=>String(o)===String(c.actual))+1,nine,twelve,gp,inputs:c.scoreInputs,hits}));
     for(const [k,orders] of Object.entries(sets))if(orders.some(o=>String(o)===String(c.actual))){gradeAudit[k]++;gradeAudit.paid[k]=(gradeAudit.paid[k]??0)+Number(c.payout||0);}
   }
   console.log('AXIS_TWELVE_POINT_AUDIT '+JSON.stringify({date,...gradeAudit}));
