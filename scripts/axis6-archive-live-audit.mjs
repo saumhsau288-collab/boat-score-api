@@ -2830,6 +2830,16 @@ async function auditJointFavoritePatterns(kv,w){
     const top=permutations.slice().sort((a,b)=>score(b)-score(a)).slice(0,10);
     const m=b.simple[scope]??={n:0,hit:0};m.n++;m.hit+=Number(top.some(o=>String(o)===String(q.actual)));
    }
+   if(Array.isArray(scenarios)&&scenarios.length===120&&new Set(scenarios.map(String)).size===120&&scenarios.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(x=>Number.isInteger(x)&&x>=1&&x<=6))&&ranked.slice(0,2).every(x=>x.boat>=4)){
+    const cohort=prospective.outer_top2_2;
+    if(Array.isArray(base)&&base.length===10)raceHits.existing_favorite=Number(base.some(o=>String(o)===String(q.actual)));
+    const names=['course_only','evaluation_only','average_st_only','motor_only','nationwide_position_product','local_position_product','existing_favorite'];
+    if(cohort&&names.every(name=>Object.hasOwn(raceHits,name))){
+     const c=cohort.commonComparison??={n:0,methods:{}};
+     c.n++;
+     for(const name of names){const m=c.methods[name]??={hit:0,payout:0};m.hit+=raceHits[name];m.payout+=raceHits[name]*q.payout;}
+    }
+   }
    b.paired??={};
    for(const [name,hit] of Object.entries(raceHits))if(name!=='course_only'&&Object.hasOwn(raceHits,'course_only')){
     const p=b.paired[name]??={n:0,courseHit:0,otherHit:0,courseOnly:0,otherOnly:0};p.n++;p.courseHit+=raceHits.course_only;p.otherHit+=hit;p.courseOnly+=Number(raceHits.course_only&&!hit);p.otherOnly+=Number(hit&&!raceHits.course_only);
