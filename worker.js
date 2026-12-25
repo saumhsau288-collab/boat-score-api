@@ -6583,8 +6583,9 @@ if (u.pathname === '/api/morning/snapshot') {
   if(!env?.MORNING_KV)return reply(request,{date,status:'not_configured',message:'Scheduled storage is not configured'},503);
   const settlementRace=u.searchParams.get('settlementRace');if(settlementRace!==null)return axisMorningLiveSettlement(request,env,date,settlementRace);
   let saved,state;
-  try{saved=await env.MORNING_KV.get('morning:'+date);if(saved)state=JSON.parse(saved);}catch(error){console.error('morning_snapshot_read_failed',date,String(error?.message||error));return reply(request,{date,status:'archive_read_failed',message:'保存データにアクセスできません。利用上限または一時的な障害の可能性があります。保存の有無は未確認です。'},503);}
+  try{saved=await env.MORNING_KV.get('morning:'+date);}catch(error){console.error('morning_snapshot_read_failed',date,String(error?.message||error));return reply(request,{date,status:'archive_read_failed',message:'保存データにアクセスできません。利用上限または一時的な障害の可能性があります。保存の有無は未確認です。'},503);}
   if(!saved)return reply(request,{date,status:'not_available',message:'No saved morning snapshot'},404);
+  try{state=JSON.parse(saved);if(!state||state.date!==date||!Array.isArray(state.records))throw Error('Invalid snapshot structure');}catch(error){console.error('morning_snapshot_invalid',date,String(error?.message||error));return reply(request,{date,status:'archive_invalid',message:'保存データの形式を検証できません。元の保存データは変更していません。'},503);}
   const records=Array.isArray(state.records)?state.records:[];
   const recordsByRace=new Map();
   for(const row of records){const id=row?.venue+':'+row?.race;const group=recordsByRace.get(id);if(group)group.push(row);else recordsByRace.set(id,[row]);}
