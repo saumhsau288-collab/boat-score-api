@@ -3035,6 +3035,14 @@ async function auditJointFavoritePatterns(kv,w){
         gradeAudit[key]??=0;
       }
     }
+    for(const [label,p] of [['nine',nine],['twelve',twelve]]){
+      for(const weight of [0.25,0.5,1,2]){
+        const key='hybrid_'+label+'_'+weight;
+        const ranked=c.rankOrders.slice(0,20).map((o,i)=>({o,i,s:i-weight*(3*p[o[0]-1]+2*p[o[1]-1]+p[o[2]-1])}));
+        sets[key]=ranked.sort((a,b)=>a.s-b.s||a.i-b.i).slice(0,10).map(x=>x.o);
+        gradeAudit[key]??=0;
+      }
+    }
     gradeAudit.n++;
     const hits=Object.fromEntries(Object.entries(sets).map(([k,orders])=>[k,orders.some(o=>String(o)===String(c.actual))]));
     console.log('AXIS_GRADE_DISAGREEMENT '+JSON.stringify({date,actual:c.actual,payout:c.payout,baselineRank:c.rankOrders.findIndex(o=>String(o)===String(c.actual))+1,nine,twelve,gp,inputs:c.scoreInputs,hits}));
