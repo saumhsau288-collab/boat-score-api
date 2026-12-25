@@ -3156,6 +3156,19 @@ async function auditJointFavoritePatterns(kv,w){
         roleTieMethods[[label,weights.join(''),start,pattern].join('_')]={hit:+orders.some(o=>String(o)===String(q.actual)),overlap:orders.filter(o=>keys.has(String(o))).length,boundaryTie:ranked[start+9].s===ranked[start+10].s&&Math.abs(ranked[start+9].t-ranked[start+10].t)<1e-9,orders};
        }
       }
+      const partialSwap={};
+      const original=pred.orders;
+      if(original.length===10&&new Set(original.map(String)).size===10){
+       for(const [pattern,method] of Object.entries(roleTieMethods)){
+        const incoming=method.orders.filter(o=>!keys.has(String(o)));
+        for(const count of [1,2,3]){
+         if(incoming.length<count)continue;
+         const orders=[...original.slice(0,10-count),...incoming.slice(0,count)];
+         partialSwap[pattern+'_'+count]=+orders.some(o=>String(o)===String(q.actual));
+        }
+       }
+       console.log('AXIS_PARTIAL_SWAP_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,old,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,methods:partialSwap}));
+      }
       console.log('AXIS_ROLE_TIE_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,old,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,methods:roleTieMethods}));
       console.log('AXIS_INDEPENDENT_TIE_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,old,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,methods:tieMethods}));
       console.log('AXIS_INDEPENDENT_GRADE_COMPARE '+JSON.stringify({date,name,venue:p.venue,race:p.race,old,payout:q.payout,complete:gradeOK&&sixOK&&motorOK,methods:independent}));
