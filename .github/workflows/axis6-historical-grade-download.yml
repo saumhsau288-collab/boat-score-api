@@ -45,6 +45,32 @@ jobs:
               print('DAILY_GRADE_ROWS',p.name,len(matches))
               if matches: print('DAILY_SAMPLE',matches[0].decode('cp932',errors='replace'))
           PY
+      - name: Build date and racer grade map
+        run: |
+          python3 - <<'PY'
+          import pathlib,re,json
+          period={}
+          for r in next(pathlib.Path('extracted/period').glob('*.txt')).read_bytes().splitlines():
+              if re.match(rb'^\d{4}',r) and r[39:41] in (b'A1',b'A2',b'B1',b'B2'):
+                  period[str(int(r[:4]))]=r[39:41].decode()
+          result={}
+          for p in sorted(pathlib.Path('extracted').glob('[0-9]*/*.txt')):
+              grades={}
+              conflicts=set()
+              for r in p.read_bytes().splitlines():
+                  m=re.match(rb'^\s*[1-6]\s*(\d{4})',r)
+                  g=re.search(rb'[AB][12](?=\s+\d+\.\d+)',r)
+                  if not m or not g: continue
+                  i=str(int(m[1])); grade=g[0].decode()
+                  if i in grades and grades[i]!=grade: conflicts.add(i)
+                  grades[i]=grade
+              for i in conflicts: grades.pop(i,None)
+              date='202612'+p.parent.name
+              result[date]=grades
+              print('GRADE_MAP',date,len(grades),'period_agree',sum(period.get(i)==g for i,g in grades.items()),'conflicts',len(conflicts))
+              assert grades
+          pathlib.Path('extracted/historical-grades.json').write_text(json.dumps(result))
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: historical-grade-race-programs
