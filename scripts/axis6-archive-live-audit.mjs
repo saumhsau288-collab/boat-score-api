@@ -2768,6 +2768,16 @@ async function auditJointFavoritePatterns(kv,w){
    const stats=row.raceCard?.statsByBoat;
    if(!Array.isArray(stats)||stats.length!==6)continue;
    const permutations=[1,2,3,4,5,6].flatMap(a=>[1,2,3,4,5,6].filter(x=>x!==a).flatMap(c=>[1,2,3,4,5,6].filter(x=>x!==a&&x!==c).map(d=>[a,c,d])));
+   const compare=(name,score)=>{
+    const top=permutations.slice().sort((a,b)=>score(b)-score(a)).slice(0,10);
+    const m=b.simple[name]??={n:0,hit:0};m.n++;m.hit+=Number(top.some(o=>String(o)===String(q.actual)));
+   };
+   const rankValue=new Map(ranked.map((x,i)=>[x.boat,6-i]));
+   compare('evaluation_only',o=>rankValue.get(o[0])*rankValue.get(o[1])*rankValue.get(o[2])+rankValue.get(o[0])*.01+rankValue.get(o[1])*.001);
+   const st=new Map(stats.map(x=>[x.boat,x.averageST]));
+   if([...st.values()].every(v=>typeof v==='number'&&v>0&&v<=.5))compare('average_st_only',o=>1/st.get(o[0])+0.7/st.get(o[1])+0.4/st.get(o[2]));
+   const base=row.morningNewResearch?.favorite?.orders;
+   if(Array.isArray(base)&&base.length===10){const m=b.simple.existing_favorite??={n:0,hit:0};m.n++;m.hit+=Number(base.some(o=>String(o)===String(q.actual)));}
    for(const scope of ['nationwide','local']){
     const vals=new Map(stats.map(x=>[x.boat,[x[scope]?.winRate,x[scope]?.secondPlaceRate,x[scope]?.thirdPlaceRate]]));
     if(![...vals.values()].every(a=>a.every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)))continue;
