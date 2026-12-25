@@ -167,6 +167,29 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
   }
  }
  print('ADJACENT_SCORE_BANDS',{rows:rows.length,scoreRows:rows.filter(r=>Array.isArray(r.boatScores)).length,adjacent});
+ const layouts={};
+ for(const r of rows){
+  const v=r.boatScores;if(!Array.isArray(v)||v.length!==6||!v.every(Number.isFinite))continue;
+  const edges=Array.from({length:5},(_,i)=>i+1).filter(b=>Math.abs(v[b-1]-v[b])<=5);
+  const runs=[];for(const b of edges){const last=runs.at(-1);if(last&&last.at(-1)===b)last.push(b+1);else runs.push([b,b+1]);}
+  const shape=runs.map(g=>g.join('')).join('+')||'none';
+  const period=r.day<'20261206'?'early':r.day<'20261217'?'middle':'late';
+  const groups=['all','shape:'+shape,'runs:'+runs.map(g=>g.length).sort().join('+')];
+  for(const g of runs){
+   const lo=g[0],hi=g.at(-1),top=r.rank[0];
+   const pos=g.includes(top)?'inside':top===lo-1?'innerAdjacent':top===hi+1?'outerAdjacent':'other';
+   const st=r.preRace?.avg,known=g.every(b=>st?.[b-1]>0);
+   const close=known&&Math.max(...g.map(b=>st[b-1]))-Math.min(...g.map(b=>st[b-1]))<=0.02000001;
+   groups.push('group:'+g.join('')+':top:'+pos,'group:'+g.join('')+':st:'+(known?(close?'close':'different'):'unknown'));
+  }
+  for(const group of new Set(groups)){
+   const x=layouts[period+'|'+group]??={n:0,high2:0,high3:0,high5:0,winner:[0,0,0,0,0,0],highRank:[0,0,0,0,0,0],highOrders:{}};
+   x.n++;x.high2+=+(r.yen>=2000);x.high3+=+(r.yen>=3000);x.high5+=+(r.yen>=5000);
+   if(r.yen>=3000){x.winner[r.actual[0]-1]++;x.highRank[r.rank.indexOf(r.actual[0])]++;const k=r.actual.join('');x.highOrders[k]=(x.highOrders[k]||0)+1;}
+  }
+ }
+ print('ADJACENT_LAYOUTS',{layouts});
+
 
  const results=new Map(allRows.map(r=>[r.day+':'+id(r),r]));
  const stats={};
