@@ -2861,6 +2861,18 @@ async function auditJointFavoritePatterns(kv,w){
        for(let i=0;i<3;i++)e.positionAbsent[i]+=Number(!base.some(o=>o[i]===q.actual[i]));
       }
      }
+     if(Array.isArray(base)&&base.length===10&&base.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3)){
+      const e=b.favoriteMissAuditAll??={n:0,hit:0,sameBoats:0,sameBoatsFirstAbsent:0,onePositionWrong:0,twoPositionsWrong:0,threePositionsWrong:0,missingOneBoat:0,missingTwoBoats:0,missingThreeBoats:0,positionAbsent:[0,0,0]};
+      e.n++;
+      if(base.some(o=>String(o)===String(q.actual)))e.hit++;
+      else{
+       const overlap=Math.max(...base.map(o=>o.filter(x=>q.actual.includes(x)).length));
+       const exact=Math.max(...base.map(o=>o.filter((x,i)=>x===q.actual[i]).length));
+       if(overlap===3){e.sameBoats++;e.sameBoatsFirstAbsent+=Number(!base.some(o=>o[0]===q.actual[0]));}else e[['missingThreeBoats','missingTwoBoats','missingOneBoat'][overlap]]++;
+       e[['threePositionsWrong','twoPositionsWrong','onePositionWrong'][exact]]++;
+       for(let i=0;i<3;i++)e.positionAbsent[i]+=Number(!base.some(o=>o[i]===q.actual[i]));
+      }
+     }
      b.fusionFeatures??={};
      for(const feature of features){
       const c=b.fusionFeatures[feature]??={n:0,methods:{}};
