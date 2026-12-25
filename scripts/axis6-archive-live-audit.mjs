@@ -2775,7 +2775,10 @@ async function auditJointFavoritePatterns(kv,w){
     }
    }
   }
-  days.push({date,records:records.length,priorDays:history.coverage,metrics});
+  const {axisJointFavoriteFusionSnapshot}=await import('./axis6-joint-favorite-snapshot.mjs');
+  const snapshot=axisJointFavoriteFusionSnapshot(records,date,at,history,w.axisFavoriteLayout,w.axisMain15D);
+  const bytes=x=>new TextEncoder().encode(JSON.stringify(x)).length;
+  days.push({date,records:records.length,priorDays:history.coverage,storage:snapshot?{totalBytes:bytes(snapshot),recordsBytes:bytes(snapshot.frozenRecords),historyBytes:bytes(snapshot.history),limitBytes:24*1024*1024}:null,metrics});
   for(const m of metrics){const t=totals.get(m.id)||{id:m.id,selected:0,settled:0,hit:0,excluded:0,pending:0,payout:0,stake:0};for(const k of ['selected','settled','hit','excluded','pending','payout','stake'])t[k]+=m[k];totals.set(m.id,t);}
  }
  console.log('AXIS_JOINT_PATTERN_DAYS '+JSON.stringify(days));
