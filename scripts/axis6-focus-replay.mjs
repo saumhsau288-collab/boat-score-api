@@ -307,15 +307,17 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
    if(!model)continue;
    for(const r of test){
     const v=r.boatScores,st=r.preRace?.avg;if(!Array.isArray(v)||v.length!==6||!v.every(Number.isFinite))continue;
-    const edges=[1,2,3,4,5].filter(b=>st?.[b-1]>0&&st?.[b]>0&&Math.abs(v[b-1]-v[b])<=5&&Math.abs(st[b-1]-st[b])<=0.02000001);
+    for(const gap of [2,5,8])for(const dt of [0.01,0.02,0.03]){
+    const edges=[1,2,3,4,5].filter(b=>st?.[b-1]>0&&st?.[b]>0&&Math.abs(v[b-1]-v[b])<=gap&&Math.abs(st[b-1]-st[b])<=dt+1e-8);
     const top=r.rank[0];if(!edges.includes(top))continue;
     const base=model.orders.map(t=>t.map(b=>model.mode==='boat'?b:r.rank[b-1]));
     const all=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)all.push([a,b,c]);
     const prior=t=>{const i=base.findIndex(o=>o.join('')===t.join(''));return i<0?0.3:1-i*0.04;};
     const ordered=all.sort((a,b)=>prior(b)-prior(a));
     const variants={base:base.slice(0,10),one:ordered.filter(t=>t[0]!==top+1).slice(0,10),allEdges:ordered.filter(t=>!edges.map(b=>b+1).includes(t[0])).slice(0,10),podium:ordered.filter(t=>!t.includes(top+1)).slice(0,10)};
-    for(const [k,picks] of Object.entries(variants))for(const group of ['all',edges.length>=2?'multiple':'single','pair'+top]){
+    for(const [k,picks] of Object.entries(variants))for(const group of ['all',edges.length>=2?'multiple':'single','pair'+top,edges.length>=2?(edges.some(b=>edges.includes(b+1))?'connected':'independent'):'singleShape'].map(g=>gap+':'+dt+':'+g)){
      const x=pairExclusion[[from,type,group,k].join('|')]??={n:0,h:0,pay:0,stake:0};const hit=picks.some(t=>t.join('')===r.actual.join(''));x.n++;x.h+=+hit;x.pay+=hit?r.yen:0;x.stake+=picks.length*100;
+    }
     }
    }
   }
