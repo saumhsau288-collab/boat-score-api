@@ -139,7 +139,8 @@ export async function runPairedAudit(kv,focus=null){
   focus?.add(state);
   const results=await kv.get('result-archive:v1:'+d);
   if(!results)continue;
-  const index=buildArchiveIndex(d,state,null,JSON.parse(results));
+  const beforeRaw=await kv.get('before-archive:v1:'+d);
+  const index=buildArchiveIndex(d,state,beforeRaw?JSON.parse(beforeRaw):null,JSON.parse(results));
   for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
    const row=extract(s);if(row)rows.push(row);
    if(!row||d>='20261220')continue;
@@ -270,7 +271,8 @@ export async function readForward(kv,focus,now=Date.now()){
   assert.equal(state.date,d);
   focus.add(state);
   days.push(d);
-  const index=buildArchiveIndex(d,state,null,JSON.parse(archive));
+  const beforeRaw=await kv.get('before-archive:v1:'+d);
+  const index=buildArchiveIndex(d,state,beforeRaw?JSON.parse(beforeRaw):null,JSON.parse(archive));
   for(const v of Object.values(index.venues))for(const s of Object.values(v.races)){
    const row=extract(s);
    if(row){assert.equal(row.day,d);rows.push(row);}
