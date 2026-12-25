@@ -143,6 +143,31 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
  const rows=allRows.filter(r=>r.day<'20261220');
  const pool=allPool.filter(r=>r.day>='20261217'&&r.day<'20261220');
  const fitRows=rows.filter(r=>r.day<'20261206');
+ // Read-only adjacent score audit: fixed thresholds, separate time blocks.
+ const adjacent={};
+ for(const r of rows){
+  const scores=r.boatScores;if(!Array.isArray(scores)||scores.length!==6||!scores.every(Number.isFinite))continue;
+  const band=r.yen<2000?'under2000':r.yen<3000?'2000-2999':r.yen<5000?'3000-4999':r.yen<10000?'5000-9999':'10000+';
+  const period=r.day<'20261206'?'early':r.day<'20261217'?'middle':'late';
+  for(const gap of [2,5,8]){
+   const pairs=Array.from({length:5},(_,i)=>i+1).filter(b=>Math.abs(scores[b-1]-scores[b])<=gap);
+   const groups=['all',...pairs.map(b=>'pair'+b+(b+1)),...pairs.filter(b=>pairs.includes(b+1)).map(b=>'triple'+b+(b+1)+(b+2)), 'pairCount'+pairs.length];
+   for(const group of groups){
+    const k=[period,gap,group,band].join(':');
+    const x=adjacent[k]??={n:0,winner:[0,0,0,0,0,0],rankWinner:[0,0,0,0,0,0],innerWin:0,outerWin:0,bothPodium:0,innerOnly:0,outerOnly:0,neither:0,outerFirstInnerPodium:0,innerFirstOuterPodium:0,stKnown:0,stClose:0};
+    x.n++;x.winner[r.actual[0]-1]++;x.rankWinner[r.rank.indexOf(r.actual[0])]++;
+    if(group.startsWith('pair')&&group.length===6){
+     const b=Number(group[4]),i=r.actual.includes(b),o=r.actual.includes(b+1);
+     x.innerWin+=+(r.actual[0]===b);x.outerWin+=+(r.actual[0]===b+1);
+     x.bothPodium+=+(i&&o);x.innerOnly+=+(i&&!o);x.outerOnly+=+(!i&&o);x.neither+=+(!i&&!o);
+     x.outerFirstInnerPodium+=+(r.actual[0]===b+1&&i);x.innerFirstOuterPodium+=+(r.actual[0]===b&&o);
+     const st=r.preRace?.avg;if(st?.[b-1]>0&&st?.[b]>0){x.stKnown++;x.stClose+=+(Math.abs(st[b-1]-st[b])<=0.02000001);}
+    }
+   }
+  }
+ }
+ print('ADJACENT_SCORE_BANDS',{rows:rows.length,scoreRows:rows.filter(r=>Array.isArray(r.boatScores)).length,adjacent});
+
  const results=new Map(allRows.map(r=>[r.day+':'+id(r),r]));
  const stats={};
  for(const type of ['hole','chaos']){
