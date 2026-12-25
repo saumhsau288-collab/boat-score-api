@@ -2802,10 +2802,11 @@ async function auditJointFavoritePatterns(kv,w){
    const stats=row.raceCard?.statsByBoat;
    if(!Array.isArray(stats)||stats.length!==6)continue;
    const permutations=[1,2,3,4,5,6].flatMap(a=>[1,2,3,4,5,6].filter(x=>x!==a).flatMap(c=>[1,2,3,4,5,6].filter(x=>x!==a&&x!==c).map(d=>[a,c,d])));
+   const raceHits={};
    const compare=(name,score)=>{
     const top=permutations.slice().sort((a,b)=>score(b)-score(a)).slice(0,10);
     b.positions??={};const pos=b.positions[name]??={n:0,first:0,second:0,third:0};pos.n++;for(const [i,k] of ['first','second','third'].entries())pos[k]+=Number(top[0][i]===q.actual[i]);
-    const m=b.simple[name]??={n:0,hit:0};m.n++;m.hit+=Number(top.some(o=>String(o)===String(q.actual)));
+    const m=b.simple[name]??={n:0,hit:0};m.n++;raceHits[name]=Number(top.some(o=>String(o)===String(q.actual)));m.hit+=raceHits[name];
    };
    const rankValue=new Map(ranked.map((x,i)=>[x.boat,6-i]));
    const motor=new Map(stats.map(x=>[x.boat,x.motor?.secondPlaceRate??x.motorSecondPlaceRate]));
@@ -2828,6 +2829,10 @@ async function auditJointFavoritePatterns(kv,w){
     compare(scope+'_position_conditional',o=>vals.get(o[0])[0]/10*Math.max(0,vals.get(o[1])[1]/100-vals.get(o[1])[0]/10)*Math.max(0,(vals.get(o[2])[2]-vals.get(o[2])[1])/100));
     const top=permutations.slice().sort((a,b)=>score(b)-score(a)).slice(0,10);
     const m=b.simple[scope]??={n:0,hit:0};m.n++;m.hit+=Number(top.some(o=>String(o)===String(q.actual)));
+   }
+   b.paired??={};
+   for(const [name,hit] of Object.entries(raceHits))if(name!=='course_only'&&Object.hasOwn(raceHits,'course_only')){
+    const p=b.paired[name]??={n:0,courseHit:0,otherHit:0,courseOnly:0,otherOnly:0};p.n++;p.courseHit+=raceHits.course_only;p.otherHit+=hit;p.courseOnly+=Number(raceHits.course_only&&!hit);p.otherOnly+=Number(hit&&!raceHits.course_only);
    }
   }
   const split=splits[d<=14?'train':'test'];
