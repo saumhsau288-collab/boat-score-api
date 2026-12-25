@@ -2755,8 +2755,8 @@ async function auditJointFavoritePatterns(kv,w){
   for(const row of records){
    const f=archive?.date===date?archive.records?.[row.venue+':'+row.race]:null;
    const q=w.axisNewResearchSettlement({order:[1,2,3]},row,archive,date,Date.now());
-   if(q.status!=='settled'||q.payout<2000)continue;
-   const band=q.payout<4000?'2000_3999':q.payout<6000?'4000_5999':q.payout<8000?'6000_7999':'8000_plus';
+   if(q.status!=='settled')continue;
+   const band=q.payout<2000?'under_2000':q.payout<4000?'2000_3999':q.payout<6000?'4000_5999':q.payout<8000?'6000_7999':'8000_plus';
    const b=bands[band]??={n:0,boats:{},evaluationRanks:{},scenarioRanks:{},simple:{}};
    b.n++;
    const add=(obj,key)=>{obj[key]=(obj[key]||0)+1;};
@@ -2786,6 +2786,8 @@ async function auditJointFavoritePatterns(kv,w){
     const m=b.simple[name]??={n:0,hit:0};m.n++;m.hit+=Number(top.some(o=>String(o)===String(q.actual)));
    };
    const rankValue=new Map(ranked.map((x,i)=>[x.boat,6-i]));
+   const motor=new Map(stats.map(x=>[x.boat,x.motor?.secondPlaceRate??x.motorSecondPlaceRate]));
+   if([...motor.values()].every(v=>typeof v==='number'&&v>0&&v<=100))compare('motor_only',o=>motor.get(o[0])+.7*motor.get(o[1])+.4*motor.get(o[2]));
    compare('evaluation_only',o=>rankValue.get(o[0])*rankValue.get(o[1])*rankValue.get(o[2])+rankValue.get(o[0])*.01+rankValue.get(o[1])*.001);
    const st=new Map(stats.map(x=>[x.boat,x.averageST]));
    if([...st.values()].every(v=>typeof v==='number'&&v>0&&v<=.5))compare('average_st_only',o=>1/st.get(o[0])+0.7/st.get(o[1])+0.4/st.get(o[2]));
