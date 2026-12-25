@@ -28,6 +28,23 @@ jobs:
           mkdir -p extracted/period
           (cd extracted/period && lha x ../../fan2604.lzh)
           test -n "$(find extracted/period -type f -size +0c -print -quit)"
+      - name: Inspect grade layout and cross-check daily records
+        run: |
+          python3 - <<'PY'
+          import pathlib,re,collections
+          p=next(pathlib.Path('extracted/period').glob('*.txt'))
+          rows=p.read_bytes().splitlines()
+          print('PERIOD_ROWS',len(rows))
+          for offset in range(4,70):
+              counts=collections.Counter(r[offset:offset+2] for r in rows if re.match(rb'^\d{4}',r))
+              n=sum(counts[g] for g in (b'A1',b'A2',b'B1',b'B2'))
+              if n>100: print('GRADE_OFFSET',offset,n)
+          for p in sorted(pathlib.Path('extracted').glob('[0-9]*/*.txt')):
+              rows=p.read_bytes().splitlines()
+              matches=[r for r in rows if re.match(rb'^\s*[1-6]\s*\d{4}',r) and re.search(rb'[AB][12]',r)]
+              print('DAILY_GRADE_ROWS',p.name,len(matches))
+              if matches: print('DAILY_SAMPLE',matches[0].decode('cp932',errors='replace'))
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: historical-grade-race-programs
