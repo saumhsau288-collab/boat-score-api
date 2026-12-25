@@ -1,0 +1,29 @@
+name: AXIS6 historical grade download
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-historical-grade-download.yml]
+permissions:
+  contents: read
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retrieve official historical archive
+        run: |
+          curl --fail --location --retry 2 --max-time 90 'https://www.boatrace.jp/static_extra/pc_static/download/data/kibetsu/fan2604.lzh' -o fan2604.lzh
+          sudo apt-get update
+          sudo apt-get install -y lhasa
+          mkdir extracted
+          cd extracted
+          lha x ../fan2604.lzh
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-grade-2026-second-half
+          path: |
+            fan2604.lzh
+            extracted/
+          if-no-files-found: error
+          retention-days: 7
