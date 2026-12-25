@@ -246,7 +246,7 @@ export function replay(allRows,allPool,historical=[],favorites=[],earlier=[]){
      return weight(b)-weight(a);
     }).slice(0,10);
     const variants={base,A:pick([0]),B:pick([1,2]),C:pick([0,1,2]),D:all.filter(t=>t[0]!==r.rank[0]).sort((a,b)=>prior(b)-prior(a)).slice(0,10),E:all.filter(t=>!t.includes(r.rank[0])).sort((a,b)=>prior(b)-prior(a)).slice(0,10)};
-    for(const [k,picks] of Object.entries(variants)){const z=totals[k]??={n:0,h:0,pay:0,stake:0};const hit=picks.some(t=>t.join('')===r.actual.join(''));z.n++;z.h+=+hit;z.pay+=hit?r.yen:0;z.stake+=picks.length*100;}
+    for(const [k,picks] of Object.entries(variants)){const hit=picks.some(t=>t.join('')===r.actual.join(''));for(const key of [k,g+'|'+k]){const z=totals[key]??={n:0,h:0,pay:0,stake:0};z.n++;z.h+=+hit;z.pay+=hit?r.yen:0;z.stake+=picks.length*100;}}
    }
    comparisons[from+'|'+type]=totals;
   }
