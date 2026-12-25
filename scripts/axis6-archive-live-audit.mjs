@@ -2837,6 +2837,26 @@ async function auditJointFavoritePatterns(kv,w){
     }
     const base=row.morningNewResearch?.favorite?.orders;
     if(Array.isArray(base)&&base.length===10&&new Set(base.map(String)).size===10)methods.existing=+base.some(o=>String(o)===String(q.actual));
+    const input=Array.from({length:6},(_,i)=>{const b=row.raceCard?.statsByBoat?.find(x=>Number(x.boat)===i+1);const rid=b?.racerId??row.raceCard?.racers?.find(x=>Number(x.boat)===i+1)?.racerId;const g=globalThis.axisHistoricalGrades?.[date]?.[String(rid)];return [b?.nationwide?.winRate,b?.averageST,b?.motor?.secondPlaceRate,({A1:3,A2:2,B1:1,B2:0})[typeof g==='string'?g:g?.grade]];});
+    const valid=j=>input.every(v=>Number.isFinite(v[j])&&(j===3||v[j]>0));
+    const gradeOK=valid(3),sixOK=valid(0)&&valid(1),motorOK=valid(2);
+    const grade=input.map(v=>v[3]),six=input.map(([w,t])=>(w>=7?3:w>=5.5?2:w>=4?1:0)+(t<.14?3:t<.17?2:t<.20?1:0));
+    const nine=six.map((v,i)=>v+(input[i][2]>=45?3:input[i][2]>=35?2:input[i][2]>=25?1:0));
+    const models={};if(gradeOK)models.grade=grade;if(sixOK)models.six=six;if(sixOK&&gradeOK)models.sixGrade=six.map((v,i)=>v+grade[i]);if(sixOK&&motorOK)models.nine=nine;if(sixOK&&motorOK&&gradeOK){models.twelve=nine.map((v,i)=>v+grade[i]);models.gradeDouble=nine.map((v,i)=>v+2*grade[i]);}
+    const norm=(j,reverse=false)=>{if(!valid(j))return null;const v=input.map(x=>x[j]),lo=Math.min(...v),hi=Math.max(...v);return v.map(x=>hi===lo?.5:reverse?(hi-x)/(hi-lo):(x-lo)/(hi-lo));};
+    const N=norm(0),S=norm(1,true),M=norm(2),F=N&&M?N.map((v,i)=>(v+M[i])/2):null;
+    const patterns={national:[N,N,N],motor:[M,M,M],A:[N,N,M],G:[M,S,N],E:[F,F,F]};
+    const corrected={};
+    for(const [label,points] of Object.entries(models))for(const weights of [[3,2,1],[5,2,1],[1,2,3]])for(const [pattern,values] of Object.entries(patterns)){
+     if(values.some(v=>!v))continue;
+     const rankedOrders=scenarios.map(o=>({o,s:o.reduce((sum,b,j)=>sum+weights[j]*points[b-1],0),t:o.reduce((sum,b,j)=>sum+weights[j]*values[j][b-1],0)})).sort((x,y)=>y.s-x.s||y.t-x.t||String(x.o).localeCompare(String(y.o))).map(x=>x.o);
+     for(const [name,start] of Object.entries({main:0,hole:3,chaos:9})){
+      const key=[name,label,weights.join(''),pattern].join('_'),orders=rankedOrders.slice(start,start+10),original=scenarios.slice(start,start+10),keys=new Set(original.map(String)),incoming=orders.filter(o=>!keys.has(String(o)));
+      corrected[key]=+orders.some(o=>String(o)===String(q.actual));
+      for(const count of [1,2,3]){const swapped=incoming.length>=count?[...original.slice(0,10-count),...incoming.slice(0,count)]:original;corrected[key+'_swap'+count]=+swapped.some(o=>String(o)===String(q.actual));}
+     }
+    }
+    console.log('AXIS_ALL_CORRECTED_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,features,payout:q.payout,baseline:methods,complete:gradeOK&&sixOK&&motorOK,corrected}));
     console.log('AXIS_ALL_RACE_SELECTION_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,features,methods,payout:q.payout}));
    }
    const stats=row.raceCard?.statsByBoat;
