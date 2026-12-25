@@ -2871,6 +2871,22 @@ async function auditJointFavoritePatterns(kv,w){
       for(const count of [1,2,3]){const swapped=incoming.length>=count?[...base.slice(0,10-count),...incoming.slice(0,count)]:base;exclusion[key+'_swap'+count]=+swapped.some(o=>String(o)===String(q.actual));}
      }
     }
+    const placement={};
+    const aBoat=ranked[0].boat,bBoat=ranked[1].boat;
+    const shape=o=>o.map(b=>b===aBoat?'A':b===bBoat?'B':'X').join('');
+    for(const [name,skip] of Object.entries({hole:1,chaos:2})){
+     const blocked=new Set(ranked.slice(0,skip).map(x=>x.boat));
+     const pool=scenarios.filter(o=>!blocked.has(o[0]));
+     const shapes=[...new Set(pool.map(shape))];
+     const rules=Object.fromEntries(shapes.map(k=>[k,o=>shape(o)===k]));
+     Object.assign(rules,{both:o=>shape(o).includes('A')&&shape(o).includes('B'),onlyA:o=>shape(o).includes('A')&&!shape(o).includes('B'),onlyB:o=>shape(o).includes('B')&&!shape(o).includes('A'),neither:o=>!shape(o).includes('A')&&!shape(o).includes('B'),atLeastOne:o=>shape(o).includes('A')||shape(o).includes('B')});
+     for(const [key,rule] of Object.entries(rules)){
+      const candidates=pool.filter(rule),orders=candidates.slice(0,10);
+      const filled=[...orders,...pool.filter(o=>!orders.some(x=>String(x)===String(o)))].slice(0,10);
+      placement[name+'_'+key]={n:orders.length,hit:+orders.some(o=>String(o)===String(q.actual)),filledHit:+filled.some(o=>String(o)===String(q.actual))};
+     }
+    }
+    console.log('AXIS_TOP_TWO_PLACEMENT_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,actualShape:shape(q.actual),placement}));
     console.log('AXIS_WINNER_EXCLUSION_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,features,baseline:methods,exclusion,actualWinnerRank:ranked.findIndex(x=>x.boat===q.actual[0])+1}));
     console.log('AXIS_ALL_CORRECTED_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,features,payout:q.payout,baseline:methods,complete:gradeOK&&sixOK&&motorOK,corrected}));
     console.log('AXIS_ALL_RACE_SELECTION_COMPARE '+JSON.stringify({date,venue:row.venue,race:row.race,features,methods,payout:q.payout}));
