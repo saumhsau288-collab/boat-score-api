@@ -2783,6 +2783,7 @@ async function auditJointFavoritePatterns(kv,w){
    const permutations=[1,2,3,4,5,6].flatMap(a=>[1,2,3,4,5,6].filter(x=>x!==a).flatMap(c=>[1,2,3,4,5,6].filter(x=>x!==a&&x!==c).map(d=>[a,c,d])));
    const compare=(name,score)=>{
     const top=permutations.slice().sort((a,b)=>score(b)-score(a)).slice(0,10);
+    b.positions??={};const pos=b.positions[name]??={n:0,first:0,second:0,third:0};pos.n++;for(const [i,k] of ['first','second','third'].entries())pos[k]+=Number(top[0][i]===q.actual[i]);
     const m=b.simple[name]??={n:0,hit:0};m.n++;m.hit+=Number(top.some(o=>String(o)===String(q.actual)));
    };
    const rankValue=new Map(ranked.map((x,i)=>[x.boat,6-i]));
@@ -2802,6 +2803,8 @@ async function auditJointFavoritePatterns(kv,w){
     const vals=new Map(stats.map(x=>[x.boat,[x[scope]?.winRate,x[scope]?.secondPlaceRate,x[scope]?.thirdPlaceRate]]));
     if(![...vals.values()].every(a=>a.every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)))continue;
     const score=o=>vals.get(o[0])[0]/10*vals.get(o[1])[1]/100*vals.get(o[2])[2]/100;
+    compare(scope+'_position_product',score);
+    compare(scope+'_position_conditional',o=>vals.get(o[0])[0]/10*Math.max(0,vals.get(o[1])[1]/100-vals.get(o[1])[0]/10)*Math.max(0,(vals.get(o[2])[2]-vals.get(o[2])[1])/100));
     const top=permutations.slice().sort((a,b)=>score(b)-score(a)).slice(0,10);
     const m=b.simple[scope]??={n:0,hit:0};m.n++;m.hit+=Number(top.some(o=>String(o)===String(q.actual)));
    }
