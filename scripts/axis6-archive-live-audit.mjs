@@ -2751,6 +2751,32 @@ async function auditJointFavoritePatterns(kv,w){
    else if(q.status==='settled')settlements[key]={verified:true,refundStatus:'none',finishOrder:q.actual,payouts:[{combination:q.actual.join('-'),yen:q.payout}]};
   }
   const metrics=axisJointFavoritePatternAudit(selection,settlements);
+  const bands={};
+  for(const row of records){
+   const f=archive?.date===date?archive.records?.[row.venue+':'+row.race]:null;
+   const q=w.axisNewResearchSettlement({order:[1,2,3]},row,archive,date,Date.now());
+   if(q.status!=='settled'||q.payout<2000)continue;
+   const band=q.payout<4000?'2000_3999':q.payout<6000?'4000_5999':q.payout<8000?'6000_7999':'8000_plus';
+   const b=bands[band]??={n:0,boats:{},evaluationRanks:{},scenarioRanks:{},simple:{}};
+   b.n++;
+   const add=(obj,key)=>{obj[key]=(obj[key]||0)+1;};
+   add(b.boats,q.actual.join('-'));
+   const ranked=row.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);
+   add(b.evaluationRanks,q.actual.map(x=>ranked.findIndex(y=>y.boat===x)+1).join('-'));
+   const scenarios=row.morningNewResearch?.scenarioOrders;
+   if(Array.isArray(scenarios)&&scenarios.length===120){const pos=scenarios.findIndex(o=>String(o)===String(q.actual))+1;if(pos>0)add(b.scenarioRanks,String(Math.floor((pos-1)/10)*10+1));}
+   const stats=row.raceCard?.statsByBoat;
+   if(!Array.isArray(stats)||stats.length!==6)continue;
+   const permutations=[1,2,3,4,5,6].flatMap(a=>[1,2,3,4,5,6].filter(x=>x!==a).flatMap(c=>[1,2,3,4,5,6].filter(x=>x!==a&&x!==c).map(d=>[a,c,d])));
+   for(const scope of ['nationwide','local']){
+    const vals=new Map(stats.map(x=>[x.boat,[x[scope]?.winRate,x[scope]?.secondPlaceRate,x[scope]?.thirdPlaceRate]]));
+    if(![...vals.values()].every(a=>a.every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)))continue;
+    const score=o=>vals.get(o[0])[0]/10*vals.get(o[1])[1]/100*vals.get(o[2])[2]/100;
+    const top=permutations.slice().sort((a,b)=>score(b)-score(a)).slice(0,10);
+    const m=b.simple[scope]??={n:0,hit:0};m.n++;m.hit+=Number(top.some(o=>String(o)===String(q.actual)));
+   }
+  }
+  console.log('AXIS_PAYOUT_BAND_PROFILE '+JSON.stringify({date,bands}));
   const pairRaw=JSON.parse(await read.get('axis-pair-batch:v1:'+date)||'null');
   const trialRaw=JSON.parse(await read.get('g2-payout-trial:v1:'+date)||'null');
   const now=Date.now(),pair=w.axisPairBatchRead(pairRaw,records,date,now);
