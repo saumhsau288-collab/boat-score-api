@@ -2952,6 +2952,21 @@ async function auditJointFavoritePatterns(kv,w){
    for(const k of keys){const m=independent[k];if(q.status==='excluded')m.excluded++;else if(q.status!=='settled')m.pending++;else{m.n++;m.hit+=Number(pred.orders.some(o=>String(o)===String(q.actual)));}}
   }
   const top30=top30Candidates.sort((a,b)=>b.fit-a.fit||a.gap-b.gap||b.scoreGap-a.scoreGap||String(a.venue).localeCompare(String(b.venue))||Number(a.race)-Number(b.race)).slice(0,30);
+  const fitVariants={
+   current:c=>c.fit,
+   stHeavy:c=>(c.flags.B?4:c.flags.D?1:0)+(c.scoreGap>=0?1:0)+(c.flags.A?1:0),
+   scoreHeavy:c=>(c.scoreGap>=0?4:0)+(c.flags.B?2:c.flags.D?1:0)+(c.flags.A?1:0),
+   equal:c=>Number(c.flags.B)+Number(c.scoreGap>=0)+Number(c.flags.A),
+   noMotor:c=>c.fit-Number(c.flags.E),
+   noSavedA:c=>c.fit-Number(c.flags.A),
+   simpleST:c=>-c.gap
+  };
+  const variantResults={};
+  for(const [name,score] of Object.entries(fitVariants)){
+   const list=top30Candidates.slice().sort((a,b)=>score(b)-score(a)||a.gap-b.gap||b.scoreGap-a.scoreGap||String(a.venue).localeCompare(String(b.venue))||Number(a.race)-Number(b.race)).slice(0,30);
+   variantResults[name]={selected:list.length,n:list.filter(c=>c.status==='settled').length,hit:list.filter(c=>c.status==='settled'&&c.hit).length};
+  }
+  console.log('AXIS_INDEPENDENT_FIT_VARIANTS '+JSON.stringify({date,variantResults}));
   const fitProfiles={};
   for(const [i,c] of top30Candidates.entries()){
    if(c.status!=='settled')continue;
