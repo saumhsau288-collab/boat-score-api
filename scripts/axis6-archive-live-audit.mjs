@@ -3119,6 +3119,13 @@ async function auditJointFavoritePatterns(kv,w){
        const pool=a.slice(offset,offset+20);
        sets[label+'_'+weight]=pool.map((o,i)=>({o,i,s:i-weight*(3*points[o[0]-1]+2*points[o[1]-1]+points[o[2]-1])})).sort((x,y)=>x.s-y.s||x.i-y.i).slice(0,10).map(x=>x.o);
       }
+      // Preserve saved category tickets as the primary ranking; append scenario alternatives.
+      const savedKeys=new Set(pred.orders.map(String));
+      const pool=[...pred.orders,...a.filter(o=>!savedKeys.has(String(o))).slice(0,10)];
+      for(const [label,points] of [['nine',nine],['twelve',twelve]])for(const mask of [1,2,4,7])for(const weight of [0.25,0.5,1,2]){
+       const key='saved_'+label+'_'+mask+'_'+weight;
+       sets[key]=pool.map((o,i)=>({o,i,s:i-weight*o.reduce((sum,b,j)=>sum+((mask&(1<<j))?(3-j)*points[b-1]:0),0)})).sort((x,y)=>x.s-y.s||x.i-y.i).slice(0,10).map(x=>x.o);
+      }
       for(const [key,orders] of Object.entries(sets)){const m=abilityAudit.methods[key]??={hit:0,paid:0,gained:0,lost:0};const hit=orders.some(o=>String(o)===String(q.actual));m.hit+=+hit;m.paid+=hit?Number(q.payout||0):0;m.gained+=+(hit&&!old);m.lost+=+(!hit&&old);}
      }else abilityAudit.missing++;
      if(name==='main'){const pos=a.findIndex(o=>String(o)===String(q.actual))+1;assert(pos>=1&&pos<=120);mainHistogram[pos-1]++;
