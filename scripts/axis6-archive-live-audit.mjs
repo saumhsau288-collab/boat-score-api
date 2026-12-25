@@ -3098,6 +3098,7 @@ async function auditJointFavoritePatterns(kv,w){
     // Compare frozen morning selection on identical settled races.
     const offset={main:0,hole:3,chaos:9}[name];
     const comparison={date,name,selected:list.length,excluded:0,pending:0,missingRank:0,n:0,oldHit:0,newHit:0,oldPay:0,newPay:0,stake:0};
+    const abilityAudit={n:0,missing:0,methods:{}};
     const mainWindows={top10:0,rank5to14:0,rank5to15:0},mainHistogram=Array(120).fill(0),mainMisses=[],mainFeatures=[];
     for(const p of list){
      const pred=name==='main'?p:p.forecast,row=records.find(r=>id(r)===id(p));
@@ -3108,12 +3109,25 @@ async function auditJointFavoritePatterns(kv,w){
      const a=row.morningNewResearch?.scenarioOrders;
      if(!Array.isArray(a)||a.length!==120||new Set(a.map(String)).size!==120||!a.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6))){comparison.missingRank++;continue;}
      const old=pred.orders.some(o=>String(o)===String(q.actual)),fresh=a.slice(offset,offset+10).some(o=>String(o)===String(q.actual));
+     const inputs=Array.from({length:6},(_,i)=>{const b=row.raceCard?.statsByBoat?.find(x=>Number(x.boat)===i+1);const rid=b?.racerId??row.raceCard?.racers?.find(x=>Number(x.boat)===i+1)?.racerId;const g=globalThis.axisHistoricalGrades?.[date]?.[String(rid)];return [b?.nationwide?.winRate,b?.averageST,b?.motor?.secondPlaceRate,({A1:3,A2:2,B1:1,B2:0})[typeof g==='string'?g:g?.grade]];});
+     if(inputs.every(v=>v.slice(0,3).every(x=>Number.isFinite(x)&&x>0)&&Number.isFinite(v[3]))){
+      abilityAudit.n++;
+      const nine=inputs.map(([w,t,m])=>(w>=7?3:w>=5.5?2:w>=4?1:0)+(t<.14?3:t<.17?2:t<.20?1:0)+(m>=45?3:m>=35?2:m>=25?1:0));
+      const twelve=nine.map((v,i)=>v+inputs[i][3]);
+      const sets={saved:pred.orders,window:a.slice(offset,offset+10)};
+      for(const [label,points] of [['nine',nine],['twelve',twelve]])for(const weight of [0.25,0.5,1,2]){
+       const pool=a.slice(offset,offset+20);
+       sets[label+'_'+weight]=pool.map((o,i)=>({o,i,s:i-weight*(3*points[o[0]-1]+2*points[o[1]-1]+points[o[2]-1])})).sort((x,y)=>x.s-y.s||x.i-y.i).slice(0,10).map(x=>x.o);
+      }
+      for(const [key,orders] of Object.entries(sets)){const m=abilityAudit.methods[key]??={hit:0,paid:0,gained:0,lost:0};const hit=orders.some(o=>String(o)===String(q.actual));m.hit+=+hit;m.paid+=hit?Number(q.payout||0):0;m.gained+=+(hit&&!old);m.lost+=+(!hit&&old);}
+     }else abilityAudit.missing++;
      if(name==='main'){const pos=a.findIndex(o=>String(o)===String(q.actual))+1;assert(pos>=1&&pos<=120);mainHistogram[pos-1]++;
      const stats=row.raceCard?.statsByBoat,points=row.rankedScores;
      const boats=Array.from({length:6},(_,i)=>{const boat=i+1,b=stats?.find(x=>Number(x.boat)===boat),v=points?.find(x=>Number(x.boat)===boat);return {boat,score:v?.score??null,st:b?.averageST??null,national:b?.nationwide?.winRate??null,local:b?.local?.winRate??null,motor:b?.motor?.secondPlaceRate??null};});
      mainFeatures.push({venue:p.venue,race:p.race,actual:q.actual,rank:pos,boats,firstBoatTickets:a.slice(0,10).filter(o=>o[0]===1).length});if(pos>10)mainMisses.push({venue:p.venue,race:p.race,actual:q.actual,rank:pos,top10:a.slice(0,10),payout:q.payout});mainWindows.top10+=+(pos<=10);mainWindows.rank5to14+=+(pos>=5&&pos<=14);mainWindows.rank5to15+=+(pos>=5&&pos<=15);}
      comparison.n++;comparison.stake+=1000;comparison.oldHit+=+old;comparison.newHit+=+fresh;comparison.oldPay+=old?q.payout:0;comparison.newPay+=fresh?q.payout:0;
     }
+    console.log('AXIS_CATEGORY_ABILITY_AUDIT '+JSON.stringify({date,name,...abilityAudit}));
     console.log('AXIS_SAVED_RANK_WINDOW '+JSON.stringify(comparison));
     if(name==='main'){assert.equal(mainWindows.top10,comparison.newHit);console.log('AXIS_MAIN_RANK_WINDOWS '+JSON.stringify({...comparison,hits:mainWindows,histogram:mainHistogram,misses:mainMisses,features:mainFeatures}));}
     for(const [mode,subset] of Object.entries({all:list,overlap:list.filter(p=>ids.has(id(p))),without:list.filter(p=>!ids.has(id(p)))})){
