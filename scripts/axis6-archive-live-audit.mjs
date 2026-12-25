@@ -2751,8 +2751,10 @@ async function auditJointFavoritePatterns(kv,w){
    else if(q.status==='settled')settlements[key]={verified:true,refundStatus:'none',finishOrder:q.actual,payouts:[{combination:q.actual.join('-'),yen:q.payout}]};
   }
   const metrics=axisJointFavoritePatternAudit(selection,settlements);
-  const bands={};
+  const bands={}, prospective={};
+  const counts=new Map();for(const row of records){const k=row.venue+':'+row.race;counts.set(k,(counts.get(k)||0)+1);}
   for(const row of records){
+   if(counts.get(row.venue+':'+row.race)!==1||row.collectionPhase!=='morning_08'||!Number.isFinite(Date.parse(row.capturedAt))||!(Date.parse(row.capturedAt)<Date.parse(row.deadlineAt)))continue;
    const f=archive?.date===date?archive.records?.[row.venue+':'+row.race]:null;
    const q=w.axisNewResearchSettlement({order:[1,2,3]},row,archive,date,Date.now());
    if(q.status!=='settled')continue;
@@ -2783,6 +2785,11 @@ async function auditJointFavoritePatterns(kv,w){
     b.rankWindowN=(b.rankWindowN||0)+1;
     const gap=ranked[0].score-ranked[1].score;
     const features=['leader_'+(ranked[0].boat<=2?'inner':ranked[0].boat<=4?'middle':'outer'),'gap_'+(gap<=5?'close':gap<=10?'medium':'wide'),'outer_top2_'+ranked.slice(0,2).filter(x=>x.boat>=4).length];
+    for(const feature of features){
+     const m=prospective[feature]??={n:0,high:0,windows:Array.from({length:12},()=>({hit:0,payout:0}))};
+     m.n++;m.high+=Number(q.payout>=2000);
+     if(pos>0){const w=m.windows[Math.floor((pos-1)/10)];w.hit++;w.payout+=q.payout;}
+    }
     b.featureWindows??={};
     for(const feature of features){
      const m=b.featureWindows[feature]??={n:0,windows:Array(12).fill(0)};m.n++;if(pos>0)m.windows[Math.floor((pos-1)/10)]++;
@@ -2823,7 +2830,7 @@ async function auditJointFavoritePatterns(kv,w){
     const m=b.simple[scope]??={n:0,hit:0};m.n++;m.hit+=Number(top.some(o=>String(o)===String(q.actual)));
    }
   }
-  console.log('AXIS_PAYOUT_BAND_PROFILE '+JSON.stringify({date,bands}));
+  console.log('AXIS_PAYOUT_BAND_PROFILE '+JSON.stringify({date,bands,prospective}));
   const pairRaw=JSON.parse(await read.get('axis-pair-batch:v1:'+date)||'null');
   const trialRaw=JSON.parse(await read.get('g2-payout-trial:v1:'+date)||'null');
   const now=Date.now(),pair=w.axisPairBatchRead(pairRaw,records,date,now);
