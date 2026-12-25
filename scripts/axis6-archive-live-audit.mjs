@@ -2950,6 +2950,7 @@ async function auditJointFavoritePatterns(kv,w){
    const q=w.axisNewResearchSettlement(pred,row,archive,date,now);
    candidate.status=q.status;candidate.hit=Number(pred.orders.some(o=>String(o)===String(q.actual)));
    candidate.rankOrders=rank;
+   candidate.payout=q.payout;
    candidate.actual=q.actual;candidate.actualRank=rank.findIndex(o=>String(o)===String(q.actual))+1;
    candidate.firstBoatTickets=pred.orders.filter(o=>o[0]===1).length;
    candidate.st=st;candidate.scores=scores;
@@ -3004,7 +3005,7 @@ async function auditJointFavoritePatterns(kv,w){
   console.log('AXIS_TOP30_CONDITIONAL_SWAP '+JSON.stringify({date,conditionalSwaps}));
   const innerVariants={};
   for(const name of ['baseline','scoreSecond','scoreThird','stSecond','stThird','balanced','reverseRank']){
-   const m=innerVariants[name]={n:0,hit:0,gained:0,lost:0};
+   const m=innerVariants[name]={n:0,hit:0,gained:0,lost:0,stake:0,paid:0,payoutMissing:0,bands:[0,0,0,0,0]};
    for(const c of top30.filter(c=>c.status==='settled')){
     const inner=c.rankOrders.filter(o=>o[0]===1);
     const idx=new Map(inner.map((o,i)=>[o,i]));
@@ -3014,7 +3015,7 @@ async function auditJointFavoritePatterns(kv,w){
     const score=o=>{const i=idx.get(o);if(!valid)return i;switch(name){case 'scoreSecond':return i+2*sr(o[1]);case 'scoreThird':return i+2*sr(o[2]);case 'stSecond':return i+2*tr(o[1]);case 'stThird':return i+2*tr(o[2]);case 'balanced':return i+sr(o[1])+sr(o[2])+tr(o[1])+tr(o[2]);case 'reverseRank':return i+2*(idx.get(inner.find(p=>p[1]===o[2]&&p[2]===o[1]))??i);default:return i;}};
     const base=inner.slice(0,10).some(o=>String(o)===String(c.actual));
     const hit=inner.slice().sort((a,b)=>score(a)-score(b)||idx.get(a)-idx.get(b)).slice(0,10).some(o=>String(o)===String(c.actual));
-    m.n++;m.hit+=Number(hit);m.gained+=Number(hit&&!base);m.lost+=Number(!hit&&base);
+    m.n++;m.hit+=Number(hit);if(Number.isFinite(c.payout)&&c.payout>0){m.stake+=1000;if(hit){m.paid+=c.payout;m.bands[c.payout<2000?0:c.payout<4000?1:c.payout<6000?2:c.payout<8000?3:4]++;}}else m.payoutMissing++;m.gained+=Number(hit&&!base);m.lost+=Number(!hit&&base);
    }
   }
   console.log('AXIS_TOP30_INNER_VARIANTS '+JSON.stringify({date,innerVariants}));
