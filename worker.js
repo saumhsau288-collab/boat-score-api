@@ -5475,8 +5475,14 @@ const workerHandler = {
           if(env.AXIS_JOINT_FAVORITE_SHADOW!=='0'&&(env.AXIS_JOINT_FAVORITE_FUSION==='1'||pairMain)&&axisG2MorningFreezeWindow(date,Date.now()))try{
             const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
             const records=state?.date===date&&Array.isArray(state.records)?state.records.filter(r=>validSavedMorningRecord(r,date)):[];
-            const joint=await (env.AXIS_JOINT_FAVORITE_FUSION==='1'?freezeJointFavoriteFusion:freezeJointFavorite)(env.MORNING_KV,records,date,r=>axisFavoriteLayout(r),axisMain15D);
-            status.jointFavorite=joint?{status:'saved_or_verified',count:joint.rows.length}:'unavailable';
+            const fusion=env.AXIS_JOINT_FAVORITE_FUSION==='1';
+            const complete=Array.isArray(state?.venues)&&state.venues.length>0&&state.venues.every(v=>new Set(records.filter(r=>r.venue===v).map(r=>r.race)).size===12);
+            const finalAttempt=new Date(scheduledTime+32400000).getUTCMinutes()>=10;
+            if(fusion&&!complete&&!finalAttempt)status.jointFavorite={status:'waiting_for_collection',count:records.length};
+            else {
+              const joint=await (fusion?freezeJointFavoriteFusion:freezeJointFavorite)(env.MORNING_KV,records,date,r=>axisFavoriteLayout(r),axisMain15D);
+              status.jointFavorite=joint?{status:'saved_or_verified',count:joint.rows.length,collectionComplete:complete}:'unavailable';
+            }
           }catch(e){status.jointFavorite='failed';console.warn('joint_favorite_shadow_failed',String(e?.name||'Error'));}
           if(date>=AXIS_PAYOUT_TRIAL_START&&axisG2MorningFreezeWindow(date,Date.now()))try{status.g2PayoutTrial=pairMain?await freezeAxisG2PayoutTrial(env,date,()=>Date.now(),pairMain):'pair_main_unavailable';}catch(e){status.g2PayoutTrial='failed';console.warn('g2_payout_trial_failed',String(e?.name||'Error'));}
           status.beforeArchive=await runScheduledBeforeArchive(env,scheduledTime,shared);
