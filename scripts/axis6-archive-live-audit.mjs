@@ -3002,6 +3002,22 @@ async function auditJointFavoritePatterns(kv,w){
    }
   }
   console.log('AXIS_TOP30_CONDITIONAL_SWAP '+JSON.stringify({date,conditionalSwaps}));
+  const innerVariants={};
+  for(const name of ['baseline','scoreSecond','scoreThird','stSecond','stThird','balanced','reverseRank']){
+   const m=innerVariants[name]={n:0,hit:0,gained:0,lost:0};
+   for(const c of top30.filter(c=>c.status==='settled')){
+    const inner=c.rankOrders.filter(o=>o[0]===1);
+    const idx=new Map(inner.map((o,i)=>[o,i]));
+    const valid=c.scores.every(Number.isFinite)&&c.st.every(v=>typeof v==='number'&&v>0&&v<=.5);
+    const sr=b=>c.scores.filter(v=>v>c.scores[b-1]).length;
+    const tr=b=>c.st.filter(v=>v<c.st[b-1]).length;
+    const score=o=>{const i=idx.get(o);if(!valid)return i;switch(name){case 'scoreSecond':return i+2*sr(o[1]);case 'scoreThird':return i+2*sr(o[2]);case 'stSecond':return i+2*tr(o[1]);case 'stThird':return i+2*tr(o[2]);case 'balanced':return i+sr(o[1])+sr(o[2])+tr(o[1])+tr(o[2]);case 'reverseRank':return i+2*(idx.get(inner.find(p=>p[1]===o[2]&&p[2]===o[1]))??i);default:return i;}};
+    const base=inner.slice(0,10).some(o=>String(o)===String(c.actual));
+    const hit=inner.slice().sort((a,b)=>score(a)-score(b)||idx.get(a)-idx.get(b)).slice(0,10).some(o=>String(o)===String(c.actual));
+    m.n++;m.hit+=Number(hit);m.gained+=Number(hit&&!base);m.lost+=Number(!hit&&base);
+   }
+  }
+  console.log('AXIS_TOP30_INNER_VARIANTS '+JSON.stringify({date,innerVariants}));
   const fitProfiles={};
   for(const [i,c] of top30Candidates.entries()){
    if(c.status!=='settled')continue;
