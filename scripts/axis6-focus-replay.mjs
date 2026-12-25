@@ -585,6 +585,24 @@ function daily(rows,test,sort){
 }
 function selectionStudy(favorites,pool,results,stats){
  jointStudy(favorites,pool,results,stats);
+ const rankOnly={};
+ for(const [group,kinds] of Object.entries({strict:['15','25'],expanded:['15','25','D']})){
+  for(const f of daily(favorites,r=>kinds.includes(r.kind),priority)){
+   const r=results.get(f.day+':'+id(f));
+   if(!r||!Array.isArray(r.rank)||r.rank.length!==6||new Set(r.rank).size!==6)continue;
+   const rank=t=>t.map(b=>r.rank.indexOf(b)+1);
+   const variants={current:f.tickets.base,top3:orders.filter(t=>rank(t).every(n=>n<=3)),top4:orders.filter(t=>rank(t).every(n=>n<=4)),top5:orders.filter(t=>rank(t).every(n=>n<=5)),first1:orders.filter(t=>{const a=rank(t);return a[0]===1&&a.every(n=>n<=4)}),first2:orders.filter(t=>{const a=rank(t);return a[0]<=2&&a.every(n=>n<=4)}),pair:orders.filter(t=>{const a=rank(t);return a[0]<=2&&a[1]<=2&&a[2]<=5})};
+   for(const [name,picks] of Object.entries(variants)){
+    for(const period of ['all',f.day]){
+     const x=rankOnly[[group,period,name].join('|')]??={n:0,h:0,pay:0,stake:0};
+     const hit=picks.some(t=>t.join('')===r.actual.join(''));
+     x.n++;x.h+=+hit;x.pay+=hit?r.yen:0;x.stake+=100*picks.length;
+    }
+   }
+  }
+ }
+ print('MAIN_RANK_ONLY',rankOnly);
+
  function report(category,band,candidates,period,ordersFor,sort){
   const floor={main:0,hole:2000,chaos:3000}[category];
   const selected=daily(candidates,r=>period(r.day),sort);
