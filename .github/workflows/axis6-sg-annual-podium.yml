@@ -1,0 +1,79 @@
+name: AXIS6 SG annual frequency and podium audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - .github/workflows/axis6-sg-annual-podium.yml
+      - scripts/axis6-sg-annual-collect.py
+      - scripts/axis6-sg-regular-podium.mjs
+permissions:
+  contents: read
+  actions: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        event: [classic, allstar, grandchampion, ocean, memorial, derby]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-worker-official-index
+          run-id: 51068435285
+          github-token: ${{ github.token }}
+          path: base
+      - name: Install archive extractor
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libarchive-tools
+      - name: Read official historical B and K archives
+        run: python3 scripts/axis6-sg-annual-collect.py --event ${{ matrix.event }} --base base/axis6-official-index.json --out event-result
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sg-history-${{ matrix.event }}
+          path: event-result/
+          if-no-files-found: error
+          retention-days: 90
+  merge:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-worker-official-index
+          run-id: 51068435285
+          github-token: ${{ github.token }}
+          path: base
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-competition-ability-merged
+          run-id: 51908876146
+          github-token: ${{ github.token }}
+          path: dec
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sg-history-*
+          path: events
+      - name: Count distinct SG meetings, assess later general-race finishes
+        run: node scripts/axis6-sg-regular-podium.mjs base/axis6-official-index.json dec/axis6-official-index.json events results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-sg-annual-podium
+          path: results/
+          if-no-files-found: error
+          retention-days: 90
