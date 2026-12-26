@@ -1,0 +1,29 @@
+name: AXIS6 neighbor extended replay
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [scripts/axis6-neighbor-extended-replay.py, .github/workflows/axis6-neighbor-extended-replay.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-identity-join
+          run-id: 51925309891
+          github-token: ${{ github.token }}
+          path: joined
+      - run: |
+          python3 scripts/axis6-neighbor-extended-replay.py joined/matched.json selection-report.json 20261211 20261216
+          python3 scripts/axis6-neighbor-extended-replay.py joined/matched.json order-report.json 20261216 20261226
+          python3 -c 'import json; a=json.load(open("selection-report.json"))["results"]; b=json.load(open("order-report.json"))["results"]; k=max(a,key=lambda k:a[k]["hit10"]); print("SELECTED_REPORT",json.dumps(dict(key=k,selection=a[k],evaluation=b[k],baseline=b["0:0"])))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-neighbor-extended-replay
+          path: |
+            order-report.json
+            selection-report.json
