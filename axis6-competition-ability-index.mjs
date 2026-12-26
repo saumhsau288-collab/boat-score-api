@@ -14,3 +14,15 @@ export function prepareCompetitionAbilityIndex(index,histories,date){
  }
  return {...index,racers,competitionAbilityAsOf:date};
 }
+
+// Separate research snapshot; never overwrite the official index.
+export async function saveCompetitionAbilitySnapshot(kv,index,histories,date){
+ if(!kv||typeof kv.put!=='function'||typeof kv.get!=='function')throw new Error('missing KV binding');
+ const prepared=prepareCompetitionAbilityIndex(index,histories,date);
+ const key='axis6-competition-ability-research:v1:'+date;
+ const serialized=JSON.stringify(prepared);
+ await kv.put(key,serialized);
+ const restored=await kv.get(key);
+ if(restored!==serialized)throw new Error('snapshot readback mismatch');
+ return {key,racers:Object.keys(prepared.racers).length,verified:true};
+}
