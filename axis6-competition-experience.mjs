@@ -1,4 +1,4 @@
-// Verified, race-level competition history. Class is independent of ability points.
+// Verified race results with race-grade or single-grade meeting evidence. Class is independent of ability points.
 export function competitionExperience(history,date){
  const unknown=reason=>({version:'competition_experience_v1',status:'unknown',reason,classification:'unknown'});
  const day=s=>/^\d{8}$/.test(String(s))?Date.UTC(+s.slice(0,4),+s.slice(4,6)-1,+s.slice(6)):NaN;
@@ -7,14 +7,15 @@ export function competitionExperience(history,date){
  const start=end-365*86400000;
  const grades=['SG','PG1','G1','G2','G3','GENERAL'];
  const groups=Object.fromEntries(grades.map(g=>[g,{starts:0,normalFinishes:0,first:0,top2:0,top3:0,meetings:0}]));
- const seen=new Map(),meetings=new Map();let rejected=0;
+ const seen=new Map(),meetings=new Map();let rejected=0,meetingGradeRows=0,raceGradeRows=0;
  for(const r of history.rows){
   const at=day(r.date);
   if(!Number.isFinite(at)||at<start||at>=end)continue;
-  if(r.verified!==true||r.gradeScope!=='race'||!grades.includes(r.grade)||!r.meetingId||!r.raceId||!r.sourceUrl||!/^https:\/\/(www\.)?boatrace.jp\//.test(r.sourceUrl)||!Number.isFinite(Date.parse(r.availableAt))||Date.parse(r.availableAt)>=end){rejected++;continue;}
+  if(r.verified!==true||!(r.gradeScope==='race'||(r.gradeScope==='meeting'&&r.singleGradeMeeting===true&&/^https:\/\/www1\.mbrace\.or\.jp\/od2\/K\//.test(r.archiveUrl||'')))||!grades.includes(r.grade)||!r.meetingId||!r.raceId||!r.sourceUrl||!/^https:\/\/(www\.)?boatrace.jp\//.test(r.sourceUrl)||!Number.isFinite(Date.parse(r.availableAt))||Date.parse(r.availableAt)>=end){rejected++;continue;}
   const key=String(r.raceId),value=JSON.stringify([r.grade,r.meetingId,r.finish]);
   if(seen.has(key)){if(seen.get(key)!==value)return unknown('conflicting_race_records');continue;}
   seen.set(key,value);
+  if(r.gradeScope==='meeting')meetingGradeRows++;else raceGradeRows++;
   const g=groups[r.grade];g.starts++;
   const mk=r.grade+':'+r.meetingId;
   if(!meetings.has(mk)){meetings.set(mk,true);g.meetings++;}
@@ -34,7 +35,7 @@ export function competitionExperience(history,date){
  const high=groups.SG.starts+groups.PG1.starts+groups.G1.starts;
  // Only observed experience labels: no arbitrary "regular" threshold or score bonus.
  const classification=groups.SG.starts?'sg_observed':high?'g1_observed':full&&groups.GENERAL.starts===total?'general_only_in_window':full?'mixed':'unknown';
- return {version:'competition_experience_v1',status:full?'complete':'partial',classification,windowDays:365,asOf:date,starts:total,rejected,groups};
+ return {version:'competition_experience_v1',status:full?'complete':'partial',classification,windowDays:365,asOf:date,starts:total,rejected,gradeEvidence:{meetingGradeRows,raceGradeRows},groups};
 }
 export function attachCompetitionExperience(players,index,date){
  return players.map(p=>{
