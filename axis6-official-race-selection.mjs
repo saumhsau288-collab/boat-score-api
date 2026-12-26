@@ -1,3 +1,4 @@
+import {attachCompetitionExperience} from './axis6-competition-experience.mjs';
 // Official ability selection only; no ticket generation.
 export const selectionVersion='axis6_official_venue_v1';
 export function officialRaceSelection(venue,rows,scope='venue'){
@@ -13,7 +14,10 @@ export function officialRaceSelection(venue,rows,scope='venue'){
 export function selectFromOfficialIndex(venue,players,index,date,availableFrom,scope='venue'){
  if(!/^\d{8}$/.test(date)||!/^\d{8}$/.test(availableFrom)||availableFrom>date)return null;
  const rows=Object.values(players??{}).map(p=>{const r=index?.[String(p.racerId??'').trim()];return {...p,official:r&&/^\d{8}$/.test(String(r.end))&&String(r.end)<date?{ability:r.ability}:null};});
- return officialRaceSelection(venue,rows,scope);
+ const decision=officialRaceSelection(venue,rows,scope);
+ if(!decision)return null;
+ const enriched=attachCompetitionExperience(rows,index,date);
+ return {...decision,racerEvidence:enriched.map(r=>({boat:r.boat,racerId:String(r.racerId),ability:r.official?.ability??null,competitionExperience:r.competitionExperience}))};
 }
 
 // Preserve the existing tickets and category; selection is independent.
