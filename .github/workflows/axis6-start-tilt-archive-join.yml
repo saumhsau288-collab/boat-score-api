@@ -1,0 +1,31 @@
+name: AXIS6 start tilt archive join
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [scripts/axis6-start-tilt-archive-join.mjs, .github/workflows/axis6-start-tilt-archive-join.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-identity-join
+          run-id: 51925309891
+          github-token: ${{ github.token }}
+          path: joined
+      - run: node scripts/axis6-start-tilt-archive-join.mjs
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-start-tilt-archive-join
+          path: start-tilt-*.json
