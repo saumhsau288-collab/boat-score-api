@@ -1,0 +1,38 @@
+name: AXIS6 preview position selection live audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - '.github/workflows/axis6-position-live-audit.yml'
+      - 'scripts/axis6-position-live-audit.mjs'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'YYYYMMDD (blank = today JST)'
+        required: false
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  live-audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify live preview and immutable selection (GET only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          AUDIT_DATE: ${{ inputs.date }}
+        run: node scripts/axis6-position-live-audit.mjs
