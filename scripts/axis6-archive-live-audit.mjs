@@ -2777,7 +2777,7 @@ async function auditJointFavoritePatterns(kv,w){
    else if(q.status==='settled')settlements[key]={verified:true,refundStatus:'none',finishOrder:q.actual,payouts:[{combination:q.actual.join('-'),yen:q.payout}]};
   }
   const metrics=axisJointFavoritePatternAudit(selection,settlements);
-  const bands={}, prospective={};
+  const bands={}, prospective={}, traitDaily={coverage:{eligible:0,grade:0,course:0,both:0,prior:0},methods:{},common:{},priorCommon:{}};
   const counts=new Map();for(const row of records){const k=row.venue+':'+row.race;counts.set(k,(counts.get(k)||0)+1);}
   for(const row of records){
    if(counts.get(row.venue+':'+row.race)!==1||row.collectionPhase!=='morning_08'||!Number.isFinite(Date.parse(row.capturedAt))||!(Date.parse(row.capturedAt)<Date.parse(row.deadlineAt)))continue;
@@ -2938,8 +2938,47 @@ async function auditJointFavoritePatterns(kv,w){
    if(gradeReady)runIndependent('grade_only',o=>o.reduce((v,b,j)=>v+[3,2,1][j]*gradeValues.get(b),0));
    if(courseReady)runIndependent('course_only',o=>o.reduce((v,b,j)=>v*Math.max(.001,cr.get(b)[j]/100),1));
    if(gradeReady&&courseReady)for(const weight of [.25,.5,1,2])runIndependent('grade_course_'+weight,o=>o.reduce((v,b,j)=>v*Math.max(.001,cr.get(b)[j]/100)*Math.pow(gradeValues.get(b)/4,weight),1));
+   // Research only: ten distinct permutations, without evaluation scores.
+   const sequential=(o,rate)=>{
+    let left=[1,2,3,4,5,6],v=1;
+    for(const [j,boat] of o.entries()){
+     const denom=left.reduce((sum,b)=>sum+rate(b,j),0);
+     v*=rate(boat,j)/denom;left=left.filter(b=>b!==boat);
+    }
+    return v;
+   };
+   if(gradeReady&&courseReady){
+    const rate=(b,j)=>Math.max(.001,cr.get(b)[j]/100)*Math.pow(gradeValues.get(b)/4,[.75,.5,.25][j]);
+    runIndependent('grade_course_position',o=>o.reduce((v,b,j)=>v*rate(b,j),1));
+    runIndependent('grade_course_conditional',o=>sequential(o,rate));
+    const neighbor=(b,j)=>rate(b,j)*(j===0&&b>1?Math.exp((gradeValues.get(b)-gradeValues.get(b-1))/12):1);
+    runIndependent('grade_course_neighbor',o=>sequential(o,neighbor));
+   }
+   const past=gradeReady&&w.AXIS_UNIFIED_PROFILE_SEED?priorCourses({...row,date},w.AXIS_UNIFIED_PROFILE_SEED):null;
+   const hist=past?courseSample(past,50):null;
+   const priorReady=!!hist&&hist.every(x=>x.runs>=3);
+   if(priorReady){
+    // Exact-place historical counts, strictly earlier dates, additive smoothing.
+    const exact=(b,j)=>(hist[b-1].counts[j]+1)/(hist[b-1].runs+6);
+    const gr=(b,j)=>exact(b,j)*Math.pow(gradeValues.get(b)/4,[.75,.5,.25][j]);
+    runIndependent('prior_exact_only',o=>o.reduce((v,b,j)=>v*exact(b,j),1));
+    runIndependent('prior_exact_grade',o=>o.reduce((v,b,j)=>v*gr(b,j),1));
+    runIndependent('prior_exact_conditional',o=>sequential(o,gr));
+   }
    const existing=row.morningNewResearch?.favorite?.orders;
-   console.log('AXIS_GRADE_TRAIT_INDEPENDENT '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,gradeReady,courseReady,independent,actual:q.actual,baselineOrders:existing,baseline:Array.isArray(existing)&&existing.length===10?+existing.some(o=>String(o)===String(q.actual)):null}));
+   const baselineValid=Array.isArray(existing)&&existing.length===10&&new Set(existing.map(String)).size===10&&existing.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
+   const tally=(target,name,v)=>{
+    const m=target[name]??={n:0,hit:0,tie:0};m.n++;
+    m.hit+=v.hit;m.tie+=Number(!!v.tie);
+   };
+   traitDaily.coverage.eligible++;traitDaily.coverage.grade+=Number(gradeReady);
+   traitDaily.coverage.course+=Number(courseReady);traitDaily.coverage.both+=Number(gradeReady&&courseReady);
+   traitDaily.coverage.prior+=Number(priorReady);
+   if(baselineValid)independent.existing_favorite={hit:Number(existing.some(o=>String(o)==String(q.actual))),tie:false};
+   for(const [k,v] of Object.entries(independent))tally(traitDaily.methods,k,v);
+   if(gradeReady&&courseReady&&baselineValid)for(const [k,v] of Object.entries(independent))if(!k.startsWith('prior_'))tally(traitDaily.common,k,v);
+   if(priorReady&&gradeReady&&courseReady&&baselineValid)for(const [k,v] of Object.entries(independent))tally(traitDaily.priorCommon,k,v);
+   if(process.env.AXIS_VERBOSE_ALL==='1')console.log('AXIS_GRADE_TRAIT_INDEPENDENT '+JSON.stringify({date,venue:row.venue,race:row.race,payout:q.payout,gradeReady,courseReady,independent,actual:q.actual,baselineOrders:existing,baseline:Array.isArray(existing)&&existing.length===10?+existing.some(o=>String(o)===String(q.actual)):null}));
 
    const base=row.morningNewResearch?.favorite?.orders;
    if(Array.isArray(base)&&base.length===10){const m=b.simple.existing_favorite??={n:0,hit:0};m.n++;m.hit+=Number(base.some(o=>String(o)===String(q.actual)));}
@@ -3025,6 +3064,7 @@ async function auditJointFavoritePatterns(kv,w){
    const t=split[key]??={n:0,high:0,windows:Array.from({length:12},()=>({hit:0,payout:0}))};
    t.n+=m.n;t.high+=m.high;m.windows.forEach((v,i)=>{t.windows[i].hit+=v.hit;t.windows[i].payout+=v.payout;});
   }
+  console.log('AXIS_GRADE_TRAIT_DAILY '+JSON.stringify({date,...traitDaily}));
   console.log('AXIS_PAYOUT_BAND_PROFILE '+JSON.stringify({date,bands,prospective}));
   const pairRaw=JSON.parse(await read.get('axis-pair-batch:v1:'+date)||'null');
   const trialRaw=JSON.parse(await read.get('g2-payout-trial:v1:'+date)||'null');
