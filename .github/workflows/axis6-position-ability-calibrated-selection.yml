@@ -1,0 +1,41 @@
+name: AXIS6 ability calibrated selection
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - scripts/axis6-position-ability-calibrated-selection.py
+      - .github/workflows/axis6-position-ability-calibrated-selection.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-start-tilt-archive-join
+          run-id: 51934516023
+          github-token: ${{ github.token }}
+          path: joined
+      - name: Read saved morning and results (GET only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: node scripts/axis6-position-independent-export.mjs
+      - run: python3 scripts/axis6-position-ability-calibrated-selection.py joined/start-tilt-joined.json results/position-independent/inputs.json results/position-independent/ability-calibrated.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-position-ability-calibrated-selection
+          path: results/position-independent/ability-calibrated.json
+          if-no-files-found: error
