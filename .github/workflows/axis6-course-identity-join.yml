@@ -1,0 +1,31 @@
+name: AXIS6 course identity join
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-course-identity-join.yml, scripts/axis6-course-identity-join.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  join:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-sg-annual-podium
+          run-id: 51921021331
+          github-token: ${{ github.token }}
+          path: annual
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-december-course-results
+          run-id: 51924711099
+          github-token: ${{ github.token }}
+          path: course
+      - run: python3 scripts/axis6-course-identity-join.py annual/axis6-official-index.json course/course-results.json results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-course-identity-join
+          path: results/
