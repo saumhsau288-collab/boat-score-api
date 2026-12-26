@@ -1,0 +1,42 @@
+name: AXIS6 neighbor ablation replay
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - scripts/axis6-neighbor-ablation-replay.py
+      - .github/workflows/axis6-neighbor-ablation-replay.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-course-identity-join
+          run-id: 51925309891
+          github-token: ${{ github.token }}
+          path: joined
+      - run: |
+          python3 -m py_compile scripts/axis6-neighbor-ablation-replay.py
+          python3 scripts/axis6-neighbor-ablation-replay.py joined/matched.json neighbor-ablation-report.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open("neighbor-ablation-report.json"))
+          assert d["races"] == 3023 and d["excluded"] == {}
+          for window, n, expected, both in [("earlier", 723, 306, 314), ("later", 1182, 532, 539)]:
+              stats = d[window]["results"]
+              assert stats["baseline"]["hit10"] == expected
+              assert stats["both_all"]["hit10"] == both
+              for s in stats.values():
+                  assert s["n"] == n
+                  assert s["hit10"] - expected == s["gained"] - s["lost"]
+          print("Reproduction and paired counts verified.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-neighbor-ablation-replay
+          path: neighbor-ablation-report.json
