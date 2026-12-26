@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {saveCompetitionAbilitySnapshot} from '../axis6-competition-ability-index.mjs';
+const racers=Object.fromEntries(Array.from({length:1658},(_,i)=>[String(i+1000),{ability:i/100,end:'20261031'}]));
+const index={version:'axis6_official_index_v1',availableFrom:'20261101',racers};
+const map=new Map();
+const kv={put:async(k,v)=>map.set(k,v),get:async k=>map.get(k)};
+const result=await saveCompetitionAbilitySnapshot(kv,index,{},'20261226');
+assert.equal(result.racers,1658);
+assert.equal(result.verified,true);
+const restored=JSON.parse(map.get(result.key));
+assert.equal(restored.racers['1001'].ability,0.01);
+assert.equal(restored.racers['1001'].competitionAbilitySnapshot.status,'unknown');
+assert.equal(map.has('axis6-official-index:v1'),false);
+assert.equal(index.racers['1001'].competitionAbilitySnapshot,undefined);
+await assert.rejects(()=>saveCompetitionAbilitySnapshot({put:async()=>{},get:async()=>null},index,{},'20261226'),/readback mismatch/);
+console.log('Synthetic KV round-trip passed; no live KV or actual racer data used');
