@@ -58,11 +58,26 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p independent-results
-          node scripts/axis6-archive-live-audit.mjs | tee >(sed -n 's/^AXIS_GRADE_TRAIT_INDEPENDENT //p' > independent-results/races.jsonl)
+          node scripts/axis6-archive-live-audit.mjs > independent-results/audit.log 2>&1
+          sed -n 's/^AXIS_GRADE_TRAIT_DAILY //p' independent-results/audit.log > independent-results/daily.jsonl
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const text=fs.readFileSync('independent-results/daily.jsonl','utf8').trim();
+          if(!text) throw Error('No daily trait comparison rows');
+          const rows=text.split('\n').map(JSON.parse);
+          const totals={};
+          for(const row of rows) for(const [name,m] of Object.entries(row.common||{})){
+            const t=totals[name]??={n:0,hit:0,tie:0};
+            for(const k of ['n','hit','tie'])t[k]+=m[k];
+          }
+          if(!Object.values(totals).some(x=>x.n>0))throw Error('No matched comparison races');
+          fs.writeFileSync('independent-results/summary.json',JSON.stringify({days:rows.length,common:totals},null,2));
+          console.log(JSON.stringify({days:rows.length,common:totals}));
+          NODE
       - name: Save independent comparison rows
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: axis6-grade-trait-independent
-          path: independent-results/races.jsonl
+          path: independent-results/
           if-no-files-found: error
