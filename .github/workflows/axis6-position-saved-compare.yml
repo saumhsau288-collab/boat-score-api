@@ -1,0 +1,44 @@
+name: AXIS6 position saved comparison
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - scripts/axis6-position-saved-export.mjs
+      - scripts/axis6-position-saved-compare.py
+      - .github/workflows/axis6-position-saved-compare.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-start-tilt-archive-join
+          run-id: 51934516023
+          github-token: ${{ github.token }}
+          path: joined
+      - name: Read actual saved selections and settlement
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: node scripts/axis6-position-saved-export.mjs
+      - name: Compare identity-matched selections
+        run: python3 scripts/axis6-position-saved-compare.py joined/start-tilt-joined.json results/position-saved/saved.json results/position-saved/comparison.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-position-saved-comparison
+          path: results/position-saved/
+          if-no-files-found: error
+          retention-days: 90
