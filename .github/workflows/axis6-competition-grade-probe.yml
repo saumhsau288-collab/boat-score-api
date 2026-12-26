@@ -1,0 +1,33 @@
+name: AXIS competition grade HTML probe
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-competition-grade-probe.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect official grade markers
+        run: |
+          python3 -m pip install beautifulsoup4
+          python3 <<'PY'
+          import urllib.request, json
+          from bs4 import BeautifulSoup
+          for date in ['20261220','20261223','20261224','20261225']:
+              url='https://www.boatrace.jp/owpc/pc/race/index?hd='+date
+              req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'})
+              with urllib.request.urlopen(req,timeout=30) as response:
+                  soup=BeautifulSoup(response.read(),'html.parser')
+              rows=[]
+              for a in soup.select('a[href*="jcd="]'):
+                  tr=a.find_parent('tr')
+                  if not tr: continue
+                  cells=[{'text':td.get_text(' ',strip=True),'class':td.get('class',[]),'markers':[{'tag':x.name,'class':x.get('class',[]),'alt':x.get('alt'),'src':x.get('src'),'title':x.get('title')} for x in td.select('[class],img,[title]')]} for td in tr.find_all('td',recursive=False)]
+                  if cells and cells not in rows: rows.append(cells)
+              print('AXIS_GRADE_HTML '+json.dumps({'date':date,'rows':rows},ensure_ascii=False))
+              if not rows: raise RuntimeError('No race rows')
+          PY
