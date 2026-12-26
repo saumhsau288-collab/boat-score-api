@@ -1,0 +1,54 @@
+name: AXIS6 SG second-third fixed winner comparison
+on:
+  workflow_dispatch:
+    inputs:
+      annual_run:
+        description: Optional completed annual SG audit run ID; blank uses December index
+        required: false
+        type: string
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - .github/workflows/axis6-competition-position-replay.yml
+      - scripts/axis6-competition-position-replay.mjs
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        if: ${{ !inputs.annual_run }}
+        with:
+          name: axis6-competition-ability-merged
+          run-id: 51908876146
+          github-token: ${{ github.token }}
+          path: inputs
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.annual_run != '' }}
+        with:
+          name: axis6-sg-annual-podium
+          run-id: ${{ inputs.annual_run }}
+          github-token: ${{ github.token }}
+          path: inputs
+      - name: Read saved predictions and compare fixed 10-ticket variants
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: node scripts/axis6-competition-position-replay.mjs inputs/axis6-official-index.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-competition-position-replay
+          path: results/competition-position-replay/
+          if-no-files-found: error
+          retention-days: 90
