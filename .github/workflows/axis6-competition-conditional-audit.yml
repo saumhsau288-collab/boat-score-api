@@ -1,0 +1,44 @@
+name: AXIS6 conditional finish audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - .github/workflows/axis6-competition-conditional-audit.yml
+      - scripts/axis6-competition-conditional-audit.py
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-sg-annual-podium
+          run-id: 51921021331
+          github-token: ${{ github.token }}
+          path: annual
+      - name: Reproduce conditional finish audit
+        run: |
+          python3 -m py_compile scripts/axis6-competition-conditional-audit.py
+          python3 scripts/axis6-competition-conditional-audit.py annual/axis6-official-index.json results/conditional-finish.json
+          python3 - <<'PY'
+          import json
+          r = json.load(open('results/conditional-finish.json'))
+          assert r['generalRaces'] == 3023
+          assert r['trainRaces'] == 1841 and r['testRaces'] == 1182
+          assert r['holdout']['all']['n'] == 5910
+          assert r['generalGroups']['SG_3plus']['nonFirst'] == 52
+          assert r['sgBoatOnly']['cleanRaces'] == 399
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-competition-conditional-audit
+          path: results/
+          if-no-files-found: error
+          retention-days: 90
