@@ -1,0 +1,56 @@
+// Read-only paired historical diagnostic. No changes to live forecasts or KV.
+// Reconstructed prior-day official result evidence is NOT point-in-time captured evidence.
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync,unlinkSync,mkdirSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+const {ACCOUNT,TOKEN,KV}=process.env;
+assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+async function get(key){
+ for(let n=0;n<3;n++){
+  try {const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+   if(r.status===404)return null;if(!r.ok)throw Error('Archive read HTTP '+r.status);return await r.json();
+  }catch(e){if(n===2)throw e;await new Promise(r=>setTimeout(r,500*(n+1)));}
+ }
+}
+const temp=new URL('../.axis-grade-compare-'+randomUUID()+'.mjs',import.meta.url);
+writeFileSync(temp,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {axisNewResearchSaved,axisNewResearchSettlement,axisPolicyForDate,axisPolicyMain,axisPolicyFocus,axisFusionWide};',{flag:'wx'});
+let w;try{w=await import(temp);}finally{unlinkSync(temp);}
+const valid=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a.map(String)).size===n&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
+
+
+const records=[],days=[],now=Date.now();
+for(let d=21;d<=25;d++){
+ const date='202612'+d,day={date,counts:{}};days.push(day);
+ const count=k=>day.counts[k]=(day.counts[k]||0)+1;
+ const [state,archive]=await Promise.all(['morning:','result-archive:v1:'].map(p=>get(p+date)));
+ if(state?.date!==date||!Array.isArray(state.records)||archive?.date!==date){count('missing');continue;}
+ const at=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T09:00:00+09:00');
+ const by=new Map();for(const r of state.records){const k=r.venue+':'+r.race;by.set(k,by.has(k)?null:r);}
+ for(const r of by.values()){
+  count('uniqueKeys');
+  if(!r){count('duplicate');continue;}
+  if(!(Date.parse(r.capturedAt)<=at&&Date.parse(r.deadlineAt)>at+120000)){count('time');continue;}
+  const f=w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at);
+  if(!f||!valid(f.favorite?.orders,10)){count('noSavedForecast');continue;}
+  const q=w.axisNewResearchSettlement({order:f.favorite.orders[0]},r,archive,date,now);
+  if(q.status!=='settled'||!valid([q.actual],1)){count('result:'+q.status);continue;}
+  const racers=r.raceCard?.racers,scores=r.rankedScores;
+  if(!Array.isArray(racers)||racers.length!==6||new Set(racers.map(v=>v.boat)).size!==6||new Set(racers.map(v=>String(v.racerId))).size!==6||!racers.every(v=>Number.isInteger(v.boat)&&v.boat>=1&&v.boat<=6&&/^\d{4}$/.test(String(v.racerId)))){count('identity');continue;}
+  if(!Array.isArray(scores)||scores.length!==6||scores.map(x=>x.boat).sort().join('')!=='123456'||!scores.every(x=>Number.isFinite(x.score)&&x.score>=0)){count('scores');continue;}
+  const rank=scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat),byBoat=scores.slice().sort((a,b)=>a.boat-b.boat),total=scores.reduce((a,b)=>a+b.score,0);
+  if(total<=0){count('scores');continue;}
+  const rule=(method,i,threshold)=>({method,threshold,rank,pair:[i,i+1],gap:100*Math.abs(byBoat[i-1].score-byBoat[i].score)/total});
+  const policy=w.axisPolicyForDate(date);
+  const main=w.axisPolicyMain({orders:f.favorite.orders},r,policy).orders;
+  const hole=w.axisPolicyFocus(rule('single',3,2000),r,policy);
+  const chaos=w.axisPolicyFocus(rule('combined',2,3000),r,policy);
+  if(![main,hole,chaos].every(x=>valid(x,10))){count('invalidOrders');continue;}
+  count('exported');const wide=!!w.axisFusionWide(r,f);if(wide)count('wideValidated');
+  records.push({date,venue:r.venue,race:r.race,identities:racers.slice().sort((a,b)=>a.boat-b.boat).map(v=>String(v.racerId)),actual:q.actual,payout:q.payout,main,hole,chaos,wide,policy});
+ }
+}
+const report={version:'axis6_independent_category_export_v1',days,records};
+mkdirSync('results/position-independent',{recursive:true});
+writeFileSync('results/position-independent/inputs.json',JSON.stringify(report)+'\n');
+console.log('INDEPENDENT_EXPORT '+JSON.stringify({days,records:records.length}));
