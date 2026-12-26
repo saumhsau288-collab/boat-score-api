@@ -418,7 +418,7 @@ try {
  const temp=await mkdtemp(join(tmpdir(),'axis-official-route-'));
  const originalFetch=globalThis.fetch;
  try{
-  for(const p of ['worker.js','axis6-public.js','axis6-focused-orders.mjs','axis6-official-race-selection.mjs','generate-twelve-independent-methods.mjs','match-official-course-stats.mjs','research'])await cp(p,join(temp,p),{recursive:true});
+  for(const p of ['worker.js','axis6-public.js','axis6-focused-orders.mjs','axis6-official-race-selection.mjs','axis6-competition-experience.mjs','generate-twelve-independent-methods.mjs','match-official-course-stats.mjs','research'])await cp(p,join(temp,p),{recursive:true});
   await fs.promises.mkdir(join(temp,'scripts'),{recursive:true});
   for(const p of ['axis6-joint-favorite-store.mjs','axis6-joint-favorite-snapshot.mjs','axis6-joint-favorite-integration.mjs','axis6-joint-prior-kv.mjs','axis6-joint-attack-history.mjs','axis6-position-selection.mjs','axis6-position-model-data.mjs'])await cp(join('scripts',p),join(temp,'scripts',p));
   await writeFile(join(temp,'package.json'),'{"type":"module"}');
