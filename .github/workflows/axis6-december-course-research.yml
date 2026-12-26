@@ -1,0 +1,36 @@
+name: AXIS6 December K archive course research
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-december-course-research.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y libarchive-tools
+      - name: Download and parse official K files
+        run: |
+          mkdir -p research-k/raw research-k/extracted
+          for day in $(seq -w 1 25); do
+            name=k2612${day}
+            if curl --fail --silent --show-error --retry 2 --max-time 40 "https://www1.mbrace.or.jp/od2/K/202612/${name}.lzh" -o "research-k/raw/${name}.lzh"; then
+              mkdir -p "research-k/extracted/${name}"
+              bsdtar -xf "research-k/raw/${name}.lzh" -C "research-k/extracted/${name}" || echo "EXTRACT_FAILED ${name}"
+            else
+              echo "DOWNLOAD_FAILED ${name}"
+            fi
+          done
+          python3 scripts/axis6-parse-k-archive.py --self-test
+          python3 scripts/axis6-parse-k-archive.py --root research-k/extracted --out research-k/course-results.json
+          python3 -c 'import json; x=json.load(open("research-k/course-results.json")); print("COURSE_COVERAGE",len(x["dates"]),x["accepted"],x["rejected"]); assert len(x["dates"])==25'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis6-december-course-results
+          path: research-k/course-results.json
+          if-no-files-found: error
