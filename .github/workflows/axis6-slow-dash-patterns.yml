@@ -1,0 +1,25 @@
+name: AXIS6 slow dash patterns
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [scripts/axis6-slow-dash-patterns.py, .github/workflows/axis6-slow-dash-patterns.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-start-tilt-archive-join
+          run-id: 51934516023
+          github-token: ${{ github.token }}
+          path: joined
+      - run: python3 scripts/axis6-slow-dash-patterns.py joined/start-tilt-joined.json replay.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-slow-dash-patterns
+          path: replay.json
