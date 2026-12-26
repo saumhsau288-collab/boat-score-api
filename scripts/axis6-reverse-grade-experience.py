@@ -68,6 +68,7 @@ def run(train,test):
    if name=='reverse':z['six']+=v[six]['finish']==6;z['five']+=v[five]['finish']==5
  out['experience_audit']=Counter({'train_sg':sum(any(a=='SG' for a,b in e) for e in experience.values()),'train_g1_only':sum(not any(a=='SG' for a,b in e) for e in experience.values()),'test_sg_starts':sum(tier(x)==2 for v in test for x in v),'test_g1_starts':sum(tier(x)==1 for v in test for x in v)})
  return out
+print('GRADE_AUDIT',json.dumps({k:dict(Counter(str(x.get(k)) for v in rs for x in v)) for k in ('grade','gradeScope','singleGradeMeeting','band','group')},ensure_ascii=False))
 report={ 'early':run([v for v in rs if v[0]['date']<'20261211'],[v for v in rs if '20261211'<=v[0]['date']<'20261216']), 'late':run([v for v in rs if v[0]['date']<'20261216'],[v for v in rs if v[0]['date']>='20261216'])}
 assert all(report.values())
 json.dump(report,open(sys.argv[2],'w'));print('REVERSE_REPORT',json.dumps(report))
