@@ -36,3 +36,41 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           AUDIT_DATE: ${{ inputs.date }}
         run: node scripts/axis6-position-live-audit.mjs
+  post-freeze-audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event_name == 'push'
+    needs: live-audit
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 40
+    steps:
+      - name: Wait for the existing morning freeze (no credentials or writes)
+        id: wait
+        shell: bash
+        run: |
+          now=$(date +%s)
+          target=$(TZ=Asia/Tokyo date -d 'today 09:17:00' +%s)
+          delay=$((target-now))
+          if [ "$delay" -gt 2000 ] || [ "$delay" -le 0 ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Waiting ${delay}s for the normal scheduler; no prediction or KV writes."
+          sleep "$delay"
+          echo "run=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.wait.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.wait.outputs.run == 'true'
+        with:
+          node-version: '22'
+      - name: Check actual frozen snapshot and API at 09:17 JST
+        if: steps.wait.outputs.run == 'true'
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: node scripts/axis6-position-live-audit.mjs
