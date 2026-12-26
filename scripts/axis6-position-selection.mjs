@@ -43,9 +43,15 @@ function rowInput(row,date,at){
  if(!validInput(input)||!input.every(x=>roster.some(r=>r.boat===x.boat&&String(r.racerId)===x.racerId)))return null;
  return input;
 }
-const windowOK=(date,at)=>Number.isFinite(at)&&day(at)===date&&new Date(at+32400000).getUTCHours()===9&&new Date(at+32400000).getUTCMinutes()<15;
+// Before 09:00, only a complete morning collection may be frozen. The existing
+// 09:00–09:14 fallback and all previously saved snapshots remain valid.
+const windowOK=(date,at,complete=false)=>{
+ if(!Number.isFinite(at)||day(at)!==date)return false;
+ const t=new Date(at+32400000),h=t.getUTCHours();
+ return (h===8&&complete===true)||(h===9&&t.getUTCMinutes()<15);
+};
 export function positionSelectionSnapshot(records,date,at,collectionComplete=false){
- if(date<model.availableFrom||!windowOK(date,at)||!Array.isArray(records))return null;
+ if(date<model.availableFrom||!windowOK(date,at,collectionComplete)||!Array.isArray(records))return null;
  const counts=new Map();
  for(const r of records)if(slotOK(r))counts.set(sid(r),(counts.get(sid(r))??0)+1);
  const candidates=[];
@@ -63,7 +69,7 @@ export function positionSelectionSnapshot(records,date,at,collectionComplete=fal
 const storageKey=date=>'axis6-position-selection:shadow:v1:'+date;
 export function positionSelectionRead(saved,date,now=Date.now()){
  const at=Date.parse(saved?.savedAt);
- if(saved?.version!==POSITION_VERSION||saved.modelVersion!==model.version||saved.modelAvailableFrom!==model.availableFrom||date<model.availableFrom||saved.date!==date||!windowOK(date,at)||at>now||typeof saved.collectionComplete!=='boolean'||!Number.isInteger(saved.eligible)||saved.eligible<1||saved.eligible>288||!Array.isArray(saved.rows)||saved.rows.length!==Math.min(saved.eligible,20)||new Set(saved.rows.map(sid)).size!==saved.rows.length)return null;
+ if(saved?.version!==POSITION_VERSION||saved.modelVersion!==model.version||saved.modelAvailableFrom!==model.availableFrom||date<model.availableFrom||saved.date!==date||!windowOK(date,at,saved.collectionComplete)||at>now||typeof saved.collectionComplete!=='boolean'||!Number.isInteger(saved.eligible)||saved.eligible<1||saved.eligible>288||!Array.isArray(saved.rows)||saved.rows.length!==Math.min(saved.eligible,20)||new Set(saved.rows.map(sid)).size!==saved.rows.length)return null;
  for(const [i,r] of saved.rows.entries()){
   const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt);
   if(!slotOK(r)||r.rank!==i+1||!Number.isFinite(c)||!Number.isFinite(d)||day(c)!==date||day(d)!==date||c>at||d<=at+120000)return null;
@@ -77,12 +83,32 @@ export async function readPositionSelection(kv,date,now=Date.now()){
  if(date<model.availableFrom)return null;
  const raw=await kv.get(storageKey(date));return raw?positionSelectionRead(JSON.parse(raw),date,now):null;
 }
-// Only call from the existing serialized 09:00–09:14 scheduler. No overwrites.
+// Only call from the existing morning / before scheduler. No overwrites.
 export async function freezePositionSelection(kv,records,date,collectionComplete,clock=Date.now){
  const old=await kv.get(storageKey(date));if(old)return positionSelectionRead(JSON.parse(old),date,clock());
  const snap=positionSelectionSnapshot(records,date,clock(),collectionComplete);if(!snap)return null;
  if(await kv.get(storageKey(date)))return readPositionSelection(kv,date,clock());
- const now=clock();if(!windowOK(date,now)||snap.rows.some(r=>Date.parse(r.deadlineAt)<=now+120000))return null;
+ const now=clock();if(!windowOK(date,now,snap.collectionComplete)||snap.rows.some(r=>Date.parse(r.deadlineAt)<=now+120000))return null;
  await kv.put(storageKey(date),JSON.stringify(snap),{expirationTtl:31536000});
  return snap;
+}
+
+// Freeze only after the persisted, verified scheduled cohort is complete at 08:xx.
+// At 09:10–09:14 the caller may explicitly permit the existing partial fallback.
+export async function freezePositionFromMorningState(kv,state,date,verify,allowPartial=false,clock=Date.now){
+ const now=clock();
+ if(!kv||date<model.availableFrom||!windowOK(date,now,true))return {status:'outside_window'};
+ const old=await readPositionSelection(kv,date,now);
+ if(old)return {status:'saved_or_verified',eligible:old.eligible,selected:old.rows.length,collectionComplete:old.collectionComplete};
+ const venues=state?.date===date&&Array.isArray(state.venues)?state.venues:[];
+ if(!venues.length||new Set(venues).size!==venues.length||!venues.every(v=>Number.isInteger(v)&&v>=1&&v<=24)||!Array.isArray(state.records))return {status:'waiting_for_collection',count:0};
+ const scheduled=new Set(venues),counts=new Map();
+ for(const r of state.records)if(slotOK(r)&&scheduled.has(r.venue))counts.set(sid(r),(counts.get(sid(r))??0)+1);
+ const candidates=state.records.filter(r=>slotOK(r)&&scheduled.has(r.venue)&&counts.get(sid(r))===1&&r.collectionPhase==='morning_08'&&verify(r,date));
+ const complete=venues.every(v=>candidates.filter(r=>r.venue===v).length===12);
+ const h=new Date(now+32400000);
+ const fallback=allowPartial===true&&h.getUTCHours()===9&&h.getUTCMinutes()>=10;
+ if(!complete&&!fallback)return {status:'waiting_for_collection',count:candidates.length};
+ const snap=await freezePositionSelection(kv,candidates,date,complete,clock);
+ return snap?{status:'saved_or_verified',eligible:snap.eligible,selected:snap.rows.length,collectionComplete:snap.collectionComplete}:{status:'unavailable'};
 }

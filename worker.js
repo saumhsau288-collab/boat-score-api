@@ -1,4 +1,4 @@
-import {freezePositionSelection,readPositionSelection} from './scripts/axis6-position-selection.mjs';
+import {freezePositionFromMorningState,readPositionSelection} from './scripts/axis6-position-selection.mjs';
 import {freezeJointFavorite,readJointFavorite,freezeJointFavoriteFusion,readJointFavoriteFusion} from './scripts/axis6-joint-favorite-store.mjs';
 import {focusStart,focusVersion,focusRule,focusOrders,selectFocus} from './axis6-focused-orders.mjs';
 import {selectFromOfficialIndex,officialComparisonGroups} from './axis6-official-race-selection.mjs';
@@ -1935,6 +1935,13 @@ function assertMorningArchiveIntegrity(state,key){
     throw Error('Morning archive premature completion');
   return {recordCount:slots.size,completeVenues:expected.length};
 }
+async function axisFreezePositionOnMorningSaved(env,state){
+ if(env.AXIS_PUBLIC_HOST_ONLY==='1'||env.AXIS_POSITION_SELECTION_SHADOW==='0'||state?.status!=='completed'||state.date<'20261227')return;
+ // The archive write has succeeded. Use the exact persisted cohort, not a second upstream fetch.
+ try{const p=await freezePositionFromMorningState(env.MORNING_KV,state,state.date,validSavedMorningRecord);
+ if(p.status!=='outside_window')console.log('position_selection_morning_saved',JSON.stringify({date:state.date,...p}));}
+ catch(e){console.warn('position_selection_morning_failed',String(e?.name||'Error'));}
+}
 async function persistMorningState(env,key,state){
   // Audit the serialized payload before writing; never manufacture missing evidence.
   if(state.categoryEvidenceVersion===2){
@@ -1954,6 +1961,7 @@ async function persistMorningState(env,key,state){
   const readback=await env.MORNING_KV.get(key);
   if(readback!==payload)console.warn('Morning KV readback not yet confirmed',key);
   else if(typeof console?.log==='function')console.log('Morning KV readback confirmed',key,state.records?.length??0);
+  await axisFreezePositionOnMorningSaved(env,state);
   try{await archiveIndependentResearchG(env,state.date,state.records);}catch(error){console.error('research_g_archive_failed',String(error));}
 }
 // Separate recovery archive; never mutate the original morning snapshot.
@@ -2140,6 +2148,8 @@ async function runScheduledMorning(env,scheduledTime) {
     state.boatOneRanking=rankMorningBoatOne(state.records,date);
     state.boatOneRankedAt=state.updatedAt;
     if(state.persistenceAudit?.version===1&&previousMorningPayload===stableMorningPayload(state)){
+      // Already persisted: retry early selection if a prior invocation failed or was not yet deployed.
+      await axisFreezePositionOnMorningSaved(env,state);
       // Keep retries for missing G mirrors, but do not rewrite an unchanged morning archive.
       try{await archiveIndependentResearchG(env,state.date,state.records);}catch(error){console.error('research_g_archive_failed',String(error));}
       return {date,status:state.status,records:state.records.length,completedVenues:state.completedVenues.length,exhaustedVenues:exhausted.length};
@@ -5529,17 +5539,8 @@ const workerHandler = {
           // Independent preview comparison: the 10/20 list is frozen once, never retroactively.
           if(env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_POSITION_SELECTION_SHADOW!=='0'&&date>='20261227'&&axisG2MorningFreezeWindow(date,Date.now()))try{
             const m=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
-            const records=m?.date===date&&Array.isArray(m.records)?m.records:[];
-            const verified=records.filter(r=>validSavedMorningRecord(r,date)&&r.collectionPhase==='morning_08');
-            const complete=Array.isArray(m?.venues)&&m.venues.length>0&&m.venues.every(v=>new Set(verified.filter(r=>r.venue===v).map(r=>r.race)).size===12);
             const finalAttempt=new Date(scheduledTime+32400000).getUTCMinutes()>=10;
-            if(complete||finalAttempt){
-              // Retain duplicate keys for the module's fail-closed validation.
-              const counts=new Map();for(const r of records){const k=r?.venue+':'+r?.race;counts.set(k,(counts.get(k)||0)+1);}
-              const candidates=verified.filter(r=>counts.get(r.venue+':'+r.race)===1);
-              const p=await freezePositionSelection(env.MORNING_KV,candidates,date,complete);
-              status.positionSelection=p?{status:'saved_or_verified',eligible:p.eligible,selected:p.rows.length}:'unavailable';
-            }else status.positionSelection={status:'waiting_for_collection',count:verified.length};
+            status.positionSelection=await freezePositionFromMorningState(env.MORNING_KV,m,date,validSavedMorningRecord,finalAttempt);
           }catch(e){status.positionSelection='failed';console.warn('position_selection_shadow_failed',String(e?.name||'Error'));}
           if(date>=AXIS_PAYOUT_TRIAL_START&&axisG2MorningFreezeWindow(date,Date.now()))try{status.g2PayoutTrial=pairMain?await freezeAxisG2PayoutTrial(env,date,()=>Date.now(),pairMain):'pair_main_unavailable';}catch(e){status.g2PayoutTrial='failed';console.warn('g2_payout_trial_failed',String(e?.name||'Error'));}
           status.beforeArchive=await runScheduledBeforeArchive(env,scheduledTime,shared);

@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import model from './axis6-position-model-data.mjs';
+import {freezePositionFromMorningState,positionSelectionRead,positionSelectionSnapshot} from './axis6-position-selection.mjs';
+const date='20261227',early=Date.parse('2026-12-27T08:47:00+09:00'),late=Date.parse('2026-12-27T09:10:00+09:00');
+const inputs=Object.keys(model.abilities).slice(0,6).map((racerId,i)=>({boat:i+1,racerId,averageST:.15+i*.01}));
+const rows=Array.from({length:24},(_,i)=>({date,venue:1+Math.floor(i/12),race:1+i%12,ready:true,officialVerified:true,statsVerified:true,collectionPhase:'morning_08',capturedAt:'2026-12-27T08:05:00+09:00',deadlineAt:'2026-12-27T12:00:00+09:00',raceCard:{statsByBoat:inputs,racers:inputs}}));
+const verify=(r,d)=>r.date===d&&r.ready===true&&r.officialVerified===true&&r.statsVerified===true;
+const state={date,venues:[1,2],records:rows};
+function mock(){const cache=new Map();let writes=0;return {kv:{get:async k=>cache.get(k)??null,put:async(k,v)=>{writes++;cache.set(k,v);}},writes:()=>writes,read:()=>JSON.parse([...cache.values()][0]||'null')};}
+let m=mock();const run=(s=state,t=early,partial=false)=>freezePositionFromMorningState(m.kv,s,date,verify,partial,()=>t);
+assert.equal((await run({...state,records:rows.slice(0,23)})).status,'waiting_for_collection');assert.equal(m.writes(),0);
+assert.equal((await run({...state,records:[...rows,rows[0]]})).status,'waiting_for_collection');assert.equal(m.writes(),0);
+assert.equal((await run({...state,venues:[1,1]})).status,'waiting_for_collection');assert.equal(m.writes(),0);
+assert.equal((await run({...state,records:[...rows.slice(0,23),{...rows[23],venue:3}]})).status,'waiting_for_collection');assert.equal(m.writes(),0);
+assert.equal((await run(state,early-3600000)).status,'outside_window');assert.equal(m.writes(),0);
+assert.equal(positionSelectionSnapshot(rows,date,early,false),null);
+assert.deepEqual(await run(),{status:'saved_or_verified',eligible:24,selected:20,collectionComplete:true});assert.equal(m.writes(),1);
+const first=m.read();assert.equal(first.savedAt,new Date(early).toISOString());assert.equal(first.rows.slice(0,10).length,10);assert.ok(first.rows.every(r=>new Set(r.orders.map(String)).size===10));
+assert.deepEqual(positionSelectionRead(first,date,late),first);assert.equal(positionSelectionRead({...first,collectionComplete:false},date,late),null);
+await run({...state,records:rows.slice(0,23)},late,true);assert.equal(m.writes(),1);assert.deepEqual(m.read(),first);
+m=mock();assert.equal((await run({...state,records:rows.slice(0,23)},late-60000,true)).status,'waiting_for_collection');
+assert.equal((await run({...state,records:rows.slice(0,23)},late,true)).collectionComplete,false);assert.equal(m.writes(),1);assert.ok(positionSelectionRead(m.read(),date,late));
+m=mock();const close=rows.map(r=>({...r,deadlineAt:'2026-12-27T08:48:00+09:00'}));assert.equal((await run({...state,records:close})).status,'unavailable');assert.equal(m.writes(),0);
+assert.equal((await run(state,late+5*60000,true)).status,'outside_window');assert.equal(m.writes(),0);
+console.log('POSITION_EARLY_FREEZE_TEST passed: complete-only at 08:xx, duplicate/foreign/incomplete rejection, immutable save, 09:10 fallback, deadline guard.');
