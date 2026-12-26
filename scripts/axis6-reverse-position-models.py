@@ -14,7 +14,8 @@ def positionkey(v,i,j):
 def run(train,test):
  t=defaultdict(Counter);b=defaultdict(Counter);pos=defaultdict(Counter)
  for v in train:
-  for i,x in enumerate(v):t[key(v,i)][x['finish']]+=1;b[i][x['finish']]+=1
+  for i,x in enumerate(v):
+   t[key(v,i)][x['finish']]+=1;b[i][x['finish']]+=1
    for j in range(6):pos[positionkey(v,i,j)][int(x['finish']==j+1)]+=1
  out=defaultdict(Counter)
  for v in test:
