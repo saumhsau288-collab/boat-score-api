@@ -45,19 +45,23 @@ def main():
    for kind in ['B','K']:
     doc,sha,url=download(day,kind);docs[kind]=join.parse(doc,kind,day);details[kind]={'sha256':sha,'url':url};time.sleep(1)
    b={k:v for k,v in docs['B'].items() if k[1]==venue};k={key:v for key,v in docs['K'].items() if key[1]==venue}
-   # A complete race-day for this venue is 12 six-boat races. On mismatch reject whole day.
-   if len(b)!=72 or len(k)!=72 or b.keys()!=k.keys():raise ValueError(f'incomplete target venue B/K: {len(b)}/{len(k)}')
+   # Accept only complete, identity-matched individual races; never infer missing boats.
    if any(v['title']!=title for v in [*b.values(),*k.values()]):raise ValueError('meeting title mismatch')
-   if any(b[key]['racerId']!=v['racerId'] for key,v in k.items()):raise ValueError('racer identity mismatch')
-   by_race=collections.defaultdict(list)
-   for key,v in k.items():by_race[key[2]].append(v['racerId'])
-   if set(by_race)!=set(range(1,13)) or any(len(set(ids))!=6 for ids in by_race.values()):raise ValueError('invalid six-racer identity')
-   for (_,_,race,boat),r in k.items():
+   verified={}
+   for race in range(1,13):
+    br={key:v for key,v in b.items() if key[2]==race}
+    kr={key:v for key,v in k.items() if key[2]==race}
+    if len(br)!=6 or len(kr)!=6 or br.keys()!=kr.keys() or len({v['racerId'] for v in kr.values()})!=6 or any(br[key]['racerId']!=v['racerId'] for key,v in kr.items()):
+     c['excludedRaces']+=1;continue
+    verified.update(kr);c['verifiedRaces']+=1
+   if not verified:raise ValueError('no complete matched races')
+   for (_,_,race,boat),r in verified.items():
     c['identityMatched']+=1
     if r['racerId'] not in x['racers']:c['missingBaseAbility']+=1;continue
     histories[r['racerId']].append({'date':day,'raceId':f'{day}:{venue}:{race}','meetingId':meeting,'grade':'SG','gradeScope':'meeting','singleGradeMeeting':True,'verified':True,'boat':boat,'finish':r['finish'],'resultStatus':r['resultStatus'],'sourceUrl':SCHEDULE,'gradeProofUrl':f'https://www.boatrace.jp/owpc/pc/race/raceresult?hd={end}&jcd={venue}&rno=12','archiveUrl':details['K']['url'],'availableAt':dt.datetime.now(dt.timezone.utc).isoformat()})
     c['joined']+=1
-   c['success']=1
+   c['success']=int(c['verifiedRaces']==12)
+   c['partial']=int(c['verifiedRaces']<12)
   except Exception as e:details['error']=str(e);c['failed']=1
   days[day]={'counts':dict(c),'archive':details};allcounts.update(c)
   print('AXIS_SG_DAY '+json.dumps({'event':a.event,'date':day,**days[day]},ensure_ascii=False),flush=True)
