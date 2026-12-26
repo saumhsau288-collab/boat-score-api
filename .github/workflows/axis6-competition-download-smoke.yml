@@ -1,0 +1,32 @@
+name: AXIS6 competition archive smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-competition-download-smoke.yml', 'scripts/axis6-competition-download.mjs']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: sudo apt-get update && sudo apt-get install -y lhasa
+      - run: node scripts/axis6-competition-download.mjs 20261220 /tmp/axis6-archives
+      - run: |
+          set -eu
+          for kind in b k; do
+            mkdir -p "/tmp/axis6-extracted/$kind"
+            cd "/tmp/axis6-extracted/$kind"
+            lha x "/tmp/axis6-archives/${kind}261220.lzh"
+            find . -type f -size +0c | grep .
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: competition-archive-smoke
+          path: /tmp/axis6-extracted
+          retention-days: 3
