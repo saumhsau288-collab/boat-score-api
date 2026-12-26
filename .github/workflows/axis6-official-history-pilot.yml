@@ -59,6 +59,37 @@ jobs:
           fs.writeFileSync('official-history-pilot/manifest.json',JSON.stringify({source:'https://boatrace.jp/owpc/pc/extra/data/download.html',end,days,files:manifest,limits:'Archive header check only; not parsed or verified race rows; no prediction changes'}));
           console.log('AXIS_OFFICIAL_PILOT '+JSON.stringify({end,days,files:manifest,downloaded:manifest.filter(x=>x.status==='downloaded_lzh').length}));
           NODE
+      - name: Extract official archives for competition-grade schema verification
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libarchive-tools
+          python3 <<'PY'
+          import pathlib, subprocess, json, re
+          root=pathlib.Path('official-history-pilot')
+          manifest=json.loads((root/'manifest.json').read_text())
+          report=[]
+          for item in manifest['files']:
+              if item['status']!='downloaded_lzh':
+                  continue
+              archive=root/pathlib.Path(item['url']).name
+              dest=root/'extracted'/archive.stem
+              dest.mkdir(parents=True,exist_ok=True)
+              subprocess.run(['bsdtar','-xf',str(archive.resolve()),'-C',str(dest.resolve())],check=True)
+              for path in dest.rglob('*'):
+                  if not path.is_file():
+                      continue
+                  text=path.read_bytes().decode('cp932',errors='strict')
+                  path.with_suffix('.utf8.txt').write_text(text,encoding='utf8')
+                  lines=text.splitlines()
+                  report.append({'date':item['date'],'kind':item['kind'],'file':str(path),
+                    'lines':len(lines),'head':lines[:35],
+                    'gradeCandidates':[x for x in lines if re.search(r'SG|G[123]|ＳＧ|Ｇ[１２３]|グランプリ|一般',x)][:40],
+                    'note':'Candidate text only; race-specific grade and racer identity not yet verified'})
+          (root/'schema-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
+          if not report:
+              raise SystemExit('No archives extracted; classification remains unknown')
+          print('EXTRACTED_FILES',len(report))
+          PY
       - name: Preserve source archive pilot for parser verification
         uses: actions/upload-artifact@v4
         with:
