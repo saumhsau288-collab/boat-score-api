@@ -25,6 +25,18 @@ jobs:
             lha x "/tmp/axis6-archives/${kind}261220.lzh"
             find . -type f -size +0c | grep .
           done
+      - name: Inspect decoded archive format
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for kind in ('b','k'):
+              for p in Path('/tmp/axis6-extracted',kind).rglob('*'):
+                  if p.is_file():
+                      lines=p.read_bytes().decode('cp932').splitlines()
+                      print(kind,p.name,'lines',len(lines))
+                      for line in lines[:100]:
+                          print(repr(line))
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: competition-archive-smoke
