@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/axis6-position-live-audit.yml'
       - 'scripts/axis6-position-live-audit.mjs'
+      - 'scripts/axis6-position-selection.mjs'
   workflow_dispatch:
     inputs:
       date:
