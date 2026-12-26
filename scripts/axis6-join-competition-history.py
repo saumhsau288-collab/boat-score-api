@@ -18,7 +18,10 @@ def parse_meeting(m):
         return None
     # Do not assign a meeting-wide grade to a combined upper-grade event.
     g=GRADE[next(iter(grade))]
-    if g in ('SG','G1') and re.search(r'[/／]|併催|同時開催',m.get('title','')):
+    # Official record lists both Grand Prix and Grand Prix Series under SG.
+    same_grade_grand_prix=(g=='SG' and m['venue']=='24' and
+        '20261215'<=m['date']<='20261220' and norm(m['title'])=='第41回グランプリ/グランプリシリーズ')
+    if g in ('SG','G1') and re.search(r'[/／]|併催|同時開催',m.get('title','')) and not same_grade_grand_prix:
         return None
     p=re.match(r'(\d{1,2})/(\d{1,2})-',unicodedata.normalize('NFKC',m['period']))
     if not p:return None
@@ -26,7 +29,7 @@ def parse_meeting(m):
     start=dt.date(date.year,int(p[1]),int(p[2]))
     if start>date:start=start.replace(year=start.year-1)
     if not 0<=(date-start).days<=14:return None
-    return g, f"{m['venue']}:{start:%Y%m%d}:{norm(m['title'])}"
+    return g, f"{m['venue']}:{start:%Y%m%d}:{norm(m['title'])}", ('https://www.boatrace.jp/owpc/pc/data/record/list?category=1800' if same_grade_grand_prix else None)
 
 def parse(text,kind,date):
     text=unicodedata.normalize('NFKC',text)
@@ -106,12 +109,13 @@ def main():
             if not grade:c['unresolvedGrade']+=1;continue
             if row['racerId'] not in x['racers']:
                 c['missingBaseAbility']+=1;continue
-            g,meeting=grade
+            g,meeting,grade_proof=grade
             rec={'date':date,'raceId':f'{date}:{v}:{r}','meetingId':meeting,'grade':g,
                  'gradeScope':'meeting','singleGradeMeeting':True,'verified':True,'finish':row['finish'],
                  'resultStatus':row['resultStatus'],'sourceUrl':m['sourceUrl'],
                  'archiveUrl':f'https://www1.mbrace.or.jp/od2/K/{date[:6]}/k{date[2:]}.lzh',
                  'availableAt':captured.isoformat()}
+            if grade_proof:rec['gradeProofUrl']=grade_proof
             histories[row['racerId']].append(rec);c[g]+=1;c['joined']+=1
         counts.update(c);perday[date]=dict(c)
     if not counts['joined']:raise ValueError('No matched rows')
