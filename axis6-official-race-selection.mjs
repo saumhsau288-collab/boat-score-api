@@ -17,7 +17,7 @@ export function selectFromOfficialIndex(venue,players,index,date,availableFrom,s
  const decision=officialRaceSelection(venue,rows,scope);
  if(!decision)return null;
  const enriched=attachCompetitionExperience(rows,index,date);
- return {...decision,racerEvidence:enriched.map(r=>({boat:r.boat,racerId:String(r.racerId),ability:r.official?.ability??null,competitionExperience:r.competitionExperience}))};
+ return {...decision,racerEvidence:enriched.map(r=>({boat:r.boat,racerId:String(r.racerId),ability:r.official?.ability??null,competitionExperience:r.competitionExperience,abilityFeatures:competitionAbilityFeatures(r.official?.ability,r.competitionExperience)}))};
 }
 
 // Preserve the existing tickets and category; selection is independent.
@@ -39,4 +39,23 @@ export function officialComparisonGroups(groups,playersFor,index,date,availableF
   }
  }
  return out;
+}
+
+// Independent ability features; no unvalidated bonus or change to selection.
+export function competitionAbilityFeatures(baseAbility, experience){
+ const e=experience, groups=e?.groups;
+ const valid=groups&&['complete','partial'].includes(e.status)&&e.starts>0;
+ const high=valid?['SG','PG1','G1'].map(g=>groups[g]):[];
+ const sum=(rows,key)=>rows.reduce((n,g)=>n+g[key],0);
+ const normal=valid?sum(high,'normalFinishes'):0;
+ return {version:'competition_ability_features_v1',baseAbility:Number.isFinite(baseAbility)?baseAbility:null,
+  status:valid?e.status:'unknown',asOf:e?.asOf??null,windowDays:e?.windowDays??365,
+  classification:e?.classification??'unknown',starts:valid?e.starts:null,
+  highGradeStarts:valid?sum(high,'starts'):null,
+  highGradeShare:valid?sum(high,'starts')/e.starts:null,
+  highGradeNormalFinishes:valid?normal:null,
+  highGradeFirstRate:normal?sum(high,'first')/normal:null,
+  highGradeTop2Rate:normal?sum(high,'top2')/normal:null,
+  highGradeTop3Rate:normal?sum(high,'top3')/normal:null,
+  gradeStats:valid?groups:null,abilityAdjustment:null};
 }
