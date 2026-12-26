@@ -1,0 +1,104 @@
+name: AXIS competition history and ability comparison
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-competition-ability-compare.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-official-history-pilot
+          run-id: 51890168529
+          github-token: ${{ github.token }}
+          path: archives
+      - uses: actions/download-artifact@v4
+        with:
+          name: competition-grade-map
+          run-id: 51905960233
+          github-token: ${{ github.token }}
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-worker-official-index
+          run-id: 51068435285
+          github-token: ${{ github.token }}
+          path: inputs
+      - name: Download remaining December archive pairs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libarchive-tools
+          python3 <<'PY'
+          import pathlib, subprocess, urllib.request, json, time, hashlib
+          root=pathlib.Path('archives')
+          report=[]
+          for i in range(1,23):
+              date=f'202612{i:02}'
+              for k in ('K','B'):
+                  stem=k+date[2:]
+                  url=f'https://www1.mbrace.or.jp/od2/{k}/{date[:6]}/{stem.lower()}.lzh'
+                  rec={'date':date,'kind':k,'url':url}
+                  try:
+                      with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=40) as r:
+                          raw=r.read(4000001)
+                      if not 20<len(raw)<=4000000 or raw[2:5]!=b'-lh':raise ValueError('invalid LZH')
+                      f=root/(stem.lower()+'.lzh')
+                      f.write_bytes(raw)
+                      d=root/'extracted'/stem.lower()
+                      d.mkdir(parents=True,exist_ok=True)
+                      subprocess.run(['bsdtar','-xf',str(f.resolve()),'-C',str(d.resolve())],check=True)
+                      expected=next(p for p in d.iterdir() if p.is_file() and p.name.upper()==stem+'.TXT')
+                      expected.with_suffix('.utf8.txt').write_text(expected.read_bytes().decode('cp932'),encoding='utf8')
+                      rec.update(status='ok',sha256=hashlib.sha256(raw).hexdigest())
+                  except Exception as e:rec.update(status='failed',reason=str(e))
+                  report.append(rec)
+                  time.sleep(1)
+          pathlib.Path('archive-fetch-report.json').write_text(json.dumps(report,ensure_ascii=False))
+          print('AXIS_COMPETITION_ARCHIVE_FETCH',json.dumps({'ok':sum(x['status']=='ok' for x in report),'failed':[x for x in report if x['status']!='ok']}))
+          PY
+      - name: Match real histories and preserve ability data
+        run: |
+          python3 scripts/axis6-join-competition-history.py --archives archives/extracted --grades inputs/competition-grade-map.json --index inputs/axis6-official-index.json --out comparison
+          cp archive-fetch-report.json comparison/
+      - name: Compare observed experience groups and current ability
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {competitionExperience} from './axis6-competition-experience.mjs';
+          import {competitionAbilityFeatures} from './axis6-official-race-selection.mjs';
+          const base=JSON.parse(fs.readFileSync('inputs/axis6-official-index.json'));
+          const x=JSON.parse(fs.readFileSync('comparison/axis6-official-index.json'));
+          assert.equal(Object.keys(x.racers).length,1658);
+          const groups={}, rows=[];
+          for(const [id,r] of Object.entries(x.racers)){
+            assert.equal(r.ability,base.racers[id].ability);
+            const experience=competitionExperience(r.competitionHistory,x.availableFrom);
+            const v=competitionAbilityFeatures(r.ability,experience);
+            const g=experience.groups;
+            const key=!g?'unknown':g.SG.starts?'SG_observed':g.PG1.starts||g.G1.starts?'G1_observed':g.G2.starts||g.G3.starts?'G2_G3_observed':'general_observed_only_partial';
+            const c=groups[key]??={racers:0,abilitySum:0,starts:0,highGradeStarts:0};
+            c.racers++; c.abilitySum+=r.ability;c.starts+=v.starts??0;c.highGradeStarts+=v.highGradeStarts??0;
+            if(g)assert.equal(v.status,'partial');
+            rows.push({racerId:id,observedGroup:key,...v,gradeEvidence:experience.gradeEvidence??null});
+          }
+          for(const c of Object.values(groups))c.meanAbility=c.abilitySum/c.racers;
+          const report={asOf:x.availableFrom,groups,scope:'partial observed history, not lifetime classification'};
+          fs.writeFileSync('comparison/ability-comparison.json',JSON.stringify(report,null,2));
+          fs.writeFileSync('comparison/racer-ability-comparison.json',JSON.stringify(rows));
+          console.log('AXIS_COMPETITION_ABILITY_COMPARE '+JSON.stringify(report));
+          assert.ok(rows.some(r=>r.status==='partial'));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-competition-ability-comparison
+          path: comparison/
+          if-no-files-found: error
