@@ -1,0 +1,49 @@
+name: AXIS6 competition ability merge
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - .github/workflows/axis6-competition-ability-merge.yml
+      - scripts/axis6-competition-merge-report.mjs
+      - scripts/axis6-merge-competition-indexes.mjs
+permissions:
+  contents: read
+  actions: read
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-worker-official-index
+          run-id: 51068435285
+          github-token: ${{ github.token }}
+          path: inputs/base
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-competition-ability-comparison
+          run-id: 51907524903
+          github-token: ${{ github.token }}
+          path: inputs/main
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-competition-ability-sg-supplement
+          run-id: 51907833667
+          github-token: ${{ github.token }}
+          path: inputs/sg
+      - name: Validate and merge observed histories
+        run: |
+          node scripts/axis6-competition-merge-report.mjs inputs/base/axis6-official-index.json inputs/main/axis6-official-index.json inputs/sg/axis6-official-index.json results/merged
+          cat results/merged/ability-comparison.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-competition-ability-merged
+          path: results/merged/
+          if-no-files-found: error
+          retention-days: 90
