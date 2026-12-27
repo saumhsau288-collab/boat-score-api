@@ -132,6 +132,24 @@ def replay(rows):
         for r in rs:by[r['date']].append(r)
         groups[f'outer_gate_top{n}']=[r for day in sorted(by) for r in sorted(by[day],key=lambda r:(-r['outerMass'],r['key']))[:n]]
     return {k:replay_stats(v) for k,v in groups.items()}
+def selection_replay(rows):
+    # Lock ticket generator to exactly_two_outer (10 unique orders).
+    # Rank before outcomes; keep dates and point budget identical.
+    out={}
+    for cohort,rs in (('all',rows),('gate',[r for r in rows if r['flags']['outer_top_ability_and_ST']])):
+        by=defaultdict(list)
+        for r in rs:by[r['date']].append(r)
+        for score in ('outerMass','scenarioMass','ticketMass','conditionalMass','jointMass','ticketST','ticketAbility'):
+            for limit in (5,10):
+                chosen=[r for d in sorted(by) for r in sorted(by[d],key=lambda r:(-r['selection'][score],r['key']))[:limit]]
+                hit=[r for r in chosen if r['hits']['exactly_two_outer']]
+                high=lambda r:r['band'] in ('4000_5999','6000_7999','8000plus')
+                out[f'{cohort}:{score}:top{limit}']={'n':len(chosen),'hit':len(hit),
+                    'actual4000':sum(high(r) for r in chosen),
+                    'hit2000':sum(r['band']!='under2000' for r in hit),
+                    'hit4000':sum(high(r) for r in hit),
+                    'hit8000':sum(r['band']=='8000plus' for r in hit)}
+    return out
 def main(joined,export):
     raw=base.races(joined); train=[v for v in raw if v[0]['date']<'20261216'];assert train
     pred=base.fit(train)
@@ -162,7 +180,15 @@ def main(joined,export):
         mass=sum(weights[o] for o in order if o[0]>=3 and sum(i>=3 for i in o)>=2)/sum(weights.values())
         opts={'six':six,**{x:list(map(tuple,r[x])) for x in ('main','hole','chaos')},**forecast_variants(ranked,ar,{tuple(i+1 for i in o):weights[o] for o in order})}
         assert all(len(x)==len(set(x))==10 for x in opts.values())
-        rows.append(dict(date=d,key=k,outerMass=mass,band=band(p),actual=a,ar=tuple(ar[i-1] for i in a),sr=tuple(sr[i-1] for i in a),
+        total=sum(weights.values())
+        scenario=sum(weights[o] for o in order if sum(i>=3 for i in o)==2)/total
+        ticket=sum(weights[tuple(i-1 for i in o)] for o in opts['exactly_two_outer'])/total
+        selection=dict(outerMass=mass,scenarioMass=scenario,ticketMass=ticket,
+          conditionalMass=ticket/scenario if scenario else 0,
+          jointMass=ticket*mass,
+          ticketST=ticket*(1+max(0,min(st[:3])-min(st[3:]))/.02),
+          ticketAbility=ticket*(1+max(0,max(ab[3:])-max(ab[:3]))/10))
+        rows.append(dict(date=d,key=k,outerMass=mass,selection=selection,band=band(p),actual=a,ar=tuple(ar[i-1] for i in a),sr=tuple(sr[i-1] for i in a),
           flags=feature_flags(ab,st),spread=max(ab)-min(ab),abilitySide=(sum(ab[3:])-sum(ab[:3]))/3,stSide=(sum(st[3:])-sum(st[:3]))/3,st43=st[3]-st[2],tie=len(set(ab))<6,
           hits={x:a in o for x,o in opts.items()}))
         cov['paired']+=1
@@ -172,7 +198,7 @@ def main(joined,export):
          'note':'Historical paired subset; payout is outcome, not prediction feature. Boat number not actual course. Ability ranks share ties. Internal split, not prospective.',
          'splits':{s:{b:tally([r for r in rs if r['band']==b]) for b in LABELS} for s,rs in splits.items()},
          'patterns':{s:{b:patterns([r for r in rs if r['band']==b]) for b in LABELS} for s,rs in splits.items()},
-         'associations':{s:associations(rs) for s,rs in splits.items()},'replay':{s:replay(rs) for s,rs in splits.items()}}
+         'associations':{s:associations(rs) for s,rs in splits.items()},'replay':{s:replay(rs) for s,rs in splits.items()},'selection':{s:selection_replay(rs) for s,rs in splits.items()}}
     return out
 if __name__=='__main__':
     out=main(sys.argv[1],sys.argv[2]);Path(sys.argv[3]).write_text(json.dumps(out,indent=2))
@@ -188,3 +214,5 @@ if __name__=='__main__':
     for split,groups in out['replay'].items():
         for group,r in groups.items():
             print('PAYOUT_REPLAY '+json.dumps({'split':split,'group':group,**r}))
+    for split,rows in out['selection'].items():
+        print('PAYOUT_SELECT '+json.dumps({'split':split,'rows':rows}))
