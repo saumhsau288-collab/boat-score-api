@@ -61,7 +61,7 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
  // Expired or near-deadline races are excluded individually by inputFromRow.
  const input=general.map(r=>inputFromRow(r,date,at)).filter(Boolean);
  if(input.length<30)return {status:'insufficient_eligible',eligible:input.length};
- const by=new Map(input.map(r=>[r.id,r])),groups=rankMixed(input,new Date(at).toISOString());
+ const by=new Map(input.map(r=>[r.id,r])),groups=rankMixed(input,new Date(at).toISOString(),'candidate',{main:20,hole:20,rough:20},{});
  for(const cat of cats){if(groups[cat].length<10||groups[cat].length>20)return {status:'insufficient_eligible'};groups[cat]=groups[cat].map(v=>{const r=by.get(v.raceId),[_,venue,race]=v.raceId.split(':');return {...v,venue:+venue,race:+race,capturedAt:r.morningCapturedAt}})}
  const end=clock(),snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:true,eligible:input.length,generalCount:general.length,groups};
  if(!validateMixedSnapshot(snap,date,end)||input.some(r=>Date.parse(r.deadlineAt)<=end+480000))return {status:'deadline_or_validation_failed'};
