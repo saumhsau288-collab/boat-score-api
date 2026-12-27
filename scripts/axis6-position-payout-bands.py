@@ -69,7 +69,7 @@ def associations(rows):
     flags=list(rows[0]['flags']) if rows else []
     return {'base':stats(rows),'feature':{k:{'yes':stats([r for r in rows if r['flags'][k]]),'no':stats([r for r in rows if not r['flags'][k]])} for k in flags}}
 # Fixed forecast variants, constructed only from pre-race ranks and model scores.
-def forecast_variants(ordered,ar):
+def forecast_variants(ordered,ar,order_mass):
     def take(predicate):
         return [o for o in ordered if predicate(o)][:10]
     def mix(a,b,n=5):
@@ -83,10 +83,24 @@ def forecast_variants(ordered,ar):
     # Competition-rank ties are preserved. All tied-top races cannot meet retain.
     variants={'outer_win':take(outer),'two_outer':take(two),'outer_keep_top':take(lambda o:outer(o) and retain(o)),
         'mixed_outer':mix(ordered,take(lambda o:outer(o) or two(o)))}
+    pairs=((4,5),(4,6),(5,6))
+    # Each pair is an inclusion condition (the third outer boat remains possible).
+    lists={p:take(lambda o,p=p:set(p).issubset(o)) for p in pairs}
+    for p,v in lists.items():variants['pair'+''.join(map(str,p))]=v
+    # Pair ranking uses only model mass over the pair's best ten orders.
+    ranked=sorted(pairs,key=lambda p:(-sum(order_mass[o] for o in lists[p]),p))
+    variants['pair_best_mass']=lists[ranked[0]]
+    # Compare allocation across all three pairs: 4/3/3 versus no forced pair.
+    picks=[]
+    for p,n in zip(ranked,(4,3,3)):
+        picks.extend([o for o in lists[p] if o not in picks][:n])
+    picks.extend([o for o in variants['two_outer'] if o not in picks][:10-len(picks)])
+    variants['pair_433']=picks
+    variants['exactly_two_outer']=take(lambda o:sum(i>=4 for i in o)==2)
     return {k:v for k,v in variants.items() if len(v)==10 and len(set(v))==10}
 def replay_stats(rows):
     n=len(rows)
-    methods=('six','main','hole','chaos','outer_win','two_outer','outer_keep_top','mixed_outer')
+    methods=('six','main','hole','chaos','outer_win','two_outer','outer_keep_top','mixed_outer','pair45','pair46','pair56','pair_best_mass','pair_433','exactly_two_outer')
     result={}
     for m in methods:
         rs=[r for r in rows if m in r['hits']]
@@ -135,7 +149,7 @@ def main(joined,export):
         ranked=[tuple(i+1 for i in o) for o in order]
         six=ranked[:10]
         mass=sum(weights[o] for o in order if o[0]>=3 and sum(i>=3 for i in o)>=2)/sum(weights.values())
-        opts={'six':six,**{x:list(map(tuple,r[x])) for x in ('main','hole','chaos')},**forecast_variants(ranked,ar)}
+        opts={'six':six,**{x:list(map(tuple,r[x])) for x in ('main','hole','chaos')},**forecast_variants(ranked,ar,{tuple(i+1 for i in o):weights[o] for o in order})}
         assert all(len(x)==len(set(x))==10 for x in opts.values())
         rows.append(dict(date=d,key=k,outerMass=mass,band=band(p),actual=a,ar=tuple(ar[i-1] for i in a),sr=tuple(sr[i-1] for i in a),
           flags=feature_flags(ab,st),spread=max(ab)-min(ab),abilitySide=(sum(ab[3:])-sum(ab[:3]))/3,stSide=(sum(st[3:])-sum(st[:3]))/3,st43=st[3]-st[2],tie=len(set(ab))<6,
