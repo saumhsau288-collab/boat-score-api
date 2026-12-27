@@ -1,0 +1,52 @@
+name: AXIS6 frozen Dec 26 holdout
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-frozen-holdout-20261226.yml, scripts/axis6-frozen-holdout-join.mjs, scripts/axis6-frozen-holdout-eval.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-sg-annual-podium
+          run-id: 51921021331
+          github-token: ${{ github.token }}
+          path: annual
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-slow-dash-payout-join
+          run-id: 52039267997
+          github-token: ${{ github.token }}
+          path: history
+      - name: Fetch official Dec 26 K archive
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libarchive-tools
+          mkdir -p fresh/extracted
+          curl --fail --silent --show-error --retry 2 --max-time 40 "https://www1.mbrace.or.jp/od2/K/202612/k261226.lzh" -o fresh/k261226.lzh
+          bsdtar -xf fresh/k261226.lzh -C fresh/extracted
+          python3 scripts/axis6-parse-k-archive.py --self-test
+          python3 scripts/axis6-parse-k-archive.py --root fresh/extracted --out fresh/course-results.json
+      - name: Read-only verified joins
+        run: node scripts/axis6-frozen-holdout-join.mjs
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+      - name: Evaluate frozen policy
+        run: python3 scripts/axis6-frozen-holdout-eval.py history/payout-joined.json fresh/holdout-joined.json fresh/frozen-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis6-frozen-holdout-20261226
+          path: |
+            fresh/*report.json
+            fresh/holdout-joined.json
