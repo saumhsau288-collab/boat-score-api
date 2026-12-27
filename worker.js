@@ -339,10 +339,30 @@ function axisG2InverseMass(boats,courses,exTimes,before,main,upset,trace=null){
 function axisG2InverseMetricsValid(m,revised=false){return m?.model===(revised?'axis_inverse_before_weather_omit_v1':'axis_inverse_morning_v1')&&axisG2SelectionMetricsValid(m);}
 function axisG2InverseSelectionRows(rows){return rows.filter(p=>axisG2InverseMetricsValid(p.inverseSelectionMetrics)&&!p.motorPolicy&&!p.stPolicy).map(p=>({...p,selectionMetrics:p.inverseSelectionMetrics}));}
 
-// Freeze the category selection once at the end of the morning capture window.
+// Historical snapshots keep their original 09:00 window; new preview cohorts may freeze as soon as complete.
 function axisG2MorningFreezeWindow(date,now){
+ if(!Number.isFinite(now))return false;
  const local=new Date(now+9*3600000);
- return Number.isFinite(now)&&local.toISOString().slice(0,10).replaceAll('-','')===date&&local.getUTCHours()===9&&local.getUTCMinutes()<15;
+ return local.toISOString().slice(0,10).replaceAll('-','')===date&&((date>='20261228'&&local.getUTCHours()===8)||(local.getUTCHours()===9&&local.getUTCMinutes()<15));
+}
+function axisHybridPreviewEnabled(env,date){
+ return date>='20261228'&&env?.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_MIXED_SELECTION_SHADOW!=='0';
+}
+function axisCompleteMorningCohort(state,date,now){
+ if(state?.date!==date||state.status!=='completed'||!Array.isArray(state.venues)||!state.venues.length||new Set(state.venues).size!==state.venues.length||!state.venues.every(v=>Number.isInteger(v)&&v>=1&&v<=24)||!Array.isArray(state.records))return false;
+ const venues=new Set(state.venues),seen=new Set();
+ for(const row of state.records){
+  if(!venues.has(row?.venue))continue;
+  const id=row.venue+':'+row.race,c=Date.parse(row.capturedAt);
+  if(seen.has(id)||!validSavedMorningRecord(row,date)||row.collectionPhase!=='morning_08'||!(c<=now)||new Date(c+32400000).getUTCHours()!==8)return false;
+  seen.add(id);
+ }
+ return state.venues.every(v=>Array.from({length:12},(_,i)=>seen.has(v+':'+(i+1))).every(Boolean));
+}
+function axisLegacyFreezeWriteAllowed(env,state,date,now){
+ if(!axisG2MorningFreezeWindow(date,now))return false;
+ if(axisHybridPreviewEnabled(env,date))return axisCompleteMorningCohort(state,date,now);
+ return new Date(now+32400000).getUTCHours()===9;
 }
 // TRACE is a separate saved cohort; never substitute its ranks or results into G2.
 function axisG2TraceSelectionRows(rows){
@@ -986,13 +1006,14 @@ function axisFocusRead(saved,date,rows,pair,records,now){
  }
  return result;
 }
-async function freezeAxisG2PayoutTrial(env,date,clock=()=>Date.now(),pairMain=null){
+async function freezeAxisG2PayoutTrial(env,date,clock=()=>Date.now(),pairMain=null,persistedState=null){
  const kv=env?.MORNING_KV;
  if(!kv||date<focusStart||!axisG2MorningFreezeWindow(date,clock()))return 'outside_window';
  const key='g2-payout-trial:v1:'+date;
  if(await kv.get(key)!=null)return 'exists';
- const state=JSON.parse(await kv.get('morning:'+date)||'null'),at=clock();
+ const state=persistedState??JSON.parse(await kv.get('morning:'+date)||'null'),at=clock();
  if(state?.date!==date||!Array.isArray(state.records))return 'morning_unavailable';
+ if(!axisLegacyFreezeWriteAllowed(env,state,date,at))return 'waiting_for_complete_collection';
  const pair=axisPairBatchRead(pairMain,state.records,date,at);
  if(pair?.selection!=='strict15_D_v1')return 'pair_main_invalid';
  const rows=axisG2MorningRows(state.records,date,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
@@ -1027,7 +1048,7 @@ async function freezeAxisG2PayoutTrial(env,date,clock=()=>Date.now(),pairMain=nu
  }
  if(await kv.get(key)!=null)return 'exists';
  const end=clock();
- if(!axisG2MorningFreezeWindow(date,at)||!axisG2MorningFreezeWindow(date,end)||end<at||
+ if(!axisLegacyFreezeWriteAllowed(env,state,date,at)||!axisLegacyFreezeWriteAllowed(env,state,date,end)||end<at||
     [...Object.values(result.groups).flat(),...Object.values(result.officialComparison?.national??{}).flat(),...Object.values(result.officialComparison?.venue??{}).flat()].some(p=>Date.parse(p.deadlineAt)<=end+120000))return 'outside_window';
  await kv.put(key,JSON.stringify({version:focusVersion,date,savedAt:new Date(at).toISOString(),mainSavedAt:pair.savedAt,mainSource:pair.version,...result}),{expirationTtl:31536000});
  return 'saved';
@@ -1058,14 +1079,14 @@ async function freezeAxisG2MorningSelection(env,date,clock=()=>Date.now()){
  if(await kv.get(key))return 'exists';
  const state=JSON.parse(await kv.get('morning:'+date)||'null');
  if(state?.date!==date||!Array.isArray(state.records))return 'morning_unavailable';
- const at=clock();if(!axisG2MorningFreezeWindow(date,at))return 'outside_window';
+ const at=clock();if(!axisLegacyFreezeWriteAllowed(env,state,date,at))return 'waiting_for_complete_collection';
  const rows=axisG2MorningRows(state.records,date,null,at).filter(p=>Date.parse(p.deadlineAt)>at&&Date.parse(p.capturedAt)<=at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
  const selected=axisG2SelectMorning(rows,date>='20261212');
  if(!selected.eligible)return 'no_eligible';
  const categories=Object.fromEntries(Object.entries(selected.categories).map(([k,v])=>[k,v.map(axisG2SelectionIdentity)])),boatOne=selected.boatOne.map(axisG2SelectionIdentity);
  const inverse=date>='20261212'&&date<'20261218'?axisG2SelectMorning(axisG2InverseSelectionRows(rows),true):null;
  const inverseSelection=inverse?.eligible?{version:1,date,eligible:inverse.eligible,selectionMethod:'g2_outside_mass_v2',categories:Object.fromEntries(Object.entries(inverse.categories).map(([k,v])=>[k,v.map(axisG2SelectionIdentity)])),boatOne:inverse.boatOne.map(axisG2SelectionIdentity)}:null;
- const saved=clock();if(!axisG2MorningFreezeWindow(date,saved)||[...Object.values(categories).flat(),...boatOne,...(inverseSelection?[...Object.values(inverseSelection.categories).flat(),...inverseSelection.boatOne]:[])].some(p=>Date.parse(p.deadlineAt)<=saved))return 'outside_window';
+ const saved=clock();if(!axisLegacyFreezeWriteAllowed(env,state,date,saved)||[...Object.values(categories).flat(),...boatOne,...(inverseSelection?[...Object.values(inverseSelection.categories).flat(),...inverseSelection.boatOne]:[])].some(p=>Date.parse(p.deadlineAt)<=saved))return 'outside_window';
  const traceRows=date>='20261212'&&rows.some(p=>p.traceComparison)?axisG2TraceSelectionRows(rows).filter(p=>Date.parse(p.deadlineAt)>saved&&Date.parse(p.capturedAt)<=saved):[];
  const trace=traceRows.length?axisG2SelectMorning(traceRows,true):null;
  const traceSelection=trace?.eligible?{version:1,date,savedAt:new Date(saved).toISOString(),eligible:trace.eligible,selectionMethod:'g2_outside_mass_v2',categories:Object.fromEntries(Object.entries(trace.categories).map(([k,v])=>[k,v.map(axisG2SelectionIdentity)])),boatOne:trace.boatOne.map(axisG2SelectionIdentity)}:null;
@@ -1966,6 +1987,22 @@ async function axisFreezePositionOnMorningSaved(env,state){
  if(p.status!=='outside_window')console.log('position_selection_morning_saved',JSON.stringify({date:state.date,...p}));}
  catch(e){console.warn('position_selection_morning_failed',String(e?.name||'Error'));}
 }
+// Called immediately after successful morning persistence (and on unchanged complete-cohort retries).
+async function axisFreezeHybridOnMorningSaved(env,state,clock=Date.now){
+ const date=state?.date,now=clock();
+ if(!(date>='20261228')||!axisHybridPreviewEnabled(env,date)||!axisG2MorningFreezeWindow(date,now)||!axisCompleteMorningCohort(state,date,now))return {status:'waiting_for_complete_collection'};
+ try{
+  const existing=await readMixedSelection(env.MORNING_KV,date,now);
+  if(existing)return {status:'saved_or_verified'};
+  const pair=await freezeAxisPairBatch(env,date,clock,state);
+  if(!pair)return {status:'pair_main_unavailable'};
+  const payout=await freezeAxisG2PayoutTrial(env,date,clock,pair,state);
+  if(!['saved','exists'].includes(payout))return {status:'payout_'+payout};
+  const result=await freezeMixedFromMorningState(env.MORNING_KV,state,date,validSavedMorningRecord,clock,undefined,(st,d,t)=>axisHybridLegacySelection(env,st,d,t));
+  console.log('mixed_selection_morning_saved',JSON.stringify({date,...result}));
+  return result;
+ }catch(e){console.warn('mixed_selection_morning_failed',String(e?.name||'Error'));return {status:'failed'};}
+}
 async function persistMorningState(env,key,state){
   // Audit the serialized payload before writing; never manufacture missing evidence.
   if(state.categoryEvidenceVersion===2){
@@ -1985,6 +2022,7 @@ async function persistMorningState(env,key,state){
   const readback=await env.MORNING_KV.get(key);
   if(readback!==payload)console.warn('Morning KV readback not yet confirmed',key);
   else if(typeof console?.log==='function')console.log('Morning KV readback confirmed',key,state.records?.length??0);
+  await axisFreezeHybridOnMorningSaved(env,state);
   await axisFreezePositionOnMorningSaved(env,state);
   try{await archiveIndependentResearchG(env,state.date,state.records);}catch(error){console.error('research_g_archive_failed',String(error));}
 }
@@ -2173,6 +2211,7 @@ async function runScheduledMorning(env,scheduledTime) {
     state.boatOneRankedAt=state.updatedAt;
     if(state.persistenceAudit?.version===1&&previousMorningPayload===stableMorningPayload(state)){
       // Already persisted: retry early selection if a prior invocation failed or was not yet deployed.
+      await axisFreezeHybridOnMorningSaved(env,state);
       await axisFreezePositionOnMorningSaved(env,state);
       // Keep retries for missing G mirrors, but do not rewrite an unchanged morning archive.
       try{await archiveIndependentResearchG(env,state.date,state.records);}catch(error){console.error('research_g_archive_failed',String(error));}
@@ -4671,12 +4710,12 @@ function axisPairBatchRead(saved,records,date,now=Date.now()){
  for(const p of saved.rows){const r=index.get(id(p));if(counts.get(id(p))!==1||Date.parse(p.deadlineAt)<=at+120000||JSON.stringify(axisPolicyMain(p.reserve==='inside12'?axisReserveMain(r,date,at):axisPairBatchForecast(r,date,null,at,strict),r,saved.ticketPolicy))!==JSON.stringify(p))return null;}
  return saved;
 }
-async function freezeAxisPairBatch(env,date,clock=()=>Date.now()){
+async function freezeAxisPairBatch(env,date,clock=()=>Date.now(),persistedState=null){
  const kv=env?.MORNING_KV;if(!kv||date<'20261216'||!axisG2MorningFreezeWindow(date,clock()))return null;
- const key='axis-pair-batch:v1:'+date,[raw,old]=await Promise.all([kv.get('morning:'+date),kv.get(key)]);
- const state=JSON.parse(raw||'null');if(state?.date!==date||!Array.isArray(state.records))return null;
+ const key='axis-pair-batch:v1:'+date,[raw,old]=await Promise.all([persistedState?null:kv.get('morning:'+date),kv.get(key)]);
+ const state=persistedState??JSON.parse(raw||'null');if(state?.date!==date||!Array.isArray(state.records))return null;
  if(old)return axisPairBatchRead(JSON.parse(old),state.records,date,clock());
- const at=clock();if(!axisG2MorningFreezeWindow(date,at))return null;
+ const at=clock();if(!axisLegacyFreezeWriteAllowed(env,state,date,at))return null;
  const rows=axisPairBatchSelect(state.records,date,at);
  if(date>=axisFusionStart&&(date>=axisOpenStart||rows.length<10)){
   const morning=axisG2MorningRows(state.records,date,null,at).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
@@ -4690,7 +4729,7 @@ async function freezeAxisPairBatch(env,date,clock=()=>Date.now()){
  }
  const saved={version:AXIS_PAIR_BATCH_VERSION,date,savedAt:new Date(at).toISOString(),rows,...(ticketPolicy?{ticketPolicy}:{}),
   ...(date>='20261219'?{selection:date>=focusStart?'strict15_D_v1':'strict15_25_v1'}:{})};
- if(await kv.get(key)||!axisG2MorningFreezeWindow(date,clock())||rows.some(p=>Date.parse(p.deadlineAt)<=clock()+120000))return null;
+ if(await kv.get(key)||!axisLegacyFreezeWriteAllowed(env,state,date,clock())||rows.some(p=>Date.parse(p.deadlineAt)<=clock()+120000))return null;
  await kv.put(key,JSON.stringify(saved),{expirationTtl:31536000});return saved;
 }
 function axisPairBatchBeforeRead(snapshot,row,date,now=Date.now()){
@@ -5604,9 +5643,9 @@ const workerHandler = {
             status.positionSelection=await freezePositionFromMorningState(env.MORNING_KV,m,date,validSavedMorningRecord,finalAttempt);
           }catch(e){status.positionSelection='failed';console.warn('position_selection_shadow_failed',String(e?.name||'Error'));}
           if(date>=AXIS_PAYOUT_TRIAL_START&&axisG2MorningFreezeWindow(date,Date.now()))try{status.g2PayoutTrial=pairMain?await freezeAxisG2PayoutTrial(env,date,()=>Date.now(),pairMain):'pair_main_unavailable';}catch(e){status.g2PayoutTrial='failed';console.warn('g2_payout_trial_failed',String(e?.name||'Error'));}
-          if(env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_MIXED_SELECTION_SHADOW!=='0'&&date>='20261228'&&axisG2MorningFreezeWindow(date,Date.now()))try{
+          if(axisG2MorningFreezeWindow(date,Date.now())&&axisHybridPreviewEnabled(env,date))try{
             const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
-            status.mixedSelection=await freezeMixedFromMorningState(env.MORNING_KV,state,date,validSavedMorningRecord,Date.now,undefined,(st,d,t)=>axisHybridLegacySelection(env,st,d,t));
+            status.mixedSelection=await axisFreezeHybridOnMorningSaved(env,state);
           }catch(e){status.mixedSelection='failed';console.warn('mixed_selection_shadow_failed',String(e?.name||'Error'));}
           status.beforeArchive=await runScheduledBeforeArchive(env,scheduledTime,shared);
           if(!['cooldown','access_denied'].includes(status.beforeArchive?.status))status.resultArchive=await runScheduledResultArchive(env,scheduledTime,true,shared);

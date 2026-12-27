@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import official from './axis6-position-model-data.mjs';
 import {freezeMixedFromMorningState,readMixedSelection,validateMixedSnapshot,HYBRID_POLICY} from './axis6-mixed-selection.mjs';
-const date='20261228',now=Date.parse('2026-12-28T00:00:00Z'),capturedAt='2026-12-27T23:30:00Z',deadlineAt='2026-12-28T02:00:00Z';
+const date='20261228',now=Date.parse('2026-12-27T23:40:00Z'),capturedAt='2026-12-27T23:30:00Z',deadlineAt='2026-12-28T02:00:00Z';
 const ids=Object.keys(official.abilities).filter(k=>/^\d{4}$/.test(k)&&Number.isFinite(official.abilities[k])).slice(0,6);assert.equal(ids.length,6);
 const records=[1,2,3,4].flatMap(venue=>Array.from({length:12},(_,i)=>({date,venue,race:i+1,capturedAt,deadlineAt,collectionPhase:'morning_08',rankedScores:ids.map((_,j)=>({boat:j+1,score:100-j*7})),raceCard:{statsByBoat:ids.map((racerId,j)=>({racerId,boat:j+1,averageST:.12+j*.01})),racers:ids.map((racerId,j)=>({racerId,boat:j+1}))}})));
 const state={date,venues:[1,2,3,4],records},grades=()=>({1:'GENERAL',2:'GENERAL',3:'GENERAL',4:'GENERAL'});
 const tickets=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3&&tickets.length<10)tickets.push([a,b,c]);
 const pick=r=>({venue:r.venue,race:r.race,capturedAt:r.capturedAt,deadlineAt:r.deadlineAt,orders:tickets});
-const legacy={date,savedAt:{main:'2026-12-28T00:00:00Z',hole:'2026-12-28T00:00:00Z'},main:records.slice(0,3).map(pick),hole:records.slice(3,7).map(pick)};
+const legacy={date,savedAt:{main:'2026-12-27T23:40:00Z',hole:'2026-12-27T23:40:00Z'},main:records.slice(0,3).map(pick),hole:records.slice(3,7).map(pick)};
 const map=new Map();let writes=0;const kv={get:async k=>map.get(k)??null,put:async(k,v)=>{writes++;map.set(k,v)}};
 const run=loader=>freezeMixedFromMorningState(kv,state,date,()=>true,()=>now,grades,loader);
 assert.equal((await run(async()=>null)).status,'waiting_for_legacy_selection');assert.equal(writes,0);
