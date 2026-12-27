@@ -1,0 +1,42 @@
+name: AXIS6 isolated rank band replay
+on:
+  push:
+    branches: [test-axis6-write-20261227]
+    paths: ['.github/workflows/axis6-isolated-rank-band.yml','scripts/axis6-unified-mixed-cap-replay.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-slow-dash-payout-join
+          run-id: 52039267997
+          github-token: ${{ github.token }}
+          path: history
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-frozen-holdout-20261226
+          run-id: 52058084561
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-old-selection-fusion
+          run-id: 52058852682
+          github-token: ${{ github.token }}
+          path: oldscore
+      - name: Run historical replay
+        run: |
+          python3 -m py_compile scripts/axis6-unified-mixed-cap-replay.py
+          python3 scripts/axis6-unified-mixed-cap-replay.py history/payout-joined.json fresh/holdout-joined.json oldscore/score-joined.json rank-bands.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-isolated-rank-bands
+          path: rank-bands.json
+          if-no-files-found: error
