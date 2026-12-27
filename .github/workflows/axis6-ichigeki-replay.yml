@@ -55,9 +55,10 @@ jobs:
             const at=Math.max(...captures);
             // Strict historical as-of: only prior-date records already captured at that moment.
             const model=buildProfiles(archives,date,at,{windowDays:90});
-            const summary={date,at:new Date(at).toISOString(),trainingRaces:model.coverage.accepted,lateCapture:model.coverage.lateCapture,settings:{}};
+            const summary={selectionPolicy:'all_eligible',date,at:new Date(at).toISOString(),trainingRaces:model.coverage.accepted,lateCapture:model.coverage.lateCapture,settings:{}};
             for(const minStarts of sampleSizes){
               const selection=selectIchigeki(state,model,at,{minStarts}),r=selection.report,out=blank();
+              assert.equal(selection.selectionPolicy,'all_eligible');assert.equal(selection.rows.length,r.eligible,'all eligible races must be returned');
               out.days=1;out.completeDays=+r.collectionComplete;out.verified=r.verified;out.insufficient=r.insufficient;out.selected=selection.rows.length;
               for(const row of selection.rows)settle(row,archive,date,out);
               assert.equal(out.selected,out.settled+out.excluded+out.unresolved);
