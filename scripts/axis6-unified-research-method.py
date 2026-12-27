@@ -4,6 +4,7 @@ profiles, never combine several order corrections on the same race.
 """
 import importlib.util
 import math
+import datetime
 from collections import defaultdict
 from pathlib import Path
 
@@ -73,11 +74,18 @@ class UnifiedMethod:
         self.rec=r.Recovery([v for v in hist if v[0]<"20261206"],[v for v in hist if "20261206"<=v[0]<cut])
         _,_,self.bt,self.rt,self.strict_count=mt.fit_templates(hist,raw_outcomes,cut)
         e,_=r.generate(hist,"20261211",early);l,_=r.generate(hist,cut,late)
-        self.fit={};self.risk={}
+        self.fit={};self.risk={};self.base_anyfit={};self.base_group_factors={}
+        groups={rid:old_group(rs) for rid,rs in score_rows.items()}
         for cat in CATS:
             cal=[v for v in e+l if v["cat"]==cat]
             self.fit[cat]=t.Fit(cal,cat)
             self.risk[cat]={j:r.Risk(cal,j) for j in r.SLOTS}
+            self.base_anyfit[cat]=p.Fit(cal,"any")
+            hits=[v for v in cal if v["hit"] and groups.get(v["id"]) is not None]
+            prior=(sum(h.payout_target(cat,v["pay"]) for v in hits)+1)/(len(hits)+2)
+            by=defaultdict(list)
+            for v in hits:by[groups[v["id"]]].append(v)
+            self.base_group_factors[cat]={k:((sum(h.payout_target(cat,v["pay"]) for v in vs)+25*prior)/(len(vs)+25))/prior for k,vs in by.items()}
         ec=r.s.generate(first,early);lc=r.s.generate(train,late)
         self.scenario_fit={}
         for cat in CATS:
@@ -85,7 +93,6 @@ class UnifiedMethod:
                 cal=[v for v in ec+lc if v["cat"]==cat and v["key"]==key]
                 self.scenario_fit[cat,key]=(len(cal),t.Fit(cal,cat))
         self.high=HighFamily(train)
-        groups={rid:old_group(rs) for rid,rs in score_rows.items()}
         highcal=p.generate(first,early)+p.generate(train,late)
         oldcal=[dict(v,group=groups[v["id"]]) for v in highcal
                 if v["mode"]=="4000_marginal" and groups.get(v["id"]) is not None]
@@ -113,6 +120,7 @@ class UnifiedMethod:
         allowed=[o for o in b.ORDERS if (mt.m.band_rank(x,o[0])>=4 or not bool(top&set(o))) and any(k in fav for k in o[1:])]
         miss=tuple(sorted(allowed,key=lambda o:(-(self.bt[o]+1)*(self.rt[tuple(rank.index(k) for k in o)]+1),o))[:10]) if len(allowed)>=10 else ()
         result={}
+        group=old_group(players)
         for cat in CATS:
             base=valid(self.model.baseline(x,cat)[:10])
             vars={j:valid(self.rec.predict(x,cat,base,j)) for j in r.SLOTS}
@@ -135,11 +143,12 @@ class UnifiedMethod:
                 rk,tp,_=h.context(x);ev=h.H[key.split("/")[0]][2]
                 add=[o for o in miss if o not in first and h.event(ev,o,rk,tp)][:3]
             fused=valid(first[:10-len(add)]+tuple(add))
-            result[cat]=dict(base=base,score=self.fit[cat].score(row),slot=vars[j],slot_index=j+1,
+            target=self.fit[cat].score(row);any_score=self.base_anyfit[cat].score(row)
+            result[cat]=dict(base=base,score=target,selectionScores=dict(target=target,balanced=math.sqrt(target*any_score),
+                legacy_conditional=any_score*math.sqrt(self.base_group_factors[cat].get(group,1))),slot=vars[j],slot_index=j+1,
                risk=self.risk[cat][j].score(row),scenario=fused,scenarioKey=key,scenarioTriggers=sorted(preds),
                scenarioSupported=len(add),missTemplate=miss)
         result["main"]["split"]=valid(self.split.predict(x)["split_both"])
-        group=old_group(players)
         if group is not None and self.highfit is not None and group in self.legacy_factors:
             high=self.high.predict(x)
             result["rough"]["legacy"]=dict(orders=high["top"],group=group,score=self.highfit.score(high)*self.legacy_factors[group])
@@ -184,5 +193,46 @@ class UnifiedMethod:
                 for v in change:v["orders"]=v["_v"]["slot"]
             for v in chosen:
                 v["orders"]=[[k+1 for k in o] for o in valid(v["orders"])];v.pop("_v")
+            out[cat]=chosen
+        return out
+    def rank_mixed(self,records,cutoff,plan="reference",limits=None,partial=False):
+        """Explicit research plan from the Dec27 frozen comparison; baseline rank unchanged.
+        Filter against a caller-supplied UTC snapshot timestamp, not result values.
+        The 8-minute buffer mirrors the forward freeze. No IO/save/deploy.
+        Candidate rough first, score=any-hit times sqrt(prior conditional target factor);
+        eligible base orders are unchanged before ranking, then at most three slot swaps.
+        """
+        if plan not in ("reference","candidate"):raise ValueError("unknown plan")
+        limits=dict(limits or {c:10 for c in CATS})
+        if set(limits)!=set(CATS) or any(type(v)!=int or not (1 if partial else 10)<=v<=20 for v in limits.values()):
+            raise ValueError("invalid category caps")
+        now=datetime.datetime.fromisoformat(cutoff.replace("Z","+00:00"))
+        if now.tzinfo is None:raise ValueError("timezone-aware cutoff required")
+        if len({x["id"] for x in records})!=len(records):raise ValueError("duplicate race")
+        eligible=[]
+        for rec in records:
+            deadline=datetime.datetime.fromisoformat(rec["deadlineAt"].replace("Z","+00:00"))
+            if deadline.tzinfo is None:raise ValueError("timezone-aware deadline required")
+            if rec["date"]!=self.as_of:raise ValueError("race date mismatch")
+            if deadline>now+datetime.timedelta(minutes=8):eligible.append(rec)
+        pool={c:[] for c in CATS}
+        for rec in eligible:
+            for cat,v in self.methods(rec).items():
+                method="legacy_conditional" if plan=="candidate" and cat=="rough" else "target"
+                pool[cat].append(dict(raceId=rec["id"],deadlineAt=rec["deadlineAt"],score=v["selectionScores"][method],
+                    group=old_group(rec["players"]),slot=v["slot_index"],risk=v["risk"],_base=v["base"],_alt=v["slot"]))
+        used=set();out={}
+        priority=("main","rough","hole") if plan=="candidate" else CATS
+        for cat in priority:
+            chosen=[v for v in sorted(pool[cat],key=lambda v:(-v["score"],v["raceId"])) if v["raceId"] not in used][:limits[cat]]
+            used.update(v["raceId"] for v in chosen)
+            change={v["raceId"] for v in sorted(chosen,key=lambda v:(-v["risk"],v["raceId"]))[:3]} if plan=="candidate" and cat!="main" else set()
+            for v in chosen:
+                base=valid(v.pop("_base"));alt=valid(v.pop("_alt"))
+                orders=alt if v["raceId"] in change else base
+                if len(set(orders)-set(base))>1:raise ValueError("multiple exchanges")
+                v["base"]=[[k+1 for k in o] for o in base]
+                v["orders"]=[[k+1 for k in o] for o in orders]
+                v["switched"]=base!=orders
             out[cat]=chosen
         return out
