@@ -1,0 +1,54 @@
+name: AXIS6 independent morning shadow
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-independent-shadow-forecast.yml, scripts/axis6-shadow-morning-input.mjs, scripts/axis6-independent-shadow-forecast.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  shadow:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-sg-annual-podium
+          run-id: 51921021331
+          github-token: ${{ github.token }}
+          path: annual
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-slow-dash-payout-join
+          run-id: 52039267997
+          github-token: ${{ github.token }}
+          path: history
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-frozen-holdout-20261226
+          run-id: 52058084561
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-old-selection-fusion
+          run-id: 52058852682
+          github-token: ${{ github.token }}
+          path: oldscore
+      - name: Read current morning-only candidate input
+        run: node scripts/axis6-shadow-morning-input.mjs
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+      - name: Generate independent forecasts
+        run: python3 scripts/axis6-independent-shadow-forecast.py history/payout-joined.json fresh/holdout-joined.json oldscore/score-joined.json shadow-input.json shadow-forecast.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-independent-shadow-forecast
+          path: |
+            shadow-input.json
+            shadow-forecast.json
