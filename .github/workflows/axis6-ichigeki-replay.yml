@@ -18,6 +18,10 @@ jobs:
         run: node scripts/axis6-ichigeki-selection.test.mjs
       - name: Test immutable daily snapshot and settlement
         run: node scripts/axis6-ichigeki-store.test.mjs
+      - name: Test scheduled bulk model loading and Worker UI
+        run: |
+          node scripts/axis6-ichigeki-live.test.mjs
+          node scripts/test-axis6-ichigeki-live-ui.mjs
       - name: Walk-forward replay of archived verified morning inputs
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
