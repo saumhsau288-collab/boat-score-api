@@ -1,0 +1,111 @@
+name: AXIS6 Dec24-27 hybrid morning replay (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dec24-27-hybrid-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        date: ['20261224', '20261225', '20261226', '20261227']
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 977894a2b9715d514bebba2d18b50fd454ff5874
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-independent-shadow-forecast
+          run-id: 52059849398
+          github-token: ${{ github.token }}
+          path: shadow
+      - name: Replay current model and compare verified previously saved tickets
+        env:
+          REPLAY_DATE: ${{ matrix.date }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const date=process.env.REPLAY_DATE;assert.match(date,/^2026122[4-7]$/);const cutoff='2026-12-'+date.slice(-2)+'T00:14:59.000Z',at=Date.parse(cutoff),now=Date.now();
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const prefixes=['morning:','axis-pair-batch:v1:','g2-morning-selection:v1:','g2-payout-trial:v1:','result-archive:v1:'];
+          const read=async key=>{assert.ok(prefixes.some(p=>key===p+date),'unapproved key');const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.text();};
+          const memory=new Map(); const kv={get:async key=>{if(!memory.has(key))memory.set(key,await read(key));return memory.get(key)}};
+          const load=async key=>JSON.parse(await kv.get(key)||'null');
+          const state=await load('morning:'+date);assert.equal(state?.date,date);assert.ok(Array.isArray(state.records)&&Array.isArray(state.venues));
+          
+          const workerPath='./.axis-dec27-worker.mjs',modelPath='./scripts/.axis-dec27-model.mjs';
+          await fs.writeFile(workerPath,await fs.readFile('worker.js','utf8')+'\nexport {validSavedMorningRecord,axisG2MorningRows,axisG2MorningDisplaySelection,axisPairBatchRead,axisPairBatchOverlay,axisNewResearchAssignments,axisNewResearchSettlement};\n');
+          await fs.writeFile(modelPath,await fs.readFile('scripts/axis6-mixed-selection.mjs','utf8')+'\nexport {inputFromRow};\n');
+          const w=await import(workerPath),m=await import(modelPath);
+          let grades;
+          if(date==='20261227'){const g=JSON.parse(await fs.readFile('shadow/shadow-input.json','utf8'));assert.equal(g.date,date);grades=g.grades;}
+          else{const res=await fetch('https://www.boatrace.jp/owpc/pc/race/index?hd='+date,{headers:{Accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(20000)});assert.ok(res.ok,'grade HTTP '+res.status);const html=await res.text();assert.ok(html.length<2000000);grades=m.parseMixedGrades(html,date);}
+          assert.ok(grades&&typeof grades==='object');
+          const id=r=>r.venue+':'+r.race,fullid=r=>date+':'+String(r.venue).padStart(2,'0')+':'+r.race;
+          const counts=new Map();for(const r of state.records)counts.set(id(r),(counts.get(id(r))||0)+1);
+          const rows=state.records.filter(r=>state.venues.includes(r.venue)&&counts.get(id(r))===1&&r.collectionPhase==='morning_08'&&w.validSavedMorningRecord(r,date)&&Date.parse(r.capturedAt)<=at);
+          const general=rows.filter(r=>grades[r.venue]==='GENERAL'),input=general.map(r=>m.inputFromRow(r,date,at)).filter(Boolean);
+          const coverage={scheduled:state.venues.length*12,validMorning:rows.length,unknownGrade:state.venues.filter(v=>!grades[v]),general:general.length,eligible:input.length,fullCollection:state.venues.every(v=>rows.filter(r=>r.venue===v).length===12)};
+          console.log('AXIS_HYBRID_COVERAGE',JSON.stringify(coverage));
+          assert.ok(input.length>=30,'insufficient eligible races');
+          const byInput=new Map(input.map(x=>[x.id,x])),byRow=new Map(rows.map(r=>[fullid(r),r]));
+          const pairRaw=await load('axis-pair-batch:v1:'+date),pair=w.axisPairBatchRead(pairRaw,state.records,date,now);
+          assert.ok(pair,'previous main snapshot unavailable or invalid');
+          const g2=w.axisG2MorningRows(state.records,date,null,now);
+          const view=await w.axisG2MorningDisplaySelection(kv,date,g2,{main:[],upset:[],chaos:[]},[],pair,state.records);
+          assert.equal(view.g2PayoutTrialStatus,'verified','previous hole/rough snapshot not verified');
+          const assignments=w.axisNewResearchAssignments(date,state.records,null,view,now);
+          const oldMain=w.axisPairBatchOverlay(pair,state.records,null,[],now);
+          const groups={main:oldMain,hole:assignments.single,rough:assignments.combined};
+          const cats=['main','hole','rough'];
+          const validOrders=a=>Array.isArray(a)&&a.length===10&&new Set(a.map(String)).size===10&&a.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
+          const old=Object.fromEntries(cats.map(c=>{assert.ok(Array.isArray(groups[c]),'old category unavailable');return [c,groups[c].map(p=>{assert.ok(validOrders(p.morning?.orders),'invalid old saved ten');return {raceId:fullid(p),venue:p.venue,race:p.race,deadlineAt:p.deadlineAt,orders:p.morning.orders}})]}));
+          const attach=p=>{const r=byRow.get(p.raceId);assert.ok(r);return {...p,venue:r.venue,race:r.race}};
+          const plans={old,current:Object.fromEntries(Object.entries(m.rankMixed(input,cutoff,'candidate',{main:20,hole:20,rough:20},{})).map(([c,a])=>[c,a.map(attach)])),reference:Object.fromEntries(Object.entries(m.rankMixed(input,cutoff,'reference',{main:20,hole:20,rough:20},{})).map(([c,a])=>[c,a.map(attach)]))};
+          const sameOld={},sameNew={};
+          for(const c of cats){const a=old[c].filter(p=>byInput.has(p.raceId));sameOld[c]=a;const v=a.map(p=>({p,f:m.mixedMethods(byInput.get(p.raceId))[c]}));const switched=new Set(c==='main'?[]:v.slice().sort((a,b)=>b.f.risk-a.f.risk||(a.p.raceId<b.p.raceId?-1:1)).slice(0,3).map(x=>x.p.raceId));sameNew[c]=v.map(({p,f})=>({...p,orders:(switched.has(p.raceId)?f.slot:f.base).map(o=>o.map(n=>n+1))}));}
+          plans.sameOld=sameOld;plans.sameNew=sameNew;
+          // Fixed policies: old main tickets always retained, no race duplicated across categories.
+          function complement(keep,limits){const used=new Set(Object.values(keep).flat().map(p=>p.raceId));const next=m.rankMixed(input.filter(r=>!used.has(r.id)),cutoff,'candidate',limits,{});return Object.fromEntries(cats.map(c=>[c,keep[c]??next[c].map(attach)]));}
+          const oldHoleNewOrder=old.hole.map(p=>sameNew.hole.find(x=>x.raceId===p.raceId)??p);
+          plans.hybridMain=complement({main:old.main},{main:0,hole:20,rough:20});
+          plans.hybridMainHole=complement({main:old.main,hole:oldHoleNewOrder},{main:0,hole:0,rough:20});
+          plans.hybridMatchedQuota=complement({main:old.main},{main:0,hole:Math.min(20,old.hole.length),rough:Math.min(20,old.rough.length)});
+          plans.oldSelectionNewOrders={main:old.main,hole:oldHoleNewOrder,rough:old.rough.map(p=>sameNew.rough.find(x=>x.raceId===p.raceId)??p)};
+          for(const [plan,gs] of Object.entries(plans)){const all=Object.values(gs).flat();assert.equal(new Set(all.map(p=>p.raceId)).size,all.length,plan+' duplicate');assert.ok(all.every(p=>validOrders(p.orders)));}
+          await fs.writeFile('dec27-predictions.json',JSON.stringify({date,cutoff,scope:'Retrospective replay on frozen morning input; not actual prospective or saved current forecast',coverage,oldSavedAt:{main:pair.savedAt,other:view.g2PayoutTrial.savedAt},plans},null,2));
+          // Only after all plans are fixed, obtain settlement archive. No writes to KV.
+          const archive=await load('result-archive:v1:'+date);
+          const summary=rs=>{let graded=0,hits=0,excluded=0,pending=0,returned=0,h2000=0,h4000=0,h6000=0,h8000=0;const detail=rs.map(p=>{const q=w.axisNewResearchSettlement({order:p.orders[0]},p,archive,date,now),hit=q.status==='settled'&&p.orders.some(o=>String(o)===String(q.actual));if(q.status==='settled'){graded++;if(hit){hits++;returned+=q.payout;h2000+=+(q.payout>=2000);h4000+=+(q.payout>=4000);h6000+=+(q.payout>=6000);h8000+=+(q.payout>=8000)}}else if(q.status==='excluded')excluded++;else pending++;return {...p,status:q.status,actual:q.actual,payout:q.payout,hit};});return {selected:rs.length,graded,hits,excluded,pending,hitRate:graded?100*hits/graded:null,returnIndex:graded?100*returned/(1000*graded):null,returned,h2000,h4000,h6000,h8000,detail}};
+          const report={date,cutoff,coverage,oldSavedAt:{main:pair.savedAt,other:view.g2PayoutTrial.savedAt},plans:{}};
+          for(const [plan,gs] of Object.entries(plans)){report.plans[plan]={};for(const c of cats)report.plans[plan][c]=summary(gs[c]);report.plans[plan].total=summary(Object.values(gs).flat());}
+          await fs.writeFile('dec27-comparison.json',JSON.stringify(report,null,2));
+          const compact=Object.fromEntries(Object.entries(report.plans).map(([k,gs])=>[k,Object.fromEntries(Object.entries(gs).map(([c,{detail,...stat}])=>[c,stat]))]));
+          console.log('AXIS_HYBRID_COMPARISON',JSON.stringify({...report,plans:compact}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis6-hybrid-${{ matrix.date }}
+          path: |
+            dec27-predictions.json
+            dec27-comparison.json
+          if-no-files-found: warn
