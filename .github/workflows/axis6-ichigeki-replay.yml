@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test research model
         run: node scripts/axis6-ichigeki-selection.test.mjs
+      - name: Test immutable daily snapshot and settlement
+        run: node scripts/axis6-ichigeki-store.test.mjs
       - name: Walk-forward replay of archived verified morning inputs
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
