@@ -58,7 +58,7 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
  if(!venues.every(v=>typeof grades[v]==='string'))return {status:'waiting_for_grade_verification'};
  const at=clock();if(!windowOK(date,at))return {status:'outside_window'};
  const general=rows.filter(r=>grades[r.venue]==='GENERAL');
- if(general.some(r=>Date.parse(r.deadlineAt)<=at+480000))return {status:'deadline_buffer'};
+ // Expired or near-deadline races are excluded individually by inputFromRow.
  const input=general.map(r=>inputFromRow(r,date,at)).filter(Boolean);
  if(input.length<30)return {status:'insufficient_eligible',eligible:input.length};
  const by=new Map(input.map(r=>[r.id,r])),groups=rankMixed(input,new Date(at).toISOString());
