@@ -74,6 +74,9 @@ def metric(rs):
         gained=sum(r["hit"] and not r["ref"] for r in rs),lost=sum(r["ref"] and not r["hit"] for r in rs))
 def main():
     hist,_=b.load(sys.argv[1]);fresh,_=b.load(sys.argv[2]);raw=m.load_raw(sys.argv[1]);raw.update(m.load_raw(sys.argv[2]))
+    oldraw=defaultdict(list)
+    for r in json.loads(Path(sys.argv[4]).read_text()):oldraw[r["raceId"]].append(r)
+    oldtags={rid:t.i.old.group(rs)[1] for rid,rs in oldraw.items() if len(rs)==6 and all("morningScore" in r for r in rs)}
     early,n1=generate(hist,raw,"20261211",[r for r in hist if "20261211"<=r[0]<"20261216"])
     later,n2=generate(hist,raw,"20261216",[r for r in hist if r[0]>="20261216"]+fresh)
     cal=defaultdict(list);day=defaultdict(list);selected=defaultdict(list);coverage={}
@@ -96,9 +99,14 @@ def main():
         mp={r["id"]:r for r in rows if r["mode"]=="template10"}
         for k in (10,15,20):
             selected["template10","matched_high",k].extend(mp[r["id"]] for r in ranks["high_base","high"][:k])
+        # Exact saved score eligibility from earlier studies, no future payout/finish input.
+        for name,tag in (("old_rough_gate","rough"),("old_hole_gate","hole"),("old_outer_gate","rough_outer")):
+            for mode in ("template10","template5","high_base"):
+                gate=[r for r in ranks[mode,"high"] if tag in oldtags.get(r["id"],[])]
+                for k in (10,15,20):selected[mode,name,k].extend(gate[:k])
         coverage[date]=len(ranks["template10","high"])
         for r in rows:cal[r["mode"]].append(r)
-    report=dict(scope="Previously explored Dec16–26. Templates train ONLY on strict misses Dec6–10 for early predictions and Dec6–15 for test. Calibration Dec11–15 then prior days; no current payout/outcome in scores. All selected races included, no actual-payout filtering, no deployment. 10 unique orders; template candidates with >=10 allowed orders; matched comparison uses exact high-baseline selection and fallback when necessary. Upset fit estimates historic joint strict miss and >=6000, not current outcome. No actual course, tilt, exhibition ST.",earlyMisses=n1,testMisses=n2,coverage=coverage,results={})
+    report=dict(scope="Previously explored Dec16–26. Templates train ONLY on strict misses Dec6–10 for early predictions and Dec6–15 for test. Calibration Dec11–15 then prior days; no current payout/outcome in scores. All selected races included, no actual-payout filtering, no deployment. 10 unique orders; template candidates with >=10 allowed orders; matched comparison uses exact high-baseline selection and fallback when necessary. Upset fit estimates historic joint strict miss and >=6000, not current outcome. Legacy gate uses saved morning score, old eligibility exact tags only, not old entire production system. No actual course, tilt, exhibition ST.",earlyMisses=n1,testMisses=n2,coverage=coverage,results={})
     for (mode,score,k),rs in selected.items():
         a=metric(rs)
         report["results"][f"{mode}/{score}/{k}"]={"all":a,"dec26":metric([r for r in rs if r["date"]=="20261226"])}
