@@ -37,6 +37,10 @@ jobs:
         run: node scripts/test-extract-official-result-diagnostics.mjs
       - name: Validate immediate complete-cohort position selection freeze
         run: node scripts/axis6-position-early-freeze.test.mjs
+      - name: Validate hybrid preserved morning cohorts
+        run: |
+          node scripts/test-axis6-hybrid-morning.mjs
+          node scripts/test-axis6-mixed-individual.mjs
       - name: Validate morning record recovery
         run: node scripts/test-morning-recovery.mjs
       - name: Validate morning persistence and actual bundled UI before deployment
