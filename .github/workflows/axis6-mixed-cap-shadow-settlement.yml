@@ -1,0 +1,55 @@
+name: AXIS6 mixed cap shadow settlement Dec27
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-mixed-cap-shadow-settlement.yml, scripts/axis6-mixed-cap-shadow-settlement.mjs]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve original frozen forecasts
+        run: |
+          git fetch --depth=1 origin cc059fb9dc7e862e9df489293a4f6750c6e3cffc
+          git show cc059fb9dc7e862e9df489293a4f6750c6e3cffc:docs/research/2026-12-27-axis6-mixed-cap-forward-shadow.json > shadow-mixed-frozen.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-independent-shadow-forecast
+          run-id: 52059849398
+          github-token: ${{ github.token }}
+          path: shadow
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-frozen-holdout-20261226
+          run-id: 52058084561
+          github-token: ${{ github.token }}
+          path: test-data
+      - name: Verify settlement regression cases
+        run: node scripts/test-axis6-shadow-settlement.mjs test-data/holdout-joined.json
+      - name: Fetch independent official K archive for completed date
+        run: |
+          if [ "$(TZ=Asia/Tokyo date +%Y%m%d)" -gt 20261227 ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y libarchive-tools
+            mkdir -p official/extracted
+            curl --fail --silent --show-error --retry 2 --max-time 40 "https://www1.mbrace.or.jp/od2/K/202612/k261227.lzh" -o official/k261227.lzh
+            bsdtar -xf official/k261227.lzh -C official/extracted
+            python3 scripts/axis6-parse-k-archive.py --self-test
+            python3 scripts/axis6-parse-k-archive.py --root official/extracted --out official/course-results.json
+          fi
+      - name: Grade both frozen mixed cap plans
+        run: node scripts/axis6-mixed-cap-shadow-settlement.mjs
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-mixed-cap-shadow-settlement
+          path: shadow-mixed-settlement.json
