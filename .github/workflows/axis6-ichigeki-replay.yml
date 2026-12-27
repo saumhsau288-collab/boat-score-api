@@ -35,9 +35,10 @@ jobs:
           const now=Date.now(),day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
           const dates=Array.from({length:90},(_,i)=>day(now-(i+1)*86400000)),archives=[];
           for(let i=0;i<dates.length;i+=4)archives.push(...(await Promise.all(dates.slice(i,i+4).map(d=>read('result-archive:v1:'+d)))).filter(Boolean));
-          const sampleSizes=[1,3,5,10],blank=()=>({days:0,completeDays:0,verified:0,insufficient:0,selected:0,settled:0,hits:0,payout:0,excluded:0,unresolved:0,highPayout:0,highPayoutHit:0});
-          const totals=Object.fromEntries(sampleSizes.map(n=>[n,blank()]));
-          const strict=Object.fromEntries(sampleSizes.map(n=>[n,blank()]));
+          const settings=[{id:'course_only_1',mode:'course_only',minStarts:1},{id:'course_only_10',mode:'course_only',minStarts:10},...['pooled_makuri','pooled_attack','pooled_attack_st','pooled_attack_st_ability'].map(mode=>({id:mode+'_10',mode,minStarts:10}))],blank=()=>({days:0,completeDays:0,verified:0,insufficient:0,selected:0,settled:0,hits:0,payout:0,excluded:0,unresolved:0,highPayout:0,highPayoutHit:0});
+          const totals=Object.fromEntries(settings.map(s=>[s.id,blank()]));
+          const strict=Object.fromEntries(settings.map(s=>[s.id,blank()]));
+          const recent=Object.fromEntries(settings.map(s=>[s.id,blank()]));
           function add(dst,src){for(const k of Object.keys(dst))dst[k]+=src[k]??0;}
           function settle(r,archive,d,out){
             const key=r.venue+':'+r.race,x=archive?.records?.[key],ex=archive?.exclusions?.[key];
@@ -56,17 +57,18 @@ jobs:
             // Strict historical as-of: only prior-date records already captured at that moment.
             const model=buildProfiles(archives,date,at,{windowDays:90});
             const summary={selectionPolicy:'all_eligible',date,at:new Date(at).toISOString(),trainingRaces:model.coverage.accepted,lateCapture:model.coverage.lateCapture,settings:{}};
-            for(const minStarts of sampleSizes){
-              const selection=selectIchigeki(state,model,at,{minStarts}),r=selection.report,out=blank();
+            for(const {id,mode,minStarts} of settings){
+              const selection=selectIchigeki(state,model,at,{mode,minStarts}),r=selection.report,out=blank();
               assert.equal(selection.selectionPolicy,'all_eligible');assert.equal(selection.rows.length,r.eligible,'all eligible races must be returned');
               out.days=1;out.completeDays=+r.collectionComplete;out.verified=r.verified;out.insufficient=r.insufficient;out.selected=selection.rows.length;
               for(const row of selection.rows)settle(row,archive,date,out);
               assert.equal(out.selected,out.settled+out.excluded+out.unresolved);
-              add(totals[minStarts],out);if(r.collectionComplete)add(strict[minStarts],out);summary.settings[minStarts]=out;
+              add(totals[id],out);if(r.collectionComplete)add(strict[id],out);if(dates.slice(0,10).includes(date))add(recent[id],out);summary.settings[id]=out;
             }
             console.log('ICHIGEKI_REPLAY_DAY '+JSON.stringify(summary));
           }
           const rates=x=>({...x,hitRate:x.settled?100*x.hits/x.settled:null,roi:x.settled?100*x.payout/(1000*x.settled):null});
-          console.log('ICHIGEKI_REPLAY_ALL '+JSON.stringify(Object.fromEntries(sampleSizes.map(n=>[n,rates(totals[n])]))));
-          console.log('ICHIGEKI_REPLAY_COMPLETE '+JSON.stringify(Object.fromEntries(sampleSizes.map(n=>[n,rates(strict[n])]))));
+          console.log('ICHIGEKI_REPLAY_ALL '+JSON.stringify(Object.fromEntries(settings.map(s=>[s.id,rates(totals[s.id])]))));
+          console.log('ICHIGEKI_REPLAY_COMPLETE '+JSON.stringify(Object.fromEntries(settings.map(s=>[s.id,rates(strict[s.id])]))));
+          console.log('ICHIGEKI_REPLAY_RECENT '+JSON.stringify(Object.fromEntries(settings.map(s=>[s.id,rates(recent[s.id])]))));
           NODE
