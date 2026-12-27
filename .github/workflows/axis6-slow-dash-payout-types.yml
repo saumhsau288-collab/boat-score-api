@@ -1,0 +1,25 @@
+name: AXIS6 slow dash payout types
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [scripts/axis6-slow-dash-payout-types.py, .github/workflows/axis6-slow-dash-payout-types.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-slow-dash-payout-join
+          run-id: 52039267997
+          github-token: ${{ github.token }}
+          path: joined
+      - run: python3 scripts/axis6-slow-dash-payout-types.py joined/payout-joined.json report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-slow-dash-payout-types
+          path: report.json
