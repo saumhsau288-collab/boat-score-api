@@ -2,7 +2,7 @@ name: AXIS6 independent shadow settlement Dec27
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
-    paths: [.github/workflows/axis6-independent-shadow-settlement.yml, scripts/axis6-independent-shadow-settlement.mjs]
+    paths: [.github/workflows/axis6-independent-shadow-settlement.yml, scripts/axis6-independent-shadow-settlement.mjs, scripts/axis6-shadow-settlement-core.mjs, scripts/test-axis6-shadow-settlement.mjs]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,14 @@ jobs:
           run-id: 52059849398
           github-token: ${{ github.token }}
           path: shadow
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-frozen-holdout-20261226
+          run-id: 52058084561
+          github-token: ${{ github.token }}
+          path: test-data
+      - name: Test graded, excluded and pending cases
+        run: node scripts/test-axis6-shadow-settlement.mjs test-data/holdout-joined.json
       - name: Fetch independent official K archive for completed date
         run: |
           if [ "$(TZ=Asia/Tokyo date +%Y%m%d)" -gt 20261227 ]; then
