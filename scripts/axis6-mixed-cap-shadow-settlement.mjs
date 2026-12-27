@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {settleShadowRace,summarizeShadow} from './axis6-shadow-settlement-core.mjs';
 import {fillDirectResults} from './axis6-shadow-direct-result.mjs';
+import {compareMixedPlans} from './axis6-mixed-cap-paired-analysis.mjs';
 const input=JSON.parse(await fs.readFile('shadow/shadow-input.json','utf8'));
 const frozen=JSON.parse(await fs.readFile('shadow-mixed-frozen.json','utf8'));
 const commit='cc059fb9dc7e862e9df489293a4f6750c6e3cffc',artifactUpload=Date.parse('2026-12-27T08:48:09Z');
@@ -61,6 +62,9 @@ for(const [name,groups] of Object.entries(frozen.plans)){
  }
  report.plans[name]={summary:summary(all),matchedBase:summary(baseAll),categories:results};
 }
+report.comparison=compareMixedPlans(report.plans);
+assert.equal(report.comparison.counts.shared,23);
+assert.equal(report.comparison.counts.changedCategory,8);
 report.final=kmap!==null&&Object.values(report.plans).every(x=>x.summary.pending===0);
 await fs.writeFile('shadow-mixed-settlement.json',JSON.stringify(report,null,2));
 console.log('SHADOW_MIXED_SETTLEMENT',JSON.stringify({...report,plans:Object.fromEntries(Object.entries(report.plans).map(([k,v])=>[k,{...v,categories:Object.fromEntries(Object.entries(v.categories).map(([c,a])=>[c,{summary:a.summary,matchedBase:a.matchedBase,gained:a.gained,lost:a.lost}]))}]))}));
