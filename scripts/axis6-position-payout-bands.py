@@ -68,6 +68,45 @@ def associations(rows):
         return {'n':n,'over4000':m,'over4000pct':pct(m,n),'over8000':h,'over8000pct':pct(h,n)}
     flags=list(rows[0]['flags']) if rows else []
     return {'base':stats(rows),'feature':{k:{'yes':stats([r for r in rows if r['flags'][k]]),'no':stats([r for r in rows if not r['flags'][k]])} for k in flags}}
+# Fixed forecast variants, constructed only from pre-race ranks and model scores.
+def forecast_variants(ordered,ar):
+    def take(predicate):
+        return [o for o in ordered if predicate(o)][:10]
+    def mix(a,b,n=5):
+        out=a[:n]
+        out.extend([o for o in b if o not in out][:10-len(out)])
+        assert len(out)==len(set(out))==10
+        return out
+    outer=lambda o:o[0]>=4
+    two=lambda o:sum(i>=4 for i in o)>=2
+    retain=lambda o:ar[o[0]-1]!=1 and any(ar[i-1]==1 for i in o[1:])
+    # Competition-rank ties are preserved. All tied-top races cannot meet retain.
+    variants={'outer_win':take(outer),'two_outer':take(two),'outer_keep_top':take(lambda o:outer(o) and retain(o)),
+        'mixed_outer':mix(ordered,take(lambda o:outer(o) or two(o)))}
+    return {k:v for k,v in variants.items() if len(v)==10 and len(set(v))==10}
+def replay_stats(rows):
+    n=len(rows)
+    methods=('six','main','hole','chaos','outer_win','two_outer','outer_keep_top','mixed_outer')
+    result={}
+    for m in methods:
+        rs=[r for r in rows if m in r['hits']]
+        hits=[r for r in rs if r['hits'][m]]
+        hi=[r for r in hits if r['band'] in ('2000_3999','4000_5999','6000_7999','8000plus')]
+        high4=[r for r in hits if r['band'] in ('4000_5999','6000_7999','8000plus')]
+        high8=[r for r in hits if r['band']=='8000plus']
+        result[m]={'eligible':len(rs),'hit':len(hits),'hit_pct':pct(len(hits),len(rs)),
+                   'hit2000':len(hi),'hit4000':len(high4),'hit8000':len(high8),
+                   'hit4000_pct':pct(len(high4),len(rs))}
+    return {'n':n,'actual4000':sum(r['band'] in ('4000_5999','6000_7999','8000plus') for r in rows),'methods':result}
+def replay(rows):
+    # Same selected cohorts across methods, fixed prior to reading actuals.
+    # Ranking is scenario mass, not a calibrated payout probability.
+    groups={'all':rows,'outer_gate':[r for r in rows if r['flags']['outer_top_ability_and_ST']]}
+    for n in (5,10):
+        rs=groups['outer_gate'];by=defaultdict(list)
+        for r in rs:by[r['date']].append(r)
+        groups[f'outer_gate_top{n}']=[r for day in sorted(by) for r in sorted(by[day],key=lambda r:(-r['outerMass'],r['key']))[:n]]
+    return {k:replay_stats(v) for k,v in groups.items()}
 def main(joined,export):
     raw=base.races(joined); train=[v for v in raw if v[0]['date']<'20261216'];assert train
     pred=base.fit(train)
@@ -91,11 +130,14 @@ def main(joined,export):
         ab=[x['ability'] for x in v];st=[x['averageST'] for x in v]
         ar=ranks(ab);sr=ranks([-x for x in st])
         _,q=pred(v)
-        order=sorted(base.TRIPLES,key=lambda o:-math.prod(q[i][j] for j,i in enumerate(o))*sum(math.prod(q[i][j+3] for j,i in enumerate(rest)) for rest in base.REST[o]))
-        six=[tuple(i+1 for i in o) for o in order[:10]]
-        opts={'six':six,**{x:list(map(tuple,r[x])) for x in ('main','hole','chaos')}}
+        weights={o:math.prod(q[i][j] for j,i in enumerate(o))*sum(math.prod(q[i][j+3] for j,i in enumerate(rest)) for rest in base.REST[o]) for o in base.TRIPLES}
+        order=sorted(base.TRIPLES,key=lambda o:-weights[o])
+        ranked=[tuple(i+1 for i in o) for o in order]
+        six=ranked[:10]
+        mass=sum(weights[o] for o in order if o[0]>=3 and sum(i>=3 for i in o)>=2)/sum(weights.values())
+        opts={'six':six,**{x:list(map(tuple,r[x])) for x in ('main','hole','chaos')},**forecast_variants(ranked,ar)}
         assert all(len(x)==len(set(x))==10 for x in opts.values())
-        rows.append(dict(date=d,band=band(p),actual=a,ar=tuple(ar[i-1] for i in a),sr=tuple(sr[i-1] for i in a),
+        rows.append(dict(date=d,key=k,outerMass=mass,band=band(p),actual=a,ar=tuple(ar[i-1] for i in a),sr=tuple(sr[i-1] for i in a),
           flags=feature_flags(ab,st),spread=max(ab)-min(ab),abilitySide=(sum(ab[3:])-sum(ab[:3]))/3,stSide=(sum(st[3:])-sum(st[:3]))/3,st43=st[3]-st[2],tie=len(set(ab))<6,
           hits={x:a in o for x,o in opts.items()}))
         cov['paired']+=1
@@ -105,7 +147,7 @@ def main(joined,export):
          'note':'Historical paired subset; payout is outcome, not prediction feature. Boat number not actual course. Ability ranks share ties. Internal split, not prospective.',
          'splits':{s:{b:tally([r for r in rs if r['band']==b]) for b in LABELS} for s,rs in splits.items()},
          'patterns':{s:{b:patterns([r for r in rs if r['band']==b]) for b in LABELS} for s,rs in splits.items()},
-         'associations':{s:associations(rs) for s,rs in splits.items()}}
+         'associations':{s:associations(rs) for s,rs in splits.items()},'replay':{s:replay(rs) for s,rs in splits.items()}}
     return out
 if __name__=='__main__':
     out=main(sys.argv[1],sys.argv[2]);Path(sys.argv[3]).write_text(json.dumps(out,indent=2))
@@ -118,3 +160,6 @@ if __name__=='__main__':
             print('PAYOUT_PATTERN '+json.dumps({'split':split,'band':b,'n':r['n'],'pairs':{k:v['both'] for k,v in r['pairs'].items()},'topAbilitySecondOrThird':r['topAbilitySecondOrThird'],'topAbilityFirst':r['topAbilityFirst'],'topAbilityAbsent':r['topAbilityAbsent'],'winnerAbilityRank':r['winnerAbilityRank']}))
     for split,r in out['associations'].items():
         print('PAYOUT_ASSOC '+json.dumps({'split':split,**r}))
+    for split,groups in out['replay'].items():
+        for group,r in groups.items():
+            print('PAYOUT_REPLAY '+json.dumps({'split':split,'group':group,**r}))
