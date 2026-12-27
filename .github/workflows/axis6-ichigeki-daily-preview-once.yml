@@ -1,0 +1,35 @@
+name: AXIS6 daily Ichigeki authenticated preview request
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-ichigeki-daily-preview-once.yml']
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: axis6-ichigeki-preview-request
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request one daily Ichigeki preview rollout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact tested integration commit and Worker
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 'e90ae57f33fbf9bfccbd058edcce00ce4cc3e52c'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/axis6-ichigeki-daily-preview-once.yml'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object worker.js)" = 'ce2bf9f65f294938a6fa3ee844d040c5dbad1cc0'
+      - name: Dispatch existing authenticated preview workflow only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run boat-score-2-preview-deploy.yml --repo "$GITHUB_REPOSITORY" --ref 'fix-boat-score-2-syntax-20261115' -f authenticated_deploy_enable=true -f authenticated_deploy_prepare_only=true -f access_idp_audit_only=false -f payout_research_mode=none
+          echo 'Requested authenticated preview only; rollout success must be checked separately.'
