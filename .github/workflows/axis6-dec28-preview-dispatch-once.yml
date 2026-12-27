@@ -1,0 +1,34 @@
+name: AXIS6 one-time Dec28 authenticated preview request
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dec28-preview-dispatch-once.yml']
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: axis6-dec28-preview-request
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6: request one authenticated preview rollout for Dec28 validation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify only inert request file differs from tested commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 'f07c253eaff2c8652eb53e6f5af9c5cfc192823e'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/axis6-dec28-preview-dispatch-once.yml'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Dispatch the existing authenticated preview workflow only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run boat-score-2-preview-deploy.yml --repo "$GITHUB_REPOSITORY" --ref 'fix-boat-score-2-syntax-20261115' -f authenticated_deploy_enable=true -f authenticated_deploy_prepare_only=true -f access_idp_audit_only=false -f payout_research_mode=none
+          echo 'Requested authenticated preview only; deployment result is a separate run.'
