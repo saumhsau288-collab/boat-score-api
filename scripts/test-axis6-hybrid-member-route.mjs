@@ -5,7 +5,7 @@ const s=fs.readFileSync('worker.js','utf8');
 const start=s.indexOf('function axisMemberPage('),end=s.indexOf('function axisMemberEntryDetails(',start),member=s.slice(start,end);
 assert.ok(member.includes('${axisSharedG2MorningSelection.toString()}'));
 const branch=member.indexOf("if(date>='20261228'&&d.mixedSelection?.version==='axis6_mixed_selection_shadow_v1')");
-assert.ok(branch>=0&&branch<member.indexOf("if(date>='20261218'){note.textContent='朝イチ統合予想"));
+assert.ok(branch>=0&&branch<member.indexOf("if(date>='20261218'){note.textContent=date>='20261228'"));
 assert.ok(member.slice(branch,branch+450).includes('axisSharedG2MorningSelection(d,names,openMorningRace)'));
 assert.ok(s.includes("if(g2MorningView&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))&&date>='20261228')try{g2MorningView.mixedSelection"));
 const payout=s.indexOf('status.g2PayoutTrial=pairMain?'),freeze=s.indexOf('status.mixedSelection=await axisFreezeHybridOnMorningSaved'),before=s.indexOf('status.beforeArchive=await runScheduledBeforeArchive',freeze);
