@@ -1,0 +1,86 @@
+name: AXIS6 series form and ichigeki audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-series-form-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate series reconstruction
+        run: node scripts/axis6-series-form.test.mjs
+      - name: Audit prior-day form on pooled ichigeki candidates
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {buildProfiles,selectIchigeki} from './scripts/axis6-ichigeki-selection.mjs';
+          import {parseMeetingCalendar,reconstructSeriesForm,classifySeriesForm} from './scripts/axis6-series-form.mjs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){
+            const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;if(!r.ok)throw Error('KV read HTTP '+r.status);return r.json();
+          }
+          const now=Date.now(),day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const dates=Array.from({length:90},(_,i)=>day(now-(i+1)*86400000)),archives=new Map(),mornings=new Map();
+          for(let i=0;i<dates.length;i+=4)for(const a of await Promise.all(dates.slice(i,i+4).map(d=>read('result-archive:v1:'+d))))if(a?.date)archives.set(a.date,a);
+          for(let i=0;i<27;i+=4)for(const a of await Promise.all(dates.slice(i,Math.min(i+4,27)).map(d=>read('morning:'+d))))if(a?.date)mornings.set(a.date,a);
+          const cache=new Map(),coverage={candidates:0,calendarMissing:0,calendarVerified:0,formMissing:0,formVerified:0,fetchFailed:0};
+          async function calendar(date,venue){
+            const key=date+':'+venue;if(cache.has(key))return cache.get(key);
+            let result=null;
+            try{
+              const u='https://www.boatrace.jp/owpc/pc/race/racelist?hd='+date+'&jcd='+String(venue).padStart(2,'0')+'&rno=1';
+              const response=await fetch(u,{headers:{Accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(16000)});
+              if(response.ok)result=parseMeetingCalendar(await response.text(),date,venue);else coverage.fetchFailed++;
+            }catch{coverage.fetchFailed++;}
+            cache.set(key,result);return result;
+          }
+          const blank=()=>({selected:0,settled:0,excluded:0,unresolved:0,hits:0,payout:0,highPayout:0,highPayoutHit:0,attackWinner:0,attackMethod:0});
+          const groups=Object.fromEntries(['inner_form_ahead','attacker_form_ahead','similar_form','unknown'].map(k=>[k,blank()]));
+          function settle(p,date,out){
+            out.selected++;const a=archives.get(date),k=p.venue+':'+p.race,x=a?.records?.[k],ex=a?.exclusions?.[k];
+            if(ex?.date===date&&ex.venue===p.venue&&ex.race===p.race||x?.date===date&&x.venue===p.venue&&x.race===p.race&&x.refundStatus==='yes'){out.excluded++;return;}
+            const order=x?.finishOrder;
+            if(x?.date!==date||x.venue!==p.venue||x.race!==p.race||x.verified!==true||x.refundStatus!=='none'||!Array.isArray(order)||order.length!==6||new Set(order).size!==6||!order.every(v=>Number.isInteger(v)&&v>=1&&v<=6)){out.unresolved++;return;}
+            const paid=x.payouts?.length===1?x.payouts[0]:null,actual=order.slice(0,3).join('-');
+            if(paid?.combination!==actual||!Number.isSafeInteger(paid.yen)||paid.yen<=0){out.unresolved++;return;}
+            const hit=p.orders.some(o=>o.join('-')===actual),attack=order[0]===p.attackBoat;
+            out.settled++;out.hits+=Number(hit);out.payout+=hit?paid.yen:0;out.highPayout+=Number(paid.yen>=10000);out.highPayoutHit+=Number(hit&&paid.yen>=10000);out.attackWinner+=Number(attack);out.attackMethod+=Number(attack&&x.raceTraits?.verified===true&&['まくり','まくり差し'].includes(x.raceTraits.kimarite));
+          }
+          for(const date of dates.slice(0,21).reverse()){
+            const state=mornings.get(date);if(!state?.records)continue;
+            const caps=state.records.filter(r=>r?.date===date&&r.collectionPhase==='morning_08'&&r.ready&&r.officialVerified&&r.statsVerified).map(r=>Date.parse(r.capturedAt)).filter(t=>Number.isFinite(t)&&day(t)===date);
+            if(!caps.length)continue;
+            const at=Math.max(...caps),model=buildProfiles([...archives.values()],date,at,{windowDays:90});
+            const selected=selectIchigeki(state,model,at,{mode:'pooled_attack',minStarts:10}).rows;
+            const venues=[...new Set(selected.map(x=>x.venue))];
+            for(let i=0;i<venues.length;i+=3)await Promise.all(venues.slice(i,i+3).map(v=>calendar(date,v)));
+            for(const p of selected){
+              coverage.candidates++;const c=cache.get(date+':'+p.venue);
+              let group='unknown';
+              if(!c)coverage.calendarMissing++;else{
+                coverage.calendarVerified++;
+                const row=state.records.find(r=>r.venue===p.venue&&r.race===p.race);
+                const form=reconstructSeriesForm(c,row,mornings,archives,at);
+                if(!form)coverage.formMissing++;else{coverage.formVerified++;group=classifySeriesForm(form,p.attackBoat);}
+              }
+              settle(p,date,groups[group]);
+            }
+          }
+          const rates=o=>({...o,hitRate:o.settled?100*o.hits/o.settled:null,roi:o.settled?100*o.payout/(1000*o.settled):null,attackWinnerRate:o.settled?100*o.attackWinner/o.settled:null});
+          console.log('SERIES_FORM_COVERAGE '+JSON.stringify({...coverage,officialRequests:cache.size}));
+          console.log('SERIES_FORM_GROUPS '+JSON.stringify(Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,rates(v)]))));
+          NODE
