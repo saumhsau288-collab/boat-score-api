@@ -1,0 +1,95 @@
+name: AXIS6 fixed full morning mixed shadow
+on:
+  workflow_dispatch:
+    inputs:
+      expected_date:
+        description: JST date YYYYMMDD (20261228 or later)
+        required: true
+        type: string
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [docs/research/axis6-full-morning-shadow-request.json]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  shadow:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate requested date before any fetch
+        env:
+          REQUEST_DATE: ${{ inputs.expected_date }}
+        run: |
+          python3 - <<'PY'
+          import datetime,json,os,re
+          date=os.environ.get("REQUEST_DATE") or json.load(open("docs/research/axis6-full-morning-shadow-request.json"))["date"]
+          assert re.fullmatch(r"\d{8}",date) and date>="20261228"
+          assert date==datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).strftime("%Y%m%d")
+          with open(os.environ["GITHUB_ENV"],"a") as f:f.write("EXPECTED_DATE="+date+"\n")
+          PY
+      - name: Pin model and historical method version
+        run: |
+          git fetch --depth=1 origin 31f5719a134c3a2b2151b00dece6c6182941b21d
+          git worktree add --detach fixed 31f5719a134c3a2b2151b00dece6c6182941b21d
+          cp scripts/axis6-full-morning-mixed-shadow.py fixed/scripts/
+          test "$(git -C fixed rev-parse HEAD)" = 31f5719a134c3a2b2151b00dece6c6182941b21d
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-sg-annual-podium
+          run-id: 51921021331
+          github-token: ${{ github.token }}
+          path: fixed/annual
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-slow-dash-payout-join
+          run-id: 52039267997
+          github-token: ${{ github.token }}
+          path: fixed/history
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-frozen-holdout-20261226
+          run-id: 52058084561
+          github-token: ${{ github.token }}
+          path: fixed/fresh
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-old-selection-fusion
+          run-id: 52058852682
+          github-token: ${{ github.token }}
+          path: fixed/oldscore
+      - name: Read current morning-only input
+        working-directory: fixed
+        run: node scripts/axis6-shadow-morning-input.mjs
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+      - name: Freeze 30 races per comparison plan before deadlines
+        working-directory: fixed
+        run: python3 scripts/axis6-full-morning-mixed-shadow.py history/payout-joined.json fresh/holdout-joined.json oldscore/score-joined.json shadow-input.json shadow-full-forecast.json "$EXPECTED_DATE"
+      - uses: actions/upload-artifact@v4
+        id: freeze
+        with:
+          name: axis6-full-morning-mixed-shadow
+          path: |
+            fixed/shadow-input.json
+            fixed/shadow-full-forecast.json
+          if-no-files-found: error
+      - name: Verify server-side artifact timestamp before earliest deadline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.freeze.outputs.artifact-id }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID" > artifact-meta.json
+          python3 - <<'PY'
+          import datetime,json,os
+          a=json.load(open("artifact-meta.json"));p=json.load(open("fixed/shadow-full-forecast.json"))
+          dt=lambda x:datetime.datetime.fromisoformat(x.replace("Z","+00:00"))
+          assert a["id"]==int(os.environ["ARTIFACT_ID"])
+          assert dt(p["forecastAt"])<=dt(a["created_at"])+datetime.timedelta(seconds=1)
+          assert dt(a["created_at"])<dt(p["earliestDeadline"])
+          print("FULL_MORNING_ARTIFACT_VERIFIED",json.dumps({"id":a["id"],"created_at":a["created_at"],"earliestDeadline":p["earliestDeadline"],"date":p["date"]}))
+          PY
