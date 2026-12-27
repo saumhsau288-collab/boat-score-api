@@ -1,5 +1,7 @@
 import {freezeMixedFromMorningState,readMixedSelection,MIXED_VERSION} from './scripts/axis6-mixed-selection.mjs';
 import {freezePositionFromMorningState,readPositionSelection} from './scripts/axis6-position-selection.mjs';
+import {runIchigekiDaily} from './scripts/axis6-ichigeki-live.mjs';
+import {readIchigekiSnapshot,settleIchigekiSnapshot} from './scripts/axis6-ichigeki-store.mjs';
 import {freezeJointFavorite,readJointFavorite,freezeJointFavoriteFusion,readJointFavoriteFusion} from './scripts/axis6-joint-favorite-store.mjs';
 import {focusStart,focusVersion,focusRule,focusOrders,selectFocus} from './axis6-focused-orders.mjs';
 import {selectFromOfficialIndex,officialComparisonGroups} from './axis6-official-race-selection.mjs';
@@ -3710,10 +3712,25 @@ function axisSharedIchigekiTrial(date,names,onSelect,endpoint='/api/morning/snap
  return root;
 }
 
+function axisSharedIchigekiDaily(data,names,onSelect){
+ const view=data?.g2MorningView||data,s=view?.ichigekiDaily,date=String(data?.date||view?.date||'');
+ if(!s||s.date!==date||date<'20261229')return null;
+ const section=document.createElement('details'),title=document.createElement('summary'),note=document.createElement('p');section.open=true;section.append(title,note);
+ if(s.version!=='axis6_ichigeki_daily_shadow_v1'||!Array.isArray(s.rows)||!s.totals){title.textContent='一撃予想（独立検証）';note.textContent=s.status==='unavailable'?'保存情報取得不可':'締切前の固定保存待ち・条件または資料不足の場合は選定なし';return section;}
+ const t=s.totals,nl=String.fromCharCode(10);
+ title.textContent='一撃予想（独立検証） '+s.rows.length+'R';note.style.whiteSpace='pre-wrap';note.textContent='全適合レース・各10点 ／ 朝固定 '+axisSharedMorningDeadline(s.savedAt)+nl+'照合 '+t.settled+'R ／ 的中 '+t.hit+'R ／ 的中率 '+(t.settled?t.hitRate.toFixed(1)+'%':'集計待ち')+' ／ 回収率 '+(t.settled?t.roi.toFixed(1)+'%':'集計待ち')+nl+'万舟的中 '+t.highPayoutHit+'R ／ 除外 '+t.excluded+'R ／ 未照合 '+t.pending+'R ／ 資料不足 '+s.report.insufficient+'R';
+ if(!s.rows.length){const empty=document.createElement('p');empty.textContent='適合レースなし';section.append(empty);}
+ for(const [i,p] of s.rows.entries()){
+  const status=p.status==='settled'?(p.matched?'hit':'miss'):p.status==='excluded'?'excluded':Date.now()<Date.parse(p.deadlineAt)?'upcoming':'pending',frame=axisSharedMorningRaceFrame(status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),detail=document.createElement('p');
+  button.onclick=()=>onSelect(p,button);detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';detail.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ 攻撃候補 '+p.attackBoat+'号艇'+nl+'研究10点：'+axisCompactBatchTickets(p.orders)+nl+'公式着順：'+(p.actual?.join('-')||'未確定')+' ／ 払戻：'+axisSharedMorningPayout(p.payout)+nl+axisSharedMorningVerdict(status);frame.append(button,detail);section.append(frame);
+ }
+ return section;
+}
+
 function axisSharedG2MorningSelection(data,names,onSelect,endpoint='/api/morning/snapshot'){
  const root=document.createElement('section'),view=data?.g2MorningView||data,head=document.createElement('h3'),note=document.createElement('p');
  head.textContent='朝イチ G2 保存予想';root.append(head,note);const legend=document.createElement('small');legend.textContent='レース枠・的中率：本命は本命10点、穴・荒れは穴10点。緑＝的中／赤＝ハズレ／白＝照合前／灰＝集計対象外。青の外枠＝開催場別10点の過去比較（少数参考、的中保証なし）。🎯は本命・穴の合計20点に含まれる場合のみ。';root.append(legend);
- const ichigeki=axisSharedIchigekiTrial(data?.date||view?.date||view?.g2PayoutTrial?.date,names,onSelect,endpoint);if(ichigeki)root.append(ichigeki);
+ const ichigeki=axisSharedIchigekiTrial(data?.date||view?.date||view?.g2PayoutTrial?.date,names,onSelect,endpoint)||(view?.ichigekiDaily?axisSharedIchigekiDaily(data,names,onSelect):null);if(ichigeki)root.append(ichigeki);
  let primaryMixed=null;
  const mixed=view?.mixedSelection;
  if(mixed?.version==='axis6_mixed_selection_shadow_v1'&&mixed.groups){
@@ -4235,7 +4252,7 @@ async function loadMemberMorning(background=false){
   if(token!==memberMorningGeneration||stopped||!authorized)return;if(memberAccessResponse(r.status))return;const d=await r.json();if(token!==memberMorningGeneration||stopped||!authorized)return;if(!d||typeof d!=='object'||Array.isArray(d))throw Error('invalid_response');if(!r.ok&&(!d.status||d.status==='ok'))throw Error('HTTP '+r.status);if(d.date!==date){note.textContent='選択日と取得情報が一致しません。一覧を更新してください。';return;}
   if(d.status!=='ok'&&background&&memberMorningRenderedDate===date&&memberMorningRenderedKey)return;
   if(d.status!=='ok'){note.textContent=d.status==='approval_pending'?'この接続先では朝予想を公開していません。公開版URL（axis6.saumh-sau-288.workers.dev）から開き直してください。':d.status==='not_saved'?'保存済み朝予想なし':'保存データ取得不可（'+(d.reason||'再試行してください')+'）';renderMemberRecovery(host,d.recovery);return;}
-  const renderKey=JSON.stringify(d.mixedSelection??[d.g2PayoutTrial,d.g2Categories,d.categories,d.recovery,d.mixedSelectionHealth]);
+  const renderKey=JSON.stringify([d.mixedSelection??[d.g2PayoutTrial,d.g2Categories,d.categories,d.recovery,d.mixedSelectionHealth],d.ichigekiDaily]);
   if(background&&memberMorningRenderedDate===date&&memberMorningRenderedKey===renderKey)return;
   if(background&&memberMorningRenderedDate===date&&memberMorningRenderedMixed&&!d.mixedSelection)return;
   if(background)host.replaceChildren();memberMorningRenderedDate=date;memberMorningRenderedKey=renderKey;memberMorningRenderedMixed=!!d.mixedSelection;
@@ -4247,7 +4264,7 @@ async function loadMemberMorning(background=false){
   const renderStarted=performance.now();
   const openMorningRace=p=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();};
   if(date>='20261228'&&d.mixedSelection?.version==='axis6_mixed_selection_shadow_v1'){host.append(axisSharedG2MorningSelection(d,names,openMorningRace,'/api/member/morning'));note.textContent='朝イチ固定保存・本命維持／穴荒れ融合（検証）';renderMemberRecovery(host,d.recovery);return;}
-  const ichigeki=axisSharedIchigekiTrial(date,names,openMorningRace,'/api/member/morning');if(ichigeki)host.append(ichigeki);
+  const ichigeki=axisSharedIchigekiTrial(date,names,openMorningRace,'/api/member/morning')||(d.ichigekiDaily?axisSharedIchigekiDaily(d,names,openMorningRace):null);if(ichigeki)host.append(ichigeki);
   const payout=axisSharedG2PayoutTrialSection(d,names,openMorningRace);if(payout){host.append(payout);note.textContent=['payout3000_separate_v1','payout3000_open_v2'].includes(d.g2PayoutTrial?.shortlist)?'本命・穴・荒れを別枠で表示。':d.g2PayoutTrial?.version==='axis_motor_pair_26_45_v1'?'本命・穴狙い・荒れ狙いは朝の選定を維持。':'本命・単独・総合の朝固定比較試験。単独・総合は最大30R。';}
   if(date>='20261218'){note.textContent=date>='20261228'&&!d.mixedSelection?'融合予想の確定待ち（'+({waiting_for_grade_verification:'開催グレード確認待ち',waiting_for_legacy_selection:'旧方式の保存確認待ち',pair_main_unavailable:'本命の保存確認待ち',invalid_existing:'保存データ検証不可',deadline_or_validation_failed:'締切または保存検証条件不足',failed:'処理失敗・再試行対象'}[d.mixedSelectionHealth?.status]||'取得・保存確認中')+'）／ 下は従来方式の比較用':'朝イチ統合予想・締切前固定保存のみ（取得 '+((performance.now()-started)/1000).toFixed(1)+'秒）';renderMemberRecovery(host,d.recovery);return;}
   const unified=payout?null:axisSharedG2UnifiedSection(d,names,openMorningRace,'/api/member/morning',date);if(unified)host.append(unified);
@@ -4369,6 +4386,7 @@ ${axisSharedMorningDeadline.toString()}
 ${axisSharedMorningCategorySummary.toString()}
 ${axisSharedG2PayoutTrialSection.toString()}
 ${axisSharedIchigekiTrial.toString()}
+${axisSharedIchigekiDaily.toString()}
 ${axisSharedG2MorningSelection.toString()}
 ${axisSharedG2UnifiedSection.toString()}
 ${axisSharedG2CategoryStatus.toString()}
@@ -5728,6 +5746,7 @@ const workerHandler = {
           status.morningCollection=tasks[0].status==='fulfilled'?(tasks[0].value??{status:'unreported'}):{status:'failed'};
           status.beforeArchive=tasks[1].status==='fulfilled'?(tasks[1].value??{status:'unreported'}):{status:'failed'};
           if(status.morningCollection.hybrid)status.mixedSelection=status.morningCollection.hybrid;
+          if(tasks[0].status==='fulfilled'&&date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1')try{status.ichigekiDaily=await runIchigekiDaily(env,date,validSavedMorningRecord);}catch(e){status.ichigekiDaily={status:'failed'};console.warn('ichigeki_daily_failed',String(e?.name||'Error'));}
           const failed=tasks.filter(x=>x.status==='rejected');
           if(failed.length)throw Error(failed.map(x=>String(x.reason?.message||x.reason)).join('; '));
         }
@@ -5740,6 +5759,7 @@ const workerHandler = {
         }
         else {
           const shared={};
+          if(date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&axisG2MorningFreezeWindow(date,Date.now()))try{status.ichigekiDaily=await runIchigekiDaily(env,date,validSavedMorningRecord);}catch(e){status.ichigekiDaily={status:'failed'};console.warn('ichigeki_daily_retry_failed',String(e?.name||'Error'));}
           if(axisG2MorningFreezeWindow(date,Date.now())&&axisHybridPreviewEnabled(env,date))try{
             const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
             status.mixedSelection=await axisFreezeHybridOnMorningSaved(env,state);
@@ -6996,6 +7016,7 @@ if (u.pathname === '/api/morning/snapshot') {
   if(g2MorningView&&!compactMemberRead)try{g2MorningView.jointFavorite=await axisJointFavoriteResultView(env,state,resultArchive,date);}catch{g2MorningView.jointFavorite=null;}
   if(g2MorningView&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))&&date>='20261227')try{g2MorningView.positionSelection=await axisPositionSelectionResultView(env,date,resultArchive);}catch{g2MorningView.positionSelection=null;}
    if(g2MorningView&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))&&date>='20261228')try{g2MorningView.mixedSelection=await axisMixedResultView(env,date,resultArchive,Date.now(),false,records);}catch{g2MorningView.mixedSelection=null;}
+  if(g2MorningView&&date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ICHIGEKI_SHADOW!=='0'&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1')))try{const saved=await readIchigekiSnapshot(env.MORNING_KV,date);g2MorningView.ichigekiDaily=saved?settleIchigekiSnapshot(saved,resultArchive):{status:'not_saved',date};}catch{g2MorningView.ichigekiDaily={status:'unavailable',date};}
   if(g2MorningView&&!g2MorningView.mixedSelection&&date>='20261228'&&axisHybridPreviewEnabled(env,date))try{const h=JSON.parse(await env.MORNING_KV.get('axis6-mixed-selection:health:v1:'+date)||'null');if(h?.date===date)g2MorningView.mixedSelectionHealth={status:h.status,at:h.at};}catch{}
   if(g2MorningView&&date>='20261217'&&date<'20261218')g2MorningView.g2StrictMain=await axisStrictMainView(env.MORNING_KV,date,records,resultArchive);
   if(g2MorningView&&!compactMemberRead){const audit=axisIndependentMorningAudit(date,records,resultArchive,g2MorningView);if(audit)g2MorningView.g2ResearchAudit=audit;}
@@ -7398,6 +7419,7 @@ ${axisSharedG2BeforeTenSection.toString()}
 ${axisSharedG2SelectionLabel.toString()}
 ${axisSharedMorningG2Section.toString()}
 ${axisSharedIchigekiTrial.toString()}
+${axisSharedIchigekiDaily.toString()}
 ${axisSharedG2MorningSelection.toString()}
 ${axisSharedG2VenueReference.toString()}
 ${axisSharedG2VenueOutline.toString()}
