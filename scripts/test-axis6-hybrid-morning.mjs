@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import official from './axis6-position-model-data.mjs';
-import {freezeMixedFromMorningState,readMixedSelection,validateMixedSnapshot,HYBRID_POLICY} from './axis6-mixed-selection.mjs';
+import {freezeMixedFromMorningState,readMixedSelection,validateMixedSnapshot,HYBRID_POLICY,INDEPENDENT_HYBRID_POLICY} from './axis6-mixed-selection.mjs';
 const date='20261228',now=Date.parse('2026-12-27T23:40:00Z'),capturedAt='2026-12-27T23:30:00Z',deadlineAt='2026-12-28T02:00:00Z';
 const ids=Object.keys(official.abilities).filter(k=>/^\d{4}$/.test(k)&&Number.isFinite(official.abilities[k])).slice(0,6);assert.equal(ids.length,6);
 const records=[1,2,3,4].flatMap(venue=>Array.from({length:12},(_,i)=>({date,venue,race:i+1,capturedAt,deadlineAt,collectionPhase:'morning_08',rankedScores:ids.map((_,j)=>({boat:j+1,score:100-j*7})),raceCard:{statsByBoat:ids.map((racerId,j)=>({racerId,boat:j+1,averageST:.12+j*.01})),racers:ids.map((racerId,j)=>({racerId,boat:j+1}))}})));
@@ -24,3 +24,34 @@ assert.equal((await run(async()=>{throw Error('must not reload frozen data')})).
 const invalid=structuredClone(snap);invalid.groups.main[0].source='new_rough';assert.equal(validateMixedSnapshot(invalid,date,now),null);
 const bad=structuredClone(snap);bad.legacySavedAt.hole='2026-12-28T05:00:00Z';assert.equal(validateMixedSnapshot(bad,date,now),null);
 console.log('AXIS6_HYBRID_MORNING passed: verified old main exact tickets, independent new hole order, new rough, separate supplements, no duplicate or rewrite, saved readback and validation');
+
+ // Independent policy with explicit synthetic same-race but different ticket sets and limited candidates.
+const independentMap=new Map(),independentKV={get:async k=>independentMap.get(k)??null,put:async(k,v)=>independentMap.set(k,v)};
+const altTickets=tickets.map(o=>o.map(n=>7-n));
+const v2legacy={...legacy,main:records.slice(0,20).map(pick),hole:records.slice(0,16).map(r=>({...pick(r),orders:altTickets}))};
+const opts={independent:true};
+const v2run=await freezeMixedFromMorningState(independentKV,state,date,()=>true,()=>now,grades,async()=>v2legacy,opts);
+assert.equal(v2run.status,'saved_or_verified');
+const v2=await readMixedSelection(independentKV,date,now);
+assert.equal(v2.policy,INDEPENDENT_HYBRID_POLICY);
+assert.equal(v2.groups.main.length,20);assert.ok(v2.groups.hole.length>=10);assert.equal(v2.groups.rough.length,10);
+assert.deepEqual(v2.groups.main.map(p=>p.orders),v2legacy.main.map(p=>p.orders));
+const allV2=Object.values(v2.groups).flat(),signature=p=>p.raceId+'|'+p.orders.map(o=>o.join('-')).sort().join('|');
+assert.ok(new Set(allV2.map(p=>p.raceId)).size<allV2.length,'same race with distinct tickets retained');
+assert.equal(new Set(allV2.map(signature)).size,allV2.length);
+assert.ok(v2.references.length>0);assert.ok(v2.references.every(p=>!allV2.some(q=>q.raceId===p.raceId)));
+const duplicate=structuredClone(v2),first=duplicate.groups.main[0];
+duplicate.groups.hole=[{...first,source:'legacy_hole_fallback',orders:first.orders.slice().reverse(),base:first.orders.slice().reverse()}];
+assert.equal(validateMixedSnapshot(duplicate,date,now),null,'identical complete set rejected irrespective of ordering');
+const sameGroup=structuredClone(v2);sameGroup.groups.main=[first,first];assert.equal(validateMixedSnapshot(sameGroup,date,now),null);
+const missingMap=new Map(),missingKV={get:async k=>missingMap.get(k)??null,put:async(k,v)=>missingMap.set(k,v)};
+const limited={date,venues:[1,2],records:records.slice(0,24)},limitedLegacy={...legacy,main:legacy.main,hole:legacy.hole};
+assert.equal((await freezeMixedFromMorningState(missingKV,limited,date,()=>true,()=>now,()=>({1:'GENERAL',2:'SG'}),async()=>limitedLegacy,opts)).status,'saved_or_verified');
+const limitedSnap=await readMixedSelection(missingKV,date,now);assert.equal(limitedSnap.eligible,12);assert.ok(limitedSnap.groups.main.length);
+const partial={...limited,records:limited.records.slice(0,18)},final=Date.parse('2026-12-28T00:10:00Z');
+const pm=new Map(),pkv={get:async k=>pm.get(k)??null,put:async(k,v)=>pm.set(k,v)};
+assert.equal((await freezeMixedFromMorningState(pkv,partial,date,()=>true,()=>now,grades,async()=>limitedLegacy,opts)).status,'waiting_for_collection');
+assert.equal((await freezeMixedFromMorningState(pkv,partial,date,()=>true,()=>final,()=>{throw Error('grade unavailable')},async()=>limitedLegacy,{...opts,allowPartial:true})).status,'saved_or_verified');
+const ps=await readMixedSelection(pkv,date,final);assert.equal(ps.collectionComplete,false);assert.equal(ps.gradeComplete,false);assert.equal(ps.collected,18);assert.equal(ps.expected,24);assert.ok(ps.groups.main.length);assert.equal(ps.groups.rough.length,0);
+assert.equal((await readMixedSelection(kv,date,now)).policy,HYBRID_POLICY,'old disjoint v1 still readable');
+console.log('AXIS6_INDEPENDENT_V2 passed: full-set duplicate guard, independent race selection, frozen references, fewer than 30 eligible, partial last attempt, unchanged v1');

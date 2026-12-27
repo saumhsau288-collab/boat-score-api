@@ -79,31 +79,134 @@ export function rankHybrid(input,legacy,cutoff){
  }
  return out;
 }
+// Independent v2 policy. Identity is unique within each category; only identical complete ticket sets
+// (irrespective of order) conflict across categories. Frozen v1 snapshots remain readable.
+export const INDEPENDENT_HYBRID_POLICY='axis6_legacy_main_hole_new_rough_independent_v2';
+const ticketSetKey=orders=>orders.map(o=>o.join('-')).sort().join('|');
+function independentHybrid(input,legacy,cutoff){
+ const date=legacy.date,at=Date.parse(cutoff),by=new Map(input.map(r=>[r.id,r])),out={main:[],hole:[],rough:[]};
+ const models=new Map(input.map(r=>[r.id,mixedMethods(r)])),sets=new Map(),used={main:new Set(),hole:new Set(),rough:new Set()};
+ const id=p=>date+':'+String(p.venue).padStart(2,'0')+':'+p.race;
+ const conflict=(rid,orders)=>sets.get(rid)?.has(ticketSetKey(orders))===true;
+ const commit=(cat,p)=>{let s=sets.get(p.raceId);if(!s)sets.set(p.raceId,s=new Set());s.add(ticketSetKey(p.orders));used[cat].add(p.raceId);out[cat].push(p);};
+ const good=p=>slotOK(p)&&validOrders(p.orders)&&Number.isFinite(Date.parse(p.capturedAt))&&Date.parse(p.capturedAt)<=at&&day(Date.parse(p.capturedAt))===date&&Number.isFinite(Date.parse(p.deadlineAt))&&day(Date.parse(p.deadlineAt))===date&&Date.parse(p.deadlineAt)>at+480000;
+ const fromModel=(r,cat,source,score,sw=false)=>{
+  const f=models.get(r.id)[cat],base=f.base.map(o=>o.map(n=>n+1)),orders=sw?f.slot.map(o=>o.map(n=>n+1)):base,[_,venue,race]=r.id.split(':');
+  return {raceId:r.id,venue:+venue,race:+race,capturedAt:r.morningCapturedAt,deadlineAt:r.deadlineAt,score,risk:f.risk,base,orders,switched:key(base)!==key(orders),source};
+ };
+ const fromLegacy=(p,source,score)=>({raceId:id(p),venue:p.venue,race:p.race,capturedAt:p.capturedAt,deadlineAt:p.deadlineAt,score,risk:0,base:p.orders,orders:p.orders,switched:false,source});
+ for(const [i,p] of legacy.main.entries()){
+  if(out.main.length>=20)break;
+  if(!good(p)||used.main.has(id(p)))continue;
+  commit('main',fromLegacy(p,'legacy_main',1000-i));
+ }
+ // Preserve the existing hole selection/ranking and new hole orders. Collision handling can
+ // skip a candidate, never alter its order simply to manufacture a distinct ticket set.
+ const holeCandidates=[];
+ for(const [i,p] of legacy.hole.entries()){
+  if(!good(p)||holeCandidates.some(x=>x.p.raceId===id(p)))continue;
+  const r=by.get(id(p)),q=r?fromModel(r,'hole','legacy_hole_new_orders',1000-i):fromLegacy(p,'legacy_hole_fallback',1000-i);
+  if(conflict(q.raceId,q.orders))continue;
+  holeCandidates.push({p:q,r});
+  if(holeCandidates.length>=20)break;
+ }
+ const change=new Set(holeCandidates.filter(x=>x.r).sort((a,b)=>b.p.risk-a.p.risk||lex(a.p.raceId,b.p.raceId)).slice(0,3).map(x=>x.p.raceId));
+ for(const {p,r} of holeCandidates){
+  const q=r&&change.has(p.raceId)?fromModel(r,'hole',p.source,p.score,true):p;
+  commit('hole',conflict(q.raceId,q.orders)?p:q);
+ }
+ const ranked=(cat,conditional=false)=>input.map(r=>({r,score:models.get(r.id)[cat].selectionScores[conditional?'legacy_conditional':'target']})).sort((a,b)=>b.score-a.score||lex(a.r.id,b.r.id));
+ // Preserve the tested 10-race rough shortlist (20 is a cap, not a forced expansion).
+ const rough=[];
+ for(const {r,score} of ranked('rough',true)){
+  const p=fromModel(r,'rough','new_rough',score);
+  if(!conflict(p.raceId,p.orders))rough.push({r,p});
+  if(rough.length>=10)break;
+ }
+ const roughChange=new Set(rough.slice().sort((a,b)=>b.p.risk-a.p.risk||lex(a.p.raceId,b.p.raceId)).slice(0,3).map(x=>x.p.raceId));
+ for(const {r,p} of rough){const q=roughChange.has(p.raceId)?fromModel(r,'rough',p.source,p.score,true):p;commit('rough',conflict(q.raceId,q.orders)?p:q);}
+ for(const cat of ['main','hole']){
+  let i=0;
+  for(const {r} of ranked(cat)){
+   if(out[cat].length>=10)break;
+   if(used[cat].has(r.id))continue;
+   const p=fromModel(r,cat,'additional',-i);
+   if(conflict(p.raceId,p.orders))continue;
+   commit(cat,p);i++;
+  }
+ }
+ // References for individual races not selected in any category. Frozen before deadline, not
+ // included in the category or overall hit/return totals; no later model regeneration.
+ const references=input.filter(r=>!sets.has(r.id)).map(r=>{
+  const [_,venue,race]=r.id.split(':');
+  return {raceId:r.id,venue:+venue,race:+race,capturedAt:r.morningCapturedAt,deadlineAt:r.deadlineAt,ordersByCategory:Object.fromEntries(cats.map(cat=>[cat,models.get(r.id)[cat].base.map(o=>o.map(n=>n+1))]))};
+ });
+ return {groups:out,references};
+}
 function validOrders(o){return Array.isArray(o)&&o.length===10&&new Set(o.map(key)).size===10&&o.every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(v=>Number.isInteger(v)&&v>=1&&v<=6))}
-export function validateMixedSnapshot(s,date,now=Date.now()){const at=Date.parse(s?.savedAt);if(s?.version!==MIXED_VERSION||s.modelVersion!==m.version||s.date!==date||date<'20261228'||!windowOK(date,at)||at>now||s.collectionComplete!==true||!Number.isInteger(s.eligible)||s.eligible<30||s.eligible>288||!s.groups)return null;const hybrid=s.policy===HYBRID_POLICY;if(s.policy!==undefined&&!hybrid)return null;if(hybrid&&(!s.legacySavedAt||!['main','hole'].every(k=>Number.isFinite(Date.parse(s.legacySavedAt[k]))&&windowOK(date,Date.parse(s.legacySavedAt[k]))&&Date.parse(s.legacySavedAt[k])<=at)))return null;const seen=new Set();for(const cat of cats){const rows=s.groups[cat];if(!Array.isArray(rows)||(rows.length<(hybrid?0:10)||rows.length>20))return null;let prior=null;for(const r of rows){const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt);if(!slotOK(r)||r.raceId!==date+':'+String(r.venue).padStart(2,'0')+':'+r.race||seen.has(r.raceId)||!Number.isFinite(c)||!Number.isFinite(d)||day(c)!==date||day(d)!==date||c>at||d<=at+480000||!validOrders(r.orders)||!validOrders(r.base)||!Number.isFinite(r.score)||!Number.isFinite(r.risk)||typeof r.switched!=='boolean'||r.switched!==(key(r.base)!==key(r.orders))||r.orders.filter(o=>!r.base.some(b=>key(b)===key(o))).length>1||(prior&&(prior.score<r.score||(prior.score===r.score&&prior.raceId>r.raceId))))return null;seen.add(r.raceId);prior=r;}if(rows.filter(r=>r.switched).length>(cat==='main'?0:3))return null;if(hybrid){const sources=cat==='main'?['legacy_main','additional']:cat==='hole'?['legacy_hole_new_orders','legacy_hole_fallback','additional']:['new_rough'];if(rows.some(r=>!sources.includes(r.source)||r.source==='additional'&&r.switched)||rows.filter(r=>r.source==='additional').length>Math.max(0,10-rows.filter(r=>r.source!=='additional').length))return null;}}return s}
+export function validateMixedSnapshot(s,date,now=Date.now()){
+ const at=Date.parse(s?.savedAt),independent=s?.policy===INDEPENDENT_HYBRID_POLICY,hybrid=independent||s?.policy===HYBRID_POLICY;
+ // Explicit historical version allow-list: new models must not invalidate old frozen tickets.
+ if(s?.version!==MIXED_VERSION||![m.version,'mixed_20261227_v1'].includes(s.modelVersion)||s.date!==date||date<'20261228'||!windowOK(date,at)||at>now||(!independent&&s.collectionComplete!==true)||(independent&&typeof s.collectionComplete!=='boolean')||!Number.isInteger(s.eligible)||s.eligible<(independent?0:30)||s.eligible>288||!s.groups)return null;
+ if(s.policy!==undefined&&!hybrid)return null;
+ if(independent&&(!s.collectionComplete||s.gradeComplete!==true)&&!(new Date(at+32400000).getUTCHours()===9&&new Date(at+32400000).getUTCMinutes()>=10))return null;
+ if(independent&&(!Number.isInteger(s.collected)||!Number.isInteger(s.expected)||s.expected<1||s.expected>288||s.collected<1||s.collected>s.expected||s.collectionComplete!==(s.collected===s.expected)||typeof s.gradeComplete!=='boolean'||!Number.isInteger(s.generalCount)||s.generalCount<s.eligible||s.generalCount>s.collected))return null;
+ if(hybrid&&(!s.legacySavedAt||!['main','hole'].every(k=>windowOK(date,Date.parse(s.legacySavedAt[k]))&&Date.parse(s.legacySavedAt[k])<=at)))return null;
+ const seen=new Map();
+ const identity=r=>{const c=Date.parse(r?.capturedAt),d=Date.parse(r?.deadlineAt);return slotOK(r)&&r.raceId===date+':'+String(r.venue).padStart(2,'0')+':'+r.race&&Number.isFinite(c)&&Number.isFinite(d)&&day(c)===date&&day(d)===date&&c<=at&&d>at+480000&&(!independent||new Date(c+32400000).getUTCHours()===8)};
+ for(const cat of cats){
+  const rows=s.groups[cat],local=new Set();if(!Array.isArray(rows)||rows.length<(hybrid?0:10)||rows.length>20)return null;let prior=null;
+  for(const r of rows){
+   if(!identity(r)||local.has(r.raceId)||!validOrders(r.orders)||!validOrders(r.base)||!Number.isFinite(r.score)||!Number.isFinite(r.risk)||typeof r.switched!=='boolean'||r.switched!==(key(r.base)!==key(r.orders))||r.orders.filter(o=>!r.base.some(b=>key(b)===key(o))).length>1||(prior&&(prior.score<r.score||(prior.score===r.score&&prior.raceId>r.raceId))))return null;
+   const sig=ticketSetKey(r.orders),prev=seen.get(r.raceId);
+   if(prev&&(!independent||prev.has(sig)))return null;
+   if(!prev)seen.set(r.raceId,new Set([sig]));else prev.add(sig);
+   local.add(r.raceId);prior=r;
+  }
+  if(rows.filter(r=>r.switched).length>(cat==='main'?0:3))return null;
+  if(hybrid){const sources=cat==='main'?['legacy_main','additional']:cat==='hole'?['legacy_hole_new_orders','legacy_hole_fallback','additional']:['new_rough'];if(rows.some(r=>!sources.includes(r.source)||r.source==='additional'&&r.switched)||rows.filter(r=>r.source==='additional').length>Math.max(0,10-rows.filter(r=>r.source!=='additional').length))return null;}
+ }
+ if(independent){
+  if(!Array.isArray(s.references)||s.references.length>s.eligible)return null;
+  for(const r of s.references){if(!identity(r)||seen.has(r.raceId)||!cats.every(cat=>validOrders(r.ordersByCategory?.[cat])))return null;seen.set(r.raceId,new Set());}
+  if(!cats.some(cat=>s.groups[cat].length)&&!s.references.length)return null;
+ }
+ return s;
+}
 export async function readMixedSelection(kv,date,now=Date.now()){if(date<'20261228')return null;const raw=await kv.get(storageKey(date));return raw?validateMixedSnapshot(JSON.parse(raw),date,now):null}
-export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Date.now,gradeLoader=fetchGrades,legacyLoader=null){
- const now=clock();if(!kv||date<'20261228'||!windowOK(date,now))return {status:'outside_window'};
+export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Date.now,gradeLoader=fetchGrades,legacyLoader=null,options={}){
+ const now=clock(),independent=options.independent===true;
+ if(!kv||date<'20261228'||!windowOK(date,now))return {status:'outside_window'};
  const old=await kv.get(storageKey(date));if(old){const snap=validateMixedSnapshot(JSON.parse(old),date,now);return {status:snap?'saved_or_verified':'invalid_existing',selected:snap?Object.values(snap.groups).reduce((n,rows)=>n+rows.length,0):0}}
  const venues=state?.date===date&&Array.isArray(state.venues)?state.venues:[];
  if(!venues.length||new Set(venues).size!==venues.length||!venues.every(v=>Number.isInteger(v)&&v>=1&&v<=24)||!Array.isArray(state.records))return {status:'waiting_for_collection'};
  const scheduled=new Set(venues),counts=new Map();
  for(const r of state.records)if(slotOK(r)&&scheduled.has(r.venue))counts.set(sid(r),(counts.get(sid(r))??0)+1);
- const rows=state.records.filter(r=>slotOK(r)&&scheduled.has(r.venue)&&counts.get(sid(r))===1&&r.collectionPhase==='morning_08'&&verify(r,date));
- if(!venues.every(v=>rows.filter(r=>r.venue===v).length===12))return {status:'waiting_for_collection',count:rows.length};
- const legacy=legacyLoader?await legacyLoader(state,date,clock()):null;if(legacyLoader&&!legacy)return {status:'waiting_for_legacy_selection'};
- const grades=await gradeLoader(date);
- if(!venues.every(v=>typeof grades[v]==='string'))return {status:'waiting_for_grade_verification'};
+ const rows=state.records.filter(r=>slotOK(r)&&scheduled.has(r.venue)&&counts.get(sid(r))===1&&r.collectionPhase==='morning_08'&&verify(r,date)&&(!independent||(Date.parse(r.capturedAt)<=now&&new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()===8)));
+ const complete=venues.every(v=>rows.filter(r=>r.venue===v).length===12),last=independent&&options.allowPartial===true&&new Date(now+32400000).getUTCHours()===9&&new Date(now+32400000).getUTCMinutes()>=10;
+ if(!rows.length||!complete&&!last)return {status:'waiting_for_collection',count:rows.length};
+ const legacy=legacyLoader?await legacyLoader(state,date,clock()):null;if(legacyLoader&&!legacy||independent&&!legacy)return {status:'waiting_for_legacy_selection'};
+ let grades;try{grades=await gradeLoader(date);}catch(e){if(!last)return {status:'waiting_for_grade_verification'};grades={};}
+ grades=grades||{};
+ const gradeComplete=venues.every(v=>typeof grades[v]==='string');
+ if(!gradeComplete&&!last)return {status:'waiting_for_grade_verification'};
  const at=clock();if(!windowOK(date,at))return {status:'outside_window'};
  const general=rows.filter(r=>grades[r.venue]==='GENERAL');
- // Expired or near-deadline races are excluded individually by inputFromRow.
  const input=general.map(r=>inputFromRow(r,date,at)).filter(Boolean);
- if(input.length<30)return {status:'insufficient_eligible',eligible:input.length};
- const by=new Map(input.map(r=>[r.id,r])),groups=legacy?rankHybrid(input,legacy,new Date(at).toISOString()):rankMixed(input,new Date(at).toISOString(),'candidate',{main:20,hole:20,rough:20},{});
+ if(!independent&&input.length<30)return {status:'insufficient_eligible',eligible:input.length};
+ const by=new Map(input.map(r=>[r.id,r]));
+ const independentResult=independent?independentHybrid(input,legacy,new Date(at).toISOString()):null;
+ const groups=independentResult?independentResult.groups:legacy?rankHybrid(input,legacy,new Date(at).toISOString()):rankMixed(input,new Date(at).toISOString(),'candidate',{main:20,hole:20,rough:20},{});
  if(!legacy)for(const cat of cats){if(groups[cat].length<10||groups[cat].length>20)return {status:'insufficient_eligible'};groups[cat]=groups[cat].map(v=>{const r=by.get(v.raceId),[_,venue,race]=v.raceId.split(':');return {...v,venue:+venue,race:+race,capturedAt:r.morningCapturedAt}})}
- const end=clock(),snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:true,eligible:input.length,generalCount:general.length,groups,...(legacy?{policy:HYBRID_POLICY,legacySavedAt:legacy.savedAt}:{})};
+ const end=clock();
+ if(independent){
+  // A slow grade/model pass must not discard every other valid race just because
+  // one early race has moved into the safety buffer.
+  for(const cat of cats)groups[cat]=groups[cat].filter(p=>Date.parse(p.deadlineAt)>end+480000);
+  independentResult.references=independentResult.references.filter(p=>Date.parse(p.deadlineAt)>end+480000);
+ }
+ const snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:independent?complete:true,eligible:input.length,generalCount:general.length,groups,...(legacy?{policy:independent?INDEPENDENT_HYBRID_POLICY:HYBRID_POLICY,legacySavedAt:legacy.savedAt}:{}),...(independent?{collected:rows.length,expected:venues.length*12,gradeComplete,references:independentResult.references}:{})};
  if(!validateMixedSnapshot(snap,date,end)||Object.values(groups).some(rows=>rows.some(r=>Date.parse(r.deadlineAt)<=end+480000)))return {status:'deadline_or_validation_failed'};
  if(await kv.get(storageKey(date)))return {status:'already_saved'};
- await kv.put(storageKey(date),JSON.stringify(snap),{expirationTtl:31536000});return {status:'saved_or_verified',eligible:input.length,selected:Object.values(groups).reduce((n,rows)=>n+rows.length,0)};
+ await kv.put(storageKey(date),JSON.stringify(snap),{expirationTtl:31536000});return {status:'saved_or_verified',eligible:input.length,selected:Object.values(groups).reduce((n,rows)=>n+rows.length,0),...(independent?{collectionComplete:complete,gradeComplete,categoryCounts:Object.fromEntries(cats.map(cat=>[cat,groups[cat].length]))}:{})};
 }
-

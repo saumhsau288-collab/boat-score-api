@@ -8,9 +8,9 @@ const branch=member.indexOf("if(date>='20261228'&&d.mixedSelection?.version==='a
 assert.ok(branch>=0&&branch<member.indexOf("if(date>='20261218'){note.textContent='朝イチ統合予想"));
 assert.ok(member.slice(branch,branch+450).includes('axisSharedG2MorningSelection(d,names,openMorningRace)'));
 assert.ok(s.includes("if(g2MorningView&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))&&date>='20261228')try{g2MorningView.mixedSelection"));
-const payout=s.indexOf('status.g2PayoutTrial=pairMain?'),freeze=s.indexOf('status.mixedSelection=await',payout),before=s.indexOf('status.beforeArchive=await runScheduledBeforeArchive',payout);
-assert.ok(payout<freeze&&freeze<before,'hybrid freeze must precede slow before/result requests');
-assert.ok(s.includes('await axisFreezeHybridOnMorningSaved(env,state);\n  await axisFreezePositionOnMorningSaved(env,state);'),'persisted morning must trigger hybrid before research');
+const payout=s.indexOf('status.g2PayoutTrial=pairMain?'),freeze=s.indexOf('status.mixedSelection=await axisFreezeHybridOnMorningSaved'),before=s.indexOf('status.beforeArchive=await runScheduledBeforeArchive',freeze);
+assert.ok(freeze<before,'hybrid freeze must precede slow before/result requests');
+assert.ok(s.includes('const hybrid=await axisFreezeHybridOnMorningSaved(env,state);\n  await axisFreezePositionOnMorningSaved(env,state);'),'persisted morning must trigger hybrid before research');
 assert.ok(s.includes('await axisFreezeHybridOnMorningSaved(env,state);\n      await axisFreezePositionOnMorningSaved(env,state);'),'unchanged complete morning must retry hybrid');
 const a=s.indexOf('function axisSharedG2MorningSelection('),b=s.indexOf('\nfunction ',a+30);
 function el(tag){return {tag,children:[],style:{},textContent:'',open:false,append(...items){for(const item of items){if(item.parent){const i=item.parent.children.indexOf(item);if(i>=0)item.parent.children.splice(i,1);}item.parent=this;this.children.push(item);}}};}
@@ -31,13 +31,13 @@ const cut=(a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert.ok(i>=0&&j>i);r
 const date='20261228',early=Date.parse('2026-12-27T23:40:00Z'),late=Date.parse('2026-12-28T00:15:00Z');
 const records=[1,2,3].flatMap(venue=>Array.from({length:12},(_,i)=>({date,venue,race:i+1,ready:true,officialVerified:true,statsVerified:true,collectionPhase:'morning_08',capturedAt:'2026-12-27T23:30:00Z',deadlineAt:'2026-12-28T02:00:00Z',rankedScores:[1,2,3,4,5,6].map(boat=>({boat,score:7-boat})),predictedOrder:[1,2,3,4,5,6]})));
 const state={date,status:'completed',venues:[1,2,3],records},env={AXIS_DEPLOYMENT_MODE:'preview',MORNING_KV:{}};
-const calls=[];let existing=null,payoutStatus='saved';
+const calls=[];let existing=null,mixedStatus='waiting_for_grade_verification';
 const ops=vm.runInNewContext(cut('function axisG2MorningFreezeWindow(','// TRACE is a separate saved cohort')+cut('function validSavedMorningRecord(','function savedMorningHit(')+cut('async function axisFreezeHybridOnMorningSaved(','async function persistMorningState(')+'\n({run:axisFreezeHybridOnMorningSaved,allowed:axisLegacyFreezeWriteAllowed,window:axisG2MorningFreezeWindow})',{
  console:{log(){},warn(){}},
  readMixedSelection:async()=>existing,
  freezeAxisPairBatch:async(e,d,c,st)=>{assert.equal(st,state);assert.equal(c(),early);calls.push('pair');return {date:d}},
- freezeAxisG2PayoutTrial:async(e,d,c,p,st)=>{assert.equal(st,state);assert.equal(p.date,d);calls.push('payout');return payoutStatus},
- freezeMixedFromMorningState:async(k,st,d,v,c)=>{assert.equal(st,state);assert.ok(v(st.records[0],d));assert.equal(c(),early);calls.push('mixed');existing={date:d};return {status:'saved_or_verified'}}
+ freezeAxisG2PayoutTrial:async()=>{throw Error('legacy payout must not block new policy')},
+ freezeMixedFromMorningState:async(k,st,d,v,c,g,loader,opts)=>{assert.ok(v(st.records[0],d));assert.equal(opts.independent,true);calls.push('mixed');if(mixedStatus==='saved_or_verified')existing={date:d};return {status:mixedStatus}}
 });
 assert.equal(ops.window('20261227',Date.parse('2026-12-26T23:40:00Z')),false);
 assert.equal(ops.window('20261227',Date.parse('2026-12-27T00:00:00Z')),true);
@@ -50,10 +50,16 @@ for(const incomplete of [{...state,status:'partial'},{...state,records:records.s
 }
 assert.equal((await ops.run({...env,AXIS_PUBLIC_HOST_ONLY:'1'},state,()=>early)).status,'waiting_for_complete_collection');
 assert.equal(calls.length,0);
-payoutStatus='official_index_unavailable';
-assert.equal((await ops.run(env,state,()=>early)).status,'payout_official_index_unavailable');assert.deepEqual(calls,['pair','payout']);
-calls.length=0;payoutStatus='saved';
-assert.equal((await ops.run(env,state,()=>early)).status,'saved_or_verified');assert.deepEqual(calls,['pair','payout','mixed']);
+assert.equal((await ops.run(env,state,()=>early)).status,'waiting_for_grade_verification');assert.deepEqual(calls,['pair','mixed']);
+calls.length=0;mixedStatus='saved_or_verified';
+assert.equal((await ops.run(env,state,()=>early)).status,'saved_or_verified');assert.deepEqual(calls,['pair','mixed']);
 calls.length=0;
 assert.equal((await ops.run(env,state,()=>early)).status,'saved_or_verified');assert.equal(calls.length,0);
 console.log('AXIS6_HYBRID_EARLY_FREEZE passed: 08:40 complete cohort writes in dependency order, incomplete/future/duplicate/public rejected, retry and no overwrite, historical window unchanged');
+
+assert.ok(ops.allowed(env,{...state,status:'partial',records:records.slice(1)},date,Date.parse('2026-12-28T00:10:00Z')));
+assert.ok(!ops.allowed(env,{...state,status:'partial',records:[...records,records[0]]},date,Date.parse('2026-12-28T00:10:00Z')));
+assert.ok(s.includes('setInterval(refreshMemberMorningToday,120000)'));
+assert.ok(s.includes('setInterval(refreshAdminMorningToday,120000)'));
+assert.ok(s.includes('if(background&&memberMorningRenderedDate===date&&memberMorningRenderedKey===renderKey)return'));
+console.log('AXIS6_AUTO_REFRESH_AND_PARTIAL passed: timer wiring, unchanged view guard and final verified partial cohort');
