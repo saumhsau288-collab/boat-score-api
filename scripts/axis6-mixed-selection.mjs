@@ -1,0 +1,70 @@
+import m from './axis6-mixed-model-data.mjs';
+const cats=['main','hole','rough'],slots=[0,1,2],boats=[0,1,2,3,4,5];
+const key=JSON.stringify, sum=x=>x.reduce((a,b)=>a+b,0), pattern=o=>o.map(k=>k>=3), lex=(a,b)=>a<b?-1:a>b?1:0;
+const orders=boats.flatMap(a=>boats.filter(b=>b!==a).flatMap(b=>boats.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+const get=(t,k)=>t[key(k)]||[], smooth=(c,p,n)=>( (c[1]||0)+n*p)/(sum(c)+n);
+function ctx(x){const a=x.map(v=>v[0]),s=x.map(v=>v[1]),d=Math.max(...a.slice(3))-Math.max(...a.slice(0,3)),st=Math.min(...s.slice(0,3))-Math.min(...s.slice(3));return [[d>=5?1:d<=-5?-1:0,st>.02?1:st<-.02?-1:0],Math.max(...a)-Math.min(...a)<10,Math.abs(s[2]-s[3])<.01999999]}
+function probs(model,x,i){const [a,s]=x[i],g=x.slice(i<3?0:3,i<3?3:6),l=[i+1,1+g.filter(v=>v[0]>a).length,g.filter(v=>v[0]>=a).length],lst=[...l,1+g.filter(v=>v[1]<s).length];let p=[.25,.25,.25,.25];for(const c of [model.globalc,get(model.tabs[0],l),get(model.tabs[1],lst)])p=p.map((v,j)=>((c[j]||0)+30*v)/(sum(c)+30));return p;}
+function baseline(x,cat){const model=m.models[cat],ps=boats.map(i=>{const p=probs(model,x,i);return cat==='main'?p:p.map((v,j)=>.75*v+.25*probs(m.models.main,x,i)[j])}),pat=model.patterns[key(ctx(x)[0])]||{},n=sum(Object.values(pat));return orders.map(o=>[o,sum(o.map((k,j)=>Math.log(ps[k][j])))+.5*Math.log(((pat[key(pattern(o))]||0)+5)/(n+40))]).sort((a,b)=>b[1]-a[1]||lex(a[0].join(''),b[0].join(''))).slice(0,10).map(v=>v[0]);}
+const pair=(o,j)=>o.filter((_,i)=>i!==j), omit=(top,j)=>boats.filter(k=>!top.some(o=>o[j]===k)),adj=k=>[k-1,k+1].filter(i=>i>=0&&i<6);
+function recKeys(x,o,j){const k=o[j],[a,s]=x[k],q=pair(o,j);return [k,1+x.filter(v=>v[0]>a).length,1+x.filter(v=>v[1]<s).length,adj(k).some(i=>x[i][1]-s>=.01999999),k===0?null:x[k-1][1]-s>=.01999999,k===5?null:x[k+1][1]-s>=.01999999,Math.abs(q[0]-k)===1,Math.abs(q[1]-k)===1,pattern(o)];}
+function recover(x,cat,top,j){const f=m.recovery[cat][j],p=((f.total[1]||0)+1)/(sum(f.total)+2),pairs=new Map;top.forEach((o,i)=>{const q=pair(o,j);if(!pairs.has(key(q)))pairs.set(key(q),[q,i])});const cs=[];for(const [q,i] of pairs.values())for(const k of omit(top,j))if(!q.includes(k)){const o=q.slice();o.splice(j,0,k);const z=recKeys(x,o,j);cs.push([o,Math.exp(sum(z.map((v,n)=>Math.log(smooth(get(f.tabs[n],v),p,30))))/9)/Math.sqrt(1+i)])}if(!cs.length)return top;cs.sort((a,b)=>b[1]-a[1]||lex(a[0].join(''),b[0].join('')));return [...top.slice(0,9),cs[0][0]];}
+function risk(x,cat,top,j,context){const f=m.risk[cat][j],st=x.map(v=>v[1]),o=omit(top,j),pairs={};for(const t of top){const k=key(pair(t,j));pairs[k]=(pairs[k]||0)+1}const z=[o.length,o.includes(0),o.some(k=>k>=4),o.some(k=>st[k]<=Math.min(...st)),o.some(k=>adj(k).some(v=>st[v]-st[k]>=.01999999)),Object.keys(pairs).length,Math.max(...Object.values(pairs)),...slots.filter(k=>k!==j).map(k=>new Set(top.map(o=>o[k])).size),...context];const p=(f.total[1]+1)/(sum(f.total)+2);return p*Math.exp(sum(z.map((k,i)=>Math.log(smooth(get(f.tabs[i],k),p,40)/p)))/z.length)}
+function fit(f,x,top,context,agreement){const p=(f.total[1]+.5)/(sum(f.total)+1);return sum(top.map((o,i)=>{const b=i<3?0:i<6?1:2,r=o.map(k=>1+x.filter(v=>v[0]>x[k][0]).length),k=[b,o,[b,o],r,[context[0],o],[context.slice(1),pattern(o)],[b,agreement[i]]],t=f.tabs,rank=smooth(get(t[0],k[0]),p,80),exact=smooth(get(t[1],k[1]),rank,40);return (smooth(get(t[2],k[2]),exact,40)+smooth(get(t[3],k[3]),rank,40)+smooth(get(t[4],k[4]),exact,40)+smooth(get(t[5],k[5]),rank,60)+smooth(get(t[6],k[6]),rank,60))/5}))}
+function oldGroup(p){const a=p.map(v=>v.morningScore),n=sum(a);if(!a.every(v=>Number.isFinite(v)&&v>=0)||n<=0)return null;const r=boats.slice().sort((i,j)=>a[j]-a[i]||i-j),d23=100*Math.abs(a[1]-a[2])/n,d34=100*Math.abs(a[2]-a[3])/n;return d23>=8&&d23<10?r.slice(0,2).some(i=>i>=4)?'outer':'rough':d34>=6&&d34<8?'hole':'other'}
+export function mixedMethods(record){const p=record.players.slice().sort((a,b)=>a.boat-b.boat);if(p.length!==6||!p.every((v,i)=>v.boat===i+1&&Number.isFinite(v.ability)&&Number.isFinite(v.averageST)&&v.averageST>0&&(v.course??v.boat)===v.boat))throw Error('invalid players');const x=p.map(v=>[v.ability,v.averageST]),context=ctx(x),group=oldGroup(p),out={};for(const cat of cats){const base=baseline(x,cat),variants=slots.map(j=>recover(x,cat,base,j)),sets=variants.map(v=>new Set(v.map(key))),agreement=base.map(o=>1+sets.filter(s=>s.has(key(o))).length),risks=slots.map(j=>risk(x,cat,base,j,context)),j=slots.slice().sort((a,b)=>risks[b]-risks[a]||a-b)[0],score=fit(m.fit[cat],x,base,context,agreement),any=fit(m.anyfit[cat],x,base,context,agreement);out[cat]={base,slot:variants[j],score,slot_index:j+1,risk:risks[j],selectionScores:{target:score,balanced:Math.sqrt(score*any),legacy_conditional:any*Math.sqrt(m.group[cat][group]??1)}};}return out}
+export function rankMixed(records,cutoff,plan='candidate',limits={main:10,hole:10,rough:10}){if(!['reference','candidate'].includes(plan)||!Number.isFinite(Date.parse(cutoff))||new Set(records.map(r=>r.id)).size!==records.length)throw Error('invalid selection');const pool={main:[],hole:[],rough:[]};for(const rec of records){if(Date.parse(rec.deadlineAt)<=Date.parse(cutoff)+480000)continue;const v=mixedMethods(rec);for(const cat of cats){const f=v[cat];pool[cat].push({raceId:rec.id,deadlineAt:rec.deadlineAt,score:f.selectionScores[plan==='candidate'&&cat==='rough'?'legacy_conditional':'target'],group:oldGroup(rec.players.slice().sort((a,b)=>a.boat-b.boat)),slot:f.slot_index,risk:f.risk,base:f.base,alt:f.slot})}}const used=new Set,out={};for(const cat of plan==='candidate'?['main','rough','hole']:cats){const chosen=pool[cat].sort((a,b)=>b.score-a.score||lex(a.raceId,b.raceId)).filter(v=>!used.has(v.raceId)).slice(0,limits[cat]);chosen.forEach(v=>used.add(v.raceId));const change=new Set(plan==='candidate'&&cat!=='main'?chosen.slice().sort((a,b)=>b.risk-a.risk||lex(a.raceId,b.raceId)).slice(0,3).map(v=>v.raceId):[]);out[cat]=chosen.map(({base,alt,...v})=>{const o=change.has(v.raceId)?alt:base;return {...v,base:base.map(a=>a.map(k=>k+1)),orders:o.map(a=>a.map(k=>k+1)),switched:key(base)!==key(o)}})}return out}
+
+// Independent preview research snapshot. Never writes legacy prediction keys.
+import official from './axis6-position-model-data.mjs';
+export const MIXED_VERSION='axis6_mixed_selection_shadow_v1';
+const day=t=>new Date(t+32400000).toISOString().slice(0,10).replace(/-/g,'');
+const slotOK=r=>Number.isInteger(r?.venue)&&r.venue>=1&&r.venue<=24&&Number.isInteger(r?.race)&&r.race>=1&&r.race<=12;
+const windowOK=(d,t)=>Number.isFinite(t)&&day(t)===d&&((new Date(t+32400000).getUTCHours()===8)||(new Date(t+32400000).getUTCHours()===9&&new Date(t+32400000).getUTCMinutes()<15));
+const sid=r=>r.venue+':'+r.race;
+const storageKey=d=>'axis6-mixed-selection:shadow:v1:'+d;
+export function parseMixedGrades(html,date){
+ const grades={},candidates={},conflicts=new Set(),map={'is-SGa':'SG','is-G1a':'PG1','is-G1b':'G1','is-G2b':'G2','is-G3b':'G3','is-ippan':'GENERAL'};
+ for(const [block] of html.matchAll(/<tbody\b[^>]*>[\s\S]*?<\/tbody>/gi)){
+  const venues=[...new Set([...block.matchAll(/(?:[?&]|&amp;)jcd=(\d{1,2})\b/g)].map(m=>Number(m[1])))],dates=[...new Set([...block.matchAll(/(?:[?&]|&amp;)hd=(\d{8})\b/g)].map(m=>m[1]))];
+  if(venues.length!==1||dates.length!==1||dates[0]!==date||venues[0]<1||venues[0]>24)continue;
+  const tokens=[...new Set([...block.matchAll(/<td\b[^>]*\bclass=["']([^"']*)["'][^>]*>/gi)].flatMap(m=>m[1].split(/\s+/)).filter(x=>Object.hasOwn(map,x)))];
+  if(tokens.length!==1){conflicts.add(venues[0]);continue}
+  (candidates[venues[0]]??=[]).push(map[tokens[0]]);
+ }
+ for(const [v,labels] of Object.entries(candidates))if(labels.length===1&&!conflicts.has(Number(v)))grades[v]=labels[0];
+ return grades;
+}
+async function fetchGrades(date){const r=await fetch('https://www.boatrace.jp/owpc/pc/race/index?hd='+date,{headers:{Accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('grade HTTP '+r.status);const html=await r.text();if(html.length>2000000)throw Error('grade size');return parseMixedGrades(html,date)}
+function inputFromRow(r,date,at){const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt),stats=r.raceCard?.statsByBoat,roster=r.raceCard?.racers;
+ if(!Number.isFinite(c)||!Number.isFinite(d)||day(c)!==date||day(d)!==date||c>at||d<=at+480000||!Array.isArray(stats)||!Array.isArray(roster)||stats.length!==6||roster.length!==6||new Set(stats.map(s=>s.boat)).size!==6||new Set(stats.map(s=>String(s.racerId))).size!==6)return null;
+ const players=stats.map(s=>({boat:s.boat,id:String(s.racerId),ability:official.abilities[String(s.racerId)],averageST:s.averageST,morningScore:r.rankedScores.find(x=>x.boat===s.boat)?.score})).sort((a,b)=>a.boat-b.boat);
+ if(!players.every((v,i)=>v.boat===i+1&&/^\d{4}$/.test(v.id)&&roster.some(x=>x.boat===v.boat&&String(x.racerId)===v.id)&&Number.isFinite(v.ability)&&Number.isFinite(v.averageST)&&v.averageST>=.01&&v.averageST<=.5&&Number.isFinite(v.morningScore)&&v.morningScore>=0)||sum(players.map(v=>v.morningScore))<=0)return null;
+ return {date,id:date+':'+String(r.venue).padStart(2,'0')+':'+r.race,deadlineAt:r.deadlineAt,morningCapturedAt:r.capturedAt,grade:'GENERAL',players};
+}
+function validOrders(o){return Array.isArray(o)&&o.length===10&&new Set(o.map(key)).size===10&&o.every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(v=>Number.isInteger(v)&&v>=1&&v<=6))}
+export function validateMixedSnapshot(s,date,now=Date.now()){const at=Date.parse(s?.savedAt);if(s?.version!==MIXED_VERSION||s.modelVersion!==m.version||s.date!==date||date<'20261228'||!windowOK(date,at)||at>now||s.collectionComplete!==true||!Number.isInteger(s.eligible)||s.eligible<30||s.eligible>288||!s.groups)return null;const seen=new Set();for(const cat of cats){const rows=s.groups[cat];if(!Array.isArray(rows)||rows.length!==10)return null;let prior=null;for(const r of rows){const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt);if(!slotOK(r)||r.raceId!==date+':'+String(r.venue).padStart(2,'0')+':'+r.race||seen.has(r.raceId)||!Number.isFinite(c)||!Number.isFinite(d)||day(c)!==date||day(d)!==date||c>at||d<=at+480000||!validOrders(r.orders)||!validOrders(r.base)||!Number.isFinite(r.score)||!Number.isFinite(r.risk)||typeof r.switched!=='boolean'||r.switched!==(key(r.base)!==key(r.orders))||r.orders.filter(o=>!r.base.some(b=>key(b)===key(o))).length>1||(prior&&(prior.score<r.score||(prior.score===r.score&&prior.raceId>r.raceId))))return null;seen.add(r.raceId);prior=r;}if(rows.filter(r=>r.switched).length>(cat==='main'?0:3))return null;}return s}
+export async function readMixedSelection(kv,date,now=Date.now()){if(date<'20261228')return null;const raw=await kv.get(storageKey(date));return raw?validateMixedSnapshot(JSON.parse(raw),date,now):null}
+export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Date.now,gradeLoader=fetchGrades){
+ const now=clock();if(!kv||date<'20261228'||!windowOK(date,now))return {status:'outside_window'};
+ const old=await kv.get(storageKey(date));if(old){const snap=validateMixedSnapshot(JSON.parse(old),date,now);return {status:snap?'saved_or_verified':'invalid_existing',selected:snap?30:0}}
+ const venues=state?.date===date&&Array.isArray(state.venues)?state.venues:[];
+ if(!venues.length||new Set(venues).size!==venues.length||!venues.every(v=>Number.isInteger(v)&&v>=1&&v<=24)||!Array.isArray(state.records))return {status:'waiting_for_collection'};
+ const scheduled=new Set(venues),counts=new Map();
+ for(const r of state.records)if(slotOK(r)&&scheduled.has(r.venue))counts.set(sid(r),(counts.get(sid(r))??0)+1);
+ const rows=state.records.filter(r=>slotOK(r)&&scheduled.has(r.venue)&&counts.get(sid(r))===1&&r.collectionPhase==='morning_08'&&verify(r,date));
+ if(!venues.every(v=>rows.filter(r=>r.venue===v).length===12))return {status:'waiting_for_collection',count:rows.length};
+ const grades=await gradeLoader(date);
+ if(!venues.every(v=>typeof grades[v]==='string'))return {status:'waiting_for_grade_verification'};
+ const at=clock();if(!windowOK(date,at))return {status:'outside_window'};
+ const general=rows.filter(r=>grades[r.venue]==='GENERAL');
+ if(general.some(r=>Date.parse(r.deadlineAt)<=at+480000))return {status:'deadline_buffer'};
+ const input=general.map(r=>inputFromRow(r,date,at)).filter(Boolean);
+ if(input.length<30)return {status:'insufficient_eligible',eligible:input.length};
+ const by=new Map(input.map(r=>[r.id,r])),groups=rankMixed(input,new Date(at).toISOString());
+ for(const cat of cats){if(groups[cat].length!==10)return {status:'insufficient_eligible'};groups[cat]=groups[cat].map(v=>{const r=by.get(v.raceId),[_,venue,race]=v.raceId.split(':');return {...v,venue:+venue,race:+race,capturedAt:r.morningCapturedAt}})}
+ const end=clock(),snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:true,eligible:input.length,generalCount:general.length,groups};
+ if(!validateMixedSnapshot(snap,date,end)||input.some(r=>Date.parse(r.deadlineAt)<=end+480000))return {status:'deadline_or_validation_failed'};
+ if(await kv.get(storageKey(date)))return {status:'already_saved'};
+ await kv.put(storageKey(date),JSON.stringify(snap),{expirationTtl:31536000});return {status:'saved_or_verified',eligible:input.length,selected:30};
+}
