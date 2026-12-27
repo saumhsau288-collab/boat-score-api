@@ -36,6 +36,38 @@ def tally(rows):
       outerMinusInnerST=avg('stSide'),boat4Minus3ST=avg('st43'),
       abilityTies=test(lambda r:r['tie']),
       modelHits={k:test(lambda r,k=k:r['hits'][k]) for k in ('six','main','hole','chaos')})
+def feature_flags(ab,st):
+    # Prespecified from existing research, not selected by realized payouts.
+    return {
+      'outer_top_ability':max(ab[3:])>max(ab[:3]),
+      'outer_fastest_ST':min(st[3:])<min(st[:3]),
+      'outer_mean_ST_adv_001':sum(st[:3])-sum(st[3:])>=.03-1e-9,
+      'boat4_ST_adv_002':st[2]-st[3]>=.02-1e-9,
+      'boat5_ST_adv_002':st[3]-st[4]>=.02-1e-9,
+      'boat6_ST_adv_002':st[4]-st[5]>=.02-1e-9,
+      'outer_top_ability_and_ST':max(ab[3:])>max(ab[:3]) and min(st[3:])<min(st[:3]),
+      'ability_spread_lt10':max(ab)-min(ab)<10,
+      'boat1_not_top_ability':ab[0]<max(ab),
+    }
+def patterns(rows):
+    n=len(rows)
+    def metric(fn):
+        k=sum(fn(r) for r in rows);return {'n':k,'pct':pct(k,n)}
+    pairs={}
+    for a,b in ((4,5),(4,6),(5,6)):
+        pairs[f'{a}-{b}']={'both':metric(lambda r:a in r['actual'] and b in r['actual']),
+            'winner_one':metric(lambda r:a in r['actual'] and b in r['actual'] and r['actual'][0] in (a,b)),
+            'positions':{f'{j+1}-{k+1}':metric(lambda r,j=j,k=k:{r['actual'][j],r['actual'][k]}=={a,b}) for j,k in ((0,1),(0,2),(1,2))}}
+    return {'n':n,'pairs':pairs,'winnerAbilityRank':{str(i):metric(lambda r,i=i:r['ar'][0]==i) for i in range(1,7)},
+      'topAbilitySecondOrThird':metric(lambda r:r['ar'][0]!=1 and 1 in r['ar'][1:]),
+      'topAbilityFirst':metric(lambda r:r['ar'][0]==1),'topAbilityAbsent':metric(lambda r:1 not in r['ar']),
+      'twoOuter':metric(lambda r:sum(b>=4 for b in r['actual'])>=2)}
+def associations(rows):
+    def stats(rs):
+        n=len(rs);h=sum(r['band']=='8000plus' for r in rs);m=sum(r['band'] in ('4000_5999','6000_7999','8000plus') for r in rs)
+        return {'n':n,'over4000':m,'over4000pct':pct(m,n),'over8000':h,'over8000pct':pct(h,n)}
+    flags=list(rows[0]['flags']) if rows else []
+    return {'base':stats(rows),'feature':{k:{'yes':stats([r for r in rows if r['flags'][k]]),'no':stats([r for r in rows if not r['flags'][k]])} for k in flags}}
 def main(joined,export):
     raw=base.races(joined); train=[v for v in raw if v[0]['date']<'20261216'];assert train
     pred=base.fit(train)
@@ -64,14 +96,16 @@ def main(joined,export):
         opts={'six':six,**{x:list(map(tuple,r[x])) for x in ('main','hole','chaos')}}
         assert all(len(x)==len(set(x))==10 for x in opts.values())
         rows.append(dict(date=d,band=band(p),actual=a,ar=tuple(ar[i-1] for i in a),sr=tuple(sr[i-1] for i in a),
-          spread=max(ab)-min(ab),abilitySide=(sum(ab[3:])-sum(ab[:3]))/3,stSide=(sum(st[3:])-sum(st[:3]))/3,st43=st[3]-st[2],tie=len(set(ab))<6,
+          flags=feature_flags(ab,st),spread=max(ab)-min(ab),abilitySide=(sum(ab[3:])-sum(ab[:3]))/3,stSide=(sum(st[3:])-sum(st[:3]))/3,st43=st[3]-st[2],tie=len(set(ab))<6,
           hits={x:a in o for x,o in opts.items()}))
         cov['paired']+=1
     assert rows,'No verified paired data'
     splits={'all':rows,'early':[r for r in rows if r['date']<'20261224'],'late':[r for r in rows if r['date']>='20261224']}
     out={'coverage':dict(cov),'train':len(train),'period':'20261221-20261225','byDate':dict(Counter(r['date'] for r in rows)),
          'note':'Historical paired subset; payout is outcome, not prediction feature. Boat number not actual course. Ability ranks share ties. Internal split, not prospective.',
-         'splits':{s:{b:tally([r for r in rs if r['band']==b]) for b in LABELS} for s,rs in splits.items()}}
+         'splits':{s:{b:tally([r for r in rs if r['band']==b]) for b in LABELS} for s,rs in splits.items()},
+         'patterns':{s:{b:patterns([r for r in rs if r['band']==b]) for b in LABELS} for s,rs in splits.items()},
+         'associations':{s:associations(rs) for s,rs in splits.items()}}
     return out
 if __name__=='__main__':
     out=main(sys.argv[1],sys.argv[2]);Path(sys.argv[3]).write_text(json.dumps(out,indent=2))
@@ -79,3 +113,8 @@ if __name__=='__main__':
     for split,groups in out['splits'].items():
         for b,r in groups.items():
             print('PAYOUT_BAND '+json.dumps({'split':split,'band':b,'n':r['n'],**{k:r[k] for k in ('firstNotBoat1','topAbilityMissesFirst','topAbilityOutsidePodium','outerWinner','outerPodium','outerNeighborPodium','abilitySpread','outerMinusInnerAbility','outerMinusInnerST','boat4Minus3ST','modelHits')}}))
+    for split,groups in out['patterns'].items():
+        for b,r in groups.items():
+            print('PAYOUT_PATTERN '+json.dumps({'split':split,'band':b,'n':r['n'],'pairs':{k:v['both'] for k,v in r['pairs'].items()},'topAbilitySecondOrThird':r['topAbilitySecondOrThird'],'topAbilityFirst':r['topAbilityFirst'],'topAbilityAbsent':r['topAbilityAbsent'],'winnerAbilityRank':r['winnerAbilityRank']}))
+    for split,r in out['associations'].items():
+        print('PAYOUT_ASSOC '+json.dumps({'split':split,**r}))
