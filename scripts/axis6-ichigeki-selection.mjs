@@ -48,6 +48,7 @@ function prediction(p){
 }
 // Morning roster assumes course=boat; current-day actual race traits are never inputs.
 // No supplied profile = no candidate. Research thresholds, not validated performance.
+// No race-count minimum or maximum: return every qualifying unique race.
 export function selectIchigeki(state,model,at,{minStarts=10}={}){
  if(!Number.isFinite(at)||model?.version!==VERSION||model.date!==day(at)||Date.parse(model.asOf)>at||!Number.isInteger(minStarts)||minStarts<1||!model.profiles)throw Error('invalid model');
  const date=model.date,rows=state?.date===date&&Array.isArray(state.records)?state.records:[],venues=state?.venues;
@@ -72,5 +73,5 @@ export function selectIchigeki(state,model,at,{minStarts=10}={}){
  }
  report.collectionComplete=Array.isArray(venues)&&venues.length>0&&new Set(venues).size===venues.length&&venues.every(v=>Number.isInteger(v)&&v>=1&&v<=24&&Array.from({length:12},(_,i)=>v+':'+(i+1)).every(k=>validSlots.has(k)));
  candidates.sort((a,b)=>b.score-a.score||a.venue-b.venue||a.race-b.race);report.eligible=candidates.length;
- return {version:VERSION,date,asOf:new Date(at).toISOString(),minStarts,report,rows:candidates.slice(0,20)};
+ return {version:VERSION,date,asOf:new Date(at).toISOString(),minStarts,report,selectionPolicy:'all_eligible',rows:candidates};
 }
