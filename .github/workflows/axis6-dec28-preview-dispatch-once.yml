@@ -11,19 +11,19 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dispatch:
-    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6: request one authenticated preview rollout for Dec28 validation'
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 retry fixed YAML for one Dec28 preview rollout'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Verify only inert request file differs from tested commit
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 'f07c253eaff2c8652eb53e6f5af9c5cfc192823e'
-          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/axis6-dec28-preview-dispatch-once.yml'
+          test "$(git rev-parse HEAD^^)" = 'f07c253eaff2c8652eb53e6f5af9c5cfc192823e'
+          test "$(git diff --name-only HEAD^^ HEAD)" = '.github/workflows/axis6-dec28-preview-dispatch-once.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Dispatch the existing authenticated preview workflow only
         env:
