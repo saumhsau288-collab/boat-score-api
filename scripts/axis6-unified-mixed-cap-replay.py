@@ -24,7 +24,7 @@ def main():
     early,_=r.generate(hist,"20261211",[x for x in hist if "20261211"<=x[0]<"20261216"])
     late,_=r.generate(hist,"20261216",[x for x in hist if x[0]>="20261216"]+fresh)
     assert len({(x["id"],x["cat"]) for x in early+late})==len(early+late)
-    cal=defaultdict(list);days=defaultdict(list);stats=defaultdict(list)
+    cal=defaultdict(list);days=defaultdict(list);stats=defaultdict(list);bands=defaultdict(list)
     for x in early+late:
         x["group"]=groups.get(x["id"])
         assert tuple(x["top"])==u.valid(x["top"])
@@ -66,6 +66,8 @@ def main():
                             out=[alt[cat,x["id"]] if x["id"] in change else x for x in picked]
                             assert [x["id"] for x in picked]==[x["id"] for x in out]
                             stats[key+(mode,cat)].extend(out)
+                            for lo,hi in ((0,10),(10,15),(15,20)):
+                                bands[key+(mode,cat,f'{lo+1}-{hi}')].extend(out[lo:hi])
         for x in rows:cal[x["cat"]].append(x)
     results={}
     for (policy,priority,caps,mode,cat),rs in stats.items():
@@ -81,7 +83,11 @@ def main():
             rs=[x for cat in u.CATS for x in stats[tuple(key.split("/"))+(cat,)] if window=="all" or x["date"]=="20261226"]
             assert len(rs)==n==len({x["id"] for x in rs})
             v.setdefault("total",{})[window]=metrics(rs)
-    report=dict(scope="Exploratory reused Dec16–26. Fixed historical selected order models and prior-day target/any/historical-group calibration. Main always first; hole-before-rough versus reverse. Independently vary category cap 10,15,20. No forced fill beyond eligible data. Fixed10 unique orders; correction variants on exactly the same selected race IDs. Main never corrected. Hole adaptive3 on target and adaptive1 on balanced, optional rough adaptive3. All selected normal races counted, actual payout only evaluation, no live forecasts or app changes. Multiple comparisons; no independent validation.",policies=POLICIES,priorities=PRIORITIES,caps=CAPS,results=results)
+    band_results={}
+    for (policy,priority,caps,mode,cat,band),rs in bands.items():
+        key='/'.join((policy,priority,caps,mode))
+        band_results.setdefault(key,{}).setdefault(cat,{})[band]=metrics(rs) if rs else {'n':0}
+    report=dict(rank_bands=band_results,scope="Exploratory reused Dec16–26. Fixed historical selected order models and prior-day target/any/historical-group calibration. Main always first; hole-before-rough versus reverse. Independently vary category cap 10,15,20. No forced fill beyond eligible data. Fixed10 unique orders; correction variants on exactly the same selected race IDs. Main never corrected. Hole adaptive3 on target and adaptive1 on balanced, optional rough adaptive3. All selected normal races counted, actual payout only evaluation, no live forecasts or app changes. Multiple comparisons; no independent validation.",policies=POLICIES,priorities=PRIORITIES,caps=CAPS,results=results)
     Path(sys.argv[4]).write_text(json.dumps(report,indent=2))
     for key,v in results.items():
         if key.split("/")[2] not in ("10-10-10","10-15-10","10-20-10","15-20-10","20-20-10"):continue
