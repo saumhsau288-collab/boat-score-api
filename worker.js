@@ -3879,6 +3879,14 @@ function axisSharedG2Cards(host,data){
   axisCopyControls(panel,[['新・厳選本命 朝10点',p.orders]]);
   host.append(panel);
  }
+ const mixed=batch?.mixedSelection;let primaryMixed=null;
+ if(sameRace(batch)&&mixed?.version==='axis6_mixed_selection_shadow_v1'&&['main','hole','rough'].includes(mixed.category)&&validList(mixed.morning?.orders)&&mixed.morning.venue===Number(data.venue)&&mixed.morning.race===Number(data.race)){
+  const p=mixed.morning,panel=document.createElement('article'),title=document.createElement('h3'),detail=document.createElement('p'),labels={main:'本命',hole:'穴',rough:'荒れ'};
+  panel.style.cssText='flex:0 0 100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid #64748b;border-radius:8px;overflow-wrap:anywhere';
+  title.textContent='AXIS6 統合新方式・'+labels[mixed.category]+'（朝固定・研究比較）';
+  detail.style.whiteSpace='pre-wrap';detail.textContent=['保存 '+axisSharedMorningDeadline(mixed.savedAt)+' ／ 一斉予想と同じ10点',p.orders.map(t=>t.join('-')).join(String.fromCharCode(10)),p.switched?'着順1点補正済み（朝保存）':'朝保存の基準着順','公式 '+(p.actual?.join('-')||'未確定')+' ／ 払戻 '+axisSharedMorningPayout(p.payout),p.status==='excluded'?'集計対象外：'+(p.exclusionReason||'事故等'):p.matched===true?'的中🎯':p.matched===false?'不的中':'照合前'].join(String.fromCharCode(10));
+  panel.append(title,detail);axisCopyControls(panel,[['統合新方式・'+labels[mixed.category]+' 朝10点',p.orders]]);host.append(panel);primaryMixed=panel;
+ }
  const position=batch?.positionSelection;let primaryPosition=null;
  if(data&&batch&&position?.version==='axis6_position_selection_shadow_v1'&&batch.date===data.date&&Number(batch.venue)===Number(data.venue)&&Number(batch.race)===Number(data.race)&&validList(position.morning?.orders)){
   const p=position.morning,panel=document.createElement('article'),title=document.createElement('h3'),detail=document.createElement('p');
@@ -3889,7 +3897,7 @@ function axisSharedG2Cards(host,data){
  }
  if(researchCount){researchSummary.textContent='保存・入力確認済みの研究比較 '+researchCount+'方式（開く）';host.append(researchGroup);}
  axisApplyG2VenueComparison(host,data,axisSharedG2Cards.venueRates);
- if(String(data?.date||'')>='20261227'){const primary=primaryPosition||Array.from(host.children).find(el=>frozenFit&&el.dataset?.raceFit===choice&&el!==newCard)||null;const old=document.createElement('details'),h=document.createElement('summary');h.textContent='その他の予想・比較（開く）';old.style.cssText='flex:0 0 100%;min-width:0;order:2';old.append(h);for(const el of Array.from(host.children))if(el!==primary)old.append(el);if(primary){primary.style.order='-2';}else{const note=document.createElement('p');note.textContent='厳選・選定の保存予想なし。信頼度は未確認です。';host.append(note);}if(old.children.length>1)host.append(old);}
+ if(String(data?.date||'')>='20261227'){const primary=primaryMixed||primaryPosition||Array.from(host.children).find(el=>frozenFit&&el.dataset?.raceFit===choice&&el!==newCard)||null;const old=document.createElement('details'),h=document.createElement('summary');h.textContent='その他の予想・比較（開く）';old.style.cssText='flex:0 0 100%;min-width:0;order:2';old.append(h);for(const el of Array.from(host.children))if(el!==primary)old.append(el);if(primary){primary.style.order='-2';}else{const note=document.createElement('p');note.textContent='厳選・選定の保存予想なし。信頼度は未確認です。';host.append(note);}if(old.children.length>1)host.append(old);}
 }
 // Member-only pilot: no client prediction logic and no upstream requests.
 function axisLegacyBrandHeader(adminLinks=false){return "<header aria-label=\"AXIS 6\" style=\"display:flex;align-items:center;gap:12px;padding:12px 4px 14px;border-bottom:1px solid #354760;margin-bottom:10px\"><svg width=\"52\" height=\"52\" viewBox=\"0 0 64 64\" aria-hidden=\"true\" style=\"flex:none\"><rect x=\"1\" y=\"1\" width=\"62\" height=\"62\" rx=\"14\" fill=\"#17253b\" stroke=\"#4590c8\"/><path d=\"M9 47 L24 15 L39 47 M15 35 H33\" stroke=\"#72c8ff\" stroke-width=\"4\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M53 16 C39 16 36 29 36 38 C36 51 55 51 55 39 C55 29 43 28 37 35\" stroke=\"#e5f0ff\" stroke-width=\"3\" fill=\"none\" stroke-linecap=\"round\"/></svg><div><h1 style=\"margin:0;letter-spacing:.12em;font-size:1.65rem\">AXIS 6</h1><small style=\"letter-spacing:.08em;color:#72c8ff\">RACE ANALYTICS SYSTEM</small></div></header>" .replace('</header>',adminLinks?"<a id=\"axisAdminAccessLink\" href=\"/admin/access\" hidden style=\"margin-left:auto;color:#72c8ff;padding:10px\">利用者管理</a><a id=\"axisAdminCommonLink\" href=\"/app\" hidden style=\"color:#72c8ff;padding:10px\">共通画面</a></header>":'</header>');}
@@ -4730,6 +4738,8 @@ function axisPairBatchOverlay(saved,records,archive,beforeRows,now=Date.now(),ro
 // Individual readback uses the exact same frozen selection and assignment as the morning list.
 async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=null,snapshotOverride=undefined){
  if(date<'20261216'||!env?.MORNING_KV)return null;
+ let mixed=null;
+ const pack=(groups=[],joint=null,position=null)=>({version:'axis_individual_batch_read_v1',date,venue,race,groups,...(joint?{jointFavorite:joint}:{}),...(position?{positionSelection:position}:{}),...(mixed?{mixedSelection:mixed}:{})});
  try{
   const kv=env.MORNING_KV,now=Date.now();
   if(!state)state=JSON.parse(await kv.get('morning:'+date)||'null');
@@ -4737,6 +4747,14 @@ async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=nu
   if(state?.date!==date||!Array.isArray(state.records))return null;
   const records=state.records,matched=records.filter(r=>r?.venue===venue&&r.race===race);
   if(matched.length!==1||!validSavedMorningRecord(matched[0],date))return null;
+  // The individual view reads the identical pre-deadline batch ticket. No re-ranking or live correction of a frozen ticket.
+  if(date>='20261228')try{
+   const j=await axisMixedResultView(env,date,archive,now);
+   for(const [category,rows] of Object.entries(j?.groups||{})){
+    const p=rows.find(x=>x.venue===venue&&x.race===race&&x.capturedAt===matched[0].capturedAt&&Date.parse(x.deadlineAt)===Date.parse(matched[0].deadlineAt));
+    if(p){mixed={version:j.version,category,savedAt:j.savedAt,morning:p};break;}
+   }
+  }catch{}
   const morning=axisG2MorningRows(records,date,archive,now);
   let pair;try{pair=axisPairBatchRead(JSON.parse(await kv.get('axis-pair-batch:v1:'+date)||'null'),records,date,now);}catch{}
   // Reuse the validated full-cohort pair selection in the payout reader, not a partial cohort.
@@ -4747,7 +4765,7 @@ async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=nu
   try{const j=await axisJointFavoriteResultView(env,state,archive,date,now);const p=j?.rows.find(p=>p.venue===venue&&p.race===race);if(p)joint={version:j.version,savedAt:j.savedAt,morning:p};}catch{}
   let position=null;
   try{const j=await axisPositionSelectionResultView(env,date,archive,now),p=j?.rows.find(x=>x.venue===venue&&x.race===race);if(p)position={version:j.version,savedAt:j.savedAt,morning:p};}catch{}
-  if(!inMain&&!isSelected('single')&&!isSelected('combined'))return joint||position?{version:'axis_individual_batch_read_v1',date,venue,race,groups:[],...(joint?{jointFavorite:joint}:{}),...(position?{positionSelection:position}:{})}:null;
+  if(!inMain&&!isSelected('single')&&!isSelected('combined'))return joint||position||mixed?pack([],joint,position):null;
   // Read only the selected race's frozen before snapshot; same eligibility as the batch.
   const target=morning.filter(p=>p.venue===venue&&p.race===race);
   const before=await axisG2BeforeTenDisplay(kv,date,matched,target,now,snapshotOverride);
@@ -4760,8 +4778,8 @@ async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=nu
    const a=assignments?.[k]?.find(p=>p.venue===venue&&p.race===race);
    if(a)groups.push({category:k,...(a.selectionLabel?{selectionLabel:a.selectionLabel}:{}),...(view.g2PayoutTrial.version===focusVersion?{focused:true}:view.g2PayoutTrial.version===AXIS_MOTOR_PAIR_VERSION?{motorPair:true}:{}),savedAt:view.g2PayoutTrial.savedAt,morning:a.morning,before:a.before});
   }
-  return groups.length||joint||position?{version:'axis_individual_batch_read_v1',date,venue,race,groups,...(joint?{jointFavorite:joint}:{}),...(position?{positionSelection:position}:{})}:null;
- }catch(e){console.warn('individual_batch_read_unavailable',String(e?.name||'Error'));return null;}
+  return groups.length||joint||position||mixed?pack(groups,joint,position):null;
+ }catch(e){console.warn('individual_batch_read_unavailable',String(e?.name||'Error'));return mixed?pack():null;}
 }
 function axisNewResearchAssignments(date,records,archive,view,now=Date.now(),targetId=null){
  if(date<'20261216')return null;
