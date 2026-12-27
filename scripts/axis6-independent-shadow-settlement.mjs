@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {settleShadowRace,summarizeShadow} from './axis6-shadow-settlement-core.mjs';
+import {fillDirectResults} from './axis6-shadow-direct-result.mjs';
 const {ACCOUNT,TOKEN,KV}=process.env;
 assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
 const input=JSON.parse(await fs.readFile('shadow/shadow-input.json','utf8'));
@@ -21,6 +22,7 @@ if(today>date){
  kmap=new Map(k.raceRecords.map(x=>[x.venue+':'+x.race,x]));
 }
 const inputs=new Map(input.races.map(x=>[x.id,x]));
+const direct=kmap?null:await fillDirectResults({forecast,inputs,result,date,now});
 const methods={};
 for(const [name,model] of Object.entries(forecast.selected)){
  methods[name]={};
@@ -30,7 +32,7 @@ for(const [name,model] of Object.entries(forecast.selected)){
  }
 }
 const report={date,sourceArtifact:17955563533,forecastAt:forecast.forecastAt,artifactUploadedAt:new Date(artifactUpload).toISOString(),
- auditAt:new Date(now).toISOString(),verification:kmap?'official_K_plus_verified_archive':'verified_archive_provisional',
+ auditAt:new Date(now).toISOString(),verification:kmap?'official_K_plus_verified_archive':'archive_or_identity_verified_direct_provisional',direct,
  final:kmap!==null&&Object.values(methods).every(m=>Object.values(m).every(x=>x.summary.pending===0)),
  scope:'Immutable pre-deadline forecasts; no regeneration. Exclusions separate; return denominator graded races only, not selected. Partial day is provisional and not full-day performance.',methods};
 await fs.writeFile('shadow-settlement.json',JSON.stringify(report,null,2));
