@@ -68,3 +68,5 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
  if(await kv.get(storageKey(date)))return {status:'already_saved'};
  await kv.put(storageKey(date),JSON.stringify(snap),{expirationTtl:31536000});return {status:'saved_or_verified',eligible:input.length,selected:Object.values(groups).reduce((n,rows)=>n+rows.length,0)};
 }
+
+// Isolated GitHub write verification 2026-12-27; no runtime changes.
