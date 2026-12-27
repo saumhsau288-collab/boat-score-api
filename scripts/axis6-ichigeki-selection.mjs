@@ -46,11 +46,54 @@ function prediction(p){
  }
  return out.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join(''))).slice(0,10).map(x=>x.order);
 }
+
+// Hierarchical historical estimates. All sufficient statistics come from the accepted
+// pre-date verified archive; sparse course data borrow strength from the same racer.
+const fields=['n','w','second','third','m','ms','stSum'];
+const blank=()=>Object.fromEntries(fields.map(k=>[k,0]));
+const sumInto=(a,b)=>{for(const k of fields)a[k]+=b[k];return a;};
+const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
+const FUSION_MODES=['pooled_makuri','pooled_attack','pooled_attack_st','pooled_attack_st_ability'];
+function pooledIndex(profiles){
+ const byId=new Map(),byCourse=boats.map(blank);
+ for(const [k,p] of Object.entries(profiles)){
+  const [id,c]=k.split(':'),i=Number(c)-1;if(!idOK(id)||!Number.isInteger(i)||i<0||i>5||!p?.n)continue;
+  if(!byId.has(id))byId.set(id,boats.map(blank));sumInto(byId.get(id)[i],p);sumInto(byCourse[i],p);
+ }
+ return {byId,byCourse};
+}
+function pooledEstimates(index,id,i,minStarts){
+ const cs=index.byId.get(id);if(!cs)return null;
+ const all=cs.reduce(sumInto,blank());if(all.n<minStarts)return null;
+ const c=cs[i],fallback=[[.55,.16,.10,0,0],[.14,.23,.17,.05,.01],[.13,.19,.20,.05,.03],[.10,.17,.20,.05,.03],[.055,.14,.19,.02,.03],[.025,.11,.14,.01,.02]];
+ function base(j,k){const g=index.byCourse[j];return g?.n?g[k]/g.n:fallback[j][['w','second','third','m','ms'].indexOf(k)];}
+ function estimate(k){
+  // Leave this course out of the personal prior, avoiding double counting.
+  const others=cs.filter((_,j)=>j!==i).reduce(sumInto,blank());
+  const expected=cs.reduce((s,p,j)=>s+(j===i?0:p.n*base(j,k)),0),b=base(i,k);
+  const ratio=clamp((others[k]+4)/(expected+4),.35,2.5),prior=clamp(b*ratio,0,1);
+  return clamp((c[k]+8*prior)/(c.n+8),0,1);
+ }
+ const outer=cs.slice(1).reduce(sumInto,blank());
+ return {a:estimate('w'),b:estimate('second'),c:estimate('third'),m:estimate('m'),ms:estimate('ms'),ownStarts:c.n,allStarts:all.n,outerAttacks:outer.m+outer.ms,makuri:outer.m,archiveST:all.stSum/all.n};
+}
+function pooledPrediction(q,attackMode){
+ const out=[];
+ for(let i=1;i<6;i++)for(let j=0;j<6;j++)for(let k=0;k<6;k++)if(i!==j&&i!==k&&j!==k){
+  const x=q[i],m=clamp(x.m/Math.max(x.a,.001),0,.8),ms=clamp(x.ms/Math.max(x.a,.001),0,.8-m);
+  const drop=j===0||k===0?.6:1,im=j===i-1?1.5:1,om=k===i+1?1.5:1,is=j===i-1||j===0?1.5:1,os=k===i+1||k===0?1.5:1;
+  const modifier=(1-m-ms)+m*im*om*drop+ms*is*os;
+  out.push({order:[i+1,j+1,k+1],score:x.a*q[j].b*q[k].c*modifier*(attackMode?1+2*(x.m+x.ms):1+2*x.m)});
+ }
+ return out.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join(''))).slice(0,10).map(x=>x.order);
+}
+
 // Morning roster assumes course=boat; current-day actual race traits are never inputs.
 // No supplied profile = no candidate. Research thresholds, not validated performance.
 // No race-count minimum or maximum: return every qualifying unique race.
-export function selectIchigeki(state,model,at,{minStarts=10}={}){
- if(!Number.isFinite(at)||model?.version!==VERSION||model.date!==day(at)||Date.parse(model.asOf)>at||!Number.isInteger(minStarts)||minStarts<1||!model.profiles)throw Error('invalid model');
+export function selectIchigeki(state,model,at,{minStarts=10,mode='course_only'}={}){
+ if(!Number.isFinite(at)||model?.version!==VERSION||model.date!==day(at)||Date.parse(model.asOf)>at||!Number.isInteger(minStarts)||minStarts<1||!model.profiles||!['course_only',...FUSION_MODES].includes(mode))throw Error('invalid model');
+ const pooled=mode==='course_only'?null:pooledIndex(model.profiles);
  const date=model.date,rows=state?.date===date&&Array.isArray(state.records)?state.records:[],venues=state?.venues;
  const counts=new Map();for(const r of rows)if(slotOK(r))counts.set(r.venue+':'+r.race,(counts.get(r.venue+':'+r.race)||0)+1);
  const report={records:rows.length,verified:0,profileComplete:0,insufficient:0,eligible:0,collectionComplete:false,expired:0},candidates=[],validSlots=new Set();
@@ -64,6 +107,21 @@ export function selectIchigeki(state,model,at,{minStarts=10}={}){
   if(!Array.isArray(stats)||!six(stats.map(x=>x?.boat))||!stats.every(x=>roster.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId))))continue;
   report.verified++;validSlots.add(r.venue+':'+r.race);
   if(d<=at+120000){report.expired++;continue;}
+  if(pooled){
+   const q=boats.map(b=>pooledEstimates(pooled,String(roster.find(x=>x.boat===b).racerId),b-1,minStarts));
+   if(q.some(x=>!x)){report.insufficient++;continue;}
+   const st=boats.map(b=>stats.find(x=>x.boat===b)?.averageST);
+   const requireST=mode.includes('_st'),useCombined=mode!=='pooled_makuri',ability=mode.endsWith('_ability');
+   if(requireST&&st.some(x=>typeof x!=='number'||!Number.isFinite(x)||x<.01||x>.5)){report.insufficient++;continue;}
+   report.profileComplete++;
+   const inner=q[0].a;if(inner>.5)continue;
+   const attackers=q.slice(1).map((x,j)=>({boat:j+2,rate:x.m+(useCombined?x.ms:0),evidence:useCombined?x.outerAttacks:x.makuri,advantage:requireST?st[j]-st[j+1]:null,ability:x.a}));
+   const eligible=attackers.filter(x=>x.evidence>0&&x.rate>=.05&&(!requireST||x.advantage>=.02-1e-9)&&(!ability||x.ability>=q[x.boat-2].a));
+   if(!eligible.length)continue;
+   eligible.sort((a,b)=>b.rate-a.rate||a.boat-b.boat);const best=eligible[0];
+   candidates.push({venue:r.venue,race:r.race,deadlineAt:r.deadlineAt,score:best.rate*(1-inner),innerWinRate:inner,attackRate:best.rate,attackBoat:best.boat,stAdvantage:best.advantage,starts:q.map(x=>x.ownStarts),allStarts:q.map(x=>x.allStarts),orders:pooledPrediction(q,useCombined)});
+   continue;
+  }
   const p=boats.map(b=>model.profiles[key(String(roster.find(x=>x.boat===b).racerId),b)]);
   if(p.some(x=>!x||x.n<minStarts)){report.insufficient++;continue;}
   report.profileComplete++;
@@ -73,5 +131,5 @@ export function selectIchigeki(state,model,at,{minStarts=10}={}){
  }
  report.collectionComplete=Array.isArray(venues)&&venues.length>0&&new Set(venues).size===venues.length&&venues.every(v=>Number.isInteger(v)&&v>=1&&v<=24&&Array.from({length:12},(_,i)=>v+':'+(i+1)).every(k=>validSlots.has(k)));
  candidates.sort((a,b)=>b.score-a.score||a.venue-b.venue||a.race-b.race);report.eligible=candidates.length;
- return {version:VERSION,date,asOf:new Date(at).toISOString(),minStarts,report,selectionPolicy:'all_eligible',rows:candidates};
+ return {version:VERSION,date,asOf:new Date(at).toISOString(),minStarts,mode,report,selectionPolicy:'all_eligible',rows:candidates};
 }
