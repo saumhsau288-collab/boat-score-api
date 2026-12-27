@@ -1,0 +1,56 @@
+name: AXIS6 real frozen legacy integration audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dec28-hybrid-live-input-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-independent-shadow-forecast
+          run-id: 52059849398
+          github-token: ${{ github.token }}
+          path: shadow
+      - name: Verify actual Dec27 old snapshot through new worker loader without writes
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const date='20261227',cutoff='2026-12-27T00:14:59.000Z',now=Date.now();
+          const {ACCOUNT,TOKEN,KV}=process.env;assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/',allowed=new Set(['morning:','axis-pair-batch:v1:','g2-morning-selection:v1:','g2-payout-trial:v1:'].map(x=>x+date)),cache=new Map();
+          const kv={get:async key=>{assert.ok(allowed.has(key),'unexpected key access');if(!cache.has(key)){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});assert.ok(r.ok||r.status===404,'KV read HTTP '+r.status);cache.set(key,r.ok?await r.text():null);}return cache.get(key);}};
+          const state=JSON.parse(await kv.get('morning:'+date));assert.equal(state.date,date);
+          const wp='./.axis-hybrid-audit.mjs',mp='./scripts/.axis-hybrid-audit.mjs';
+          await fs.writeFile(wp,await fs.readFile('worker.js','utf8')+'\nexport {axisHybridLegacySelection,validSavedMorningRecord};\n');
+          await fs.writeFile(mp,await fs.readFile('scripts/axis6-mixed-selection.mjs','utf8')+'\nexport {inputFromRow};\n');
+          const w=await import(wp),m=await import(mp);
+          const old=await w.axisHybridLegacySelection({MORNING_KV:kv},state,date,now);assert.ok(old,'old verified snapshot must load');assert.equal(old.main.length,10);assert.equal(old.hole.length,6);
+          const grades=JSON.parse(await fs.readFile('shadow/shadow-input.json','utf8')).grades;
+          const rows=state.records.filter(r=>r.collectionPhase==='morning_08'&&w.validSavedMorningRecord(r,date)&&grades[r.venue]==='GENERAL');
+          const input=rows.map(r=>m.inputFromRow(r,date,Date.parse(cutoff))).filter(Boolean);
+          const out=m.rankHybrid(input,old,cutoff);
+          const primary=out.main.filter(p=>p.source==='legacy_main');
+          assert.deepEqual(primary.map(p=>p.orders),old.main.map(p=>p.orders));
+          assert.equal(primary.length,10); assert.equal(out.hole.filter(p=>p.source!=='additional').length,6);
+          assert.equal(out.rough.length,10);assert.equal(new Set(Object.values(out).flat().map(p=>p.raceId)).size,Object.values(out).flat().length);
+          console.log('AXIS_REAL_HYBRID_LOADER',JSON.stringify({date,input:input.length,oldMain:old.main.length,oldHole:old.hole.length,groups:Object.fromEntries(Object.entries(out).map(([k,v])=>[k,{primary:v.filter(p=>p.source!=='additional').length,extra:v.filter(p=>p.source==='additional').length,newHole:v.filter(p=>p.source==='legacy_hole_new_orders').length,oldHoleFallback:v.filter(p=>p.source==='legacy_hole_fallback').length}]))}));
+          NODE

@@ -41,6 +41,7 @@ jobs:
         run: |
           node scripts/test-axis6-hybrid-morning.mjs
           node scripts/test-axis6-mixed-individual.mjs
+          node scripts/test-axis6-hybrid-member-route.mjs
       - name: Validate morning record recovery
         run: node scripts/test-morning-recovery.mjs
       - name: Validate morning persistence and actual bundled UI before deployment

@@ -1,0 +1,25 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+const s=fs.readFileSync('worker.js','utf8');
+const start=s.indexOf('function axisMemberPage('),end=s.indexOf('function axisMemberEntryDetails(',start),member=s.slice(start,end);
+assert.ok(member.includes('${axisSharedG2MorningSelection.toString()}'));
+const branch=member.indexOf("if(date>='20261228'&&d.mixedSelection?.version==='axis6_mixed_selection_shadow_v1')");
+assert.ok(branch>=0&&branch<member.indexOf("if(date>='20261218'){note.textContent='朝イチ統合予想"));
+assert.ok(member.slice(branch,branch+450).includes('axisSharedG2MorningSelection(d,names,openMorningRace)'));
+assert.ok(s.includes("if(g2MorningView&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))&&date>='20261228')try{g2MorningView.mixedSelection"));
+const payout=s.indexOf('status.g2PayoutTrial=pairMain?'),freeze=s.indexOf('status.mixedSelection=await',payout),before=s.indexOf('status.beforeArchive=await runScheduledBeforeArchive',payout);
+assert.ok(payout<freeze&&freeze<before,'hybrid freeze must precede slow before/result requests');
+const a=s.indexOf('function axisSharedG2MorningSelection('),b=s.indexOf('\nfunction ',a+30);
+function el(tag){return {tag,children:[],style:{},textContent:'',open:false,append(...items){for(const item of items){if(item.parent){const i=item.parent.children.indexOf(item);if(i>=0)item.parent.children.splice(i,1);}item.parent=this;this.children.push(item);}}};}
+const context={document:{createElement:el},axisSharedMorningDeadline:v=>v,axisSharedMorningRaceFrame:()=>el('article'),axisSharedMorningRaceButton:()=>el('button'),axisCompactBatchTickets:()=> '10点',axisSharedMorningPayout:v=>v??'なし',axisSharedMorningVerdict:v=>v,axisSharedG2PayoutTrialSection:()=>el('legacy')};
+const render=vm.runInNewContext(s.slice(a,b)+'\naxisSharedG2MorningSelection',context);
+const p=(race,source,matched)=>({venue:1,race,source,orders:[[1,2,3]],deadlineAt:'2026-12-28T01:00:00Z',status:'settled',matched,payout:1000});
+const d={date:'20261228',mixedSelection:{version:'axis6_mixed_selection_shadow_v1',policy:'axis6_legacy_main_hole_new_rough_v1',savedAt:'2026-12-28T00:00:00Z',eligible:40,groups:{main:[p(1,'legacy_main',true),p(2,'additional',false)],hole:[p(3,'legacy_hole_new_orders',true)],rough:[p(4,'new_rough',false)]}}};
+const tree=render(d,['桐生'],()=>{});const flat=node=>[node,...node.children.flatMap(flat)];const all=flat(tree);
+assert.ok(all.some(x=>x.textContent.includes('本命維持・穴荒れ融合')));
+assert.ok(all.some(x=>x.textContent.includes('本命 1R ／ 1/1 的中')),'supplement must be excluded from primary stats');
+assert.ok(all.some(x=>x.textContent.includes('追加候補（別集計） 1R')));
+assert.ok(all.some(x=>x.textContent.includes('旧本命・固定10点')));
+assert.ok(all.some(x=>x.textContent.includes('その他の予想方式')));
+console.log('AXIS6_HYBRID_MEMBER_ROUTE passed: approved compact route, embedded member rendering, separate supplement stats, and early scheduler order');

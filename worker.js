@@ -4103,6 +4103,7 @@ async function loadMemberMorning(){
   note.textContent+='（取得 '+((performance.now()-started)/1000).toFixed(1)+'秒）';
   const renderStarted=performance.now();
   const openMorningRace=p=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();};
+  if(date>='20261228'&&d.mixedSelection?.version==='axis6_mixed_selection_shadow_v1'){host.append(axisSharedG2MorningSelection(d,names,openMorningRace));note.textContent='朝イチ固定保存・本命維持／穴荒れ融合（検証）';renderMemberRecovery(host,d.recovery);return;}
   const payout=axisSharedG2PayoutTrialSection(d,names,openMorningRace);if(payout){host.append(payout);note.textContent=['payout3000_separate_v1','payout3000_open_v2'].includes(d.g2PayoutTrial?.shortlist)?'本命・穴・荒れを別枠で表示。':d.g2PayoutTrial?.version==='axis_motor_pair_26_45_v1'?'本命・穴狙い・荒れ狙いは朝の選定を維持。':'本命・単独・総合の朝固定比較試験。単独・総合は最大30R。';}
   if(date>='20261218'){note.textContent='朝イチ統合予想・締切前固定保存のみ（取得 '+((performance.now()-started)/1000).toFixed(1)+'秒）';renderMemberRecovery(host,d.recovery);return;}
   const unified=payout?null:axisSharedG2UnifiedSection(d,names,openMorningRace,'/api/member/morning',date);if(unified)host.append(unified);
@@ -4223,6 +4224,7 @@ ${axisSharedMorningVerdict.toString()}
 ${axisSharedMorningDeadline.toString()}
 ${axisSharedMorningCategorySummary.toString()}
 ${axisSharedG2PayoutTrialSection.toString()}
+${axisSharedG2MorningSelection.toString()}
 ${axisSharedG2UnifiedSection.toString()}
 ${axisSharedG2CategoryStatus.toString()}
 ${axisSharedG2CategoryLabel.toString()}
@@ -5602,6 +5604,10 @@ const workerHandler = {
             status.positionSelection=await freezePositionFromMorningState(env.MORNING_KV,m,date,validSavedMorningRecord,finalAttempt);
           }catch(e){status.positionSelection='failed';console.warn('position_selection_shadow_failed',String(e?.name||'Error'));}
           if(date>=AXIS_PAYOUT_TRIAL_START&&axisG2MorningFreezeWindow(date,Date.now()))try{status.g2PayoutTrial=pairMain?await freezeAxisG2PayoutTrial(env,date,()=>Date.now(),pairMain):'pair_main_unavailable';}catch(e){status.g2PayoutTrial='failed';console.warn('g2_payout_trial_failed',String(e?.name||'Error'));}
+          if(env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_MIXED_SELECTION_SHADOW!=='0'&&date>='20261228'&&axisG2MorningFreezeWindow(date,Date.now()))try{
+            const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
+            status.mixedSelection=await freezeMixedFromMorningState(env.MORNING_KV,state,date,validSavedMorningRecord,Date.now,undefined,(st,d,t)=>axisHybridLegacySelection(env,st,d,t));
+          }catch(e){status.mixedSelection='failed';console.warn('mixed_selection_shadow_failed',String(e?.name||'Error'));}
           status.beforeArchive=await runScheduledBeforeArchive(env,scheduledTime,shared);
           if(!['cooldown','access_denied'].includes(status.beforeArchive?.status))status.resultArchive=await runScheduledResultArchive(env,scheduledTime,true,shared);
           else status.resultArchive={status:'deferred',reason:status.beforeArchive.status};
@@ -5609,10 +5615,6 @@ const workerHandler = {
             try{status.morningRecovery=await runScheduledMorningRecovery(env,scheduledTime,shared);}catch(error){status.morningRecovery={status:'failed',error:String(error?.message||error).slice(0,160)};}
           }
         }
-        if(env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_MIXED_SELECTION_SHADOW!=='0'&&date>='20261228'&&(mode==='morning'||axisG2MorningFreezeWindow(date,Date.now())))try{
-          const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
-          status.mixedSelection=await freezeMixedFromMorningState(env.MORNING_KV,state,date,validSavedMorningRecord,Date.now,undefined,(st,d,t)=>axisHybridLegacySelection(env,st,d,t));
-        }catch(e){status.mixedSelection='failed';console.warn('mixed_selection_shadow_failed',String(e?.name||'Error'));}
         status.status='finished';
       }catch(error){status.status='failed';status.error=String(error?.message||error).slice(0,240);console.error('scheduler_failed',mode,status.error);throw error;}
       finally{status.finishedAt=new Date().toISOString();
@@ -6835,7 +6837,7 @@ if (u.pathname === '/api/morning/snapshot') {
   if(g2MorningView){const memberCompact=context===axisAccessInternal&&u.searchParams.get('memberCompact')==='1';const approved=!memberCompact||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1');Object.assign(g2MorningView,approved?await axisG2BeforeTenDisplay(env.MORNING_KV,date,verifiedSourceRecords,morningG2):{g2BeforeTenCoverage:{status:'approval_pending'}});if(approved&&date<'20261218')g2MorningView.g2Supplement=await axisG2SupplementView(env.MORNING_KV,date,g2MorningView);if(date>='20261216'){g2MorningView.g2ResearchAssignments=axisNewResearchAssignments(date,records,resultArchive,g2MorningView);let pair=null;try{pair=axisPairBatchRead(JSON.parse(await env.MORNING_KV.get('axis-pair-batch:v1:'+date)||'null'),records,date);}catch{}const mainRows=axisPairBatchOverlay(pair,records,resultArchive,g2MorningView.g2PairBatchBeforeRows,Date.now(),g2MorningView.g2NewResearchBeforeRows||[]);g2MorningView.g2PairMain={...(pair?.selection?{selection:pair.selection}:{}),savedAt:pair?.savedAt??null,rows:mainRows??[],status:pair?'verified':'not_verified',...(date>='20261218'?{assignmentVersion:'axis_role_rank_hypothesis_v2'}:{})};if(approved&&date>='20261219'){try{g2MorningView.g2FavoriteSamples=axisFavoriteSamples(pair,records,date,resultArchive);}catch{g2MorningView.g2FavoriteSamples={status:'not_verified',rows:[]};}}const wideMainIndex=new Map((records||[]).map(r=>[r.venue+':'+r.race,r]));g2MorningView.g2ResearchAssignments.main=mainRows?.map(p=>{const r=wideMainIndex.get(p.venue+':'+p.race),w=r?.morningWideDiverse,q=r&&axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,Date.now()),expected=q&&w?axisWideDiverseFrozen(q.scenarioOrders,r.raceCard?.statsByBoat,date):null;if(!expected||w.date!==date||w.capturedAt!==r.capturedAt||w.venue!==r.venue||w.race!==r.race||w.version!=='axis6-wide-diverse-pair-v1'||JSON.stringify(w.orders)!==JSON.stringify(expected))return p;const settled=axisNewResearchSettlement(q,r,resultArchive,date,Date.now());return {...p,wideDiverse:{version:w.version,orders:w.orders,status:settled.status,actual:settled.actual,payout:settled.payout,matched:settled.actual?w.orders.some(o=>o.join('-')===settled.actual.join('-')):null}};})??mainRows;const excluded=new Set((mainRows||[]).map(p=>p.venue+':'+p.race));for(const k of ['single','combined'])if(g2MorningView.g2ResearchAssignments[k])g2MorningView.g2ResearchAssignments[k]=g2MorningView.g2ResearchAssignments[k].filter(p=>!excluded.has(p.venue+':'+p.race));delete g2MorningView.g2NewResearchBeforeRows;delete g2MorningView.g2PairBatchBeforeRows;}}
   if(g2MorningView&&!compactMemberRead)try{g2MorningView.jointFavorite=await axisJointFavoriteResultView(env,state,resultArchive,date);}catch{g2MorningView.jointFavorite=null;}
   if(g2MorningView&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))&&date>='20261227')try{g2MorningView.positionSelection=await axisPositionSelectionResultView(env,date,resultArchive);}catch{g2MorningView.positionSelection=null;}
-   if(g2MorningView&&!compactMemberRead&&date>='20261228')try{g2MorningView.mixedSelection=await axisMixedResultView(env,date,resultArchive);}catch{g2MorningView.mixedSelection=null;}
+   if(g2MorningView&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))&&date>='20261228')try{g2MorningView.mixedSelection=await axisMixedResultView(env,date,resultArchive);}catch{g2MorningView.mixedSelection=null;}
   if(g2MorningView&&date>='20261217'&&date<'20261218')g2MorningView.g2StrictMain=await axisStrictMainView(env.MORNING_KV,date,records,resultArchive);
   if(g2MorningView&&!compactMemberRead){const audit=axisIndependentMorningAudit(date,records,resultArchive,g2MorningView);if(audit)g2MorningView.g2ResearchAudit=audit;}
   if(compactMemberRead)return reply(request,{date,status:completion.status,verifiedCategories,raceStatuses,researchSelection,morningG2,g2MorningView,candidateLinks,boatOneDisplay});

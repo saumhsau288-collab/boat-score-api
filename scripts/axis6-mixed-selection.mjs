@@ -91,9 +91,9 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
  for(const r of state.records)if(slotOK(r)&&scheduled.has(r.venue))counts.set(sid(r),(counts.get(sid(r))??0)+1);
  const rows=state.records.filter(r=>slotOK(r)&&scheduled.has(r.venue)&&counts.get(sid(r))===1&&r.collectionPhase==='morning_08'&&verify(r,date));
  if(!venues.every(v=>rows.filter(r=>r.venue===v).length===12))return {status:'waiting_for_collection',count:rows.length};
+ const legacy=legacyLoader?await legacyLoader(state,date,clock()):null;if(legacyLoader&&!legacy)return {status:'waiting_for_legacy_selection'};
  const grades=await gradeLoader(date);
  if(!venues.every(v=>typeof grades[v]==='string'))return {status:'waiting_for_grade_verification'};
- const legacy=legacyLoader?await legacyLoader(state,date,clock()):null;if(legacyLoader&&!legacy)return {status:'waiting_for_legacy_selection'};
  const at=clock();if(!windowOK(date,at))return {status:'outside_window'};
  const general=rows.filter(r=>grades[r.venue]==='GENERAL');
  // Expired or near-deadline races are excluded individually by inputFromRow.
