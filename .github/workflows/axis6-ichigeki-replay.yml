@@ -1,0 +1,71 @@
+name: AXIS6 ichigeki historical replay (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-replay.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test research model
+        run: node scripts/axis6-ichigeki-selection.test.mjs
+      - name: Walk-forward replay of archived verified morning inputs
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {buildProfiles,selectIchigeki} from './scripts/axis6-ichigeki-selection.mjs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){
+            const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;if(!r.ok)throw Error('KV read HTTP '+r.status);return r.json();
+          }
+          const now=Date.now(),day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const dates=Array.from({length:90},(_,i)=>day(now-(i+1)*86400000)),archives=[];
+          for(let i=0;i<dates.length;i+=4)archives.push(...(await Promise.all(dates.slice(i,i+4).map(d=>read('result-archive:v1:'+d)))).filter(Boolean));
+          const sampleSizes=[1,3,5,10],blank=()=>({days:0,completeDays:0,verified:0,insufficient:0,selected:0,settled:0,hits:0,payout:0,excluded:0,unresolved:0,highPayout:0,highPayoutHit:0});
+          const totals=Object.fromEntries(sampleSizes.map(n=>[n,blank()]));
+          const strict=Object.fromEntries(sampleSizes.map(n=>[n,blank()]));
+          function add(dst,src){for(const k of Object.keys(dst))dst[k]+=src[k]??0;}
+          function settle(r,archive,d,out){
+            const key=r.venue+':'+r.race,x=archive?.records?.[key],ex=archive?.exclusions?.[key];
+            if(ex?.date===d&&ex.venue===r.venue&&ex.race===r.race||x?.date===d&&x.venue===r.venue&&x.race===r.race&&x.refundStatus==='yes'){out.excluded++;return;}
+            if(!x||x.date!==d||x.venue!==r.venue||x.race!==r.race||x.verified!==true||x.refundStatus!=='none'||!Array.isArray(x.finishOrder)||x.finishOrder.length!==6||new Set(x.finishOrder).size!==6||!x.finishOrder.every(b=>Number.isInteger(b)&&b>=1&&b<=6)){out.unresolved++;return;}
+            const actual=x.finishOrder.slice(0,3).join('-'),paid=x.payouts?.length===1?x.payouts[0]:null;
+            if(paid?.combination!==actual||!Number.isSafeInteger(paid.yen)||paid.yen<=0){out.unresolved++;return;}
+            const hit=r.orders.some(o=>o.join('-')===actual);out.settled++;out.hits+=Number(hit);out.payout+=hit?paid.yen:0;out.highPayout+=Number(paid.yen>=10000);out.highPayoutHit+=Number(hit&&paid.yen>=10000);
+          }
+          for(const date of dates.slice(0,21).reverse()){
+            const state=await read('morning:'+date),archive=archives.find(a=>a.date===date);
+            if(state?.date!==date||!Array.isArray(state.records)){console.log('ICHIGEKI_REPLAY_MISSING '+date);continue;}
+            const captures=state.records.filter(r=>r?.date===date&&r.collectionPhase==='morning_08'&&r.ready===true&&r.officialVerified===true&&r.statsVerified===true).map(r=>Date.parse(r.capturedAt)).filter(t=>Number.isFinite(t)&&day(t)===date);
+            if(!captures.length){console.log('ICHIGEKI_REPLAY_NO_CAPTURE '+date);continue;}
+            const at=Math.max(...captures);
+            // Strict historical as-of: only prior-date records already captured at that moment.
+            const model=buildProfiles(archives,date,at,{windowDays:90});
+            const summary={date,at:new Date(at).toISOString(),trainingRaces:model.coverage.accepted,lateCapture:model.coverage.lateCapture,settings:{}};
+            for(const minStarts of sampleSizes){
+              const selection=selectIchigeki(state,model,at,{minStarts}),r=selection.report,out=blank();
+              out.days=1;out.completeDays=+r.collectionComplete;out.verified=r.verified;out.insufficient=r.insufficient;out.selected=selection.rows.length;
+              for(const row of selection.rows)settle(row,archive,date,out);
+              assert.equal(out.selected,out.settled+out.excluded+out.unresolved);
+              add(totals[minStarts],out);if(r.collectionComplete)add(strict[minStarts],out);summary.settings[minStarts]=out;
+            }
+            console.log('ICHIGEKI_REPLAY_DAY '+JSON.stringify(summary));
+          }
+          const rates=x=>({...x,hitRate:x.settled?100*x.hits/x.settled:null,roi:x.settled?100*x.payout/(1000*x.settled):null});
+          console.log('ICHIGEKI_REPLAY_ALL '+JSON.stringify(Object.fromEntries(sampleSizes.map(n=>[n,rates(totals[n])]))));
+          console.log('ICHIGEKI_REPLAY_COMPLETE '+JSON.stringify(Object.fromEntries(sampleSizes.map(n=>[n,rates(strict[n])]))));
+          NODE
