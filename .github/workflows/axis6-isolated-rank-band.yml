@@ -35,6 +35,15 @@ jobs:
         run: |
           python3 -m py_compile scripts/axis6-unified-mixed-cap-replay.py
           python3 scripts/axis6-unified-mixed-cap-replay.py history/payout-joined.json fresh/holdout-joined.json oldscore/score-joined.json rank-bands.json
+      - name: Print marginal rank metrics
+        run: |
+          python3 - <<'PY'
+          import json
+          d=json.load(open("rank-bands.json"))["rank_bands"]
+          for k,v in d.items():
+              if k.startswith("target_hole_legacy_rough/rough_first/") and k.endswith("/hole_rough_recovery") and k.split("/")[2] in ("10-10-10","20-20-20","20-10-10","10-20-10","10-10-20"):
+                  print(k,json.dumps(v),flush=True)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: axis6-isolated-rank-bands
