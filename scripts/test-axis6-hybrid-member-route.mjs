@@ -6,7 +6,7 @@ const start=s.indexOf('function axisMemberPage('),end=s.indexOf('function axisMe
 assert.ok(member.includes('${axisSharedG2MorningSelection.toString()}'));
 const branch=member.indexOf("if(date>='20261228'&&d.mixedSelection?.version==='axis6_mixed_selection_shadow_v1')");
 assert.ok(branch>=0&&branch<member.indexOf("if(date>='20261218'){note.textContent=date>='20261228'"));
-assert.ok(member.slice(branch,branch+450).includes('axisSharedG2MorningSelection(d,names,openMorningRace)'));
+assert.ok(member.slice(branch,branch+450).includes("axisSharedG2MorningSelection(d,names,openMorningRace,'/api/member/morning')"));
 assert.ok(s.includes("if(g2MorningView&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))&&date>='20261228')try{g2MorningView.mixedSelection"));
 const payout=s.indexOf('status.g2PayoutTrial=pairMain?'),freeze=s.indexOf('status.mixedSelection=await axisFreezeHybridOnMorningSaved'),before=s.indexOf('status.beforeArchive=await runScheduledBeforeArchive',freeze);
 assert.ok(freeze<before,'hybrid freeze must precede slow before/result requests');
@@ -14,16 +14,17 @@ assert.ok(s.includes('const hybrid=await axisFreezeHybridOnMorningSaved(env,stat
 assert.ok(s.includes('await axisFreezeHybridOnMorningSaved(env,state);\n      await axisFreezePositionOnMorningSaved(env,state);'),'unchanged complete morning must retry hybrid');
 const a=s.indexOf('function axisSharedG2MorningSelection('),b=s.indexOf('\nfunction ',a+30);
 function el(tag){return {tag,children:[],style:{},textContent:'',open:false,append(...items){for(const item of items){if(item.parent){const i=item.parent.children.indexOf(item);if(i>=0)item.parent.children.splice(i,1);}item.parent=this;this.children.push(item);}}};}
-const context={document:{createElement:el},axisSharedMorningDeadline:v=>v,axisSharedMorningRaceFrame:()=>el('article'),axisSharedMorningRaceButton:()=>el('button'),axisCompactBatchTickets:()=> '10点',axisSharedMorningPayout:v=>v??'なし',axisSharedMorningVerdict:v=>v,axisSharedG2PayoutTrialSection:()=>el('legacy')};
+const context={document:{createElement:el},axisSharedIchigekiTrial:(date,names,onSelect,endpoint)=>{assert.equal(date,'20261228');assert.equal(endpoint,'/api/member/morning');const node=el('section');node.textContent='一撃予想';return node;},axisSharedMorningDeadline:v=>v,axisSharedMorningRaceFrame:()=>el('article'),axisSharedMorningRaceButton:()=>el('button'),axisCompactBatchTickets:()=> '10点',axisSharedMorningPayout:v=>v??'なし',axisSharedMorningVerdict:v=>v,axisSharedG2PayoutTrialSection:()=>el('legacy')};
 const render=vm.runInNewContext(s.slice(a,b)+'\naxisSharedG2MorningSelection',context);
 const p=(race,source,matched)=>({venue:1,race,source,orders:[[1,2,3]],deadlineAt:'2026-12-28T01:00:00Z',status:'settled',matched,payout:1000});
 const d={date:'20261228',mixedSelection:{version:'axis6_mixed_selection_shadow_v1',policy:'axis6_legacy_main_hole_new_rough_v1',savedAt:'2026-12-28T00:00:00Z',eligible:40,groups:{main:[p(1,'legacy_main',true),p(2,'additional',false)],hole:[p(3,'legacy_hole_new_orders',true)],rough:[p(4,'new_rough',false)]}}};
-const tree=render(d,['桐生'],()=>{});const flat=node=>[node,...node.children.flatMap(flat)];const all=flat(tree);
+const tree=render(d,['桐生'],()=>{},'/api/member/morning');const flat=node=>[node,...node.children.flatMap(flat)];const all=flat(tree);
 assert.ok(all.some(x=>x.textContent.includes('本命維持・穴荒れ融合')));
 assert.ok(all.some(x=>x.textContent.includes('本命 1R ／ 1/1 的中')),'supplement must be excluded from primary stats');
 assert.ok(all.some(x=>x.textContent.includes('追加候補（別集計） 1R')));
 assert.ok(all.some(x=>x.textContent.includes('旧本命・固定10点')));
 assert.ok(all.some(x=>x.textContent.includes('その他の予想方式')));
+assert.ok(tree.children.some(x=>x.textContent==='一撃予想'),'ichigeki must remain visible outside folded legacy options');
 console.log('AXIS6_HYBRID_MEMBER_ROUTE passed: approved compact route, embedded member rendering, separate supplement stats, and early scheduler order');
 
  // Clock-controlled Worker orchestration: actual write gates, exact persisted cohort, mocked independent storage/model boundaries.
