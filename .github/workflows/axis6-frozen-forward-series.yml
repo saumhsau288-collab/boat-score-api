@@ -1,0 +1,91 @@
+name: AXIS6 frozen forward series
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-frozen-forward-series.yml, scripts/axis6-forward-series-join.mjs, scripts/axis6-forward-series-eval.py]
+  workflow_dispatch:
+    inputs:
+      end_date:
+        description: Last completed date (YYYYMMDD); blank uses yesterday JST
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-sg-annual-podium
+          run-id: 51921021331
+          github-token: ${{ github.token }}
+          path: annual
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-slow-dash-payout-join
+          run-id: 52039267997
+          github-token: ${{ github.token }}
+          path: history
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-frozen-holdout-20261226
+          run-id: 52058084561
+          github-token: ${{ github.token }}
+          path: fresh/20261226
+      - name: Resolve fully completed dates only
+        env:
+          REQUESTED_END: ${{ inputs.end_date }}
+        run: |
+          python3 - <<'PY'
+          import datetime,os,re
+          from pathlib import Path
+          tz=datetime.timezone(datetime.timedelta(hours=9))
+          yesterday=datetime.datetime.now(tz).date()-datetime.timedelta(days=1)
+          value=os.environ.get('REQUESTED_END','') or yesterday.strftime('%Y%m%d')
+          assert re.fullmatch(r'\d{8}',value)
+          end=datetime.datetime.strptime(value,'%Y%m%d').date()
+          start=datetime.date(2026,12,26)
+          assert start<=end<=yesterday, 'date must be completed JST'
+          assert (end-start).days<=13, '14-day series cap; extend explicitly for longer studies'
+          Path('fresh/dates.txt').write_text('\n'.join((start+datetime.timedelta(days=i)).strftime('%Y%m%d') for i in range((end-start).days+1))+'\n')
+          print('FORWARD_COMPLETE_DATES',Path('fresh/dates.txt').read_text())
+          PY
+      - name: Fetch and join subsequent official results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          if [ "$(wc -l < fresh/dates.txt)" -gt 1 ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y libarchive-tools
+            python3 scripts/axis6-parse-k-archive.py --self-test
+          fi
+          while read -r date; do
+            if [ "$date" = 20261226 ]; then continue; fi
+            dir="fresh/$date"
+            mkdir -p "$dir/extracted"
+            name="k${date:2}"
+            curl --fail --silent --show-error --retry 2 --max-time 40 "https://www1.mbrace.or.jp/od2/K/${date:0:6}/$name.lzh" -o "$dir/$name.lzh"
+            bsdtar -xf "$dir/$name.lzh" -C "$dir/extracted"
+            python3 scripts/axis6-parse-k-archive.py --root "$dir/extracted" --out "$dir/course-results.json"
+            node scripts/axis6-forward-series-join.mjs "$date" "$dir"
+          done < fresh/dates.txt
+      - name: Run fixed forecast, expanding prior-day race fit
+        run: |
+          files=()
+          while read -r date; do files+=("fresh/$date/holdout-joined.json"); done < fresh/dates.txt
+          python3 scripts/axis6-forward-series-eval.py history/payout-joined.json forward-series-report.json "${files[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis6-frozen-forward-series
+          path: |
+            fresh/*/holdout-joined.json
+            fresh/*/holdout-join-report.json
+            forward-series-report.json
