@@ -25,3 +25,20 @@ assert.equal(selectIchigeki({...state,records:[row(1,1),row(1,1)]},model,at).rep
 assert.equal(selectIchigeki({...state,records:[row(1,1,{raceCard:{racers:ids,statsByBoat:ids.map((x,i)=>({...x,racerId:String(5000+i)}))}})]},model,at).report.verified,0);
 assert.throws(()=>buildProfiles([], '20260230', at));assert.throws(()=>selectIchigeki(state,model,at-1000));
 console.log('AXIS6 ichigeki: archive validation, lookahead, duplicates, sample size, deadline, all eligible races, zero/one/24/288 cases, 10 unique orders PASS');
+
+const modes=['pooled_makuri','pooled_attack','pooled_attack_st','pooled_attack_st_ability'];
+const stIds=ids.map(x=>({...x,averageST:x.boat===4?.12:.16}));
+const stState={...state,records:state.records.map(r=>({...r,raceCard:{...r.raceCard,statsByBoat:stIds}}))};
+for(const mode of modes){
+ const r=selectIchigeki(stState,model,at,{mode,minStarts:10});
+ assert.equal(r.rows.length,24);assert.equal(r.rows.length,r.report.eligible);
+ assert.equal(r.rows[0].attackBoat,4);assert.ok(r.rows.every(x=>x.orders.length===10&&new Set(x.orders.map(o=>o.join('-'))).size===10));
+ assert.equal(selectIchigeki(stState,model,at,{mode,minStarts:13}).rows.length,0);
+}
+assert.equal(selectIchigeki(state,model,at,{mode:'pooled_attack_st'}).rows.length,0);
+assert.equal(selectIchigeki(stState,noAttack,at,{mode:'pooled_makuri'}).rows.length,0);
+const shifted={...model,profiles:{...model.profiles,'4004:3':{...model.profiles['4004:4'],n:12}}};delete shifted.profiles['4004:4'];
+assert.equal(selectIchigeki(stState,shifted,at,{mode:'pooled_attack',minStarts:10}).report.insufficient,0);
+assert.equal(selectIchigeki(stState,shifted,at,{mode:'course_only',minStarts:10}).report.insufficient,24);
+assert.throws(()=>selectIchigeki(stState,model,at,{mode:'bogus'}));
+console.log('AXIS6 pooled features: eligibility, missing ST, archive evidence, cross-course sample fallback and all-race policy PASS');
