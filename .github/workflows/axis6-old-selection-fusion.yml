@@ -1,0 +1,44 @@
+name: AXIS6 old payout selection fusion
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-old-selection-fusion.yml, scripts/axis6-payout-old-score-join.mjs, scripts/axis6-old-selection-fusion.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-slow-dash-payout-join
+          run-id: 52039267997
+          github-token: ${{ github.token }}
+          path: history
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-frozen-holdout-20261226
+          run-id: 52058084561
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Link verified saved morning score
+        run: node scripts/axis6-payout-old-score-join.mjs
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+      - name: Reevaluate historical payout selection and fixed forecast fit
+        run: python3 scripts/axis6-old-selection-fusion.py history/payout-joined.json fresh/holdout-joined.json score-joined.json old-selection-fusion-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axis6-old-selection-fusion
+          path: |
+            score-joined.json
+            score-join-report.json
+            old-selection-fusion-report.json
