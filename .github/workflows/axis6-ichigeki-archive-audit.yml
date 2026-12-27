@@ -1,0 +1,54 @@
+name: AXIS6 ichigeki official archive coverage (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-archive-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test archive selection module
+        run: node scripts/axis6-ichigeki-selection.test.mjs
+      - name: Read-only real archive coverage
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {buildProfiles,selectIchigeki} from './scripts/axis6-ichigeki-selection.mjs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){
+            const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;
+            if(!r.ok)throw Error('KV read HTTP '+r.status);
+            return r.json();
+          }
+          const at=Date.now(),day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''),date=day(at),archives=[];
+          const dates=Array.from({length:90},(_,i)=>day(at-(i+1)*86400000));
+          for(let i=0;i<dates.length;i+=4){
+            const batch=await Promise.all(dates.slice(i,i+4).map(d=>read('result-archive:v1:'+d)));
+            archives.push(...batch.filter(Boolean));
+          }
+          const model=buildProfiles(archives,date,at,{windowDays:90});
+          const profiles=Object.values(model.profiles);
+          console.log('ICHIGEKI_ARCHIVE '+JSON.stringify({date,windowDays:90,requested:90,found:archives.length,...model.coverage,profiles:profiles.length,atLeast5:profiles.filter(p=>p.n>=5).length,atLeast10:profiles.filter(p=>p.n>=10).length,atLeast20:profiles.filter(p=>p.n>=20).length,byDate:model.byDate}));
+          const morning=await read('morning:'+date);
+          if(morning?.date!==date){console.log('ICHIGEKI_MORNING_NOT_READY '+date);process.exit(0);}
+          for(const minStarts of [5,10,20]){
+            const r=selectIchigeki(morning,model,at,{minStarts});
+            console.log('ICHIGEKI_SHADOW_COVERAGE '+JSON.stringify({date,minStarts,...r.report,selected:r.rows.length}));
+          }
+          NODE
