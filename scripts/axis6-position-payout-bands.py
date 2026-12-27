@@ -97,6 +97,10 @@ def forecast_variants(ordered,ar,order_mass):
     picks.extend([o for o in variants['two_outer'] if o not in picks][:10-len(picks)])
     variants['pair_433']=picks
     variants['exactly_two_outer']=take(lambda o:sum(i>=4 for i in o)==2)
+    # Only the winner is filtered; ranks use competition ties, never boat-number tie breaks.
+    for n in (1,2):
+        variants[f'no_top{n}_win']=take(lambda o,n=n:ar[o[0]-1]>n)
+        variants[f'outer_no_top{n}_win']=take(lambda o,n=n:sum(i>=4 for i in o)==2 and ar[o[0]-1]>n)
     # Exactly two outer boats and one inner boat: three mutually exclusive position layouts.
     layouts=[take(lambda o,j=j:sum(i>=4 for i in o)==2 and o[j]<=3) for j in range(3)]
     for i,v in enumerate(layouts):variants['inner_at'+str(i+1)]=v
@@ -150,6 +154,27 @@ def selection_replay(rows):
                     'hit4000':sum(high(r) for r in hit),
                     'hit8000':sum(r['band']=='8000plus' for r in hit)}
     return out
+def winner_exclusion(rows):
+    # Same daily selection independent of the candidate winner rule.
+    groups={'all':rows,'gate':[r for r in rows if r['flags']['outer_top_ability_and_ST']]}
+    by=defaultdict(list)
+    for r in groups['gate']:by[r['date']].append(r)
+    for n in (5,10):
+        groups[f'gate_top{n}']=[r for day in sorted(by) for r in sorted(by[day],key=lambda r:(-r['outerMass'],r['key']))[:n]]
+    result={}
+    methods=('six','no_top1_win','no_top2_win','exactly_two_outer','outer_no_top1_win','outer_no_top2_win')
+    for name,rs in groups.items():
+        # Shared eligibility ensures exact 10 unique orders for all variants.
+        common=[r for r in rs if all(m in r['hits'] for m in methods)]
+        out={}
+        for m in methods:
+            hit=[r for r in common if r['hits'][m]]
+            out[m]=dict(hit=len(hit),hit2000=sum(r['payout']>=2000 for r in hit),
+                hit4000=sum(r['payout']>=4000 for r in hit),hit8000=sum(r['payout']>=8000 for r in hit),
+                return_pct=pct(sum(r['payout'] for r in hit),1000*len(common)))
+        result[name]=dict(n=len(common),excluded=len(rs)-len(common),actual_top1_win=sum(r['ar'][0]==1 for r in common),
+            actual_top2_win=sum(r['ar'][0]<=2 for r in common),methods=out)
+    return result
 def main(joined,export):
     raw=base.races(joined); train=[v for v in raw if v[0]['date']<'20261216'];assert train
     pred=base.fit(train)
@@ -188,7 +213,7 @@ def main(joined,export):
           jointMass=ticket*mass,
           ticketST=ticket*(1+max(0,min(st[:3])-min(st[3:]))/.02),
           ticketAbility=ticket*(1+max(0,max(ab[3:])-max(ab[:3]))/10))
-        rows.append(dict(date=d,key=k,outerMass=mass,selection=selection,band=band(p),actual=a,ar=tuple(ar[i-1] for i in a),sr=tuple(sr[i-1] for i in a),
+        rows.append(dict(date=d,key=k,outerMass=mass,selection=selection,payout=p,band=band(p),actual=a,ar=tuple(ar[i-1] for i in a),sr=tuple(sr[i-1] for i in a),
           flags=feature_flags(ab,st),spread=max(ab)-min(ab),abilitySide=(sum(ab[3:])-sum(ab[:3]))/3,stSide=(sum(st[3:])-sum(st[:3]))/3,st43=st[3]-st[2],tie=len(set(ab))<6,
           hits={x:a in o for x,o in opts.items()}))
         cov['paired']+=1
@@ -198,7 +223,7 @@ def main(joined,export):
          'note':'Historical paired subset; payout is outcome, not prediction feature. Boat number not actual course. Ability ranks share ties. Internal split, not prospective.',
          'splits':{s:{b:tally([r for r in rs if r['band']==b]) for b in LABELS} for s,rs in splits.items()},
          'patterns':{s:{b:patterns([r for r in rs if r['band']==b]) for b in LABELS} for s,rs in splits.items()},
-         'associations':{s:associations(rs) for s,rs in splits.items()},'replay':{s:replay(rs) for s,rs in splits.items()},'selection':{s:selection_replay(rs) for s,rs in splits.items()}}
+         'associations':{s:associations(rs) for s,rs in splits.items()},'replay':{s:replay(rs) for s,rs in splits.items()},'selection':{s:selection_replay(rs) for s,rs in splits.items()},'winnerExclusion':{s:winner_exclusion(rs) for s,rs in splits.items()}}
     return out
 if __name__=='__main__':
     out=main(sys.argv[1],sys.argv[2]);Path(sys.argv[3]).write_text(json.dumps(out,indent=2))
@@ -216,3 +241,5 @@ if __name__=='__main__':
             print('PAYOUT_REPLAY '+json.dumps({'split':split,'group':group,**r}))
     for split,rows in out['selection'].items():
         print('PAYOUT_SELECT '+json.dumps({'split':split,'rows':rows}))
+    for split,rows in out['winnerExclusion'].items():
+        print('PAYOUT_EXCLUDE '+json.dumps({'split':split,'rows':rows}))
