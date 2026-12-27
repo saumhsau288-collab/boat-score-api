@@ -97,10 +97,21 @@ def forecast_variants(ordered,ar,order_mass):
     picks.extend([o for o in variants['two_outer'] if o not in picks][:10-len(picks)])
     variants['pair_433']=picks
     variants['exactly_two_outer']=take(lambda o:sum(i>=4 for i in o)==2)
+    # Exactly two outer boats and one inner boat: three mutually exclusive position layouts.
+    layouts=[take(lambda o,j=j:sum(i>=4 for i in o)==2 and o[j]<=3) for j in range(3)]
+    for i,v in enumerate(layouts):variants['inner_at'+str(i+1)]=v
+    for quota in ((4,3,3),(2,4,4),(6,2,2),(3,2,5),(2,2,6)):
+        variants['layout_'+''.join(map(str,quota))]=[o for v,n in zip(layouts,quota) for o in v[:n]]
+    # Position-adaptive 4/3/3 based only on forecast mass.
+    order_idx=sorted(range(3),key=lambda j:(-sum(order_mass[o] for o in layouts[j]),j))
+    variants['layout_adaptive433']=[o for j,n in zip(order_idx,(4,3,3)) for o in layouts[j][:n]]
+    # Same total point budget, one inner boat restricted to the highest ability among inner boats (ties retained).
+    inner_top=min(ar[:3])
+    variants['inner_top_ability']=take(lambda o:sum(i>=4 for i in o)==2 and any(i<=3 and ar[i-1]==inner_top for i in o))
     return {k:v for k,v in variants.items() if len(v)==10 and len(set(v))==10}
 def replay_stats(rows):
     n=len(rows)
-    methods=('six','main','hole','chaos','outer_win','two_outer','outer_keep_top','mixed_outer','pair45','pair46','pair56','pair_best_mass','pair_433','exactly_two_outer')
+    methods=('six','main','hole','chaos','outer_win','two_outer','outer_keep_top','mixed_outer','pair45','pair46','pair56','pair_best_mass','pair_433','exactly_two_outer','inner_at1','inner_at2','inner_at3','layout_433','layout_244','layout_622','layout_325','layout_226','layout_adaptive433','inner_top_ability')
     result={}
     for m in methods:
         rs=[r for r in rows if m in r['hits']]
@@ -111,7 +122,7 @@ def replay_stats(rows):
         result[m]={'eligible':len(rs),'hit':len(hits),'hit_pct':pct(len(hits),len(rs)),
                    'hit2000':len(hi),'hit4000':len(high4),'hit8000':len(high8),
                    'hit4000_pct':pct(len(high4),len(rs))}
-    return {'n':n,'actual4000':sum(r['band'] in ('4000_5999','6000_7999','8000plus') for r in rows),'methods':result}
+    return {'n':n,'actual4000':sum(r['band'] in ('4000_5999','6000_7999','8000plus') for r in rows),'actualLayouts':{str(j+1):sum(sum(i>=4 for i in r['actual'])==2 and r['actual'][j]<=3 for r in rows) for j in range(3)},'methods':result}
 def replay(rows):
     # Same selected cohorts across methods, fixed prior to reading actuals.
     # Ranking is scenario mass, not a calibrated payout probability.
