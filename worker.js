@@ -3663,27 +3663,57 @@ function axisSharedG2PayoutTrialSection(view,names,onSelect){
  return root;
 }
 
-// Date-scoped independent research snapshot; never affects frozen batch records.
-function axisSharedIchigekiTrial(date,names,onSelect){
+// Date-scoped research snapshot; read-only official settlement, no writes to existing batches.
+function axisSharedIchigekiTrial(date,names,onSelect,endpoint='/api/morning/snapshot'){
  if(String(date||'')!=='20261228')return null;
  const rows=[{"rank":1,"venue":4,"race":3,"deadlineAt":"2026-12-28T11:46:00+09:00","attackBoat":3,"attackName":"笠置博之","attackRate":26.9,"innerWinRate":29,"orders":[[3,2,4],[3,1,4],[3,2,6],[3,2,5],[3,1,6],[3,4,6],[3,2,1],[3,1,5],[3,1,2],[3,5,4]]},{"rank":2,"venue":22,"race":2,"deadlineAt":"2026-12-28T11:15:00+09:00","attackBoat":4,"attackName":"滝沢崚","attackRate":19,"innerWinRate":30.8,"orders":[[4,2,5],[4,2,3],[2,1,3],[2,1,5],[4,3,5],[4,1,5],[3,2,4],[2,1,4],[3,2,5],[2,5,3]]},{"rank":3,"venue":22,"race":6,"deadlineAt":"2026-12-28T13:14:00+09:00","attackBoat":3,"attackName":"宮本夏樹","attackRate":14.3,"innerWinRate":18.2,"orders":[[3,2,4],[3,1,4],[3,2,6],[3,2,5],[3,1,6],[2,3,4],[2,1,4],[3,6,4],[3,1,2],[3,1,5]]},{"rank":4,"venue":12,"race":2,"deadlineAt":"2026-12-28T12:30:00+09:00","attackBoat":4,"attackName":"安井瑞紀","attackRate":22,"innerWinRate":47.2,"orders":[[4,3,5],[4,2,5],[4,3,2],[4,3,6],[4,2,3],[4,6,5],[2,3,5],[4,2,6],[2,6,3],[2,3,6]]},{"rank":5,"venue":10,"race":5,"deadlineAt":"2026-12-28T10:39:00+09:00","attackBoat":4,"attackName":"加藤優弥","attackRate":13.3,"innerWinRate":24.1,"orders":[[4,3,5],[4,1,5],[4,2,5],[3,1,5],[3,1,4],[4,1,3],[4,6,5],[4,5,3],[2,1,5],[3,5,4]]},{"rank":6,"venue":1,"race":1,"deadlineAt":"2026-12-28T15:20:00+09:00","attackBoat":3,"attackName":"岸蔭亮","attackRate":13.2,"innerWinRate":24.1,"orders":[[3,2,4],[3,2,6],[3,1,4],[3,4,6],[3,4,2],[3,5,4],[3,2,5],[4,2,6],[3,2,1],[3,1,6]]},{"rank":7,"venue":12,"race":5,"deadlineAt":"2026-12-28T13:54:00+09:00","attackBoat":2,"attackName":"井上遥妃","attackRate":14.7,"innerWinRate":37.2,"orders":[[2,1,3],[2,3,4],[2,3,6],[2,1,4],[2,1,6],[2,4,3],[2,6,3],[2,4,6],[2,3,5],[2,6,4]]},{"rank":8,"venue":20,"race":3,"deadlineAt":"2026-12-28T16:24:00+09:00","attackBoat":3,"attackName":"松村敏","attackRate":14.3,"innerWinRate":36,"orders":[[4,3,2],[4,3,5],[3,5,4],[4,3,6],[3,1,4],[3,5,2],[2,3,4],[3,2,4],[3,4,2],[4,5,2]]},{"rank":9,"venue":12,"race":4,"deadlineAt":"2026-12-28T13:26:00+09:00","attackBoat":3,"attackName":"山下夏鈴","attackRate":17.5,"innerWinRate":48.3,"orders":[[2,5,3],[2,1,5],[2,5,4],[3,5,2],[2,5,6],[2,3,5],[3,2,5],[2,5,1],[3,5,4],[2,1,3]]},{"rank":10,"venue":17,"race":6,"deadlineAt":"2026-12-28T12:24:00+09:00","attackBoat":3,"attackName":"出畑孝典","attackRate":11.4,"innerWinRate":20.8,"orders":[[3,1,4],[3,2,4],[5,1,3],[5,3,1],[3,5,4],[5,3,6],[5,3,4],[3,1,5],[3,1,6],[3,2,1]]},{"rank":11,"venue":2,"race":2,"deadlineAt":"2026-12-28T11:12:00+09:00","attackBoat":2,"attackName":"中山将","attackRate":16.7,"innerWinRate":46.2,"orders":[[2,1,3],[2,4,3],[2,5,3],[2,1,5],[2,3,5],[3,2,5],[3,1,5],[2,6,3],[5,1,3],[2,4,5]]},{"rank":12,"venue":14,"race":10,"deadlineAt":"2026-12-28T12:54:00+09:00","attackBoat":2,"attackName":"別府昌樹","attackRate":13.6,"innerWinRate":34.5,"orders":[[3,2,4],[3,2,5],[2,3,5],[3,1,4],[2,3,4],[3,1,5],[3,5,4],[3,6,4],[2,1,3],[2,5,3]]},{"rank":13,"venue":7,"race":8,"deadlineAt":"2026-12-28T18:25:00+09:00","attackBoat":3,"attackName":"島田賢人","attackRate":12.5,"innerWinRate":31,"orders":[[3,2,4],[3,2,6],[3,2,5],[2,3,6],[2,3,4],[3,6,4],[2,3,5],[3,1,4],[2,6,3],[2,6,4]]},{"rank":14,"venue":2,"race":4,"deadlineAt":"2026-12-28T12:06:00+09:00","attackBoat":2,"attackName":"飛田江己","attackRate":12.2,"innerWinRate":30,"orders":[[2,3,5],[2,1,3],[2,1,5],[2,5,3],[2,4,3],[2,3,4],[2,4,5],[3,2,5],[2,3,1],[2,1,4]]},{"rank":15,"venue":16,"race":4,"deadlineAt":"2026-12-28T12:09:00+09:00","attackBoat":3,"attackName":"齋藤真之","attackRate":10.5,"innerWinRate":20.7,"orders":[[3,2,4],[5,2,6],[5,4,6],[5,1,6],[3,2,6],[5,2,4],[5,1,4],[5,2,1],[4,2,6],[5,3,6]]},{"rank":16,"venue":4,"race":7,"deadlineAt":"2026-12-28T13:35:00+09:00","attackBoat":2,"attackName":"和田拓也","attackRate":15.8,"innerWinRate":50,"orders":[[2,1,4],[2,4,3],[2,3,4],[2,1,3],[2,5,4],[2,4,1],[2,5,3],[2,4,5],[2,1,5],[3,2,4]]},{"rank":17,"venue":5,"race":2,"deadlineAt":"2026-12-28T10:57:00+09:00","attackBoat":2,"attackName":"森作雄大","attackRate":9.8,"innerWinRate":23.1,"orders":[[2,3,6],[2,1,6],[2,1,3],[5,1,6],[5,3,6],[3,1,6],[2,3,1],[2,3,4],[3,2,6],[2,1,4]]},{"rank":18,"venue":24,"race":9,"deadlineAt":"2026-12-28T19:09:00+09:00","attackBoat":2,"attackName":"金子拓矢","attackRate":12.1,"innerWinRate":40,"orders":[[2,1,3],[2,1,4],[2,1,6],[5,1,6],[2,5,3],[5,1,3],[5,1,4],[2,1,5],[2,5,4],[2,5,6]]},{"rank":19,"venue":10,"race":7,"deadlineAt":"2026-12-28T11:37:00+09:00","attackBoat":4,"attackName":"田中結","attackRate":10,"innerWinRate":31.2,"orders":[[2,1,3],[2,4,3],[2,3,4],[4,2,3],[2,1,4],[2,3,5],[4,3,5],[2,1,5],[4,2,5],[2,4,5]]},{"rank":20,"venue":22,"race":5,"deadlineAt":"2026-12-28T12:44:00+09:00","attackBoat":4,"attackName":"福田翔吾","attackRate":10.6,"innerWinRate":36,"orders":[[4,3,5],[4,2,5],[4,1,5],[4,3,2],[4,5,3],[4,3,1],[4,5,2],[5,3,4],[4,2,3],[4,1,3]]}];
- const root=document.createElement('details'),title=document.createElement('summary'),note=document.createElement('p');
+ const root=document.createElement('details'),title=document.createElement('summary'),note=document.createElement('p'),summary=document.createElement('p');
  root.open=true;title.textContent='一撃レース（検証用） '+rows.length+'/20R';
- note.textContent='12/28出走表・前日までのコース別成績から算出した独立研究10点。既存本命・穴・荒れの保存・集計とは別。公式朝固定保存・自動結果照合は未接続。順位は過去まくり勝率×イン1着失敗率。';
- root.append(title,note);
+ note.textContent='12/28出走表・前日までのコース別成績から算出した独立研究10点。既存3区分の集計外。公式朝固定保存とは別の参考照合。順位は過去まくり勝率×イン1着失敗率。';
+ root.append(title,note,summary);
+ const views=new Map(),nl=String.fromCharCode(10);
+ const validActual=t=>typeof t==='string'&&/^[1-6]-[1-6]-[1-6]$/.test(t)&&new Set(t.split('-')).size===3;
+ const refresh=()=>{const done=rows.filter(p=>p.status==='settled'),hit=done.filter(p=>p.orders.some(t=>t.join('-')===p.actual)),excluded=rows.filter(p=>p.status==='excluded').length,yen=hit.reduce((v,p)=>v+p.payout,0);summary.textContent='参考照合 '+done.length+'R ／ 的中 '+hit.length+'R ／ 的中率 '+(done.length?(100*hit.length/done.length).toFixed(1)+'%':'集計待ち')+' ／ 回収率 '+(done.length?(yen/(10*done.length)).toFixed(1)+'%':'集計待ち')+' ／ 除外 '+excluded+'R ／ 確認待ち '+(rows.length-done.length-excluded)+'R';};
+ const paint=p=>{const view=views.get(p.venue+':'+p.race);if(!view)return;const status=p.status==='settled'?(p.orders.some(t=>t.join('-')===p.actual)?'hit':'miss'):p.status==='excluded'?'excluded':Date.now()<Date.parse(p.deadlineAt)?'upcoming':'pending';axisSharedMorningRaceFrame(status,view.frame);view.d.textContent=['締切 '+axisSharedMorningDeadline(p.deadlineAt),'攻撃候補 '+p.attackBoat+'号艇 '+p.attackName+' ／ 過去まくり勝率 '+p.attackRate+'% ／ イン1着率 '+p.innerWinRate+'%','研究10点：'+p.orders.map(x=>x.join('-')).join('、'),'公式着順 '+(p.actual||'未確定')+' ／ 払戻 '+axisSharedMorningPayout(p.payout)+' ／ '+axisSharedMorningVerdict(status)].join(nl);};
  for(const [i,p] of rows.entries()){
   const frame=axisSharedMorningRaceFrame('pending'),btn=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race),d=document.createElement('p');
   btn.onclick=()=>onSelect(p,btn);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
-  d.textContent=['締切 '+axisSharedMorningDeadline(p.deadlineAt),'攻撃候補 '+p.attackBoat+'号艇 '+p.attackName+' ／ 過去まくり勝率 '+p.attackRate+'% ／ イン1着率 '+p.innerWinRate+'%','研究10点：'+p.orders.map(x=>x.join('-')).join('、')].join(String.fromCharCode(10));
-  frame.append(btn,d);root.append(frame);
+  views.set(p.venue+':'+p.race,{frame,d});frame.append(btn,d);root.append(frame);paint(p);
+ }
+ refresh();
+ if(typeof window!=='undefined'){
+  let timer=null,busy=false,disposed=false;const tried=new Map();
+  const dispose=()=>{disposed=true;if(timer!==null)window.clearTimeout(timer);document.removeEventListener('visibilitychange',resume);};
+  const schedule=ms=>{if(!disposed){if(timer!==null)window.clearTimeout(timer);timer=window.setTimeout(tick,ms);}};
+  const resume=()=>{if(!document.hidden)schedule(0);};
+  async function tick(){
+   if(disposed)return;if(!root.isConnected){dispose();return;}if(document.hidden||busy){schedule(60000);return;}
+   const now=Date.now(),pending=rows.filter(p=>!['settled','excluded'].includes(p.status));
+   pending.forEach(paint);if(!pending.length){dispose();return;}
+   const due=pending.filter(p=>Date.parse(p.deadlineAt)<=now&&now-(tried.get(p.venue+':'+p.race)||0)>=120000).sort((a,b)=>(tried.get(a.venue+':'+a.race)||0)-(tried.get(b.venue+':'+b.race)||0)||Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)).slice(0,4);
+   if(!due.length){schedule(60000);return;}busy=true;
+   try{for(let i=0;i<due.length;i+=2){
+    if(!root.isConnected||document.hidden)break;
+    await Promise.allSettled(due.slice(i,i+2).map(async p=>{
+     const key=p.venue+':'+p.race;tried.set(key,Date.now());
+     const res=await fetch(endpoint+'?'+new URLSearchParams({date,settlementRace:key}),{cache:'no-store',signal:AbortSignal.timeout(18000)});
+     if(!res.ok||!root.isConnected||document.hidden)return;
+     const q=await res.json();if(q.date!==date||q.venue!==p.venue||q.race!==p.race||!['settled','excluded','pending'].includes(q.status)||!Number.isFinite(Date.parse(q.deadlineAt))||Date.now()<Date.parse(q.deadlineAt))return;
+     if(q.status==='excluded'){p.status='excluded';p.actual=validActual(q.actual)?q.actual:null;p.payout=null;}
+     else if(q.status==='settled'&&validActual(q.actual)&&Number.isSafeInteger(q.payout)&&q.payout>0){p.status='settled';p.actual=q.actual;p.payout=q.payout;}
+     paint(p);refresh();
+    }));
+   }}finally{busy=false;if(!root.isConnected)dispose();else schedule(due.length===4?5000:60000);}
+  }
+  document.addEventListener('visibilitychange',resume);schedule(0);
  }
  return root;
 }
 
-function axisSharedG2MorningSelection(data,names,onSelect){
+function axisSharedG2MorningSelection(data,names,onSelect,endpoint='/api/morning/snapshot'){
  const root=document.createElement('section'),view=data?.g2MorningView||data,head=document.createElement('h3'),note=document.createElement('p');
  head.textContent='朝イチ G2 保存予想';root.append(head,note);const legend=document.createElement('small');legend.textContent='レース枠・的中率：本命は本命10点、穴・荒れは穴10点。緑＝的中／赤＝ハズレ／白＝照合前／灰＝集計対象外。青の外枠＝開催場別10点の過去比較（少数参考、的中保証なし）。🎯は本命・穴の合計20点に含まれる場合のみ。';root.append(legend);
- const ichigeki=axisSharedIchigekiTrial(data?.date||view?.date||view?.g2PayoutTrial?.date,names,onSelect);if(ichigeki)root.append(ichigeki);
+ const ichigeki=axisSharedIchigekiTrial(data?.date||view?.date||view?.g2PayoutTrial?.date,names,onSelect,endpoint);if(ichigeki)root.append(ichigeki);
  let primaryMixed=null;
  const mixed=view?.mixedSelection;
  if(mixed?.version==='axis6_mixed_selection_shadow_v1'&&mixed.groups){
@@ -4216,8 +4246,8 @@ async function loadMemberMorning(background=false){
   note.textContent+='（取得 '+((performance.now()-started)/1000).toFixed(1)+'秒）';
   const renderStarted=performance.now();
   const openMorningRace=p=>{if(stopped||!authorized||loading)return;venue.value=String(p.venue);venue.dispatchEvent(new Event('change'));race.value=String(p.race);race.dispatchEvent(new Event('change'));load.scrollIntoView({block:'center'});load.click();};
-  if(date>='20261228'&&d.mixedSelection?.version==='axis6_mixed_selection_shadow_v1'){host.append(axisSharedG2MorningSelection(d,names,openMorningRace));note.textContent='朝イチ固定保存・本命維持／穴荒れ融合（検証）';renderMemberRecovery(host,d.recovery);return;}
-  const ichigeki=axisSharedIchigekiTrial(date,names,openMorningRace);if(ichigeki)host.append(ichigeki);
+  if(date>='20261228'&&d.mixedSelection?.version==='axis6_mixed_selection_shadow_v1'){host.append(axisSharedG2MorningSelection(d,names,openMorningRace,'/api/member/morning'));note.textContent='朝イチ固定保存・本命維持／穴荒れ融合（検証）';renderMemberRecovery(host,d.recovery);return;}
+  const ichigeki=axisSharedIchigekiTrial(date,names,openMorningRace,'/api/member/morning');if(ichigeki)host.append(ichigeki);
   const payout=axisSharedG2PayoutTrialSection(d,names,openMorningRace);if(payout){host.append(payout);note.textContent=['payout3000_separate_v1','payout3000_open_v2'].includes(d.g2PayoutTrial?.shortlist)?'本命・穴・荒れを別枠で表示。':d.g2PayoutTrial?.version==='axis_motor_pair_26_45_v1'?'本命・穴狙い・荒れ狙いは朝の選定を維持。':'本命・単独・総合の朝固定比較試験。単独・総合は最大30R。';}
   if(date>='20261218'){note.textContent=date>='20261228'&&!d.mixedSelection?'融合予想の確定待ち（'+({waiting_for_grade_verification:'開催グレード確認待ち',waiting_for_legacy_selection:'旧方式の保存確認待ち',pair_main_unavailable:'本命の保存確認待ち',invalid_existing:'保存データ検証不可',deadline_or_validation_failed:'締切または保存検証条件不足',failed:'処理失敗・再試行対象'}[d.mixedSelectionHealth?.status]||'取得・保存確認中')+'）／ 下は従来方式の比較用':'朝イチ統合予想・締切前固定保存のみ（取得 '+((performance.now()-started)/1000).toFixed(1)+'秒）';renderMemberRecovery(host,d.recovery);return;}
   const unified=payout?null:axisSharedG2UnifiedSection(d,names,openMorningRace,'/api/member/morning',date);if(unified)host.append(unified);
