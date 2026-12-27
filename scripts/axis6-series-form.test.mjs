@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {parseMeetingCalendar,reconstructSeriesForm,classifySeriesForm} from './axis6-series-form.mjs';
+const date='20261228',venue=1,at=Date.parse('2026-12-28T08:30:00+09:00'),prior='20261227';
+const html='<a href="/owpc/pc/race/racelist?hd=20261227&amp;jcd=01&amp;rno=12">１２月２７日<span>初日</span></a><span>12月28日２日目</span>';
+const c=parseMeetingCalendar(html,date,venue);assert.equal(c.start,prior);assert.equal(c.ordinal,2);assert.deepEqual(c.precedingDates,[prior]);assert.equal(parseMeetingCalendar(html,date,2),null);assert.equal(parseMeetingCalendar(html.replace('２日目','３日目'),date,venue),null);
+const ids=Array.from({length:6},(_,i)=>({boat:i+1,racerId:String(4001+i)})),raceCard={racers:ids};
+const r=(race)=>({date:prior,venue,race,ready:true,officialVerified:true,capturedAt:'2026-12-27T08:00:00+09:00',deadlineAt:'2026-12-27T11:00:00+09:00',raceCard});
+const x=(race)=>({date:prior,venue,race,verified:true,refundStatus:'none',capturedAt:'2026-12-27T12:00:00+09:00',finishOrder:[1,2,3,4,5,6],racerIdentities:ids,source:'https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd=01&hd='+prior});
+const records=Array.from({length:12},(_,i)=>r(i+1)),archive={date:prior,records:Object.fromEntries(records.map(r=>['1:'+r.race,x(r.race)])),exclusions:{}};
+const current={date,venue,raceCard},m=new Map([[prior,{date:prior,records}]]),a=new Map([[prior,archive]]);
+const form=reconstructSeriesForm(c,current,m,a,at);assert.equal(form.rows[0].meanFinish,1);assert.equal(classifySeriesForm(form,4),'inner_form_ahead');assert.equal(classifySeriesForm(form,1),'unknown');
+assert.equal(reconstructSeriesForm(c,current,m,new Map([[prior,{...archive,exclusions:{'1:1':{}}}]]),at),null);
+assert.equal(reconstructSeriesForm(c,current,m,new Map([[prior,{...archive,records:{...archive.records,'1:1':{...x(1),capturedAt:'2026-12-28T09:00:00+09:00'}}}]]),at),null);
+assert.equal(reconstructSeriesForm(c,current,new Map([[prior,{date:prior,records:records.slice(1)}]]),a,at),null);
+assert.equal(reconstructSeriesForm({...c,precedingDates:[date]},current,m,a,at),null);
+console.log('AXIS6 series proxy: official calendar, prior-date roster, source, excluded and future results PASS');
