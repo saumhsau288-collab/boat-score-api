@@ -1,0 +1,173 @@
+name: AXIS6 venue ST threshold robustness audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-venue-st-sensitivity.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-bulk-stage-20260929-20261130
+          run-id: 52226178838
+          github-token: ${{ github.token }}
+          path: stage-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-refund-index-triage
+          run-id: 52227672375
+          github-token: ${{ github.token }}
+          path: triage-input
+      - name: Compare fixed ST thresholds and payout concentration
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises';
+          const src=await readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {pooledIndex,pooledEstimates,pooledPrediction,coverageBuilder}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {pooledIndex,pooledEstimates,pooledPrediction,buildProfiles as coverageBuilder};').toString('base64'));
+          const read=async f=>JSON.parse(await readFile(f,'utf8'));
+          const files=(await readdir('stage-input')).filter(f=>/^\d{8}\.json$/.test(f)).sort();
+          assert.equal(files.length,63);
+          const six=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>[1,2,3,4,5,6].includes(v));
+          const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+          const methods=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'];
+          const blank=()=>({n:0,w:0,second:0,third:0,m:0,ms:0,stSum:0});
+          const profiles={};
+          const variants=['existing'];
+          const gates=['single_venue_both_st02','single_venue_both_st03','single_venue_both_st04','single_venue_both_st05'];
+          const definitions=gates.flatMap(g=>variants.map(v=>g+':'+v));
+          const bins=['dec01_13','dec14_27'],days=[],records=[];
+          const empty=()=>({selected:0,hit:0,wager:0,payout:0,innerWins:0,highPayout:0,highHits:0});
+          const daily=()=>Object.fromEntries(definitions.map(x=>[x,empty()]));
+          const summaries=Object.fromEntries(bins.map(x=>[x,{races:0,profileComplete:0,days:0,variants:daily()}]));
+          const pairs={},venueStats={},global={n:0,escape:0,attack:0};let loaded=0,training=0;
+          const kind=m=>m==='まくり'?'m':m==='まくり差し'?'ms':'other';
+          function add(r){
+            for(const row of r.raceTraits.rows){const id=r.racerIdentities.find(x=>x.boat===row.boat).racerId,k=id+':'+row.course,z=profiles[k]??=blank();const rank=r.finishOrder.indexOf(row.boat);z.n++;z.stSum+=row.st;if(rank===0){z.w++;z.m+=Number(r.raceTraits.kimarite==='まくり');z.ms+=Number(r.raceTraits.kimarite==='まくり差し');}if(rank===1)z.second++;if(rank===2)z.third++;}
+            const [i,j,k]=r.finishOrder,cat=kind(r.raceTraits.kimarite),p=pairs[i+':'+cat]??={n:0,counts:{}},key=j+':'+k;p.n++;p.counts[key]=(p.counts[key]||0)+1;
+            const v=venueStats[r.venue]??={n:0,escape:0,attack:0};const esc=Number(r.raceTraits.kimarite==='逃げ'&&r.raceTraits.rows.find(x=>x.boat===i)?.course===1),attack=Number(cat==='m'||cat==='ms');for(const z of [v,global]){z.n++;z.escape+=esc;z.attack+=attack;}
+          }
+          function conditional(q,mode,eligible){
+            const out=[];
+            for(let i=1;i<6;i++){
+              if(mode==='candidate_first'&&!eligible.includes(i+1))continue;
+              const v=q[i],attack=Math.min(v.a,v.m+v.ms),scale=(v.m+v.ms)>0?attack/(v.m+v.ms):0;
+              const m=v.m*scale,ms=v.ms*scale,other=Math.max(0,v.a-attack);
+              const basePairs=[];
+              for(let j=0;j<6;j++)for(let k=0;k<6;k++)if(i!==j&&i!==k&&j!==k)basePairs.push({j,k,raw:q[j].b*q[k].c});
+              const norm=basePairs.reduce((sum,p)=>sum+p.raw,0);
+              const strength=mode==='conditional_mix_weak'?60:20;
+              for(const p of basePairs){
+                const pk=(p.j+1)+':'+(p.k+1),prior=p.raw/norm;
+                const prob=cat=>{const h=pairs[(i+1)+':'+cat];return ((h?.counts[pk]||0)+strength*prior)/((h?.n||0)+strength);};
+                const attackMix=m*prob('m')+ms*prob('ms');
+                const score=mode==='attack_only'||mode==='candidate_first'?attackMix:(1+2*(v.m+v.ms))*(attackMix+other*prob('other'));
+                out.push({order:[i+1,p.j+1,p.k+1],score});
+              }
+            }
+            return out.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join(''))).slice(0,10).map(x=>x.order);
+          }
+          function settle(o,r,hit){const payout=r.payouts[0].yen;o.selected++;o.hit+=Number(hit);o.wager+=1000;o.payout+=hit?payout:0;o.innerWins+=Number(r.finishOrder[0]===1);o.highPayout+=Number(payout>=10000);o.highHits+=Number(hit&&payout>=10000);}
+          for(const f of files){
+            const a=await read('stage-input/'+f),t=await read('triage-input/'+f),date=a.date;
+            assert.equal(date+'.json',f);assert.equal(a.state,'quarantine_refund_unverified');assert.equal(t.state,'quarantine_triage_only');assert.equal(t.date,date);assert.ok(hex(a.archiveSha256)&&hex(t.htmlSha256));
+            const rows=[];
+            for(const [k,r] of Object.entries(a.records)){
+              const p=t.index[k];assert.ok(r.date===date&&k===r.venue+':'+r.race&&r.archiveSha256===a.archiveSha256&&r.sourceKind==='official_daily_result_lzh'&&r.verified===false&&r.refundStatus==='unknown'&&r.structuralVerified===true&&six(r.finishOrder)&&six(r.racerIdentities?.map(v=>v.boat))&&r.racerIdentities.every(v=>/^\d{4}$/.test(v.racerId))&&new Set(r.racerIdentities.map(v=>v.racerId)).size===6&&r.raceTraits?.verified===true&&methods.includes(r.raceTraits.kimarite)&&six(r.raceTraits.rows?.map(v=>v.course))&&six(r.raceTraits.rows?.map(v=>v.boat))&&r.raceTraits.rows.every(v=>Number.isFinite(v.st)&&v.st>=0&&v.st<=.5)&&t.stageDecisions[k]==='matched_triage_only'&&p?.state==='numeric_popularity'&&r.payouts?.length===1&&p.combination===r.payouts[0].combination&&p.combination===r.finishOrder.slice(0,3).join('-')&&p.yen===r.payouts[0].yen&&Number.isInteger(p.yen)&&p.yen>0);
+              rows.push(r);
+            }
+            loaded+=rows.length;training+=rows.length;for(const r of rows)add(r);
+          }
+          assert.equal(loaded,8649);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const at=Date.now(),today=new Date(at+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const decDates=Array.from({length:27},(_,i)=>'202612'+String(i+1).padStart(2,'0')),decArchives=[];
+          for(let i=0;i<decDates.length;i+=4){
+            for(const a of await Promise.all(decDates.slice(i,i+4).map(async date=>{
+              const r=await fetch(root+encodeURIComponent('result-archive:v1:'+date),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+              if(!r.ok)throw Error('Archive HTTP '+r.status);const a=await r.json();assert.equal(a.date,date);return a;
+            })))decArchives.push(a);
+          }
+          let evaluation=0,excluded=0;
+          for(const a of decArchives){
+            const date=a.date,rows=[];
+            for(const [k,r] of Object.entries(a.records||{})){
+              if(coverageBuilder([{date,records:{[k]:r},exclusions:a.exclusions||{}}],today,at,{windowDays:90}).coverage.accepted!==1){excluded++;continue;}
+              if(r.payouts?.length!==1||r.payouts[0].combination!==r.finishOrder.slice(0,3).join('-')||!Number.isInteger(r.payouts[0].yen)||r.payouts[0].yen<=0){excluded++;continue;}
+              rows.push(r);
+            }
+            evaluation+=rows.length;
+            const bin=date<'20261214'?'dec01_13':'dec14_27',summary=summaries[bin],d={date,bin,races:rows.length,profileComplete:0,variants:daily()};
+            summary.races+=rows.length;summary.days++;
+            // Frozen before any race from this date: only prior dates supply historical statistics.
+            const index=pooledIndex(profiles);
+            for(const r of rows){
+              const roster=[...r.racerIdentities].sort((x,y)=>x.boat-y.boat);
+              // Expected course equals boat. Actual current-day course/ST and payouts are never features.
+              const q=roster.map((x,i)=>pooledEstimates(index,x.racerId,i,10));
+              if(q.some(x=>!x))continue;
+              d.profileComplete++;summary.profileComplete++;
+              if(q[0].a>.5)continue;
+              const attacks=q.slice(1).map((x,j)=>({boat:j+2,rate:x.m+x.ms,evidence:x.outerAttacks,stDelta:q[j].archiveST-x.archiveST,ability:x.a>=q[j].a}));
+              const base=attacks.filter(x=>x.evidence>0&&x.rate>=.05),st=base.filter(x=>x.stDelta>=.02-1e-9),both=st.filter(x=>x.ability);
+              const v=venueStats[r.venue],eligibleVenue=v?.n>=100&&global.n>0;
+              const escapeDelta=eligibleVenue?global.escape/global.n-v.escape/v.n:null;
+              const attackDelta=eligibleVenue?v.attack/v.n-global.attack/global.n:null;
+              const escape=eligibleVenue&&escapeDelta>0,attack=eligibleVenue&&attackDelta>0;
+              const single=both.length===1?both:[];
+              const chosen=Object.fromEntries([2,3,4,5].map(t=>['single_venue_both_st0'+t,escape&&attack&&single.length===1&&single[0].stDelta>=t/100-1e-9?single:[]]));
+              const actual=r.finishOrder.slice(0,3).join('-'),outcome={date,venue:r.venue,race:r.race,bin,payout:r.payouts[0].yen,first:r.finishOrder[0],venuePrior:{starts:v?.n||0,escapeDelta,attackDelta},hits:{}};
+              for(const gate of gates){
+                if(!chosen[gate].length)continue;
+                for(const mode of variants){
+                  const tickets=mode==='existing'?pooledPrediction(q,true):conditional(q,mode,chosen[gate].map(x=>x.boat));
+                  assert.equal(tickets.length,10);assert.equal(new Set(tickets.map(x=>x.join('-'))).size,10);
+                  const hit=tickets.some(x=>x.join('-')===actual),name=gate+':'+mode;
+                  settle(d.variants[name],r,hit);settle(summary.variants[name],r,hit);outcome.hits[name]=hit;
+                }
+              }
+              if(Object.keys(outcome.hits).length)records.push(outcome);
+            }
+            days.push(d);
+            for(const r of rows)add(r);
+          }
+          assert.equal(loaded,8649);assert.equal(days.length,27);assert.ok(evaluation>3000);
+          const calc=z=>({...z,hitRate:z.selected?z.hit/z.selected:null,roi:z.wager?z.payout/z.wager:null,innerWinRate:z.selected?z.innerWins/z.selected:null});
+          for(const b of bins){for(const k of definitions)summaries[b].variants[k]=calc(summaries[b].variants[k]);}
+          const robustness={};
+          for(const gate of gates){
+            const name=gate+':existing',selected=records.filter(r=>Object.hasOwn(r.hits,name)),wins=selected.filter(r=>r.hits[name]).map(r=>r.payout).sort((a,b)=>b-a);
+            const wager=selected.length*1000,pay=wins.reduce((a,b)=>a+b,0);
+            const dd=days.map(d=>({date:d.date,...d.variants[name]})).filter(d=>d.selected>0);
+            const leave=dd.map(d=>(pay-d.payout)/(wager-d.wager)).filter(Number.isFinite);
+            const dailyRois=dd.map(d=>d.payout/d.wager).sort((a,b)=>a-b);
+            const median=dailyRois.length?(dailyRois[Math.floor((dailyRois.length-1)/2)]+dailyRois[Math.floor(dailyRois.length/2)])/2:null;
+            const largest=wins[0]||0,top3=wins.slice(0,3).reduce((a,b)=>a+b,0);
+            robustness[gate]={selected:selected.length,hits:wins.length,wager,payout:pay,hitRate:selected.length?wins.length/selected.length:null,roi:wager?pay/wager:null,roiWithoutLargestPayout:wager?((pay-largest)/wager):null,roiWithoutTop3Payouts:wager?((pay-top3)/wager):null,largestWin:largest,top3Share:pay?top3/pay:null,daysSelected:dd.length,profitableDays:dd.filter(d=>d.payout>d.wager).length,breakEvenDays:dd.filter(d=>d.payout===d.wager).length,medianDailyRoi:median,minLeaveOneDayRoi:leave.length?Math.min(...leave):null,maxLeaveOneDayRoi:leave.length?Math.max(...leave):null};
+          }
+          const report={state:'research_only_reconstructed_walk_forward',sourceRaces:loaded+evaluation,trainingRaces:training,trainingEnd:'20261130',evaluationRaces:evaluation,excludedEvaluationRecords:excluded,evaluationStart:'20261201',evaluationEnd:'20261227',minStarts:10,tickets:10,assumedUnitYen:100,features:'prior-date racer win/attack/ST; prior venue actual course-1 escape and makuri+makuri-sashi rates compared with all venues; venue minimum 100 prior races; frozen date; unchanged existing ten-ticket method; ST threshold sensitivity and payout concentration',limits:'Training uses quarantined dual-source cohort; December evaluation uses individually verified official archive. No original pre-race cards or true as-of claim, no odds, selection bias possible. No production import.',summaries,robustness};
+          await mkdir('walk-forward');await writeFile('walk-forward/summary.json',JSON.stringify(report,null,2));await writeFile('walk-forward/daily.json',JSON.stringify(days));await writeFile('walk-forward/selected.json',JSON.stringify(records));console.log('ST_SENSITIVITY '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-venue-st-sensitivity
+          path: walk-forward/
+          retention-days: 30
+          if-no-files-found: error
