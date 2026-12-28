@@ -9,15 +9,16 @@ const ticket=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>
 const key=date=>'axis6-ichigeki:shadow:v1:'+date;
 const officialResult=(r,date)=>{try{const u=new URL(r.source);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(r.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(r.race)}catch{return false;}};
 const readJSON=raw=>{try{return JSON.parse(raw)}catch{return null}};
-const policy={mode:'pooled_attack',minStarts:10,selectionPolicy:'all_eligible'};
+const policy={mode:'unified_attack',minStarts:10,selectionPolicy:'all_eligible'};
 const order=(a,b)=>b.score-a.score||a.venue-b.venue||a.race-b.race;
 function validate(saved,date,now){
  const at=Date.parse(saved?.savedAt),modelAt=Date.parse(saved?.modelAsOf),earliest=Date.parse(saved?.earliestDeadlineAt);
- if(saved?.version!==SNAPSHOT_VERSION||saved.modelVersion!==MODEL_VERSION||saved.date!==date||date<AVAILABLE_FROM||day(at)!==date||at>now||day(modelAt)!==date||modelAt>at||day(earliest)!==date||earliest<=at+120000||saved.mode!==policy.mode||saved.minStarts!==policy.minStarts||saved.selectionPolicy!==policy.selectionPolicy||saved.report?.collectionComplete!==true||!Array.isArray(saved.venues)||!saved.venues.length||new Set(saved.venues).size!==saved.venues.length||!saved.venues.every(v=>Number.isInteger(v)&&v>=1&&v<=24)||saved.report.verified!==12*saved.venues.length||saved.report.expired!==0||!Number.isSafeInteger(saved.trainingRaces)||saved.trainingRaces<1)return null;
+ if(saved?.version!==SNAPSHOT_VERSION||saved.modelVersion!==MODEL_VERSION||saved.date!==date||date<AVAILABLE_FROM||day(at)!==date||at>now||day(modelAt)!==date||modelAt>at||day(earliest)!==date||earliest<=at+120000||!['pooled_attack',policy.mode].includes(saved.mode)||saved.minStarts!==policy.minStarts||saved.selectionPolicy!==policy.selectionPolicy||saved.report?.collectionComplete!==true||!Array.isArray(saved.venues)||!saved.venues.length||new Set(saved.venues).size!==saved.venues.length||!saved.venues.every(v=>Number.isInteger(v)&&v>=1&&v<=24)||saved.report.verified!==12*saved.venues.length||saved.report.expired!==0||!Number.isSafeInteger(saved.trainingRaces)||saved.trainingRaces<1)return null;
  const r=saved.report,rows=saved.rows;
  if(!Number.isInteger(r.profileComplete)||r.profileComplete<1||!Number.isInteger(r.insufficient)||r.insufficient<0||r.profileComplete+r.insufficient!==r.verified||!Array.isArray(rows)||rows.length!==r.eligible||rows.length>r.profileComplete||!rows.every(slot)||new Set(rows.map(sid)).size!==rows.length)return null;
  for(const [i,p] of rows.entries()){
   if(!slot(p)||!saved.venues.includes(p.venue)||p.rank!==i+1||day(Date.parse(p.deadlineAt))!==date||Date.parse(p.deadlineAt)<earliest||!Number.isFinite(p.score)||p.score<0||!Number.isFinite(p.innerWinRate)||p.innerWinRate<0||p.innerWinRate>.5||!Number.isFinite(p.attackRate)||p.attackRate<.05||p.attackRate>2||p.score!==p.attackRate*(1-p.innerWinRate)||!Number.isInteger(p.attackBoat)||p.attackBoat<2||p.attackBoat>6||!Array.isArray(p.orders)||p.orders.length!==10||!p.orders.every(ticket)||new Set(p.orders.map(t=>t.join('-'))).size!==10||p.orders.some(t=>t[0]===1)||!Array.isArray(p.starts)||!Array.isArray(p.allStarts)||p.starts.length!==6||p.allStarts.length!==6||!p.starts.every((n,j)=>Number.isSafeInteger(n)&&n>=0&&Number.isSafeInteger(p.allStarts[j])&&p.allStarts[j]>=Math.max(n,policy.minStarts)))return null;
+  if(saved.mode===policy.mode&&(!Number.isFinite(p.stAdvantage)||p.stAdvantage<.03-1e-9||!Number.isSafeInteger(p.venuePrior)||p.venuePrior<100||typeof p.outerStrong!=='boolean'))return null;
   if(i&&order(rows[i-1],p)>0)return null;
  }
  return saved;

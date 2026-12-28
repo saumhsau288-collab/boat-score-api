@@ -1,0 +1,46 @@
+name: AXIS6 unified four category validation
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-unified-four-validation.yml, scripts/axis6-mixed-selection.mjs, scripts/axis6-ichigeki-selection.mjs, scripts/axis6-ichigeki-live.mjs, scripts/axis6-ichigeki-store.mjs, worker.js]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check syntax and frozen integration invariants
+        run: |
+          node --input-type=module --check < worker.js
+          node --check scripts/axis6-mixed-selection.mjs
+          node --check scripts/axis6-ichigeki-selection.mjs
+          node --check scripts/axis6-ichigeki-live.mjs
+          node --check scripts/axis6-ichigeki-store.mjs
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {unifiedHybrid,UNIFIED_POLICY} from './scripts/axis6-mixed-selection.mjs';
+          import {buildProfiles,selectIchigeki} from './scripts/axis6-ichigeki-selection.mjs';
+          import {loadIchigekiDailyModel} from './scripts/axis6-ichigeki-live.mjs';
+          // Synthetic unit fixtures only. Never read/write live KV or publish predictions.
+          const date='20261229',cutoff='2026-12-29T05:30:00+09:00',at=Date.parse(cutoff);
+          const orders=Array.from({length:6},(_,i)=>i+1).flatMap(a=>[1,2,3,4,5,6].filter(b=>a!==b).flatMap(b=>[1,2,3,4,5,6].filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+          const row=(venue,race,offset,wideOffset=offset)=>({venue,race,capturedAt:'2026-12-29T05:10:00+09:00',deadlineAt:'2026-12-29T10:30:00+09:00',orders:orders.slice(offset,offset+10),wideOrders:orders.slice(wideOffset,wideOffset+10)});
+          const legacy={date,main:[row(1,1,0)],hole:[row(1,1,10,15)],rough:[row(1,1,30,35),row(1,2,0),row(1,1,30,35)]};
+          const a=unifiedHybrid([],legacy,cutoff);
+          assert.deepEqual(Object.values(a.groups).map(x=>x.length),[1,1,2]);
+          assert.ok(a.groups.rough.every(p=>p.source==='unified_rough'));
+          assert.deepEqual(a.groups.rough[0].orders,legacy.rough[0].wideOrders);
+          assert.deepEqual(a.groups.main[0].orders,legacy.main[0].orders);
+          for(const list of Object.values(a.groups))for(const p of list){assert.equal(p.orders.length,10);assert.equal(new Set(p.orders.map(String)).size,10);assert.deepEqual(p.base,p.orders);}
+          assert.equal(UNIFIED_POLICY,'axis6_four_category_unified_v3');
+          const conflict=unifiedHybrid([],{date,main:[row(1,1,0)],hole:[row(1,1,0)],rough:[row(1,1,0)]},cutoff);
+          assert.deepEqual(Object.values(conflict.groups).map(x=>x.length),[1,0,0]);
+          const no=buildProfiles([],date,at);assert.deepEqual(no.context.global,{n:0,escape:0,attack:0});
+          const shot=selectIchigeki({date,records:[],venues:[]},no,at,{mode:'unified_attack'});assert.equal(shot.rows.length,0);
+          const merged=await loadIchigekiDailyModel({get:async keys=>new Map(keys.map(k=>[k,null]))},date,at);assert.deepEqual(merged.context,no.context);
+          console.log('UNIFIED_VALIDATION_OK');
+          NODE

@@ -24,6 +24,9 @@ export async function loadIchigekiDailyModel(kv,date,at){
   }
   for(const k of Object.keys(model.coverage))model.coverage[k]+=part.coverage[k];
   Object.assign(model.byDate,part.byDate);
+  for(const k of ['n','escape','attack'])model.context.global[k]+=part.context.global[k];
+  for(const [venue,z] of Object.entries(part.context.venues)){const v=model.context.venues[venue]??={n:0,escape:0,attack:0};for(const k of ['n','escape','attack'])v[k]+=z[k];}
+  for(const [key,z] of Object.entries(part.context.pairs)){const p=model.context.pairs[key]??={n:0,counts:{}};p.n+=z.n;for(const [k,n] of Object.entries(z.counts))p.counts[k]=(p.counts[k]||0)+n;}
  }
  if(model.version!==MODEL_VERSION)throw Error('model version mismatch');
  return model;

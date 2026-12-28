@@ -13,7 +13,7 @@ function sourceOK(r){
 }
 export function buildProfiles(archives,date,at,{windowDays=365}={}){
  const t=dateTime(date);if(!Number.isFinite(t)||day(t)!==date||!Number.isFinite(at)||day(at)!==date||!Number.isInteger(windowDays)||windowDays<1||windowDays>365||!Array.isArray(archives))throw Error('invalid point-in-time window');
- const profiles={},coverage={archives:0,records:0,accepted:0,excluded:0,invalid:0,missingIdentity:0,missingTraits:0,lateCapture:0},byDate={};
+ const profiles={},context={global:{n:0,escape:0,attack:0},venues:{},pairs:{}},coverage={archives:0,records:0,accepted:0,excluded:0,invalid:0,missingIdentity:0,missingTraits:0,lateCapture:0},byDate={};
  const counts=new Map();for(const a of archives)counts.set(a?.date,(counts.get(a?.date)||0)+1);
  for(const a of archives){
   const dt=dateTime(a?.date);if(!Number.isFinite(dt)||day(dt)!==a.date||dt>=t||dt<t-windowDays*86400000||counts.get(a.date)!==1||!a.records||typeof a.records!=='object'||Array.isArray(a.records))continue;
@@ -31,10 +31,14 @@ export function buildProfiles(archives,date,at,{windowDays=365}={}){
     if(rank===0){p.w++;p.m+=Number(tr.kimarite==='まくり');p.ms+=Number(tr.kimarite==='まくり差し');}
     if(rank===1)p.second++;if(rank===2)p.third++;
    }
+   const [first,second,third]=r.finishOrder,kind=tr.kimarite==='まくり'?'m':tr.kimarite==='まくり差し'?'ms':'other';
+   const venue=context.venues[r.venue]??={n:0,escape:0,attack:0},pair=context.pairs[first+':'+kind]??={n:0,counts:{}},pk=second+':'+third;
+   pair.n++;pair.counts[pk]=(pair.counts[pk]||0)+1;
+   for(const z of [context.global,venue]){z.n++;z.escape+=Number(tr.kimarite==='逃げ'&&tr.rows.find(x=>x.boat===first)?.course===1);z.attack+=Number(kind!=='other');}
    coverage.accepted++;byDate[a.date]++;
   }
  }
- return {version:VERSION,date,asOf:new Date(at).toISOString(),windowDays,profiles,coverage,byDate};
+ return {version:VERSION,date,asOf:new Date(at).toISOString(),windowDays,profiles,context,coverage,byDate};
 }
 const pri1=[.55,.14,.13,.10,.055,.025],pri2=[.16,.23,.19,.17,.14,.11],pri3=[.10,.17,.20,.20,.19,.14];
 function prediction(p){
@@ -53,7 +57,7 @@ const fields=['n','w','second','third','m','ms','stSum'];
 const blank=()=>Object.fromEntries(fields.map(k=>[k,0]));
 const sumInto=(a,b)=>{for(const k of fields)a[k]+=b[k];return a;};
 const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
-const FUSION_MODES=['pooled_makuri','pooled_attack','pooled_attack_st','pooled_attack_st_ability'];
+const FUSION_MODES=['pooled_makuri','pooled_attack','pooled_attack_st','pooled_attack_st_ability','unified_attack'];
 function pooledIndex(profiles){
  const byId=new Map(),byCourse=boats.map(blank);
  for(const [k,p] of Object.entries(profiles)){
@@ -90,6 +94,25 @@ function pooledPrediction(q,attackMode,scoreAdjustment=null){
  return out.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join(''))).slice(0,10).map(x=>x.order);
 }
 
+
+// Prior-date conditional podium estimates and the tested strict attack gate.
+function unifiedAttack(q,index,context,venue){
+ const g=context?.global,v=context?.venues?.[venue];if(!g?.n||!(v?.n>=100)||!(v.escape/v.n<g.escape/g.n&&v.attack/v.n>g.attack/g.n))return null;
+ const eligible=q.slice(1).map((x,j)=>({boat:j+2,rate:x.m+x.ms,evidence:x.outerAttacks,advantage:q[j].archiveST-x.archiveST,ability:x.a})).filter(x=>x.evidence>0&&x.rate>=.05&&x.advantage>=.02-1e-9&&x.ability>=q[x.boat-2].a);
+ if(eligible.length!==1)return null;
+ const best=eligible[0],i=best.boat-1,inside=q[i-1],outside=q[i+1],insidePrior=index.byCourse[i-1],outsidePrior=index.byCourse[i+1];
+ if(best.advantage<.03-1e-9||!insidePrior?.n||inside.a+inside.b+inside.c>=(insidePrior.w+insidePrior.second+insidePrior.third)/insidePrior.n)return null;
+ const outerStrong=!!outside&&outsidePrior?.n>0&&outside.b+outside.c>=(outsidePrior.second+outsidePrior.third)/outsidePrior.n;
+ const out=[];
+ for(let a=1;a<6;a++){
+  const v=q[a],attack=Math.min(v.a,v.m+v.ms),scale=v.m+v.ms>0?attack/(v.m+v.ms):0,m=v.m*scale,ms=v.ms*scale,other=Math.max(0,v.a-attack),ps=[];
+  for(let b=0;b<6;b++)for(let c=0;c<6;c++)if(a!==b&&a!==c&&b!==c)ps.push({b,c,raw:q[b].b*q[c].c});
+  const norm=ps.reduce((n,p)=>n+p.raw,0);if(!(norm>0))continue;
+  for(const p of ps){const k=(p.b+1)+':'+(p.c+1),prior=p.raw/norm,prob=kind=>{const h=context.pairs?.[(a+1)+':'+kind];return ((h?.counts?.[k]||0)+20*prior)/((h?.n||0)+20);};let score=(1+2*(v.m+v.ms))*(m*prob('m')+ms*prob('ms')+other*prob('other'));if(outerStrong&&a===i&&(p.b===i+1||p.c===i+1))score*=1.25;out.push({order:[a+1,p.b+1,p.c+1],score});}
+ }
+ return {best,orders:out.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join(''))).slice(0,10).map(x=>x.order),venuePrior:v.n,outerStrong};
+}
+
 // Morning roster assumes course=boat; current-day actual race traits are never inputs.
 // No supplied profile = no candidate. Research thresholds, not validated performance.
 // No race-count minimum or maximum: return every qualifying unique race.
@@ -117,6 +140,7 @@ export function selectIchigeki(state,model,at,{minStarts=10,mode='course_only'}=
    if(requireST&&st.some(x=>typeof x!=='number'||!Number.isFinite(x)||x<.01||x>.5)){report.insufficient++;continue;}
    report.profileComplete++;
    const inner=q[0].a;if(inner>.5)continue;
+   if(mode==='unified_attack'){const f=unifiedAttack(q,pooled,model.context,r.venue);if(!f||f.orders.length!==10)continue;const best=f.best;candidates.push({venue:r.venue,race:r.race,deadlineAt:r.deadlineAt,score:best.rate*(1-inner),innerWinRate:inner,attackRate:best.rate,attackBoat:best.boat,stAdvantage:best.advantage,venuePrior:f.venuePrior,outerStrong:f.outerStrong,starts:q.map(x=>x.ownStarts),allStarts:q.map(x=>x.allStarts),orders:f.orders});continue;}
    const attackers=q.slice(1).map((x,j)=>({boat:j+2,rate:x.m+(useCombined?x.ms:0),evidence:useCombined?x.outerAttacks:x.makuri,advantage:requireST?st[j]-st[j+1]:null,ability:x.a}));
    const eligible=attackers.filter(x=>x.evidence>0&&x.rate>=.05&&(!requireST||x.advantage>=.02-1e-9)&&(!ability||x.ability>=q[x.boat-2].a));
    if(!eligible.length)continue;
