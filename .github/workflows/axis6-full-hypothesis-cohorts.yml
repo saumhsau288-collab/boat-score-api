@@ -1,0 +1,231 @@
+name: AXIS6 full archive hypothesis cohorts
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-full-hypothesis-cohorts.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-bulk-stage-20260929-20261130
+          run-id: 52226178838
+          github-token: ${{ github.token }}
+          path: stage-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-refund-index-triage
+          run-id: 52227672375
+          github-token: ${{ github.token }}
+          path: triage-input
+      - name: Repeat fixed neighbor rules on earlier dates and audit payout concentration
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises';
+          const src=await readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {pooledIndex,pooledEstimates,pooledPrediction,coverageBuilder,rankIchigekiResearch}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {pooledIndex,pooledEstimates,pooledPrediction,buildProfiles as coverageBuilder};').toString('base64'));
+          const read=async f=>JSON.parse(await readFile(f,'utf8'));
+          const files=(await readdir('stage-input')).filter(f=>/^\d{8}\.json$/.test(f)).sort();
+          assert.equal(files.length,63);
+          const six=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>[1,2,3,4,5,6].includes(v));
+          const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+          const methods=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'];
+          const blank=()=>({n:0,w:0,second:0,third:0,m:0,ms:0,stSum:0});
+          const profiles={};
+          const variants=['existing','outer_boost'];
+          const cohortTotals={};
+          const gates=['single','single_inner_weak','strict_venue_st03','strict_inner_weak'];
+          const definitions=gates.flatMap(g=>variants.map(v=>g+':'+v));
+          const bins=['oct29_nov13','nov14_30','dec01_13','dec14_27'],days=[],records=[];
+          const empty=()=>({selected:0,hit:0,wager:0,payout:0,innerWins:0,highPayout:0,highHits:0});
+          const daily=()=>Object.fromEntries(definitions.map(x=>[x,empty()]));
+          const summaries=Object.fromEntries(bins.map(x=>[x,{races:0,profileComplete:0,days:0,variants:daily()}]));
+          const pairs={},venueStats={},global={n:0,escape:0,attack:0};let loaded=0,training=0;
+          const kind=m=>m==='まくり'?'m':m==='まくり差し'?'ms':'other';
+          function add(r){
+            for(const row of r.raceTraits.rows){const id=r.racerIdentities.find(x=>x.boat===row.boat).racerId,k=id+':'+row.course,z=profiles[k]??=blank();const rank=r.finishOrder.indexOf(row.boat);z.n++;z.stSum+=row.st;if(rank===0){z.w++;z.m+=Number(r.raceTraits.kimarite==='まくり');z.ms+=Number(r.raceTraits.kimarite==='まくり差し');}if(rank===1)z.second++;if(rank===2)z.third++;}
+            const [i,j,k]=r.finishOrder,cat=kind(r.raceTraits.kimarite),p=pairs[i+':'+cat]??={n:0,counts:{}},key=j+':'+k;p.n++;p.counts[key]=(p.counts[key]||0)+1;
+            const v=venueStats[r.venue]??={n:0,escape:0,attack:0};const esc=Number(r.raceTraits.kimarite==='逃げ'&&r.raceTraits.rows.find(x=>x.boat===i)?.course===1),attack=Number(cat==='m'||cat==='ms');for(const z of [v,global]){z.n++;z.escape+=esc;z.attack+=attack;}
+          }
+          function conditional(q,mode,eligible){
+            const out=[];
+            for(let i=1;i<6;i++){
+              if(mode==='candidate_first'&&!eligible.includes(i+1))continue;
+              const v=q[i],attack=Math.min(v.a,v.m+v.ms),scale=(v.m+v.ms)>0?attack/(v.m+v.ms):0;
+              const m=v.m*scale,ms=v.ms*scale,other=Math.max(0,v.a-attack);
+              const basePairs=[];
+              for(let j=0;j<6;j++)for(let k=0;k<6;k++)if(i!==j&&i!==k&&j!==k)basePairs.push({j,k,raw:q[j].b*q[k].c});
+              const norm=basePairs.reduce((sum,p)=>sum+p.raw,0);
+              const strength=mode==='conditional_mix_weak'?60:20;
+              for(const p of basePairs){
+                const pk=(p.j+1)+':'+(p.k+1),prior=p.raw/norm;
+                const prob=cat=>{const h=pairs[(i+1)+':'+cat];return ((h?.counts[pk]||0)+strength*prior)/((h?.n||0)+strength);};
+                const attackMix=m*prob('m')+ms*prob('ms');
+                const score=mode==='attack_only'||mode==='candidate_first'?attackMix:(1+2*(v.m+v.ms))*(attackMix+other*prob('other'));
+                out.push({order:[i+1,p.j+1,p.k+1],score});
+              }
+            }
+            return out.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join(''))).slice(0,10).map(x=>x.order);
+          }
+          function legacyWeighted(q,mode,info){
+            const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x)),out=[];
+            for(let i=1;i<6;i++)for(let j=0;j<6;j++)for(let k=0;k<6;k++)if(i!==j&&i!==k&&j!==k){
+              const x=q[i],m=clamp(x.m/Math.max(x.a,.001),0,.8),ms=clamp(x.ms/Math.max(x.a,.001),0,.8-m);
+              const drop=j===0||k===0?.6:1,im=j===i-1?1.5:1,om=k===i+1?1.5:1,is=j===i-1||j===0?1.5:1,os=k===i+1||k===0?1.5:1;
+              const modifier=(1-m-ms)+m*im*om*drop+ms*is*os;
+              let score=x.a*q[j].b*q[k].c*modifier*(1+2*(x.m+x.ms));
+              if(i+1===info.boat){
+                if(mode!=='none'&&info.outerStrong&&(j===i+1||k===i+1))score*=1.25;
+                if(mode==='inner_outer_boost'&&info.innerWeak&&(j===i-1||k===i-1))score*=.8;
+              }
+              out.push({order:[i+1,j+1,k+1],score});
+            }
+            return out.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join(''))).slice(0,10).map(x=>x.order);
+          }
+          function weighted(q,mode,info){
+            const orders=rankIchigekiResearch(q,true,(score,[first,second,third])=>{
+              if(first===info.boat){
+                if(mode!=='none'&&info.outerStrong&&(second===first+1||third===first+1))score*=1.25;
+                if(mode==='inner_outer_boost'&&info.innerWeak&&(second===first-1||third===first-1))score*=.8;
+              }
+              return score;
+            });
+            assert.deepEqual(orders,legacyWeighted(q,mode,info),'shared ranking parity');
+            return orders;
+          }
+          function settle(o,r,hit){const payout=r.payouts[0].yen;o.selected++;o.hit+=Number(hit);o.wager+=1000;o.payout+=hit?payout:0;o.innerWins+=Number(r.finishOrder[0]===1);o.highPayout+=Number(payout>=10000);o.highHits+=Number(hit&&payout>=10000);}
+          function evaluate(date,rows,bin){
+            const summary=summaries[bin],d={date,bin,races:rows.length,profileComplete:0,variants:daily()};
+            summary.races+=rows.length;summary.days++;
+            // Frozen before any race from this date: only prior dates supply historical statistics.
+            const index=pooledIndex(profiles);
+            for(const r of rows){
+              const roster=[...r.racerIdentities].sort((x,y)=>x.boat-y.boat);
+              // Expected course equals boat. Actual current-day course/ST and payouts are never features.
+              const q=roster.map((x,i)=>pooledEstimates(index,x.racerId,i,10));
+              if(q.some(x=>!x))continue;
+              d.profileComplete++;summary.profileComplete++;
+              const adj=[1,2,3,4,5].some(i=>Math.abs(q[i].a-q[i-1].a)<=.05&&Math.abs(q[i].archiveST-q[i-1].archiveST)<=.02+1e-9);
+              const atk=[1,2,3,4,5].some(i=>q[i-1].archiveST-q[i].archiveST>=.02-1e-9&&q[i].a>=q[i-1].a);
+              const cohort=adj?(atk?'both':'adjacent'):(atk?'attack':'neither');
+              const actualKey=r.finishOrder.slice(0,3).join('-');
+              const all=[];
+              for(let i=0;i<6;i++)for(let j=0;j<6;j++)for(let k=0;k<6;k++)if(i!==j&&i!==k&&j!==k){
+                const a=i>0&&Math.abs(q[i].a-q[i-1].a)<=.05&&Math.abs(q[i].archiveST-q[i-1].archiveST)<=.02+1e-9?-1:0;
+                const b=i>0&&q[i-1].archiveST-q[i].archiveST>=.02-1e-9&&q[i].a>=q[i-1].a&&(Math.abs(j-i)===1||Math.abs(k-i)===1)?1:0;
+                all.push({order:[i+1,j+1,k+1],base:q[i].a*q[j].b*q[k].c,a,b});
+              }
+              all.sort((x,y)=>y.base-x.base||String(x.order).localeCompare(String(y.order)));
+              const modes={base:x=>0,adjacent:x=>x.a,linked:x=>x.b,combined:x=>x.a+x.b};
+              for(const [name,fn] of Object.entries(modes))for(const priority of [false,true]){
+                if(name==='base'&&priority)continue;
+                const tickets=all.map((x,i)=>({x,i,s:priority?-fn(x):i-12*fn(x)})).sort((a,b)=>a.s-b.s||a.i-b.i).slice(0,10);
+                const key=bin+':'+cohort+':'+name+(priority?'_priority':'');
+                settle(cohortTotals[key]??=empty(),r,tickets.some(t=>t.x.order.join('-')===actualKey));
+              }
+              if(q[0].a>.5)continue;
+              const attacks=q.slice(1).map((x,j)=>({boat:j+2,rate:x.m+x.ms,evidence:x.outerAttacks,stDelta:q[j].archiveST-x.archiveST,ability:x.a>=q[j].a}));
+              const base=attacks.filter(x=>x.evidence>0&&x.rate>=.05),st=base.filter(x=>x.stDelta>=.02-1e-9),both=st.filter(x=>x.ability);
+              const v=venueStats[r.venue],eligibleVenue=v?.n>=100&&global.n>0;
+              const escapeDelta=eligibleVenue?global.escape/global.n-v.escape/v.n:null;
+              const attackDelta=eligibleVenue?v.attack/v.n-global.attack/global.n:null;
+              const escape=eligibleVenue&&escapeDelta>0,attack=eligibleVenue&&attackDelta>0;
+              const single=both.length===1?both:[];
+              const attacker=single[0];if(!attacker)continue;
+              const i=attacker.boat-1,inside=q[i-1],outside=q[i+1],insidePrior=index.byCourse[i-1],outsidePrior=index.byCourse[i+1];
+              const innerWeak=insidePrior?.n>0&&(inside.a+inside.b+inside.c)<(insidePrior.w+insidePrior.second+insidePrior.third)/insidePrior.n;
+              const outerStrong=!!outside&&outsidePrior?.n>0&&(outside.b+outside.c)>=(outsidePrior.second+outsidePrior.third)/outsidePrior.n;
+              const followStats=['m','ms'].map(cat=>pairs[attacker.boat+':'+cat]).filter(Boolean);
+              const followN=followStats.reduce((n,p)=>n+p.n,0);
+              const followHits=followStats.reduce((n,p)=>n+Object.entries(p.counts).filter(([k])=>k.split(':').map(Number).includes(attacker.boat+1)).reduce((a,[,v])=>a+v,0),0);
+              const outerLift=!!outside&&followN>=30&&outsidePrior?.n>0&&followHits/followN>(outsidePrior.second+outsidePrior.third)/outsidePrior.n;
+              const strict=escape&&attack&&attacker.stDelta>=.03-1e-9?single:[];
+              const info={boat:attacker.boat,innerWeak,outerStrong,outerLift,followN,followRate:followN?followHits/followN:null};
+              const chosen={single,single_inner_weak:innerWeak?single:[],single_outer_strong:outerStrong?single:[],single_both_neighbor:innerWeak&&outerStrong?single:[],single_outer_lift:outerLift?single:[],strict_venue_st03:strict,strict_inner_weak:innerWeak?strict:[],strict_outer_strong:outerStrong?strict:[],strict_both_neighbor:innerWeak&&outerStrong?strict:[],strict_outer_lift:outerLift?strict:[]};
+              const baseTickets=pooledPrediction(q,true);assert.deepEqual(weighted(q,'none',info),baseTickets);
+              const actual=r.finishOrder.slice(0,3).join('-'),outcome={date,venue:r.venue,race:r.race,bin,payout:r.payouts[0].yen,first:r.finishOrder[0],venuePrior:{starts:v?.n||0,escapeDelta,attackDelta},neighbor:info,hits:{}};
+              for(const gate of gates){
+                if(!chosen[gate].length)continue;
+                for(const mode of variants){
+                  const tickets=mode==='existing'?baseTickets:weighted(q,mode,info);
+                  assert.equal(tickets.length,10);assert.equal(new Set(tickets.map(x=>x.join('-'))).size,10);
+                  const hit=tickets.some(x=>x.join('-')===actual),name=gate+':'+mode;
+                  settle(d.variants[name],r,hit);settle(summary.variants[name],r,hit);outcome.hits[name]=hit;
+                }
+              }
+              if(Object.keys(outcome.hits).length)records.push(outcome);
+            }
+            days.push(d);
+            for(const r of rows)add(r);
+          }
+          for(const f of files){
+            const a=await read('stage-input/'+f),t=await read('triage-input/'+f),date=a.date;
+            assert.equal(date+'.json',f);assert.equal(a.state,'quarantine_refund_unverified');assert.equal(t.state,'quarantine_triage_only');assert.equal(t.date,date);assert.ok(hex(a.archiveSha256)&&hex(t.htmlSha256));
+            const rows=[];
+            for(const [k,r] of Object.entries(a.records)){
+              const p=t.index[k];assert.ok(r.date===date&&k===r.venue+':'+r.race&&r.archiveSha256===a.archiveSha256&&r.sourceKind==='official_daily_result_lzh'&&r.verified===false&&r.refundStatus==='unknown'&&r.structuralVerified===true&&six(r.finishOrder)&&six(r.racerIdentities?.map(v=>v.boat))&&r.racerIdentities.every(v=>/^\d{4}$/.test(v.racerId))&&new Set(r.racerIdentities.map(v=>v.racerId)).size===6&&r.raceTraits?.verified===true&&methods.includes(r.raceTraits.kimarite)&&six(r.raceTraits.rows?.map(v=>v.course))&&six(r.raceTraits.rows?.map(v=>v.boat))&&r.raceTraits.rows.every(v=>Number.isFinite(v.st)&&v.st>=0&&v.st<=.5)&&t.stageDecisions[k]==='matched_triage_only'&&p?.state==='numeric_popularity'&&r.payouts?.length===1&&p.combination===r.payouts[0].combination&&p.combination===r.finishOrder.slice(0,3).join('-')&&p.yen===r.payouts[0].yen&&Number.isInteger(p.yen)&&p.yen>0);
+              rows.push(r);
+            }
+            loaded+=rows.length;if(date<'20261029'){training+=rows.length;for(const r of rows)add(r);}else evaluate(date,rows,date<'20261114'?'oct29_nov13':'nov14_30');
+          }
+          assert.equal(loaded,8649);
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const at=Date.now(),today=new Date(at+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const decDates=Array.from({length:27},(_,i)=>'202612'+String(i+1).padStart(2,'0')),decArchives=[];
+          for(let i=0;i<decDates.length;i+=4){
+            for(const a of await Promise.all(decDates.slice(i,i+4).map(async date=>{
+              const r=await fetch(root+encodeURIComponent('result-archive:v1:'+date),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+              if(!r.ok)throw Error('Archive HTTP '+r.status);const a=await r.json();assert.equal(a.date,date);return a;
+            })))decArchives.push(a);
+          }
+          let evaluation=0,excluded=0;
+          for(const a of decArchives){
+            const date=a.date,rows=[];
+            for(const [k,r] of Object.entries(a.records||{})){
+              if(coverageBuilder([{date,records:{[k]:r},exclusions:a.exclusions||{}}],today,at,{windowDays:90}).coverage.accepted!==1){excluded++;continue;}
+              if(r.payouts?.length!==1||r.payouts[0].combination!==r.finishOrder.slice(0,3).join('-')||!Number.isInteger(r.payouts[0].yen)||r.payouts[0].yen<=0){excluded++;continue;}
+              rows.push(r);
+            }
+            evaluation+=rows.length;
+            evaluate(date,rows,date<'20261214'?'dec01_13':'dec14_27');
+          }
+          assert.equal(loaded,8649);assert.equal(days.length,60);assert.ok(evaluation>3000);
+          const calc=z=>({...z,hitRate:z.selected?z.hit/z.selected:null,roi:z.wager?z.payout/z.wager:null,innerWinRate:z.selected?z.innerWins/z.selected:null});
+          for(const b of bins){for(const k of definitions)summaries[b].variants[k]=calc(summaries[b].variants[k]);}
+          const robustness={};
+          for(const [period,match] of [['nov_earlier',d=>d<'20261201'],['nov14_30',d=>d>='20261114'&&d<'20261201'],['dec_all',d=>d>='20261201'],['all',()=>true]]){
+            robustness[period]={};
+            for(const name of definitions){
+              const selected=records.filter(r=>match(r.date)&&Object.hasOwn(r.hits,name)),wins=selected.filter(r=>r.hits[name]).map(r=>r.payout).sort((a,b)=>b-a);
+              const wager=selected.length*1000,pay=wins.reduce((a,b)=>a+b,0),max=wins[0]||0,top3=wins.slice(0,3).reduce((a,b)=>a+b,0);
+              const dd=days.filter(d=>match(d.date)&&d.variants[name].selected>0).map(d=>d.variants[name]);
+              robustness[period][name]={selected:selected.length,hit:wins.length,roi:wager?pay/wager:null,hitRate:selected.length?wins.length/selected.length:null,payout:pay,largestWin:max,roiWithoutLargest:wager?(pay-max)/wager:null,roiWithoutTop3:wager?(pay-top3)/wager:null,top3Share:pay?top3/pay:null,selectedDays:dd.length,profitableDays:dd.filter(d=>d.payout>d.wager).length};
+            }
+          }
+          const report={state:'research_only_reconstructed_walk_forward',sourceRaces:loaded+evaluation,trainingRaces:training,trainingEnd:'20261028',earlierEvaluationRaces:loaded-training,evaluationRaces:evaluation,excludedEvaluationRecords:excluded,evaluationStart:'20261201',evaluationEnd:'20261227',minStarts:10,tickets:10,assumedUnitYen:100,features:'prior-date racer win/attack/ST; prior venue actual course-1 escape and makuri+makuri-sashi rates compared with all venues; venue minimum 100 prior races; frozen date; neighbor resistance and outer follower compared against course-level historical podium rate; fixed 1.25 boost and 0.8 attenuation for candidate winner only',limits:'Training uses quarantined dual-source cohort; December evaluation uses individually verified official archive. No original pre-race cards or true as-of claim, no odds, selection bias possible. No production import.',summaries,robustness,cohortTotals,cohortLimits:'Reconstructed prior-date win probability gap <= .05 is a proxy, not the original five-point score gap; no saved morning forecast baseline.'};
+          await mkdir('walk-forward');await writeFile('walk-forward/summary.json',JSON.stringify(report,null,2));await writeFile('walk-forward/daily.json',JSON.stringify(days));await writeFile('walk-forward/selected.json',JSON.stringify(records));console.log('NEIGHBOR_REPEAT '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-full-hypothesis-cohorts
+          path: walk-forward/
+          retention-days: 30
+          if-no-files-found: error
