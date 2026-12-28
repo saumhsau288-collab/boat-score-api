@@ -1,0 +1,67 @@
+name: AXIS6 final policy archive comparison
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-final-policy-archive.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          import {compareFinalPolicy} from './scripts/axis6-final-policy-research.mjs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.ok(ACCOUNT&&TOKEN&&KV);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const file='./.axis6-final-policy-temp.mjs';
+          await fs.writeFile(file,await fs.readFile('worker.js','utf8')+'\nexport {axisG2MorningRows,axisPairBatchRead,axisG2MorningDisplaySelection,axisNewResearchAssignments,axisNewResearchSaved,axisStAdjacentOrders};\n',{flag:'wx'});
+          const empty=()=>({n:0,currentHit:0,integratedHit:0,currentPay:0,integratedPay:0,changed:0,skipped:0});
+          const totals={single:empty(),combined:empty()};
+          try{
+            const w=await import(file);
+            for(let d=25;d<=27;d++){
+              const date='202612'+d,now=Date.now();
+              const [state,archive,raw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
+              if(state?.date!==date||!Array.isArray(state.records)){console.log('MISSING '+date);continue;}
+              const records=state.records,pair=w.axisPairBatchRead(raw,records,date,now);
+              const view=await w.axisG2MorningDisplaySelection(kv,date,w.axisG2MorningRows(records,date,archive,now),{main:[],upset:[],chaos:[]},[],pair,records);
+              const groups=w.axisNewResearchAssignments(date,records,archive,view,now);
+              const daily={single:empty(),combined:empty()};
+              for(const k of ['single','combined'])for(const p of groups?.[k]||[]){
+                const t=daily[k],q=p.morning;
+                const rows=records.filter(r=>r.venue===p.venue&&r.race===p.race);
+                const rules=(view.g2PayoutTrial?.groups?.[k]||[]).filter(r=>r.venue===p.venue&&r.race===p.race);
+                if(q?.status!=='settled'||rows.length!==1||rules.length!==1||!rules[0].rule||!Array.isArray(q.actual)||!Number.isSafeInteger(q.payout)||q.payout<=0){t.skipped++;continue;}
+                const row=rows[0],phase=w.axisNewResearchSaved(row.morningNewResearch,row,date,'morning',null,null,now);
+                if(!phase||phase.scenarioOrders?.length!==120){t.skipped++;continue;}
+                const a=compareFinalPolicy({row,phase,rule:rules[0].rule,current:q.orders,exclude:w.axisStAdjacentOrders});
+                const hit=orders=>orders.some(o=>String(o)===String(q.actual));
+                const c=hit(a.current),i=hit(a.integrated);
+                t.n++;t.currentHit+=+c;t.integratedHit+=+i;t.currentPay+=c?q.payout:0;t.integratedPay+=i?q.payout:0;t.changed+=+a.changed;
+              }
+              for(const k of Object.keys(totals))for(const f of Object.keys(totals[k]))totals[k][f]+=daily[k][f];
+              console.log('FINAL_POLICY_DAY '+JSON.stringify({date,status:view.g2PayoutTrialStatus,daily}));
+            }
+            console.log('FINAL_POLICY_TOTAL '+JSON.stringify(totals));
+            assert.ok(totals.single.n+totals.combined.n>0,'no matched historical records');
+          }finally{await fs.unlink(file);}
+          NODE
