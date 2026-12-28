@@ -1,0 +1,75 @@
+name: AXIS6 hole rough weighted research
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-hole-rough-weight-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read frozen predictions and official settled results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          import {readIchigekiSnapshot,settleIchigekiSnapshot} from './scripts/axis6-ichigeki-store.mjs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const file='./.axis6-four-category-audit.mjs',now=Date.now();
+          const exports='axisMixedResultView,axisG2MorningRows,axisPairBatchRead,axisG2MorningDisplaySelection,axisNewResearchAssignments,axisPairBatchOverlay,axisPositionSelectionResultView,axisNewResearchSettlement';
+          await fs.writeFile(file,await fs.readFile('worker.js','utf8')+'\nexport {'+exports+'};\n',{flag:'wx'});
+          const w=await import(file);
+          const ticket=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+          const valid=o=>Array.isArray(o)&&o.length===10&&o.every(ticket)&&new Set(o.map(String)).size===10;
+          const id=p=>p.venue+':'+p.race;
+          const empty=()=>({selected:0,settled:0,hit:0,excluded:0,pending:0,missing:0,payout:0,payoutMissing:0});
+          function calculate(rows){if(!Array.isArray(rows))return null;const b=empty();for(const p of rows){b.selected++;if(!valid(p?.orders)){b.missing++;continue;}if(p.status==='excluded'){b.excluded++;continue;}if(p.status!=='settled'||p.matched===null){b.pending++;continue;}if(typeof p.matched!=='boolean'){b.missing++;continue;}b.settled++;b.hit+=Number(p.matched);if(Number.isSafeInteger(p.payout)&&p.payout>0)b.payout+=p.matched?p.payout:0;else if(p.matched)b.payoutMissing++;}return b;}
+          // Equal rank-weight consensus: fixed a priori, always 10 distinct triples; research only.
+          function fuse(a,b){const scores=new Map();for(const list of [a,b])for(const [i,o] of list.entries()){const k=String(o);scores.set(k,(scores.get(k)||0)+1/(5+i));}return [...scores.entries()].sort((x,y)=>y[1]-x[1]||x[0].localeCompare(y[0])).slice(0,10).map(x=>x[0].split(',').map(Number));}
+          function withTickets(p,orders){const actual=Array.isArray(p.actual)?p.actual.join('-'):String(p.actual);return {...p,orders,matched:p.status==='settled'?orders.some(t=>t.join('-')===actual):null};}
+          function compare(a,b){if(!Array.isArray(a)||!Array.isArray(b))return null;const ix=new Map(b.filter(p=>valid(p.orders)).map(p=>[id(p),p]));const old=[],fresh=[],blend=[];for(const p of a){const q=ix.get(id(p));if(!q||!valid(p.orders)||p.status!==q.status||String(p.actual).replaceAll(',','-')!==String(q.actual).replaceAll(',','-'))continue;old.push(p);fresh.push(q);blend.push(withTickets(q,fuse(p.orders,q.orders)));}return {old:calculate(old),new:calculate(fresh),fusionResearch:calculate(blend)};}
+          const weights=[0,.2,.35,.5,.65,.8,1],periods={train:{hole:{},rough:{}},holdout:{hole:{},rough:{}}};
+          function weighted(a,b,w){const scores=new Map();for(const [list,factor] of [[a,w],[b,1-w]])for(const [i,t] of list.entries()){const k=String(t);scores.set(k,(scores.get(k)||0)+factor/(5+i));}return [...scores].sort((x,y)=>y[1]-x[1]||x[0].localeCompare(y[0])).slice(0,10).map(x=>x[0].split(',').map(Number));}
+          function addWeight(date,cat,old,wide){if(!Array.isArray(old)||!Array.isArray(wide))return;const ix=new Map(wide.filter(p=>valid(p.orders)).map(p=>[id(p),p])),bin=date<'20261226'?'train':'holdout';
+            for(const p of old){const q=ix.get(id(p));if(!q||!valid(p.orders)||p.status!=='settled'||q.status!=='settled'||String(p.actual).replaceAll(',','-')!==String(q.actual).replaceAll(',','-')||!Number.isSafeInteger(q.payout)||q.payout<=0)continue;
+              for(const w of weights){const b=periods[bin][cat][w]??={n:0,hit:0,payout:0,max:0},f=withTickets(q,weighted(p.orders,q.orders,w));b.n++;if(f.matched){b.hit++;b.payout+=q.payout;b.max=Math.max(b.max,q.payout);}}
+            }
+          }
+          try{
+            for(let i=20;i<=28;i++){
+              const date='202612'+String(i).padStart(2,'0');
+              const [m,a,pairRaw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
+              if(!m){console.log('DAY '+JSON.stringify({date,status:'no_morning'}));continue;}
+              const records=m.records||[],pair=w.axisPairBatchRead(pairRaw,records,date,now),morning=w.axisG2MorningRows(records,date,a,now),view=await w.axisG2MorningDisplaySelection(kv,date,morning,m.categories||{},[],pair,records);
+              const as=w.axisNewResearchAssignments(date,records,a,view,now)||{};
+              as.main=w.axisPairBatchOverlay(pair,records,a,[],now,[]);
+              const ids=new Set((as.main||[]).map(id));for(const k of ['single','combined'])if(as[k])as[k]=as[k].filter(p=>!ids.has(id(p)));
+              const old={},wide={};for(const [cat,k] of Object.entries({main:'main',hole:'single',rough:'combined'})){old[cat]=Array.isArray(as[k])?as[k].map(p=>({venue:p.venue,race:p.race,...p.morning})):null;wide[cat]=Array.isArray(as[k])?as[k].map(p=>({venue:p.venue,race:p.race,...p.wideDiverse})):null;}
+              const v=await w.axisMixedResultView({AXIS_DEPLOYMENT_MODE:'preview',MORNING_KV:kv},date,a,now,true,records);
+              const shot=await readIchigekiSnapshot(kv,date,now),shotView=shot?settleIchigekiSnapshot(shot,a,now):null;
+              const groups={},comparisons={};
+              for(const cat of ['main','hole','rough']){
+                const direct=v?.groups?.[cat]||null;
+                const reference=v?.references?.map(p=>{const orders=p.ordersByCategory[cat],q=w.axisNewResearchSettlement({order:orders[0]},p,a,date,now);return {...p,...withTickets(q,orders),orders};})||[];
+                groups[cat]={old:calculate(old[cat]),wide:calculate(wide[cat]),current:calculate(direct),reference:calculate(reference)};
+                comparisons[cat]={oldVsCurrent:compare(old[cat],direct),oldVsAvailableNew:compare(old[cat],[...(direct||[]),...reference]),oldVsWide:compare(old[cat],wide[cat])};
+              }
+              for(const cat of ['hole','rough'])addWeight(date,cat,old[cat],wide[cat]);
+              const position=await w.axisPositionSelectionResultView({AXIS_DEPLOYMENT_MODE:'preview',MORNING_KV:kv},date,a,now);
+              console.log('DAY '+JSON.stringify({date,at:new Date(now).toISOString(),pairVerified:!!pair,payoutStatus:view.g2PayoutTrialStatus,mixed:v?{savedAt:v.savedAt,policy:v.policy,eligible:v.eligible,generalCount:v.generalCount,gradeComplete:v.gradeComplete,collectionComplete:v.collectionComplete,collected:v.collected,expected:v.expected,references:v.references?.length??null}:null,groups,comparisons,position:calculate(position?.rows),ichigeki:shotView?.totals??null}));
+            }
+            console.log('WEIGHT_RESEARCH '+JSON.stringify(periods));
+          }finally{await fs.unlink(file);}
+          NODE

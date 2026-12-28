@@ -37,6 +37,11 @@ jobs:
           assert.deepEqual(a.groups.main[0].orders,legacy.main[0].orders);
           for(const list of Object.values(a.groups))for(const p of list){assert.equal(p.orders.length,10);assert.equal(new Set(p.orders.map(String)).size,10);assert.deepEqual(p.base,p.orders);}
           assert.equal(UNIFIED_POLICY,'axis6_four_category_unified_v3');
+          const modelInput={id:date+':02:1',date,morningCapturedAt:'2026-12-29T05:10:00+09:00',deadlineAt:'2026-12-29T10:30:00+09:00',grade:'GENERAL',players:Array.from({length:6},(_,i)=>({boat:i+1,ability:40+i,averageST:.15+i*.01,morningScore:50-i}))};
+          const guarded=unifiedHybrid([modelInput],{date,main:[row(1,1,0)],hole:[],rough:[]},cutoff);
+          assert.equal(guarded.groups.main.length,1);
+          assert.equal(guarded.groups.main[0].venue,1);
+          assert.deepEqual(guarded.groups.main[0].orders,legacy.main[0].orders);
           const conflict=unifiedHybrid([],{date,main:[row(1,1,0)],hole:[row(1,1,0)],rough:[row(1,1,0)]},cutoff);
           assert.deepEqual(Object.values(conflict.groups).map(x=>x.length),[1,0,0]);
           const no=buildProfiles([],date,at);assert.deepEqual(no.context.global,{n:0,escape:0,attack:0});

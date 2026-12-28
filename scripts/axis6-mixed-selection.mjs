@@ -163,6 +163,9 @@ export function unifiedHybrid(input,legacy,cutoff){
    const orders=cat==='hole'&&wide?consensus(p.orders,wide):cat==='rough'&&wide?wide:p.orders;
    commit(cat,{raceId:id(p),venue:p.venue,race:p.race,capturedAt:p.capturedAt,deadlineAt:p.deadlineAt,score:1000-i,orders});
   }
+  // Protect the verified favorite cohort: do not pad it with an unvalidated model.
+  // The same unselected model tickets remain available as research references.
+  if(cat==='main')continue;
   // A new-model race is eligible only if all input/grade checks passed. Do not
   // create fictitious candidates when grade or ability evidence is missing.
   const ranked=input.map(r=>({r,f:models.get(r.id)[cat]})).sort((a,b)=>b.f.selectionScores[cat==='rough'?'legacy_conditional':'target']-a.f.selectionScores[cat==='rough'?'legacy_conditional':'target']||lex(a.r.id,b.r.id));
