@@ -230,6 +230,15 @@ async function auditSavedCategory40(kv,now=Date.now()){
       misses.push({id,k,finish:q.actual.join('-'),...cause});
      }
      if(q.status!=='upcoming')pairs.push({id,k,status:q.status,hit:q.status==='settled'?matched:null});
+     if(q.status==='settled'){
+      const card=index.get(id);
+      const band=p.race===1?'1':p.race<=4?'2-4':p.race<=8?'5-8':'9-12';
+      const scores=card?.rankedScores;
+      const one=Array.isArray(scores)?scores.find(x=>Number(x.boat)===1):null;
+      const others=Array.isArray(scores)?scores.filter(x=>Number(x.boat)!==1):[];
+      const gap=one&&others.length===5&&[one,...others].every(x=>x.score!=null&&Number.isFinite(Number(x.score)))?Number(one.score)-Math.max(...others.map(x=>Number(x.score))):null;
+      console.log('AXIS_SAVED_CONTEXT '+JSON.stringify({date,category:k,venue:p.venue,race:p.race,band,scoreGap:gap,hit:matched,payout:matched?q.payout:0,stake:1000}));
+     }
      for(const s of [group,day.total])tally(s,q.status,matched,q.payout);
     }
    }
