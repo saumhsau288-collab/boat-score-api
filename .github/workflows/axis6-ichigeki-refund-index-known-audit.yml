@@ -1,0 +1,87 @@
+name: AXIS6 official refund index known result audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-refund-index-known-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Check known normal, refund, and excluded results against index
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const clean=s=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/&yen;|&#165;/gi,'¥').normalize('NFKC').replace(/\s+/g,' ').trim();
+          const cells=s=>[...s.matchAll(/<(td|th)\b([^>]*)>([\s\S]*?)<\/\1>/gi)].map(m=>({tag:m[1],attrs:m[2],body:m[3],text:clean(m[3])}));
+          const rows=s=>[...s.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(m=>cells(m[1]));
+          function parse(html,date){
+            assert.ok(html.includes('返還艇あり'),'legend missing');
+            const index={},seen=new Set();
+            const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(m=>rows(m[0]));
+            assert.ok(tables.length>0&&tables.length<=5,'table count');
+            for(const t of tables){
+              assert.equal(t.length,14,'row count');
+              const venues=t[0].slice(1).map(c=>{assert.equal(c.tag,'th');assert.match(c.attrs,/colspan="3"/);const m=c.body.match(/text_place1_(\d{2})\.png/);assert.ok(m&&Number(m[1])>=1&&Number(m[1])<=24);assert.ok(!seen.has(m[1]));seen.add(m[1]);return m[1];});
+              assert.ok(venues.length>=1&&venues.length<=5);
+              assert.equal(t[1].length,3*venues.length);
+              assert.ok(t[1].every((c,i)=>c.text===['組番','3連単','人気'][i%3]));
+              for(let n=1;n<=12;n++){
+                const row=t[n+1];assert.equal(row[0].text,n+'R');
+                if(row.length!==1+venues.length*3){for(const j of venues)index[Number(j)+':'+n]={state:'unknown_shape'};continue;}
+                for(const [i,j] of venues.entries()){
+                  const group=row.slice(1+3*i,4+3*i),key=Number(j)+':'+n;
+                  const expected='/owpc/pc/race/raceresult?rno='+n+'&jcd='+j+'&hd='+date;
+                  if(!group.every(c=>c.tag==='td'&&c.attrs.match(/data-href="([^"]+)"/)?.[1].replaceAll('&amp;','&')===expected)){index[key]={state:'unknown_link'};continue;}
+                  const [order,pay,pop]=group.map(c=>c.text),boat=order.split(' '),yen=pay.match(/^¥([0-9,]+)$/);
+                  const state=pop==='返'?'refund':/^\d{1,3}$/.test(pop)&&Number(pop)>=1&&Number(pop)<=120?'numeric_popularity':'unknown_status';
+                  if(boat.length!==3||new Set(boat).size!==3||!boat.every(v=>/^[1-6]$/.test(v))||!yen||Number(yen[1].replaceAll(',',''))<=0){index[key]={state:state==='refund'?'refund':'unknown_payout'};continue;}
+                  index[key]={state,combination:boat.join('-'),yen:Number(yen[1].replaceAll(',',''))};
+                }
+              }
+            }
+            return index;
+          }
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const dates=['20261125','20261203','20261212','20261220','20261226','20261227'];
+          const bump=(o,k)=>o[k]=(o[k]||0)+1;
+          const matches=(p,r)=>p?.combination===r.finishOrder?.slice(0,3).join('-')&&r.payouts?.length===1&&p.combination===r.payouts[0].combination&&p.yen===r.payouts[0].yen;
+          async function audit(date){
+            const [o,h]=await Promise.all([fetch(root+encodeURIComponent('result-archive:v1:'+date),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)}),fetch('https://www.boatrace.jp/owpc/pc/race/pay?hd='+date,{redirect:'error',signal:AbortSignal.timeout(25000)})]);
+            if(!o.ok||!h.ok)return {date,error:'HTTP archive '+o.status+' / index '+h.status};
+            const a=await o.json();assert.equal(a.date,date);
+            const x=parse(await h.text(),date),counts={},issues=[];
+            for(const p of Object.values(x))bump(counts,'index_'+p.state);
+            for(const [key,r] of Object.entries(a.records||{})){
+              const p=x[key],state=p?.state||'missing';
+              if(r.refundStatus==='yes'){bump(counts,'known_refund_'+state);if(state==='numeric_popularity')issues.push({key,kind:'refund_numeric'});}
+              if(r.verified===true&&r.refundStatus==='none'&&!a.exclusions?.[key]){
+                bump(counts,'known_normal_'+state);
+                if(state==='numeric_popularity'){bump(counts,matches(p,r)?'known_normal_match':'known_normal_mismatch');if(!matches(p,r))issues.push({key,kind:'normal_mismatch',oldPayoutCount:r.payouts?.length??0});}
+              }
+              if(r.refundStatus==='unknown'||!r.refundStatus)bump(counts,'archive_refund_unknown_'+state);
+            }
+            for(const [key,e] of Object.entries(a.exclusions||{})){
+              const p=x[key],state=p?.state||'missing';bump(counts,'excluded_'+state);
+              const reason=typeof e==='string'?e:typeof e?.reason==='string'?e.reason:'unspecified';
+              bump(counts,'excluded_reason_'+reason+'_'+state);
+              if(state==='numeric_popularity')issues.push({key,kind:'excluded_numeric',reason});
+            }
+            return {date,counts,issues};
+          }
+          const result=[];
+          for(let i=0;i<dates.length;i+=2){const q=await Promise.allSettled(dates.slice(i,i+2).map(audit));q.forEach((v,j)=>result.push(v.status==='fulfilled'?v.value:{date:dates[i+j],error:String(v.reason?.message||v.reason).slice(0,160)}));}
+          const totals={};for(const d of result)for(const [k,v] of Object.entries(d.counts||{}))totals[k]=(totals[k]||0)+v;
+          console.log('KNOWN_INDEX_AUDIT '+JSON.stringify({totals,days:result,scope:'read_only_no_record_upgrade'}));
+          NODE
