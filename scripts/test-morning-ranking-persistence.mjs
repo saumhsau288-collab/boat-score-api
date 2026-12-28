@@ -1695,7 +1695,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 // Section 358: independently derive original morning completion without modifying archives.
 {
  const cut=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert.ok(i>=0&&j>i);return src.slice(i,j);};
- const check=vm.runInNewContext(cut('function validSavedMorningRecord(','function savedMorningHit(')+cut('function unifiedMorningCoverage(','// Fail closed at the final serialization boundary')+'\nverifiedMorningCompletion;');
+ const check=vm.runInNewContext(cut('function axisMorningCaptureWindow(','function savedMorningHit(')+cut('function unifiedMorningCoverage(','// Fail closed at the final serialization boundary')+'\nverifiedMorningCompletion;');
  const date='20261211',now=Date.parse('2026-12-11T03:00:00Z');
  const rankedScores=[1,2,3,4,5,6].map(boat=>({boat,score:50-boat})),predictedOrder=[1,2,3,4,5,6];
  const row=(venue,race,extra={})=>({date,venue,race,ready:true,officialVerified:true,statsVerified:true,rankedScores,predictedOrder,capturedAt:'2026-12-10T23:15:00Z',deadlineAt:'2026-12-11T01:30:00Z',collectionPhase:'morning_08',...extra});
@@ -2180,3 +2180,35 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 
 // Exercise the full Worker with a fake clock and in-memory storage in the normal validation job.
 await import('./test-axis6-focused-orders.mjs');
+
+ // New 05:00 cohort, historical 08:00 and 09:15 cutoff remain distinct.
+ {
+ const from=src.indexOf('function axisMorningCaptureWindow('),to=src.indexOf('function validSavedMorningRecord(',from);
+ const freezeFrom=src.indexOf('function axisG2MorningFreezeWindow('),freezeTo=src.indexOf('function axisHybridPreviewEnabled(',freezeFrom);
+ const {capture,freeze}=vm.runInNewContext(src.slice(from,to)+src.slice(freezeFrom,freezeTo)+';({capture:axisMorningCaptureWindow,freeze:axisG2MorningFreezeWindow})');
+ const at=(day,time)=>Date.parse(day+'T'+time+':00+09:00');
+ for(const h of ['05:00','06:00','07:59','08:59']){assert.ok(capture('20261229',at('2026-12-29',h)));assert.ok(freeze('20261229',at('2026-12-29',h)));}
+ assert.equal(capture('20261229',at('2026-12-29','04:59')),false);
+ assert.equal(capture('20261228',at('2026-12-28','05:00')),false);
+ assert.equal(capture('20261229',at('2026-12-29','09:00')),false);
+ assert.equal(freeze('20261229',at('2026-12-29','09:14')),true);
+ assert.equal(freeze('20261229',at('2026-12-29','09:15')),false);
+ assert.equal(capture('20261229',at('2026-12-28','05:00')),false);
+ const seen=[],health=new Map(),runEarly=vm.runInNewContext('({'+schedulerSource+'}).scheduled',{
+   jstDateFromUtc:d=>new Date(d.getTime()+32400000).toISOString().slice(0,10).replace(/-/g,''),
+   runScheduledMorning:async()=>{seen.push('morning');return {status:'partial'};},
+   runScheduledBeforeArchive:async()=>{seen.push('before');return {status:'partial'};},
+   runScheduledResultArchive:async()=>{seen.push('result');return {status:'finished'};},
+   validSavedMorningRecord:()=>true,
+   runIchigekiDaily:async()=>{seen.push('ichigeki');return {status:'waiting_for_complete_collection'};},
+   console:{log(){},error(){},warn(){}}
+ });
+ const triggerEarly=async(iso,preview)=>{seen.length=0;let pending;await runEarly({scheduledTime:Date.parse(iso)}, {AXIS_DEPLOYMENT_MODE:preview?'preview':'public',MORNING_KV:{put:async(k,v)=>health.set(k,JSON.parse(v))}}, {waitUntil(p){pending=p;}});await pending;return seen.slice();};
+ assert.deepEqual(await triggerEarly('2026-12-28T19:55:00Z',true),['result']);
+ assert.deepEqual(await triggerEarly('2026-12-28T20:00:00Z',true),['morning','ichigeki']);
+ assert.equal(health.get('scheduler-health:v1:morning:20261229').beforeArchive.status,'deferred_until_08');
+ assert.deepEqual(await triggerEarly('2026-12-28T22:55:00Z',true),['morning','ichigeki']);
+ assert.deepEqual(await triggerEarly('2026-12-28T23:00:00Z',true),['morning','before','ichigeki']);
+ assert.deepEqual(await triggerEarly('2026-12-28T20:00:00Z',false),['result']);
+ console.log('AXIS6 05:00 scheduler and historical time boundaries passed.');
+ }

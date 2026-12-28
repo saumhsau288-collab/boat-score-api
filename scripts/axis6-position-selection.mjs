@@ -48,7 +48,7 @@ function rowInput(row,date,at){
 const windowOK=(date,at,complete=false)=>{
  if(!Number.isFinite(at)||day(at)!==date)return false;
  const t=new Date(at+32400000),h=t.getUTCHours();
- return (h===8&&complete===true)||(h===9&&t.getUTCMinutes()<15);
+ return (h>=(date>='20261229'?5:8)&&h<9&&complete===true)||(h===9&&t.getUTCMinutes()<15);
 };
 export function positionSelectionSnapshot(records,date,at,collectionComplete=false){
  if(date<model.availableFrom||!windowOK(date,at,collectionComplete)||!Array.isArray(records))return null;

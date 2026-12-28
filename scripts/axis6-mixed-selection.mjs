@@ -20,7 +20,7 @@ import official from './axis6-position-model-data.mjs';
 export const MIXED_VERSION='axis6_mixed_selection_shadow_v1';
 const day=t=>new Date(t+32400000).toISOString().slice(0,10).replace(/-/g,'');
 const slotOK=r=>Number.isInteger(r?.venue)&&r.venue>=1&&r.venue<=24&&Number.isInteger(r?.race)&&r.race>=1&&r.race<=12;
-const windowOK=(d,t)=>Number.isFinite(t)&&day(t)===d&&((new Date(t+32400000).getUTCHours()===8)||(new Date(t+32400000).getUTCHours()===9&&new Date(t+32400000).getUTCMinutes()<15));
+const windowOK=(d,t)=>Number.isFinite(t)&&day(t)===d&&((new Date(t+32400000).getUTCHours()>=(d>='20261229'?5:8)&&new Date(t+32400000).getUTCHours()<9)||(new Date(t+32400000).getUTCHours()===9&&new Date(t+32400000).getUTCMinutes()<15));
 const sid=r=>r.venue+':'+r.race;
 const storageKey=d=>'axis6-mixed-selection:shadow:v1:'+d;
 export function parseMixedGrades(html,date){
@@ -153,7 +153,7 @@ export function validateMixedSnapshot(s,date,now=Date.now()){
  if(independent&&(!Number.isInteger(s.collected)||!Number.isInteger(s.expected)||s.expected<1||s.expected>288||s.collected<1||s.collected>s.expected||s.collectionComplete!==(s.collected===s.expected)||typeof s.gradeComplete!=='boolean'||!Number.isInteger(s.generalCount)||s.generalCount<s.eligible||s.generalCount>s.collected))return null;
  if(hybrid&&(!s.legacySavedAt||!['main','hole'].every(k=>windowOK(date,Date.parse(s.legacySavedAt[k]))&&Date.parse(s.legacySavedAt[k])<=at)))return null;
  const seen=new Map();
- const identity=r=>{const c=Date.parse(r?.capturedAt),d=Date.parse(r?.deadlineAt);return slotOK(r)&&r.raceId===date+':'+String(r.venue).padStart(2,'0')+':'+r.race&&Number.isFinite(c)&&Number.isFinite(d)&&day(c)===date&&day(d)===date&&c<=at&&d>at+480000&&(!independent||new Date(c+32400000).getUTCHours()===8)};
+ const identity=r=>{const c=Date.parse(r?.capturedAt),d=Date.parse(r?.deadlineAt);return slotOK(r)&&r.raceId===date+':'+String(r.venue).padStart(2,'0')+':'+r.race&&Number.isFinite(c)&&Number.isFinite(d)&&day(c)===date&&day(d)===date&&c<=at&&d>at+480000&&(!independent||new Date(c+32400000).getUTCHours()>=(date>='20261229'?5:8)&&new Date(c+32400000).getUTCHours()<9)};
  for(const cat of cats){
   const rows=s.groups[cat],local=new Set();if(!Array.isArray(rows)||rows.length<(hybrid?0:10)||rows.length>20)return null;let prior=null;
   for(const r of rows){
@@ -182,7 +182,7 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
  if(!venues.length||new Set(venues).size!==venues.length||!venues.every(v=>Number.isInteger(v)&&v>=1&&v<=24)||!Array.isArray(state.records))return {status:'waiting_for_collection'};
  const scheduled=new Set(venues),counts=new Map();
  for(const r of state.records)if(slotOK(r)&&scheduled.has(r.venue))counts.set(sid(r),(counts.get(sid(r))??0)+1);
- const rows=state.records.filter(r=>slotOK(r)&&scheduled.has(r.venue)&&counts.get(sid(r))===1&&r.collectionPhase==='morning_08'&&verify(r,date)&&(!independent||(Date.parse(r.capturedAt)<=now&&new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()===8)));
+ const rows=state.records.filter(r=>slotOK(r)&&scheduled.has(r.venue)&&counts.get(sid(r))===1&&r.collectionPhase==='morning_08'&&verify(r,date)&&(!independent||(Date.parse(r.capturedAt)<=now&&new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()>=(date>='20261229'?5:8)&&new Date(Date.parse(r.capturedAt)+32400000).getUTCHours()<9)));
  const complete=venues.every(v=>rows.filter(r=>r.venue===v).length===12),last=independent&&options.allowPartial===true&&new Date(now+32400000).getUTCHours()===9&&new Date(now+32400000).getUTCMinutes()>=10;
  if(!rows.length||!complete&&!last)return {status:'waiting_for_collection',count:rows.length};
  const legacy=legacyLoader?await legacyLoader(state,date,clock()):null;if(legacyLoader&&!legacy||independent&&!legacy)return {status:'waiting_for_legacy_selection'};

@@ -5,7 +5,7 @@ const day=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).r
 const WINDOW=90,BATCH=10;
 function enabled(env,date,now){
  if(!env?.MORNING_KV||env.AXIS_DEPLOYMENT_MODE!=='preview'||env.AXIS_PUBLIC_HOST_ONLY==='1'||env.AXIS_ICHIGEKI_SHADOW==='0'||date<AVAILABLE_FROM||day(now)!==date)return false;
- const t=new Date(now+32400000);return t.getUTCHours()===8||t.getUTCHours()===9&&t.getUTCMinutes()<15;
+ const t=new Date(now+32400000);return t.getUTCHours()>=5&&t.getUTCHours()<9||t.getUTCHours()===9&&t.getUTCMinutes()<15;
 }
 const inFlight=new Map();
 // Read in bounded batches and merge additive sufficient statistics, not raw archives.
