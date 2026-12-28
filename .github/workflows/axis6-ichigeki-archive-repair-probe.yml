@@ -1,0 +1,113 @@
+name: AXIS6 ichigeki archive repair feasibility (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-archive-repair-probe.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Diagnose legacy archive validity and probe official sources
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          import {parseMeetingCalendar,reconstructSeriesForm,classifySeriesForm} from './scripts/axis6-series-form.mjs';
+          // Expose the exact production estimator for this read-only run, without altering it.
+          const source=await readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {buildProfiles,selectIchigeki,pooledIndex,pooledEstimates}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {pooledIndex,pooledEstimates};').toString('base64'));
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const end=Date.parse('2026-12-28T00:00:00+09:00'),dates=Array.from({length:90},(_,i)=>day(end-(i+1)*86400000));
+          async function read(k){
+            const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;if(!r.ok)throw Error('KV read HTTP '+r.status);return r.json();
+          }
+          const archives=new Map(),mornings=new Map();
+          for(let i=0;i<dates.length;i+=4)for(const a of await Promise.all(dates.slice(i,i+4).map(d=>read('result-archive:v1:'+d))))if(a?.date)archives.set(a.date,a);
+          for(let i=0;i<27;i+=4)for(const a of await Promise.all(dates.slice(i,Math.min(i+4,27)).map(d=>read('morning:'+d))))if(a?.date)mornings.set(a.date,a);
+          const boats=[1,2,3,4,5,6],six=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>boats.includes(v)),key=o=>o.join('-');
+          const pool=boats.flatMap(a=>boats.filter(b=>b!==a).flatMap(b=>boats.filter(c=>c!==a&&c!==b).map(c=>[a,b,c]))).filter(o=>o[0]!==1);
+          function valid(x,date,venue,race,latest){
+            if(x?.date!==date||x.venue!==venue||x.race!==race||x.verified!==true||x.refundStatus!=='none'||!six(x.finishOrder)||!Number.isFinite(Date.parse(x.capturedAt))||Date.parse(x.capturedAt)>latest||day(Date.parse(x.capturedAt))<date)return false;
+            try{const u=new URL(x.source);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(venue).padStart(2,'0')&&u.searchParams.get('rno')===String(race)}catch{return false}
+          }
+          const worker=await readFile('./worker.js','utf8');
+          function section(a,b){const i=worker.indexOf(a),j=worker.indexOf(b,i+1);assert.ok(i>=0&&j>i);return worker.slice(i,j);}
+          const parsers=section('function parseOfficialResultIdentities(','// Display only; excluded results')+section('function parseOfficialFinishOrder(','// Normalize harmless typography differences')+section('export function axisOfficialSettlement(','export default workerHandler;')+'\nexport {parseOfficialResultIdentities,parseOfficialRaceTraits,parseOfficialFinishOrder};';
+          const {parseOfficialResultIdentities,parseOfficialRaceTraits,parseOfficialFinishOrder,axisOfficialSettlement}=await import('data:text/javascript;base64,'+Buffer.from(parsers).toString('base64'));
+          const methods=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'],slot=x=>Number.isInteger(x?.venue)&&x.venue>=1&&x.venue<=24&&Number.isInteger(x?.race)&&x.race>=1&&x.race<=12;
+          const sourceOK=x=>{try{const u=new URL(x.source);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===x.date&&u.searchParams.get('jcd')===String(x.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(x.race)}catch{return false}};
+          const idOK=x=>typeof x==='string'&&/^\d{4}$/.test(x);
+          function reasons(x,date,k,asOf){
+            const a=[];
+            if(!slot(x)||x.date!==date||k!==x.venue+':'+x.race)a.push('slot_or_date');
+            if(x?.verified!==true)a.push('not_verified');
+            if(x?.refundStatus!=='none')a.push(x?.refundStatus==='yes'?'refund_yes':'refund_unknown');
+            if(!six(x?.finishOrder))a.push('finish_invalid');
+            if(!sourceOK(x))a.push('official_source_invalid');
+            const cap=Date.parse(x?.capturedAt);if(!Number.isFinite(cap)||day(cap)<date||cap>asOf)a.push('capture_invalid');
+            const ids=x?.racerIdentities;if(!six(ids?.map(v=>v?.boat))||!ids.every(v=>idOK(v.racerId))||new Set(ids.map(v=>v.racerId)).size!==6)a.push('identity_missing');
+            const tr=x?.raceTraits;if(tr?.verified!==true)a.push('traits_unverified');
+            if(!methods.includes(tr?.kimarite))a.push('kimarite_missing');
+            if(!six(tr?.rows?.map(v=>v?.boat))||!six(tr?.rows?.map(v=>v?.course)))a.push('course_missing');
+            if(!Array.isArray(tr?.rows)||tr.rows.length!==6||!tr.rows.every(v=>typeof v.st==='number'&&v.st>=0&&v.st<=.5))a.push('st_missing');
+            return a;
+          }
+          const holdDate='20261228',morning=await read('morning:'+holdDate),caps=morning.records.filter(r=>r?.date===holdDate&&r.collectionPhase==='morning_08'&&r.ready&&r.officialVerified&&r.statsVerified).map(r=>Date.parse(r.capturedAt)).filter(t=>Number.isFinite(t)&&day(t)===holdDate),at=Math.max(...caps);
+          assert.ok(Number.isFinite(at));const model=buildProfiles([...archives.values()],holdDate,at,{windowDays:90});
+          const totals={},primary={},byDate={},samples=[],candidateByGroup=new Map(),inc=(o,k)=>o[k]=(o[k]||0)+1;
+          for(const [date,a] of [...archives].sort((a,b)=>a[0].localeCompare(b[0]))){
+            const d=byDate[date]={n:0,accepted:0,excluded:0,primary:{},allReasons:{}};
+            for(const [k,x] of Object.entries(a.records||{})){d.n++;if(a.exclusions?.[k]||x?.refundStatus==='yes'){d.excluded++;continue;}
+              const rr=reasons(x,date,k,at);
+              if(!rr.length){d.accepted++;continue;}
+              const p=rr[0];inc(primary,p);inc(d.primary,p);for(const r of rr){inc(totals,r);inc(d.allReasons,r);}
+              if(slot(x)&&!['refund_yes','slot_or_date'].includes(p)){
+                const group=date+':'+p,arr=candidateByGroup.get(group)||[];if(arr.length<2)arr.push({date,venue:x.venue,race:x.race,old:x,why:rr});candidateByGroup.set(group,arr);
+              }
+            }
+          }
+          // A small deterministic probe per defect family, no writes, no backdated capture.
+          const chosen=[];for(const [k,arr] of candidateByGroup){const cause=k.split(':')[1];if(chosen.filter(v=>v.why[0]===cause).length<3&&arr.length)chosen.push(arr[0]);if(chosen.length>=10)break;}
+          const url=(path,date,venue,race)=>'https://www.boatrace.jp/owpc/pc/race/'+path+'?hd='+date+(venue?'&jcd='+String(venue).padStart(2,'0'):'')+(race?'&rno='+race:'');
+          async function html(u){const r=await fetch(u,{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000)});if(!r.ok)return {status:r.status};const h=await r.text();return h.length<=1000000?{status:r.status,h}:{status:r.status,oversized:true};}
+          async function probe(v){
+            const u=url('raceresult',v.date,v.venue,v.race);
+            try{const f=await html(u);if(!f.h)return {...v,old:undefined,status:f.status,reason:'http_or_size'};
+              const finish=parseOfficialFinishOrder(f.h),settle=axisOfficialSettlement(f.h),order=finish.finishOrder,ids=finish.verified?parseOfficialResultIdentities(f.h,order):null,tr=finish.verified?parseOfficialRaceTraits(f.h,order[0]):null;
+              const full=finish.verified===true&&six(order)&&settle.refundStatus==='none'&&settle.payouts.length===1&&settle.payouts[0].combination===key(order.slice(0,3))&&six(ids?.map(y=>y.boat))&&ids.every(y=>idOK(y.racerId))&&tr?.verified===true&&methods.includes(tr.kimarite)&&six(tr.rows?.map(y=>y.boat))&&six(tr.rows?.map(y=>y.course))&&tr.rows.every(y=>typeof y.st==='number'&&y.st>=0&&y.st<=.5);
+              const historicalOrderMatch=six(v.old?.finishOrder)?key(v.old.finishOrder)===key(order):null,oldRefund=v.old?.refundStatus??null,oldPayout=v.old?.payouts?.length===1?v.old.payouts[0]:null;
+              const payoutMatch=oldPayout?oldPayout.combination===settle.payouts[0]?.combination&&oldPayout.yen===settle.payouts[0]?.yen:null;
+              return {date:v.date,venue:v.venue,race:v.race,why:v.why,status:f.status,verified:finish.verified,refund:settle.refundStatus,payout:settle.payouts.length===1,identity:!!ids,traits:tr?.verified??false,kimarite:tr?.kimarite??null,full,historicalOrderMatch,payoutMatch,oldRefund,capturedAt:new Date().toISOString()};
+            }catch(e){return {date:v.date,venue:v.venue,race:v.race,why:v.why,error:String(e?.name||'error')};}
+          }
+          for(let i=0;i<chosen.length;i+=3)samples.push(...await Promise.all(chosen.slice(i,i+3).map(probe)));
+          const missingSamples=[];
+          for(const date of ['20261124','20261031','20260929']){
+            try{const f=await html(url('index',date));if(!f.h){missingSamples.push({date,status:f.status});continue;}
+              const vs=new Set();
+              for(const m of f.h.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["']/gi))try{const u=new URL(m[1].replace(/&amp;/gi,'&'),'https://www.boatrace.jp');const v=Number(u.searchParams.get('jcd'));if(u.origin==='https://www.boatrace.jp'&&u.searchParams.get('hd')===date&&/\/owpc\/pc\/race\/(racelist|raceresult|beforeinfo)$/.test(u.pathname)&&v>=1&&v<=24)vs.add(v);}catch{}
+              const venues=[...vs].sort((a,b)=>a-b);if(!venues.length){missingSamples.push({date,status:f.status,venues:0});continue;}
+              missingSamples.push({date,status:f.status,venues:venues.length,sample:await probe({date,venue:venues[0],race:1,why:['missing_archive']})});
+            }catch(e){missingSamples.push({date,error:String(e?.name||'error')});}
+          }
+          console.log('ARCHIVE_DEFECTS '+JSON.stringify({coverage:model.coverage,primary,allReasons:totals,byDate}));
+          console.log('REPAIR_PROBES '+JSON.stringify(samples));
+          console.log('MISSING_DATE_PROBES '+JSON.stringify(missingSamples));
+          NODE
