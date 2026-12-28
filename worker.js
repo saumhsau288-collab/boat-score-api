@@ -2579,10 +2579,10 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    if(Array.from({length:12},(_,i)=>venue+':'+(i+1)).every(id=>!retryAllowed(id))){settledVenuesSkipped++;continue;}
    let table=null;try{table=JSON.parse(await env.MORNING_KV.get('display-timetable:v1:'+date+':'+venue)||'null');}catch{}
    if(table?.date!==date||table.venue!==venue||!Array.isArray(table.times)||table.times.length!==12||!table.times.every((t,i)=>Number.isFinite(Date.parse(t))&&jstDateFromUtc(new Date(t))===date&&(i===0||Date.parse(t)>Date.parse(table.times[i-1])))){
-    for(const row of (Array.isArray(morning?.records)?morning.records:[])){if(row.venue===venue&&validSavedMorningRecord(row,date)&&Date.parse(row.deadlineAt)+15*60000<=scheduledTime)due.add(venue+':'+row.race);}
+    for(const row of (Array.isArray(morning?.records)?morning.records:[])){if(row.venue===venue&&validSavedMorningRecord(row,date)&&Date.parse(row.deadlineAt)+7*60000<=scheduledTime)due.add(venue+':'+row.race);}
     continue;
    }
-   table.times.forEach((t,i)=>{if(Date.parse(t)+15*60000<=scheduledTime)due.add(venue+':'+(i+1));});
+   table.times.forEach((t,i)=>{if(Date.parse(t)+7*60000<=scheduledTime)due.add(venue+':'+(i+1));});
   }
  }
  const pendingCandidates=targets.filter(({venue,race})=>{const id=venue+':'+race;return retryAllowed(id)&&(!today||due.has(id));}).sort((a,b)=>(state.attempts[a.venue+':'+a.race]||0)-(state.attempts[b.venue+':'+b.race]||0));
