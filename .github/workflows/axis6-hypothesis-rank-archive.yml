@@ -10,7 +10,7 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     environment: boat-score-2-preview
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,7 +39,7 @@ jobs:
           const totals={single:empty(),combined:empty()};
           try{
             const w=await import(file);
-            for(let d=25;d<=27;d++){
+            for(let d=16;d<=27;d++){
               const date='202612'+d,now=Date.now();
               const [state,archive,raw]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),read('axis-pair-batch:v1:'+date)]);
               if(state?.date!==date||!Array.isArray(state.records)){console.log('MISSING '+date);continue;}
