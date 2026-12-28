@@ -1,0 +1,77 @@
+name: AXIS6 saved favorite versus hypothesis cohort audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-saved-favorite-hypothesis-cohort.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          import {hypothesisRanks} from './scripts/axis6-hypothesis-rank-research.mjs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.ok(ACCOUNT&&TOKEN&&KV);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const file='./.axis6-final-policy-temp.mjs';
+          await fs.writeFile(file,await fs.readFile('worker.js','utf8')+'\nexport {axisG2MorningRows,axisPairBatchRead,axisG2MorningDisplaySelection,axisNewResearchAssignments,axisNewResearchSaved,axisNewResearchSettlement};\n',{flag:'wx'});
+          const names=['favorite','scenario','adjacent','linked','combined','adjacentOnly','linkedOnly','combinedOnly'];
+          const empty=()=>({selected:0,n:0,excluded:0,pending:0,...Object.fromEntries(names.flatMap(k=>[[k+'Hit',0],[k+'Pay',0]]))});
+          const totals={neither:empty(),adjacent:empty(),attack:empty(),both:empty()};
+          try{
+            const w=await import(file);
+            for(let d=16;d<=27;d++){
+              const date='202612'+d,now=Date.now();
+              const [state,archive]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+              if(state?.date!==date||!Array.isArray(state.records)){console.log('MISSING '+date);continue;}
+              const daily=Object.fromEntries(Object.keys(totals).map(k=>[k,empty()]));
+              const counts=new Map(),id=r=>r?.venue+':'+r?.race;
+              for(const row of state.records)counts.set(id(row),(counts.get(id(row))||0)+1);
+              let missing=0;
+              for(const row of state.records){
+                if(!row||counts.get(id(row))!==1||row.date!==date||row.officialVerified!==true||row.statsVerified!==true||!(Date.parse(row.capturedAt)<Date.parse(row.deadlineAt))){missing++;continue;}
+                const phase=w.axisNewResearchSaved(row.morningNewResearch,row,date,'morning',null,null,now);
+                if(!phase||phase.scenarioOrders?.length!==120){missing++;continue;}
+                const variants=hypothesisRanks(row,phase,'research');
+                if(!variants){missing++;continue;}
+                const favorite=phase.favorite?.orders;
+                if(!Array.isArray(favorite)||favorite.length!==10||new Set(favorite.map(String)).size!==10||!favorite.every(o=>Array.isArray(o)&&o.length===3&&new Set(o).size===3&&o.every(b=>Number.isInteger(b)&&b>=1&&b<=6))){missing++;continue;}
+                variants.favorite=favorite;
+                const sc=b=>row.rankedScores.find(x=>x.boat===b).score;
+                const st=b=>Math.round(100*Number(row.raceCard.statsByBoat.find(x=>x.boat===b).averageST));
+                const adj=[2,3,4,5,6].some(b=>Math.abs(sc(b)-sc(b-1))<=5&&Math.abs(st(b)-st(b-1))<=2);
+                const atk=[2,3,4,5,6].some(b=>st(b-1)-st(b)>=2&&sc(b)>=sc(b-1));
+                const k=adj?(atk?'both':'adjacent'):(atk?'attack':'neither'),t=daily[k];
+                t.selected++;
+                const q=w.axisNewResearchSettlement(phase,row,archive,date,now);
+                if(q?.status==='excluded'){t.excluded++;continue;}
+                if(q?.status!=='settled'||!Array.isArray(q.actual)||!Number.isSafeInteger(q.payout)||q.payout<=0){t.pending++;continue;}
+                t.n++;
+                for(const name of names){const hit=variants[name].some(o=>String(o)===String(q.actual));t[name+'Hit']+=+hit;t[name+'Pay']+=hit?q.payout:0;}
+              }
+              for(const k of Object.keys(totals))for(const f of Object.keys(totals[k]))totals[k][f]+=daily[k][f];
+              console.log('HYPOTHESIS_COHORT_DAY '+JSON.stringify({date,source:state.records.length,missing,daily}));
+            }
+            console.log('HYPOTHESIS_COHORT_TOTAL '+JSON.stringify(totals));
+            assert.ok(Object.values(totals).some(t=>t.n>0),'no settled historical records');
+          }finally{await fs.unlink(file);}
+          NODE
