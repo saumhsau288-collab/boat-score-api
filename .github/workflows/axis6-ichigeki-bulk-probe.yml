@@ -1,0 +1,55 @@
+name: AXIS6 official bulk result feasibility (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-bulk-probe.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download and inspect official daily race result LZH
+        run: |
+          python3 - <<'PY'
+          import json, re, shutil, subprocess, tempfile, hashlib, unicodedata
+          from pathlib import Path
+          from concurrent.futures import ThreadPoolExecutor
+          from datetime import datetime, timezone
+          seven=shutil.which('7z') or shutil.which('7zz')
+          if not seven:
+              raise RuntimeError('7z unavailable')
+          dates=['20260929','20261031','20261124','20261125','20261227']
+          def probe(d):
+              url=f'https://www1.mbrace.or.jp/od2/K/{d[:6]}/k{d[2:]}.lzh'
+              result={'date':d,'source':url}
+              try:
+                  with tempfile.TemporaryDirectory() as td:
+                      path=Path(td)/'day.lzh'
+                      r=subprocess.run(['curl','--proto','=https','--fail','--silent','--show-error','--connect-timeout','12','--max-time','25','--max-filesize','3000000','--output',str(path),url],capture_output=True,timeout=30)
+                      if r.returncode: return {**result,'downloaded':False,'curlCode':r.returncode}
+                      data=path.read_bytes()
+                      if not 10<len(data)<=3000000: return {**result,'downloaded':False,'bytes':len(data)}
+                      listing=subprocess.run([seven,'l','-slt',str(path)],capture_output=True,timeout=15,check=True).stdout.decode('utf-8','replace')
+                      members=[m for m in re.findall(r'^Path = (.+)$',listing,re.M) if m!=str(path)]
+                      if len(members)!=1 or members[0].upper()!=f'K{d[2:]}.TXT':
+                          return {**result,'downloaded':True,'bytes':len(data),'memberMismatch':True,'memberCount':len(members)}
+                      raw=subprocess.run([seven,'e','-so',str(path),members[0]],capture_output=True,timeout=15,check=True).stdout
+                      if not 10<len(raw)<=10000000: return {**result,'badExpandedSize':len(raw)}
+                      decoded=raw.decode('cp932',errors='strict')
+                      lines=decoded.splitlines()
+                      norm=[unicodedata.normalize('NFKC',l) for l in lines]
+                      venues=re.findall(r'^\s*(\d{2})KBGN\s*$',decoded,re.M)
+                      endings=re.findall(r'^\s*(\d{2})KEND\s*$',decoded,re.M)
+                      first=next((i for i,l in enumerate(norm) if re.search(r'\b1R\s+.*H',l)),None)
+                      sample=lines[max(0,first-3):first+17] if first is not None else lines[:60]
+                      # Only a limited sample of factual result rows is logged, not the whole file.
+                      return {**result,'downloaded':True,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'member':members[0],'decodedBytes':len(raw),'lineCount':len(lines),'venues':venues,'matchingVenueMarkers':venues==endings,'sample':sample[:60],'capturedAt':datetime.now(timezone.utc).isoformat()}
+              except Exception as e: return {**result,'error':type(e).__name__}
+          with ThreadPoolExecutor(max_workers=2) as ex:
+              results=list(ex.map(probe,dates))
+          print('BULK_PROBE '+json.dumps(results,ensure_ascii=False))
+          PY
