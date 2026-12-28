@@ -34,7 +34,7 @@ jobs:
           await fs.writeFile(file,await fs.readFile('worker.js','utf8')+'\nexport {'+exports+'};\n',{flag:'wx'});
           const w=await import(file);
           const src=await fs.readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
-          const {buildProfiles,pooledIndex,pooledEstimates,unifiedAttack}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {pooledIndex,pooledEstimates};').toString('base64'));
+          const {buildProfiles,pooledIndex,pooledEstimates,unifiedAttack}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {pooledIndex,pooledEstimates,unifiedAttack};').toString('base64'));
           const B=[1,2,3,4,5,6],orders=B.flatMap(a=>B.flatMap(b=>B.filter(c=>a!==b&&a!==c&&b!==c).map(c=>[a,b,c])));
           assert.equal(orders.length,120);
           const ticket=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>B.includes(b));
@@ -91,6 +91,7 @@ jobs:
            for(const bin of ['all',date<'20261220'?'early':date<'20261226'?'middle':'late'])add(groups[bin]??={},scope,mm,actual,pay);
            add(daily[date]??={},scope,mm,actual,pay);
           }
+          assert.equal(typeof unifiedAttack,'function');
           const aMap=new Map(),archives=[];
           const compact=z=>[z.n,z.hit,z.pay,z.max,z.highN,z.highHit,z.veryHighN,z.veryHighHit];
           try{
@@ -108,6 +109,7 @@ jobs:
             const mixed=await w.axisMixedResultView({MORNING_KV:kv,AXIS_DEPLOYMENT_MODE:'preview'},date,a,now,true,records);
             const main=new Set((pair?.rows||[]).map(id));
             const oldMaps=Object.fromEntries(['single','combined'].map(k=>[k,new Map((as[k]||[]).filter(p=>valid(p.morning?.orders)).map(p=>[id(p),p.morning.orders]))]));
+            const wideMaps=Object.fromEntries(['single','combined'].map(k=>[k,new Map((as[k]||[]).filter(p=>valid(p.wideDiverse?.orders)).map(p=>[id(p),p.wideDiverse.orders]))]));
             const newMaps=Object.fromEntries(['main','hole','rough'].map(k=>[k,new Map((mixed?.groups?.[k]||[]).filter(p=>valid(p.orders)).map(p=>[id(p),p.orders]))]));
             const cc=coverage[date]={prior:model.coverage.accepted,pair:!!pair,pairMain:main.size,mixed:!!mixed,legacyHole:oldMaps.single.size,legacyRough:oldMaps.combined.size,mixedMain:newMaps.main.size,mixedHole:newMaps.hole.size,mixedRough:newMaps.rough.size,valid:0,missing:0,nonmain:0,q:0,selectedUnion:0,settledUnion:0,excluded:0,pending:0,ichigeki:0,overlap:{}};
             const counts=new Map();for(const r of records)counts.set(id(r),(counts.get(id(r))||0)+1);
@@ -144,6 +146,8 @@ jobs:
               if(!valid(old))continue;
               const m={saved:old,role:out.role,exact_third:out.exact_third,role_exact:out.role_exact,adaptive:union?out.attack_role:old};
               report(scope,m,actual,pay,date);
+              const wide=scope==='legacy_hole'?wideMaps.single.get(k):scope==='legacy_rough'?wideMaps.combined.get(k):null;
+              if(valid(wide)){const rank=new Map();for(const tickets of [old,wide])for(const [i,t] of tickets.entries())rank.set(String(t),(rank.get(String(t))||0)+1/(5+i));const consensus=[...rank].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,10).map(([k])=>k.split(',').map(Number));report(scope+'_wide',{saved:old,wide,consensus,role:out.role,role_exact:out.role_exact,adaptive:union?out.attack_role:scope==='legacy_hole'?consensus:wide},actual,pay,date);}
               if(f.q)report(scope+'_profile',{saved:old,...out},actual,pay,date);
               if(union)report(scope+'_union',{saved:old,...out},actual,pay,date);
              }
