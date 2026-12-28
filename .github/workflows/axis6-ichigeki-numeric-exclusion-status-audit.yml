@@ -1,0 +1,71 @@
+name: AXIS6 numeric popularity exclusion status audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-numeric-exclusion-status-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Count exact excluded boat statuses from stored official evidence
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,mkdir,writeFile} from 'node:fs/promises';
+          const worker=await readFile('./worker.js','utf8');
+          function section(a,b){const i=worker.indexOf(a),j=worker.indexOf(b,i+1);assert.ok(i>=0&&j>i);return worker.slice(i,j);}
+          const parsers=section('function parseOfficialResultIdentities(','// Display only; excluded results')+section('function parseOfficialFinishOrder(','// Normalize harmless typography differences')+section('export function axisOfficialSettlement(','export default workerHandler;')+'\nexport {parseOfficialResultIdentities,parseOfficialRaceTraits,parseOfficialFinishOrder};';
+          const {parseOfficialResultIdentities,parseOfficialRaceTraits,parseOfficialFinishOrder,axisOfficialSettlement}=await import('data:text/javascript;base64,'+Buffer.from(parsers).toString('base64'));
+          const cases=[{"date":"20261203","key":"11:5"},{"date":"20261203","key":"21:2"},{"date":"20261203","key":"21:5"},{"date":"20261203","key":"21:11"},{"date":"20261203","key":"20:1"},{"date":"20261203","key":"24:3"},{"date":"20261203","key":"12:5"},{"date":"20261203","key":"12:8"},{"date":"20261203","key":"12:10"},{"date":"20261203","key":"2:5"},{"date":"20261212","key":"5:3"},{"date":"20261212","key":"13:1"},{"date":"20261212","key":"13:2"},{"date":"20261212","key":"13:12"},{"date":"20261212","key":"16:5"},{"date":"20261212","key":"20:11"},{"date":"20261212","key":"23:4"},{"date":"20261212","key":"18:2"},{"date":"20261220","key":"23:2"},{"date":"20261220","key":"21:4"},{"date":"20261220","key":"9:3"},{"date":"20261220","key":"2:8"},{"date":"20261220","key":"13:11"},{"date":"20261220","key":"11:12"},{"date":"20261220","key":"7:10"},{"date":"20261226","key":"13:6"},{"date":"20261226","key":"8:8"},{"date":"20261226","key":"18:6"},{"date":"20261227","key":"18:3"},{"date":"20261227","key":"5:4"},{"date":"20261227","key":"10:9"},{"date":"20261227","key":"2:5"},{"date":"20261227","key":"22:5"},{"date":"20261227","key":"17:8"},{"date":"20261227","key":"12:6"},{"date":"20261227","key":"12:7"},{"date":"20261227","key":"7:1"},{"date":"20261227","key":"2:12"},{"date":"20261227","key":"22:11"},{"date":"20261227","key":"7:6"},{"date":"20261227","key":"20:8"},{"date":"20261227","key":"20:9"},{"date":"20261227","key":"24:10"}];
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const archives=new Map();
+          for(const date of new Set(cases.map(x=>x.date))){
+            const r=await fetch(root+encodeURIComponent('result-archive:v1:'+date),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            assert.ok(r.ok);const a=await r.json();assert.equal(a.date,date);archives.set(date,a);
+          }
+          const six=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>[1,2,3,4,5,6].includes(v));
+          const allowed=/^(?:転|落|F|L|欠|失|妨|不|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/;
+          async function check(c){
+            const [venue,race]=c.key.split(':').map(Number);
+            const old=archives.get(c.date)?.exclusions?.[c.key];
+            assert.ok(old);
+            const oldBoats=Array.isArray(old.boats)?old.boats:[];
+            const valid=v=>v.length>0&&v.every(b=>Number.isInteger(b.boat)&&b.boat>=1&&b.boat<=6&&allowed.test(b.status));
+            if(valid(oldBoats))return {...c,state:'archive_confirmed',boats:oldBoats.map(b=>({boat:b.boat,status:b.status}))};
+            try{
+              const url='https://www.boatrace.jp/owpc/pc/race/raceresult?hd='+c.date+'&jcd='+String(venue).padStart(2,'0')+'&rno='+race;
+              const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000)});if(!r.ok)return {...c,state:'http_retry',code:r.status};
+              const f=parseOfficialFinishOrder(await r.text()),boats=f.excludedBoats||[];
+              if(f.reason!=='official_nonfinish_excluded'||!valid(boats))return {...c,state:'unresolved'};
+              return {...c,state:'official_confirmed',boats};
+            }catch(e){return {...c,state:'retry',error:String(e.name)};}
+          }
+          const result=[];for(let i=0;i<cases.length;i+=3){result.push(...await Promise.all(cases.slice(i,i+3).map(check)));console.log('EXCLUSION_PROGRESS '+result.length);}
+          const counts={};for(const r of result)counts[r.state]=(counts[r.state]||0)+1;
+          const statusCounts={},raceCounts={};
+          const normalize=x=>({'転':'転覆','落':'落水','F':'フライング','L':'出遅れ','欠':'欠場','失':'失格','妨':'妨害失格','不':'不完走'})[x]||x;
+          for(const r of result){const statuses=(r.boats||[]).map(b=>normalize(b.status));for(const k of statuses)statusCounts[k]=(statusCounts[k]||0)+1;for(const k of new Set(statuses))raceCounts[k]=(raceCounts[k]||0)+1;}
+          const summary={state:'read_only_keep_existing_exclusions',count:cases.length,counts,statusCounts,raceCounts,result};
+          await mkdir('exclusion-audit');await writeFile('exclusion-audit/manifest.json',JSON.stringify(summary,null,2));console.log('STATUS_AUDIT '+JSON.stringify(summary));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-numeric-exclusion-status
+          path: exclusion-audit/
+          retention-days: 30
+          if-no-files-found: error
