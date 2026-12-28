@@ -1,0 +1,88 @@
+name: AXIS6 ichigeki archive and profile coverage audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-coverage-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit archive gaps and point-in-time eligibility
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          import {parseMeetingCalendar,reconstructSeriesForm,classifySeriesForm} from './scripts/axis6-series-form.mjs';
+          // Expose the exact production estimator for this read-only run, without altering it.
+          const source=await readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {buildProfiles,selectIchigeki,pooledIndex,pooledEstimates}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {pooledIndex,pooledEstimates};').toString('base64'));
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const end=Date.parse('2026-12-28T00:00:00+09:00'),dates=Array.from({length:90},(_,i)=>day(end-(i+1)*86400000));
+          async function read(k){
+            const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;if(!r.ok)throw Error('KV read HTTP '+r.status);return r.json();
+          }
+          const archives=new Map(),mornings=new Map();
+          for(let i=0;i<dates.length;i+=4)for(const a of await Promise.all(dates.slice(i,i+4).map(d=>read('result-archive:v1:'+d))))if(a?.date)archives.set(a.date,a);
+          for(let i=0;i<27;i+=4)for(const a of await Promise.all(dates.slice(i,Math.min(i+4,27)).map(d=>read('morning:'+d))))if(a?.date)mornings.set(a.date,a);
+          const boats=[1,2,3,4,5,6],six=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>boats.includes(v)),key=o=>o.join('-');
+          const pool=boats.flatMap(a=>boats.filter(b=>b!==a).flatMap(b=>boats.filter(c=>c!==a&&c!==b).map(c=>[a,b,c]))).filter(o=>o[0]!==1);
+          function valid(x,date,venue,race,latest){
+            if(x?.date!==date||x.venue!==venue||x.race!==race||x.verified!==true||x.refundStatus!=='none'||!six(x.finishOrder)||!Number.isFinite(Date.parse(x.capturedAt))||Date.parse(x.capturedAt)>latest||day(Date.parse(x.capturedAt))<date)return false;
+            try{const u=new URL(x.source);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(venue).padStart(2,'0')&&u.searchParams.get('rno')===String(race)}catch{return false}
+          }
+          const holdDate='20261228',hold=[await read('result-archive:v1:'+holdDate),await read('morning:'+holdDate)];
+          if(hold[0]?.date===holdDate)archives.set(holdDate,hold[0]);if(hold[1]?.date===holdDate)mornings.set(holdDate,hold[1]);
+          const today=mornings.get(holdDate);
+          const caps=state=>state?.records?.filter(r=>r?.date===state.date&&r.collectionPhase==='morning_08'&&r.ready&&r.officialVerified&&r.statsVerified).map(r=>Date.parse(r.capturedAt)).filter(t=>Number.isFinite(t)&&day(t)===state.date)||[];
+          const times=caps(today);assert.ok(times.length,'today morning archive required');
+          const at=Math.max(...times),full=buildProfiles([...archives.values()],holdDate,at,{windowDays:90});
+          const perDate=dates.slice().reverse().map(d=>({date:d,archive:archives.has(d),raw:Object.keys(archives.get(d)?.records||{}).length,exclusions:Object.keys(archives.get(d)?.exclusions||{}).length,accepted:full.byDate[d]??0,morning:mornings.has(d)}));
+          const racer=new Map(),courseCount=Array.from({length:6},()=>({known:0,three:0,five:0,ten:0}));
+          for(const [k,p] of Object.entries(full.profiles)){const [id,c]=k.split(':'),i=Number(c)-1;const z=courseCount[i];z.known++;z.three+=Number(p.n>=3);z.five+=Number(p.n>=5);z.ten+=Number(p.n>=10);racer.set(id,(racer.get(id)||0)+p.n);}
+          const racerCounts={all:racer.size,one:0,three:0,five:0,ten:0,twenty:0,thirty:0};
+          for(const n of racer.values()){for(const [k,v] of [['one',1],['three',3],['five',5],['ten',10],['twenty',20],['thirty',30]])racerCounts[k]+=Number(n>=v);}
+          const windows=[14,21,30,45,60,90],daily={};const selection={};
+          function measure(date,state,at,w){
+            const model=buildProfiles([...archives.values()],date,at,{windowDays:w});
+            const result=Object.fromEntries([1,3,5,10].map(n=>{const z=selectIchigeki(state,model,at,{mode:'pooled_attack',minStarts:n});return [n,{...z.report,rows:z.rows.map(p=>p.venue+':'+p.race)}];}));
+            return {coverage:model.coverage,results:result};
+          }
+          for(const w of windows)selection[w]=measure(holdDate,today,at,w);
+          for(const date of dates.slice(0,21).reverse()){const state=mornings.get(date),ts=caps(state);if(!ts.length)continue;const v=measure(date,state,Math.max(...ts),90);daily[date]={accepted:v.coverage.accepted,archives:v.coverage.archives,verified:v.results[10].verified,expired:v.results[10].expired,profile1:v.results[1].profileComplete,profile3:v.results[3].profileComplete,profile5:v.results[5].profileComplete,profile10:v.results[10].profileComplete,selected10:v.results[10].eligible};}
+          const current=selection[90].results[10],rosterStats={validUnexpired:0,missingAny:0,under3:0,under5:0,under10:0,missingRacerSlots:0,under10RacerSlots:0};
+          // Restrict diagnostics to exactly the valid, unexpired morning records by
+          // reproducing the selector's published validation requirements.
+          const slots=new Map();for(const r of today.records)if(Number.isInteger(r?.venue)&&r.venue>=1&&r.venue<=24&&Number.isInteger(r.race)&&r.race>=1&&r.race<=12)slots.set(r.venue+':'+r.race,(slots.get(r.venue+':'+r.race)||0)+1);
+          const gaps={};
+          for(const r of today.records){
+            if(slots.get(r.venue+':'+r.race)!==1||r.date!==holdDate||r.ready!==true||r.officialVerified!==true||r.statsVerified!==true||r.collectionPhase!=='morning_08'||!today.venues?.includes(r.venue))continue;
+            const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt);if(!Number.isFinite(c)||!Number.isFinite(d)||day(c)!==holdDate||day(d)!==holdDate||c>at||c>=d||d<=at+120000)continue;
+            const rs=r.raceCard?.racers,ss=r.raceCard?.statsByBoat;
+            if(!six(rs?.map(v=>v.boat))||!rs.every(v=>/^\d{4}$/.test(String(v.racerId)))||new Set(rs.map(v=>String(v.racerId))).size!==6||!six(ss?.map(v=>v.boat))||!ss.every(x=>rs.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId))))continue;
+            const starts=rs.map(v=>racer.get(String(v.racerId))||0),min=Math.min(...starts),z=gaps[r.venue]??={n:0,eligibleProfiles:0,missingAny:0,under10:0};z.n++;z.eligibleProfiles+=Number(min>=10);z.missingAny+=Number(min===0);z.under10+=Number(min<10);
+            rosterStats.validUnexpired++;rosterStats.missingAny+=Number(min===0);rosterStats.under3+=Number(min<3);rosterStats.under5+=Number(min<5);rosterStats.under10+=Number(min<10);rosterStats.missingRacerSlots+=starts.filter(n=>n===0).length;rosterStats.under10RacerSlots+=starts.filter(n=>n<10).length;
+          }
+          assert.equal(rosterStats.validUnexpired,current.verified-current.expired);assert.equal(rosterStats.validUnexpired-rosterStats.under10,current.profileComplete);
+          const historicalMissing=perDate.filter(x=>!x.archive).map(x=>x.date);
+          console.log('ARCHIVE_COVERAGE '+JSON.stringify({asOf:new Date(at).toISOString(),coverage:full.coverage,first:perDate.find(x=>x.archive)?.date,last:perDate.filter(x=>x.archive).at(-1)?.date,missing:historicalMissing,perDate,racerCounts,courseCount}));
+          console.log('WINDOW_COVERAGE '+JSON.stringify(selection));
+          console.log('PROFILE_DAILY '+JSON.stringify(daily));
+          console.log('CURRENT_GAPS '+JSON.stringify({rosterStats,gaps,todayVenues:today.venues,records:today.records.length,expected:today.venues.length*12}));
+          NODE
