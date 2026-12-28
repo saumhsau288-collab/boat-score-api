@@ -2236,3 +2236,5 @@ host=node();cards(host,{...base,newResearch:{}});
 assert.ok(read(host).includes('厳選・選定の保存予想なし'));
 console.log('individual display: unselected, unified saved without retired comparison, G2 fallback and unavailable PASS');
 }
+
+await import('./test-axis6-continuous-fit.mjs');

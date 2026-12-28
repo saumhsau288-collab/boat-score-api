@@ -93,10 +93,11 @@ function calibratedEstimate(f,cal){
  const maps=cal.tables.map(t=>new Map(t));
  return f.bins.reduce((s,v,i)=>{const a=maps[i].get(v)||[0,0];return s+(a[1]+30*cal.pooled)/(a[0]+30);},0)/5;
 }
-// The audit used December 1–28 archive coverage, as of midnight JST. Match it exactly.
+// Keep the validated calibration frozen; update the prior 28-day profile at each JST midnight.
 export async function loadFitIndex(kv,date){
- if(date!==CALIBRATION.date)return null;
- const at=Date.parse('2026-12-29T00:00:00+09:00'),profiles={},dates=Array.from({length:28},(_,i)=>'202612'+String(i+1).padStart(2,'0'));
+ if(!/^\d{8}$/.test(date)||date<CALIBRATION.date)return null;
+ const at=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00+09:00');if(day(at)!==date)return null;
+ const profiles={},dates=Array.from({length:28},(_,i)=>day(at-(28-i)*86400000));
  let accepted=0;
  for(let i=0;i<dates.length;i+=7){
   const keys=dates.slice(i,i+7).map(d=>'result-archive:v1:'+d),values=await kv.get(keys,{type:'json'});
@@ -109,7 +110,7 @@ export async function loadFitIndex(kv,date){
  return {index:pooledIndex(profiles),accepted};
 }
 export function rankFit(rows,legacy,date,at,profile,cal=CALIBRATION){
- if(date!==cal.date||day(at)!==date||!profile?.index||profile.accepted<3000||cal.trainingN<1000||!Number.isFinite(cal.holeThreshold)||!Number.isFinite(cal.roughThreshold)||!Array.isArray(cal.tables)||cal.tables.length!==5)return null;
+ if(date<cal.date||day(at)!==date||!profile?.index||profile.accepted<3000||cal.trainingN<1000||!Number.isFinite(cal.holeThreshold)||!Number.isFinite(cal.roughThreshold)||!Array.isArray(cal.tables)||cal.tables.length!==5)return null;
  const groups={main:[],hole:[],rough:[]},seen=new Map(),main=new Set((legacy.main||[]).map(sid));
  const good=p=>slotOK(p)&&day(Date.parse(p.capturedAt))===date&&Date.parse(p.capturedAt)<=at&&day(Date.parse(p.deadlineAt))===date&&Date.parse(p.deadlineAt)>at+480000;
  const pack=(r,orders,score,cat,threshold)=>({raceId:date+':'+String(r.venue).padStart(2,'0')+':'+r.race,venue:r.venue,race:r.race,capturedAt:r.capturedAt,deadlineAt:r.deadlineAt,score,risk:0,base:orders,orders,switched:false,source:'unified_'+cat,...(cat==='main'?{}:{fitThreshold:threshold})});
@@ -129,5 +130,5 @@ export function rankFit(rows,legacy,date,at,profile,cal=CALIBRATION){
   candidates[cat].sort((a,b)=>b.score-a.score||(a.raceId<b.raceId?-1:a.raceId>b.raceId?1:0));
   for(const p of candidates[cat])commit(cat,p);
  }
- return {groups,references:[],eligible,fitSelection:{version:cal.version,date,trainingThrough:cal.trainingThrough,trainingN:cal.trainingN,profileRaces:profile.accepted,profileComplete,eligible,holeThreshold:cal.holeThreshold,roughThreshold:cal.roughThreshold,qualifying:{hole:candidates.hole.length,rough:candidates.rough.length}}};
+ return {groups,qualifiers:Object.fromEntries(['hole','rough'].map(cat=>[cat,candidates[cat].map(p=>({raceId:p.raceId,score:p.score,fitThreshold:p.fitThreshold}))])),references:[],eligible,fitSelection:{version:cal.version,date,trainingThrough:cal.trainingThrough,trainingN:cal.trainingN,profileRaces:profile.accepted,profileComplete,eligible,holeThreshold:cal.holeThreshold,roughThreshold:cal.roughThreshold,qualifying:{hole:candidates.hole.length,rough:candidates.rough.length}}};
 }

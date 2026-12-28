@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import model from './axis6-mixed-model-data.mjs';
+import {rankFit,loadFitIndex,CALIBRATION,FIT_POLICY} from './axis6-fit-live.mjs';
+import {qualifiedIntegratedComparison,validateMixedSnapshot,MIXED_VERSION} from './axis6-mixed-selection.mjs';
+// Synthetic fixtures only: check date rollover, zero padding, and distinct comparison groups.
+const date='20261230',at=Date.parse('2026-12-30T06:00:00+09:00');
+const capturedAt='2026-12-30T05:30:00+09:00',deadlineAt='2026-12-30T10:00:00+09:00';
+const orders=[1,2,3,4,5,6].flatMap(a=>[1,2,3,4,5,6].filter(b=>a!==b).flatMap(b=>[1,2,3,4,5,6].filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+const pack=(race,offset)=>({venue:1,race,capturedAt,deadlineAt,orders:orders.slice(offset,offset+10)});
+const legacy={date,savedAt:{main:new Date(at).toISOString(),hole:new Date(at).toISOString()},main:[pack(1,0)],hole:[pack(2,20),pack(3,40)],rough:[pack(2,60),pack(3,80)]};
+const row={...pack(2,0),collectionPhase:'morning_08',raceCard:{statsByBoat:[1,2,3,4,5,6].map(boat=>({boat,nationwide:{winRate:6,secondPlaceRate:40,thirdPlaceRate:60},averageST:.15}))},morningG2:{main:orders.slice(0,10)}};
+const profile={index:{byId:new Map(),byCourse:[]},accepted:3000};
+const cal={...CALIBRATION,holeThreshold:0,roughThreshold:0};
+const fit=rankFit([row],legacy,date,at,profile,cal);
+assert.ok(fit);assert.equal(fit.groups.main.length,1);assert.equal(fit.qualifiers.hole.length,1);assert.equal(fit.qualifiers.rough.length,1);
+const comparison=qualifiedIntegratedComparison(fit,legacy,at);
+assert.equal(comparison.hole.length,1);assert.equal(comparison.rough.length,1);
+assert.equal(comparison.hole[0].race,2);assert.deepEqual(comparison.hole[0].orders,legacy.hole[0].orders);
+const zero=rankFit([row],legacy,date,at,profile,{...CALIBRATION,holeThreshold:2,roughThreshold:2});
+assert.equal(zero.groups.hole.length,0);assert.equal(zero.groups.rough.length,0);
+assert.deepEqual(qualifiedIntegratedComparison(zero,legacy,at),{hole:[],rough:[]});
+const base=rankFit([row],legacy,date,at,profile);
+const snap={version:MIXED_VERSION,modelVersion:model.version,date,savedAt:new Date(at).toISOString(),collectionComplete:true,eligible:base.eligible,generalCount:0,groups:base.groups,policy:FIT_POLICY,legacySavedAt:legacy.savedAt,collected:12,expected:12,gradeComplete:false,references:[],fitSelection:base.fitSelection,comparisonGroups:qualifiedIntegratedComparison(base,legacy,at)};
+assert.ok(validateMixedSnapshot(snap,date,at));const old={...snap};delete old.comparisonGroups;assert.ok(validateMixedSnapshot(old,date,at));
+const bad=structuredClone(snap);bad.comparisonGroups.hole=[{...comparison.hole[0],fitScore:0,fitThreshold:CALIBRATION.holeThreshold}];assert.equal(validateMixedSnapshot(bad,date,at),null);
+const keys=[];assert.equal(await loadFitIndex({get:async k=>{keys.push(...k);return new Map(k.map(x=>[x,null]));}},'20270101'),null);assert.equal(keys.length,28);assert.equal(keys[0],'result-archive:v1:20261204');assert.equal(keys.at(-1),'result-archive:v1:20261231');
+console.log('AXIS6_CONTINUOUS_FIT_AND_COMPARISON_OK');

@@ -180,6 +180,10 @@ export function unifiedHybrid(input,legacy,cutoff){
  return {groups:out,references};
 }
 
+export function qualifiedIntegratedComparison(fit,legacy,at){
+ const prior=unifiedHybrid([],legacy,new Date(at).toISOString()).groups;
+ return Object.fromEntries(['hole','rough'].map(cat=>{const gate=new Map(fit.qualifiers[cat].map(p=>[p.raceId,p]));return [cat,prior[cat].filter(p=>gate.has(p.raceId)).map(p=>({...p,fitScore:gate.get(p.raceId).score,fitThreshold:gate.get(p.raceId).fitThreshold}))];}));
+}
 function validOrders(o){return Array.isArray(o)&&o.length===10&&new Set(o.map(key)).size===10&&o.every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(v=>Number.isInteger(v)&&v>=1&&v<=6))}
 export function validateMixedSnapshot(s,date,now=Date.now()){
  const at=Date.parse(s?.savedAt),fit=s?.policy===FIT_POLICY,integrated=fit||s?.policy===UNIFIED_POLICY,independent=integrated||s?.policy===INDEPENDENT_HYBRID_POLICY,hybrid=independent||s?.policy===HYBRID_POLICY;
@@ -188,7 +192,7 @@ export function validateMixedSnapshot(s,date,now=Date.now()){
  if(s.policy!==undefined&&!hybrid)return null;
  if(independent&&(!s.collectionComplete||!fit&&s.gradeComplete!==true)&&!(new Date(at+32400000).getUTCHours()===9&&new Date(at+32400000).getUTCMinutes()>=10))return null;
  if(independent&&(!Number.isInteger(s.collected)||!Number.isInteger(s.expected)||s.expected<1||s.expected>288||s.collected<1||s.collected>s.expected||s.collectionComplete!==(s.collected===s.expected)||typeof s.gradeComplete!=='boolean'||!Number.isInteger(s.generalCount)||(!fit&&s.generalCount<s.eligible)||s.generalCount>s.collected||s.eligible>s.collected))return null;
- if(fit&&(date!==CALIBRATION.date||s.fitSelection?.version!==CALIBRATION.version||s.fitSelection.date!==date||s.fitSelection.trainingN!==CALIBRATION.trainingN||s.fitSelection.trainingThrough!==CALIBRATION.trainingThrough||s.fitSelection.holeThreshold!==CALIBRATION.holeThreshold||s.fitSelection.roughThreshold!==CALIBRATION.roughThreshold||s.fitSelection.eligible!==s.eligible||!Number.isInteger(s.fitSelection.profileRaces)||s.fitSelection.profileRaces<3000||!Number.isInteger(s.fitSelection.profileComplete)||s.fitSelection.profileComplete<0||s.fitSelection.profileComplete>s.eligible||!['hole','rough'].every(k=>Number.isInteger(s.fitSelection.qualifying?.[k])&&s.fitSelection.qualifying[k]>=s.groups?.[k]?.length)))return null;
+ if(fit&&(date<CALIBRATION.date||s.fitSelection?.version!==CALIBRATION.version||s.fitSelection.date!==date||s.fitSelection.trainingN!==CALIBRATION.trainingN||s.fitSelection.trainingThrough!==CALIBRATION.trainingThrough||s.fitSelection.holeThreshold!==CALIBRATION.holeThreshold||s.fitSelection.roughThreshold!==CALIBRATION.roughThreshold||s.fitSelection.eligible!==s.eligible||!Number.isInteger(s.fitSelection.profileRaces)||s.fitSelection.profileRaces<3000||!Number.isInteger(s.fitSelection.profileComplete)||s.fitSelection.profileComplete<0||s.fitSelection.profileComplete>s.eligible||!['hole','rough'].every(k=>Number.isInteger(s.fitSelection.qualifying?.[k])&&s.fitSelection.qualifying[k]>=s.groups?.[k]?.length)))return null;
  if(hybrid&&(!s.legacySavedAt||!['main','hole'].every(k=>windowOK(date,Date.parse(s.legacySavedAt[k]))&&Date.parse(s.legacySavedAt[k])<=at)))return null;
  const seen=new Map();
  const identity=r=>{const c=Date.parse(r?.capturedAt),d=Date.parse(r?.deadlineAt);return slotOK(r)&&r.raceId===date+':'+String(r.venue).padStart(2,'0')+':'+r.race&&Number.isFinite(c)&&Number.isFinite(d)&&day(c)===date&&day(d)===date&&c<=at&&d>at+480000&&(!independent||new Date(c+32400000).getUTCHours()>=(date>='20261229'?5:8)&&new Date(c+32400000).getUTCHours()<9)};
@@ -204,6 +208,10 @@ export function validateMixedSnapshot(s,date,now=Date.now()){
   }
   if(rows.filter(r=>r.switched).length>(cat==='main'?0:3))return null;
   if(integrated){if(rows.some(r=>r.source!=='unified_'+cat||r.switched))return null;}else if(hybrid){const sources=cat==='main'?['legacy_main','additional']:cat==='hole'?['legacy_hole_new_orders','legacy_hole_fallback','additional']:['new_rough'];if(rows.some(r=>!sources.includes(r.source)||r.source==='additional'&&r.switched)||rows.filter(r=>r.source==='additional').length>Math.max(0,10-rows.filter(r=>r.source!=='additional').length))return null;}
+ }
+ if(s.comparisonGroups!==undefined){
+  if(!fit||!s.comparisonGroups||Object.keys(s.comparisonGroups).sort().join(',')!=='hole,rough')return null;
+  for(const cat of ['hole','rough']){const rows=s.comparisonGroups[cat],ids=new Set();if(!Array.isArray(rows)||rows.length>20)return null;for(const p of rows){if(!identity(p)||ids.has(p.raceId)||!validOrders(p.orders)||p.source!=='unified_'+cat||!Number.isFinite(p.score)||!Number.isFinite(p.fitScore)||p.fitThreshold!==s.fitSelection[cat+'Threshold']||p.fitScore<p.fitThreshold)return null;ids.add(p.raceId);}}
  }
  if(independent){
   if(!Array.isArray(s.references)||s.references.length>s.eligible)return null;
@@ -225,22 +233,24 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
  const complete=venues.every(v=>rows.filter(r=>r.venue===v).length===12),last=independent&&options.allowPartial===true&&new Date(now+32400000).getUTCHours()===9&&new Date(now+32400000).getUTCMinutes()>=10;
  if(!rows.length||!complete&&!last)return {status:'waiting_for_collection',count:rows.length};
  const legacy=legacyLoader?await legacyLoader(state,date,clock()):null;if(legacyLoader&&!legacy||independent&&!legacy)return {status:'waiting_for_legacy_selection'};
- // Date-limited preview experiment. No grade requirement for this replay cohort.
- // A missing historical profile/model retains the prior verified v3 path; no fabricated evidence.
- if(integrated&&date===CALIBRATION.date){
+ // Keep V4 and the prior integrated orders separate; both must pass the frozen fit gate.
+ // A missing profile must not publish unqualified candidates as a final fit prediction.
+ if(integrated&&date>=CALIBRATION.date){
   let profile=null;try{profile=await loadFitIndex(kv,date);}catch(e){console.warn('axis6_fit_profile_unavailable',String(e?.name||'Error'));}
   const at=clock(),fit=profile&&windowOK(date,at)?rankFit(rows,legacy,date,at,profile):null;
   if(fit){
+   const comparisonGroups=qualifiedIntegratedComparison(fit,legacy,at);
    const end=clock();
    for(const cat of cats)fit.groups[cat]=fit.groups[cat].filter(p=>Date.parse(p.deadlineAt)>end+480000);
-   const snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:complete,eligible:fit.eligible,generalCount:0,groups:fit.groups,policy:FIT_POLICY,legacySavedAt:legacy.savedAt,collected:rows.length,expected:venues.length*12,gradeComplete:false,references:fit.references,fitSelection:fit.fitSelection};
+   for(const cat of ['hole','rough'])comparisonGroups[cat]=comparisonGroups[cat].filter(p=>Date.parse(p.deadlineAt)>end+480000);
+   const snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:complete,eligible:fit.eligible,generalCount:0,groups:fit.groups,policy:FIT_POLICY,legacySavedAt:legacy.savedAt,collected:rows.length,expected:venues.length*12,gradeComplete:false,references:fit.references,fitSelection:fit.fitSelection,comparisonGroups};
    if(!validateMixedSnapshot(snap,date,end))return {status:'fit_deadline_or_validation_failed'};
    if(await kv.get(storageKey(date)))return {status:'already_saved'};
-   const writeAt=clock();if(!windowOK(date,writeAt)||Object.values(snap.groups).flat().some(p=>Date.parse(p.deadlineAt)<=writeAt+480000))return {status:'fit_deadline_or_validation_failed'};
+   const writeAt=clock();if(!windowOK(date,writeAt)||[...Object.values(snap.groups).flat(),...Object.values(comparisonGroups).flat()].some(p=>Date.parse(p.deadlineAt)<=writeAt+480000))return {status:'fit_deadline_or_validation_failed'};
    await kv.put(storageKey(date),JSON.stringify(snap),{expirationTtl:31536000});
    return {status:'saved_or_verified',policy:FIT_POLICY,eligible:fit.eligible,selected:Object.values(snap.groups).reduce((n,v)=>n+v.length,0),collectionComplete:complete,gradeComplete:false,categoryCounts:Object.fromEntries(cats.map(cat=>[cat,snap.groups[cat].length])),fitSelection:snap.fitSelection};
   }
-  console.warn('axis6_fit_unavailable_using_verified_v3');
+  return {status:'waiting_for_fit_profile'};
  }
  let grades;try{grades=await gradeLoader(date);}catch(e){if(!last)return {status:'waiting_for_grade_verification'};grades={};}
  grades=grades||{};
