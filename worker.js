@@ -1894,7 +1894,7 @@ function axisSharedG2Data(state,date,venue,race,archive,beforeArchive,manual=nul
  if(!g2Comparison){const row=records[0],before=beforeArchive?.date===date?beforeArchive.records?.[venue+':'+race]:null;if(date>='20261218'&&validSavedMorningRecord(row,date)){try{const newResearch=axisNewResearchIndividual(row,date,archive,before,manual,frozen,recent);return {...empty,newResearch};}catch(e){console.warn('new_research_optional_failed',String(e?.name||'Error'));}}return empty;}
  const before=beforeArchive?.date===date?beforeArchive.records?.[venue+':'+race]:null;
  const row=records[0];
- const morningProjection=axisG2Projection(row,date,null,null,true);
+ const morningProjection=date<'20261228'?axisG2Projection(row,date,null,null,true):null;
  if(morningProjection&&g2Comparison.main&&g2Comparison.upset&&JSON.stringify([morningProjection.main,morningProjection.upset])===JSON.stringify([g2Comparison.main,g2Comparison.upset]))g2Comparison.scenarioOrders=morningProjection.scenarioOrders;
  if(morningProjection&&!g2Comparison.main&&!g2Comparison.upset)g2Comparison.referenceExtension={order:morningProjection.order,predictedOrder:morningProjection.predictedOrder,evaluationOrder:morningProjection.evaluationOrder};
  let g2BeforeReference=null,g2WeatherTrial=null,g2IntegratedTrial=null,g2Trace=null,g2BeforeTrace=null,g2IntegratedTrace=null;
