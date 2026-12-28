@@ -1,0 +1,278 @@
+name: AXIS6 relative role replay
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-relative-role-replay.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Replay independent ability and scenario models (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const file='./.axis6-ability-scenario-audit.mjs',now=Date.now();
+          const exports='validSavedMorningRecord,axisG2MorningRows,axisPairBatchRead,axisG2MorningDisplaySelection,axisNewResearchAssignments,axisPairBatchOverlay,axisNewResearchSettlement';
+          await fs.writeFile(file,await fs.readFile('worker.js','utf8')+'\nexport {'+exports+'};\n',{flag:'wx'});
+          const w=await import(file);
+          const src=await fs.readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {buildProfiles,pooledIndex,pooledEstimates}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {pooledIndex,pooledEstimates};').toString('base64'));
+          const B=[1,2,3,4,5,6],orders=B.flatMap(a=>B.flatMap(b=>B.filter(c=>a!==b&&a!==c&&b!==c).map(c=>[a,b,c])));
+          assert.equal(orders.length,120);
+          const ticket=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>B.includes(b));
+          const valid=o=>Array.isArray(o)&&o.length===10&&o.every(ticket)&&new Set(o.map(String)).size===10;
+          const id=p=>p.venue+':'+p.race;
+          const num=(v,min,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max?Number(v):null;
+          const prior=[[.55,.16,.10],[.14,.23,.17],[.13,.19,.20],[.10,.17,.20],[.055,.14,.19],[.025,.11,.14]];
+          const z=a=>{const m=a.reduce((s,x)=>s+x,0)/6,sd=Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/6)||1;return a.map(x=>(x-m)/sd);};
+          function features(r,idx){
+           const stats=r.raceCard?.statsByBoat,roster=r.raceCard?.racers;
+           if(!Array.isArray(stats)||stats.length!==6||new Set(stats.map(x=>x.boat)).size!==6||!B.every(b=>stats.some(x=>x.boat===b)))return null;
+           const s=B.map(b=>stats.find(x=>x.boat===b)),win=s.map(x=>num(x.nationwide?.winRate,.01,10));
+           if(win.some(x=>x===null))return null;
+           const two=s.map(x=>num(x.nationwide?.secondPlaceRate,0,100)),three=s.map(x=>num(x.nationwide?.thirdPlaceRate,0,100)),st=s.map(x=>num(x.averageST,.01,.5));
+           const rates=two.every((x,i)=>x!==null&&three[i]!==null&&x<=three[i]);
+           const ids=Array.isArray(roster)&&roster.length===6&&B.every(b=>roster.some(x=>x.boat===b&&/^\d{4}$/.test(String(x.racerId))&&String(x.racerId)===String(s[b-1].racerId)))?B.map(b=>String(roster.find(x=>x.boat===b).racerId)):null;
+           const q=ids&&new Set(ids).size===6?ids.map((x,i)=>pooledEstimates(idx,x,i,10)):null;
+           return {win,two,three,st:st.every(x=>x!==null)?st:null,rates,q:q&&q.every(Boolean)?q:null};
+          }
+          function list(score,allow=()=>true){const o=orders.filter(allow).map(t=>({t,s:score(t)})).sort((a,b)=>b.s-a.s||String(a.t).localeCompare(String(b.t))).slice(0,10).map(x=>x.t);assert.ok(valid(o));return o;}
+          function fused(a,b){const map=new Map();for(const [tickets,weight] of [[a,.35],[b,.65]])for(const [i,t] of tickets.entries())map.set(String(t),(map.get(String(t))||0)+weight/(5+i));return [...map].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,10).map(x=>x[0].split(',').map(Number));}
+          function methods(cat,f,old,wide){
+           const {win,two,three,st,q}=f,aw=win.map(x=>Math.exp(x/1.5)),rank=B.slice().sort((a,b)=>win[b-1]-win[a-1]||a-b),best=rank[0];
+           const pl=([a,b,c])=>aw[a-1]/aw.reduce((s,v)=>s+v,0)*aw[b-1]/aw.filter((_,i)=>i!==a-1).reduce((s,v)=>s+v,0)*aw[c-1]/aw.filter((_,i)=>i!==a-1&&i!==b-1).reduce((s,v)=>s+v,0);
+           const role=win.map((x,i)=>[Math.exp(x/2),Math.exp((f.rates?two[i]/20:x/2)),Math.exp((f.rates?three[i]/25:x/2))]);
+           const score=([a,b,c])=>role[a-1][0]*role[b-1][1]*role[c-1][2]*prior[a-1][0]*prior[b-1][1]*prior[c-1][2];
+           const stfactor=st?st.map(x=>Math.exp(8*(.17-x))):null;
+           const startScore=t=>score(t)*stfactor[t[0]-1]*Math.sqrt(stfactor[t[1]-1]);
+           const neighbors=t=>{const [a,b,c]=t;let k=1;if(a>1&&st[a-2]-st[a-1]>=.02-1e-9&&win[a-1]>=win[a-2])k*=1.8;if(a>1&&Math.abs(st[a-2]-st[a-1])<=.02+1e-9&&Math.abs(win[a-1]-win[a-2])<=.5)k*=.65;if(a<6&&(b===a+1||c===a+1))k*=1.3;return k;};
+           const innerAlternate=t=>t[0]!==1&&t.includes(1);
+           const outer=t=>t.filter(b=>b>=4).length;
+           const holeInner=t=>t[0]===1&&outer(t)>=1;
+           const rankDown=t=>t[0]!==best&&t.includes(best);
+           const twoOuter=t=>outer(t)>=2;
+           const outerWin=t=>t[0]>=4&&twoOuter(t);
+           const family=cat==='hole'?t=>holeInner(t)||innerAlternate(t):twoOuter;
+           const priorScore=([a,b,c])=>prior[a-1][0]*prior[b-1][1]*prior[c-1][2];
+           const combined=t=>(st?startScore(t)*neighbors(t):score(t))*(family(t)?2:1)*(cat==='hole'&&rankDown(t)?1.5:1);
+           const histScore=([a,b,c])=>Math.max(.001,q[a-1].a)*Math.max(.001,q[b-1].b)*Math.max(.001,q[c-1].c);
+           const attack=t=>{const [a,b,c]=t,x=q[a-1],m=Math.min(.8,x.m/Math.max(.001,x.a)),ms=Math.min(.8-m,x.ms/Math.max(.001,x.a));const inside=b===a-1?1.5:1,outside=c===a+1?1.5:1,drop=t.includes(1)?.6:1;return 1-m-ms+m*inside*outside*drop+ms*(b===a-1||b===1?1.5:1)*(c===a+1||c===1?1.5:1);};
+           const top4=rank.slice(0,4),scenario=list(combined);
+           const out={old,ability_only:list(pl),ability_course:list(score),scenario_only:list(priorScore,family),ability_scenario:scenario,ability_scenario_hard:list(combined,family),old_scenario_fusion:fused(old,scenario),ability_top4:list(pl,t=>t.every(b=>top4.includes(b)))};
+           if(valid(wide))out.wide=wide;
+           if(f.rates)out.ability_position=list(([a,b,c])=>role[a-1][0]*role[b-1][1]*role[c-1][2]);
+           if(st){out.ability_st=list(startScore);out.ability_neighbor=list(t=>startScore(t)*neighbors(t));}
+           if(q){out.prior_course=list(histScore);out.prior_attack=list(t=>histScore(t)*attack(t)*(family(t)?2:1));out.ability_prior_attack=list(t=>Math.sqrt(histScore(t)*combined(t))*attack(t));}
+           if(cat==='hole'){out.inner_remains=list(combined,holeInner);out.inner_second_third=list(combined,innerAlternate);out.strongest_not_first=list(combined,rankDown);}
+           else{out.outer_two=list(combined,twoOuter);out.outer_win=list(combined,outerWin);out.no_inner_win=list(combined,t=>t[0]!==1);}
+           return out;
+          }
+          function independent(cat,f){
+           const {win,two,three,st,q}=f;
+           const w=win.map((v,i)=>Math.exp(v/2)*prior[i][0]*(st?Math.exp(8*(.17-st[i])):1));
+           const b=win.map((v,i)=>Math.exp(f.rates?two[i]/20:v/2)*prior[i][1]);
+           const c=win.map((v,i)=>Math.exp(f.rates?three[i]/25:v/2)*prior[i][2]);
+           const sum=(a,exclude)=>a.reduce((s,v,i)=>s+(exclude.includes(i)?0:v),0);
+           const role=([i,j,k])=>w[i-1]/sum(w,[])*b[j-1]/sum(b,[i-1])*c[k-1]/sum(c,[i-1,j-1]);
+           const strength=B.map(i=>({i,v:w[i-1]/sum(w,[])+b[i-1]/sum(b,[])+c[i-1]/sum(c,[])})).sort((a,b)=>b.v-a.v||a.i-b.i);
+           const top4=strength.slice(0,4).map(x=>x.i);
+           const family=t=>cat==='hole'?(t[0]===1?t.some(i=>i>=4):t.includes(1)):t.filter(i=>i>=4).length>=2;
+           const adjacent=([i,j,k])=>{let v=1;if(st&&i>1&&st[i-2]-st[i-1]>=.02&&win[i-1]>=win[i-2])v*=1.5;if(i<6&&(j===i+1||k===i+1))v*=1.25;return v;};
+           const out={role:list(role),reverse_elimination:list(role,t=>t.every(i=>top4.includes(i))),neighbor:list(t=>role(t)*adjacent(t)),role_scenario:list(t=>role(t)*(family(t)?2:1)),scenario_strict:list(role,family)};
+           if(q){
+            const hist=([i,j,k])=>Math.max(.001,q[i-1].a)*Math.max(.001,q[j-1].b)*Math.max(.001,q[k-1].c);
+            const attack=([i,j,k])=>{const x=q[i-1],m=Math.min(1,Math.max(0,(x.m+x.ms)/Math.max(.001,x.a)));return 1+m*((j===i+1||k===i+1)?.5:0);};
+            out.history_role=list(t=>Math.sqrt(role(t)*hist(t)));
+            out.attack_role=list(t=>Math.sqrt(role(t)*hist(t))*attack(t)*adjacent(t));
+            out.fusion=list(t=>Math.sqrt(role(t)*hist(t))*attack(t)*adjacent(t)*(family(t)?2:1));
+           }
+           return out;
+          }
+          // Data is never passed into a ranker from settlement. The same ten-ticket reference
+          // is scored alongside each candidate, also on its exact available subset.
+          const summary={},days={},coverage={},reverse={},training=[],patternAudit={};
+          const empty=()=>({n:0,hit:0,pay:0,max:0,oldHit:0,oldPay:0,highN:0,highHit:0,oldHighHit:0,veryHighN:0,veryHighHit:0,oldVeryHighHit:0,first:0,podium:0});
+          function add(root,cat,method,t,actual,payout,old){
+           const x=(root[cat]??={})[method]??=empty(),hit=t.some(o=>String(o)===String(actual)),oh=old.some(o=>String(o)===String(actual));x.n++;x.hit+=+hit;x.pay+=hit?payout:0;x.max=Math.max(x.max,hit?payout:0);x.oldHit+=+oh;x.oldPay+=oh?payout:0;x.first+=+t.some(o=>o[0]===actual[0]);x.podium+=+t.some(o=>o.every(b=>actual.includes(b)));if(payout>=2000){x.highN++;x.highHit+=+hit;x.oldHighHit+=+oh;}if(payout>=8000){x.veryHighN++;x.veryHighHit+=+hit;x.oldVeryHighHit+=+oh;}
+          }
+          const archives=[];
+          try{
+           for(let i=1;i<=28;i+=4){const results=await Promise.all(Array.from({length:Math.min(4,29-i)},(_,j)=>'202612'+String(i+j).padStart(2,'0')).map(async date=>[date,await read('result-archive:v1:'+date)]));for(const [date,a] of results)if(a?.date===date)archives.push(a);}
+           const aMap=new Map(archives.map(a=>[a.date,a]));
+           for(let i=1;i<=28;i++){
+            const date='202612'+String(i).padStart(2,'0'),at=Date.parse('2026-12-'+String(i).padStart(2,'0')+'T00:00:00+09:00'),a=aMap.get(date);
+            const [m,pairRaw]=await Promise.all([read('morning:'+date),read('axis-pair-batch:v1:'+date)]);
+            if(!m||!a){console.log('MISSING_DAY '+date);continue;}
+            const profiles=buildProfiles(archives,date,at,{windowDays:90}),idx=pooledIndex(profiles.profiles);
+            const records=m.records||[],pair=w.axisPairBatchRead(pairRaw,records,date,now),morning=w.axisG2MorningRows(records,date,a,now),view=await w.axisG2MorningDisplaySelection(kv,date,morning,m.categories||{},[],pair,records);
+            const as=w.axisNewResearchAssignments(date,records,a,view,now)||{};as.main=w.axisPairBatchOverlay(pair,records,a,[],now,[]);
+            if(!pair||!Array.isArray(as.main)||!as.main.length){console.log('MISSING_MAIN '+date);continue;}const main=new Set(as.main.map(id)),rec=new Map(),counts=new Map();
+            for(const r of records){const k=id(r);counts.set(k,(counts.get(k)||0)+1);rec.set(k,r);}
+            const frozen=training.slice();const day=days[date]={};coverage[date]={prior:profiles.coverage.accepted};
+            for(const [cat,key] of [['hole','single'],['rough','combined']]){
+             const c=coverage[date][cat]={selected:0,settled:0,excluded:0,pending:0,missing:0,eligible:0,rate:0,st:0,profile:0};
+             for(const p of records){
+              if(main.has(id(p)))continue;
+              c.selected++;const r=rec.get(id(p));if(!valid(r?.morningG2?.main)){c.missing++;continue;}const savedOrders=r.morningG2.main;const settled=w.axisNewResearchSettlement({order:savedOrders[0]},r,a,date,now);const old={...settled,orders:savedOrders,matched:settled.actual?savedOrders.some(t=>String(t)===String(settled.actual)):null},wide=null;
+              if(!valid(old?.orders)){c.missing++;continue;}
+              if(old.status==='excluded'){c.excluded++;continue;}if(old.status!=='settled'){c.pending++;continue;}
+              const actual=Array.isArray(old.actual)?old.actual:String(old.actual).split('-').map(Number),pay=old.payout;
+              if(!ticket(actual)||!Number.isSafeInteger(pay)||pay<=0||typeof old.matched!=='boolean'){c.missing++;continue;}
+              assert.equal(old.orders.some(t=>String(t)===String(actual)),old.matched);
+              c.settled++;
+              if(counts.get(id(p))!==1||!w.validSavedMorningRecord(r,date)||r.collectionPhase!=='morning_08'){c.missing++;continue;}
+              const f=features(r,idx);if(!f){c.missing++;continue;}
+              c.eligible++;c.rate+=+f.rates;c.st+=+!!f.st;c.profile+=+!!f.q;
+              if(cat==='hole'){
+               const finish=a.records[id(p)].finishOrder;training.push({f,finish});
+               assert.equal(finish.length,6);
+               const rank=B.slice().sort((i,j)=>f.win[j-1]-f.win[i-1]||i-j);
+               const sr=f.st?B.slice().sort((i,j)=>f.st[i-1]-f.st[j-1]||i-j):null;
+               const band=pay<2000?'under2000':pay<4000?'2000-3999':pay<6000?'4000-5999':pay<8000?'6000-7999':'8000plus';
+               for(const bin of ['all',date<'20261220'?'early':date<'20261226'?'discovery':'holdout'])for(const key of ['all',band]){
+                const z=(reverse[bin]??={})[key]??={n:0,positions:Array.from({length:6},()=>({boat:Array(6).fill(0),abilityRank:Array(6).fill(0),stRank:Array(6).fill(0),stN:0,innerFaster:0,innerN:0,winSum:0})),bottomTwoWeak:0,outerPodium:Array(4).fill(0)};
+                z.n++;z.bottomTwoWeak+=+finish.slice(4).every(i=>rank.slice(4).includes(i));z.outerPodium[finish.slice(0,3).filter(i=>i>=4).length]++;
+                finish.forEach((i,k)=>{const x=z.positions[k];x.boat[i-1]++;x.abilityRank[rank.indexOf(i)]++;x.winSum+=f.win[i-1];if(sr){x.stN++;x.stRank[sr.indexOf(i)]++;if(i>1){x.innerN++;x.innerFaster+=+(f.st[i-2]-f.st[i-1]>=.02-1e-9);}}});
+               }
+              }
+              const results=independent(cat,f);
+              if(frozen.length>=100){
+               const rank=x=>B.slice().sort((i,j)=>x.win[j-1]-x.win[i-1]||i-j);
+               const sr=x=>x.st?B.slice().sort((i,j)=>x.st[i-1]-x.st[j-1]||i-j):null;
+               const table=Array.from({length:3},()=>Array.from({length:6},()=>Array(6).fill(2)));
+               for(const x of frozen){const rr=rank(x.f),ss=sr(x.f);x.finish.forEach((b,k)=>{table[0][b-1][k]++;table[1][rr.indexOf(b)][k]++;if(ss)table[2][ss.indexOf(b)][k]++;});}
+               const rr=rank(f),ss=sr(f),prob=(b,k)=>{const rows=[table[0][b-1],table[1][rr.indexOf(b)],...(ss?[table[2][ss.indexOf(b)]]:[])];return Math.pow(rows.reduce((v,row)=>v*row[k]/row.reduce((a,c)=>a+c,0),1),1/rows.length);};
+               const bottom=B.slice().sort((a,b)=>prob(b,5)-prob(a,5)||a-b);
+               const bottom2=B.slice().sort((a,b)=>prob(b,4)+prob(b,5)-prob(a,4)-prob(a,5)||a-b).slice(0,2);
+               const score=t=>t.reduce((v,b,k)=>v*prob(b,k),1);
+               results.reverse_one=list(score,t=>!t.includes(bottom[0]));
+               results.reverse_two=list(score,t=>t.every(b=>!bottom2.includes(b)));
+               results.reverse_soft=list(t=>score(t)*t.reduce((v,b)=>v*(1-Math.min(.95,prob(b,4)+prob(b,5))),1));
+               results.reverse_position=list(score);
+               const bucket=(v,d)=>v>d?1:v< -d?-1:0;
+               const key=(x,b)=>{const i=b-1;return [i===0?'edge':bucket(x.win[i]-x.win[i-1],.5),i===5?'edge':bucket(x.win[i]-x.win[i+1],.5),x.st&&i>0?bucket(x.st[i-1]-x.st[i],.02):'na',x.st&&i<5?bucket(x.st[i+1]-x.st[i],.02):'na'].join(':');};
+               const counts=new Map();
+               for(const x of frozen)x.finish.forEach((b,k)=>{const h=key(x.f,b),v=counts.get(h)||Array(6).fill(0);v[k]++;counts.set(h,v);});
+               const p=(b,k)=>{const v=counts.get(key(f,b))||Array(6).fill(0),n=v.reduce((a,c)=>a+c,0);const base=B.map((_,j)=>prob(b,j)),z=base.reduce((a,c)=>a+c,0);return (v[k]+30*base[k]/z)/(n+30);};
+               const low=(b)=>p(b,4)+p(b,5),bottomN=B.slice().sort((a,b)=>p(b,5)-p(a,5)||a-b);
+               const low2=B.slice().sort((a,b)=>low(b)-low(a)||a-b).slice(0,2);
+               const ns=t=>t.reduce((v,b,k)=>v*p(b,k),1);
+               results.neighbor_reverse_one=list(ns,t=>!t.includes(bottomN[0]));
+               results.neighbor_reverse_two=list(ns,t=>t.every(b=>!low2.includes(b)));
+               results.neighbor_reverse_soft=list(t=>ns(t)*t.reduce((v,b)=>v*(1-low(b)),1));
+               results.neighbor_reverse_position=list(ns);
+               results.neighbor_reverse_adaptive=list(ns,t=>p(bottomN[0],5)<.35||!t.includes(bottomN[0]));
+               results.neighbor_reverse_fusion=fused(results.role,results.neighbor_reverse_soft);
+               const sequential=t=>{const rest=B.filter(b=>!t.includes(b));let sum=0;for(const a of rest)for(const b of rest.filter(i=>i!==a)){const c=rest.find(i=>i!==a&&i!==b);sum+=p(a,5)*p(b,4)*p(c,3);}return ns(t)*sum;};
+               results.neighbor_reverse_sequential=list(sequential);
+               const center=a=>{const m=a.reduce((v,x)=>v+x,0)/a.length;return a.map(x=>x-m);};
+               const dist=(x,y,mode)=>{const a=center(x.win),b=center(y.win);let d=a.reduce((v,t,i)=>v+((t-b[i])/1.5)**2,0)/6;
+                if(mode!=='ability'&&x.st&&y.st){const u=center(x.st),v=center(y.st);d+=u.reduce((z,t,i)=>z+((t-v[i])/.04)**2,0)/6;}
+                if(mode==='rank'){const u=rank(x),v=rank(y);d+=B.reduce((z,i)=>z+((u.indexOf(i)-v.indexOf(i))/3)**2,0)/6;}
+                return d;};
+               const flags=(x,t)=>{const rr=rank(x);return [t.every(b=>rr.slice(0,3).includes(b)),t.includes(rr[0])&&t[0]!==rr[0],!t.includes(rr[0]),t.some(b=>rr.slice(4).includes(b)),t.filter(b=>b>=4).length>=2,t.includes(1)&&t[0]!==1,!t.includes(1),t.some(b=>t.includes(b+1)&&Math.abs(x.win[b-1]-x.win[b])<=.5)];};
+               const nearest=frozen.map(x=>({x,d:dist(f,x.f,'rank')})).sort((a,b)=>a.d-b.d).slice(0,60);
+               const weights=nearest.map(z=>1/(.15+z.d)),total=weights.reduce((a,b)=>a+b,0);
+               const probs=Array(8).fill(0),base=Array(8).fill(0);
+               nearest.forEach(({x},i)=>flags(x.f,x.finish.slice(0,3)).forEach((v,j)=>probs[j]+=+v*weights[i]/total));
+               frozen.forEach(x=>flags(x.f,x.finish.slice(0,3)).forEach((v,j)=>base[j]+=+v/frozen.length));
+               if(cat==='hole')for(const bin of ['all',date<'20261220'?'early':date<'20261226'?'discovery':'holdout']){
+                const a=patternAudit[bin]??=Array.from({length:8},()=>({n:0,actual:0,brier:0,baseBrier:0,selected:0,selectedActual:0}));
+                flags(f,actual).forEach((v,j)=>{const z=a[j];z.n++;z.actual+=+v;z.brier+=(probs[j]-Number(v))**2;z.baseBrier+=(base[j]-Number(v))**2;if(probs[j]>=Math.max(.35,base[j]+.15)){z.selected++;z.selectedActual+=+v;}});
+               }
+               const outerFlags=t=>[t.includes(4)&&t.includes(5),t.includes(4)&&t.includes(6),t.includes(5)&&t.includes(6),t[0]>=4&&t.some(b=>b<=3),t[0]<=3&&t.slice(1).every(b=>b>=4),t.every(b=>b>=4)];
+               if(cat==='hole'){
+                const conditions=x=>{const w=x.win,s=x.st;return [true,w[3]-w[2]>=.5,w[3]-w[2]<=-.5,Math.abs(w[3]-w[2])<.5,!!s&&s[2]-s[3]>=.02-1e-9,!!s&&s[3]-s[2]>=.02-1e-9,w[4]>=w[3]-.5,w[5]>=w[3]-.5,w[3]>=w[2]+.5&&!!s&&s[2]-s[3]>=.02-1e-9,w[3]>=w[2]+.5&&w[4]>=w[3]-.5,w[3]>=w[2]+.5&&w[5]>=w[3]-.5,rank(x).slice(0,2).includes(4),!!s&&Math.abs(s[2]-s[3])<.02];};
+                const outcomes=t=>[...outerFlags(t),t.includes(4),t[0]===4,t[0]===1];
+                for(const bin of ['all',date<'20261220'?'early':date<'20261226'?'discovery':'holdout']){
+                 const a=patternAudit['four_'+bin]??=Array.from({length:13},()=>({n:0,actual:Array(9).fill(0)}));
+                 conditions(f).forEach((v,i)=>{if(v){a[i].n++;outcomes(actual).forEach((o,j)=>a[i].actual[j]+=Number(o));}});
+                }
+                for(const bin of ['all',date<'20261220'?'early':date<'20261226'?'discovery':'holdout']){
+                 const audit=patternAudit['neighbor_'+bin]??={};
+                 for(const b of B.filter(b=>b>1)){
+                  const i=b-1,w=f.win,st=f.st,d=w[i]-w[i-1],sd=st?st[i-1]-st[i]:null;
+                  const tests=[true,d>=.5,d<=-.5,Math.abs(d)<.5,sd!==null&&sd>=.02-1e-9,sd!==null&&sd<=-.02+1e-9,d>=.5&&sd!==null&&sd>=.02-1e-9,rank(f).slice(0,2).includes(b),b<6&&d>=.5&&w[i+1]>=w[i]-.5,b<6&&Math.abs(d)<.5&&sd!==null&&Math.abs(sd)<.02];
+                  const out=[actual[0]===b,actual.includes(b),actual.includes(b)&&actual.includes(b-1),b<6&&actual.includes(b)&&actual.includes(b+1),actual[0]===1,!actual.includes(b-1)];
+                  const rows=audit[b]??=Array.from({length:10},()=>({n:0,actual:Array(6).fill(0)}));
+                  tests.forEach((v,j)=>{if(v){rows[j].n++;out.forEach((o,k)=>rows[j].actual[k]+=Number(o));}});
+                 }
+                }
+                const op=Array(6).fill(0),ob=Array(6).fill(0);
+                nearest.forEach(({x},i)=>outerFlags(x.finish.slice(0,3)).forEach((v,j)=>op[j]+=Number(v)*weights[i]/total));
+                frozen.forEach(x=>outerFlags(x.finish.slice(0,3)).forEach((v,j)=>ob[j]+=Number(v)/frozen.length));
+                for(const bin of ['all',date<'20261220'?'early':date<'20261226'?'discovery':'holdout']){
+                 const audit=patternAudit['outer_'+bin]??=Array.from({length:6},()=>({n:0,actual:0,selected:0,selectedActual:0,brier:0,baseBrier:0}));
+                 outerFlags(actual).forEach((v,j)=>{const z=audit[j];z.n++;z.actual+=Number(v);z.brier+=(op[j]-Number(v))**2;z.baseBrier+=(ob[j]-Number(v))**2;if(op[j]>=Math.max(.10,ob[j]+.10)){z.selected++;z.selectedActual+=Number(v);}});
+                }
+               }
+               const active=[1,3,4].filter(j=>probs[j]>=Math.max(.35,base[j]+.15));
+               if(cat==='hole'&&active.length){
+                const votes=new Map();nearest.forEach(({x},i)=>{const k=String(x.finish.slice(0,3));votes.set(k,(votes.get(k)||0)+weights[i]/total);});
+                const roleRank=new Map(results.role.map((t,i)=>[String(t),1/(i+1)]));
+                for(const group of [...active.map(j=>[j]),...(active.length>1?[active]:[])]){
+                 const name=group.map(j=>'BDE'[[1,3,4].indexOf(j)]).join('');
+                 const match=t=>group.every(j=>flags(f,t)[j]);
+                 const soft=t=>group.reduce((v,j)=>v*(flags(f,t)[j]?1.5:1),1);
+                 const sc=t=>score(t);
+                 const candidates=orders.filter(match);
+                 const methods={baseline:results.role,reverse:results.reverse_soft,soft:list(t=>sc(t)*soft(t)),layout:list(t=>((votes.get(String(t))||0)+.00001*sc(t))*soft(t))};
+                 if(candidates.length>=10){methods.strict=list(sc,match);methods.strict_layout=list(t=>(votes.get(String(t))||0)+.00001*sc(t),match);}
+                 for(const [k,t] of Object.entries(methods))for(const bin of ['all',date<'20261220'?'early':date<'20261226'?'discovery':'holdout'])add(summary[bin]??={},'pattern_'+name,k,t,actual,pay,old.orders);
+                }
+               }
+               for(const mode of ['ability','st','rank']){
+                const near=frozen.map(x=>({x,d:dist(f,x.f,mode)})).sort((a,b)=>a.d-b.d).slice(0,60);
+                for(const k of [20,60]){
+                 const votes=new Map();for(const {x,d} of near.slice(0,k)){const h=String(x.finish.slice(0,3));votes.set(h,(votes.get(h)||0)+1/(.15+d));}
+                 const vote=t=>votes.get(String(t))||0;
+                 results['layout_'+mode+'_'+k]=list(t=>vote(t)+.00001*score(t));
+                 results['layout_fusion_'+mode+'_'+k]=fused(results.role,results['layout_'+mode+'_'+k]);
+                }
+               }
+               results.reverse_adaptive=list(score,t=>prob(bottom[0],5)<.30||!t.includes(bottom[0]));
+               const adv=B.filter(b=>b>1&&f.st&&f.win[b-1]-f.win[b-2]>=.5&&f.st[b-2]-f.st[b-1]>=.02-1e-9);
+               const equal=B.filter(b=>b>1&&f.st&&Math.abs(f.win[b-1]-f.win[b-2])<.5&&Math.abs(f.st[b-2]-f.st[b-1])<.02);
+               const A=t=>adv.reduce((v,b)=>v*(t.includes(b)?1.4:1),1);
+               const C=t=>equal.includes(t[0])?.75:1;
+               const D=t=>adv.reduce((v,b)=>v*(t.includes(b-1)?.75:1),1);
+               const rev=t=>score(t)*t.reduce((v,b)=>v*(1-Math.min(.95,prob(b,4)+prob(b,5))),1);
+               results.relative_A=list(t=>score(t)*A(t));
+               results.relative_B=list(t=>score(t)*D(t));
+               results.relative_C=list(t=>score(t)*C(t));
+               results.relative_ABC=list(t=>score(t)*A(t)*D(t)*C(t));
+               results.relative_reverse=list(t=>rev(t)*A(t)*D(t)*C(t));
+
+              }
+              for(const [method,t] of Object.entries(results)){assert.ok(valid(t));for(const bin of ['all',date<'20261220'?'early':date<'20261226'?'discovery':'holdout'])add(summary[bin]??={},cat,method,t,actual,pay,old.orders);add(day,cat,method,t,actual,pay,old.orders);}
+             }
+            }
+            console.log('COVERAGE '+JSON.stringify({date,...coverage[date]}));
+           }
+           // [N, hits, payout yen, old hits, old payout yen, >=2000 N/hits/old hits, >=8000 N/hits/old hits, first covered, unordered podium covered, largest winning payout]
+           console.log('PATTERN_AUDIT '+JSON.stringify(patternAudit));
+           console.log('REVERSE_FINISH '+JSON.stringify(reverse));
+           const compact=x=>[x.n,x.hit,x.pay,x.oldHit,x.oldPay,x.highN,x.highHit,x.oldHighHit,x.veryHighN,x.veryHighHit,x.oldVeryHighHit,x.first,x.podium,x.max];
+           for(const [bin,cats] of Object.entries(summary))for(const [cat,mm] of Object.entries(cats))console.log('ABILITY_REPLAY '+JSON.stringify({bin,cat,methods:Object.fromEntries(Object.entries(mm).map(([k,v])=>[k,compact(v)]))}));
+           for(const [date,cats] of Object.entries(days))for(const [cat,mm] of Object.entries(cats))console.log('ABILITY_DAY '+JSON.stringify({date,cat,methods:Object.fromEntries(Object.entries(mm).map(([k,v])=>[k,[v.n,v.hit,v.pay]]))}));
+           assert.ok(summary.all?.hole?.role?.n>0&&summary.all?.rough?.role?.n>0,'no eligible verified cohort');
+          }finally{await fs.unlink(file);}
+          NODE
