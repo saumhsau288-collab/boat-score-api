@@ -3924,6 +3924,7 @@ function axisApplyG2VenueComparison(host,data,rates){
 function axisSharedG2Cards(host,data){
  if(!host)return;
  host._axisG2Data=data;host._axisMethodCards=[];
+ const compactCurrent=String(data?.date||'')>='20261228';
  const researchGroup=document.createElement('details'),researchSummary=document.createElement('summary');
  researchGroup.style.cssText='flex:0 0 auto;min-width:0;box-sizing:border-box;padding:7px 5px;border:1px solid #64748b;border-radius:8px;scroll-snap-align:start;overflow-wrap:anywhere';
  researchGroup.append(researchSummary);let researchCount=0;const seen=new Map();
@@ -4024,7 +4025,7 @@ function axisSharedG2Cards(host,data){
  }
  if(!preferred)newLine('有効な統合着順別10点は未取得。');if(data?.manualEntry&&!roleReady('manual')&&!roleReady('individualManual'))newLine('手動設定は保存済みですが、統合予想への反映は未確認です。');
  for(const [k,label] of phases){
-  const p=data?.newResearch?.[k];if(!p)continue;
+  const p=data?.newResearch?.[k];if(!p||(compactCurrent&&k!==preferred))continue;
   roleTarget=document.createElement('details');const title=document.createElement('summary');title.textContent=label+(k===preferred?'（現在の表示）':'（比較・保存履歴）');roleTarget.open=k===preferred;roleTarget.append(title);newCard.append(roleTarget);
   newLine(p.saved?'締切前保存':'参考・未保存');
   showOrder(roleTarget,p);
@@ -4075,7 +4076,7 @@ function axisSharedG2Cards(host,data){
   host.append(panel);if(batch.groups.some(g=>labels[g.category]&&validList(g.morning?.orders)))primaryLegacy=panel;
  }
  const joint=batch?.jointFavorite;
- if(data&&batch&&joint&&batch.date===data.date&&Number(batch.venue)===Number(data.venue)&&Number(batch.race)===Number(data.race)&&['axis6_joint_favorite_snapshot_v1','axis6_joint_favorite_snapshot_fusion_a_v2'].includes(joint?.version)&&validList(joint.morning?.orders)){
+ if(!compactCurrent&&data&&batch&&joint&&batch.date===data.date&&Number(batch.venue)===Number(data.venue)&&Number(batch.race)===Number(data.race)&&['axis6_joint_favorite_snapshot_v1','axis6_joint_favorite_snapshot_fusion_a_v2'].includes(joint?.version)&&validList(joint.morning?.orders)){
   const p=joint.morning,panel=document.createElement('article'),title=document.createElement('h3');
   panel.style.cssText='flex:0 0 100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid #64748b;border-radius:8px;overflow-wrap:anywhere';
   title.textContent=joint.version==='axis6_joint_favorite_snapshot_fusion_a_v2'?'新・厳選本命予想（融合A・朝固定）':'新・厳選本命予想（朝固定・比較試験）';panel.append(title);
@@ -4097,7 +4098,7 @@ function axisSharedG2Cards(host,data){
   panel.append(title,detail);axisCopyControls(panel,[['統合新方式・'+labels[mixed.category]+' 朝10点',p.orders]]);if(!primaryMixed){primaryMixed=document.createElement('div');primaryMixed.style.cssText='flex:0 0 100%;min-width:0';host.append(primaryMixed);}primaryMixed.append(panel);
  }
  const position=batch?.positionSelection;let primaryPosition=null;
- if(data&&batch&&position?.version==='axis6_position_selection_shadow_v1'&&batch.date===data.date&&Number(batch.venue)===Number(data.venue)&&Number(batch.race)===Number(data.race)&&validList(position.morning?.orders)){
+ if((!compactCurrent||!primaryMixed&&!primaryLegacy)&&data&&batch&&position?.version==='axis6_position_selection_shadow_v1'&&batch.date===data.date&&Number(batch.venue)===Number(data.venue)&&Number(batch.race)===Number(data.race)&&validList(position.morning?.orders)){
   const p=position.morning,panel=document.createElement('article'),title=document.createElement('h3'),detail=document.createElement('p');
   panel.style.cssText='flex:0 0 100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid #64748b;border-radius:8px;overflow-wrap:anywhere';
   title.textContent='6着順融合・'+(p.rank<=10?'厳選10':'選定20')+'（朝固定・比較）';
@@ -4110,7 +4111,7 @@ function axisSharedG2Cards(host,data){
   if(!primaryDisplay){
    const fallback=usable(data?.g2BeforeReference)?data.g2BeforeReference:usable(data?.g2Comparison)?data.g2Comparison:null;
    if(fallback){const panel=document.createElement('article'),title=document.createElement('h3'),p=document.createElement('p');title.textContent='個別参考予想（統合未取得・G2比較）';panel.style.cssText='flex:0 0 100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid #64748b;border-radius:8px';p.style.whiteSpace='pre-wrap';p.textContent=['本命10点',...fallback.main.map(t=>t.join('-')),'穴10点',...fallback.upset.map(t=>t.join('-'))].join(String.fromCharCode(10));panel.append(title,p);axisCopyControls(panel,[['G2参考 本命',fallback.main],['G2参考 穴',fallback.upset]]);host.append(panel);primaryDisplay=panel;}
-  }const old=document.createElement('details'),h=document.createElement('summary');h.textContent='その他の予想・比較（開く）';old.style.cssText='flex:0 0 100%;min-width:0;order:2';old.append(h);for(const el of Array.from(host.children))if(el!==primaryDisplay)old.append(el);if(primaryDisplay){primaryDisplay.style.order='-2';}else{const note=document.createElement('p');note.textContent='厳選・選定の保存予想なし。信頼度は未確認です。';host.append(note);}if(old.children.length>1)host.append(old);}
+  }if(compactCurrent){const keep=new Set([primaryDisplay,preferredPhaseReady?newCard:null,primaryLegacy].filter(Boolean));for(const el of Array.from(host.children))if(!keep.has(el))el.remove();host._axisMethodCards=host._axisMethodCards.filter(el=>host.contains(el));if(primaryDisplay)primaryDisplay.style.order='-2';if(!primaryDisplay){const note=document.createElement('p');note.textContent='厳選・選定の保存予想なし。信頼度は未確認です。';host.append(note);}return;}const old=document.createElement('details'),h=document.createElement('summary');h.textContent='その他の予想・比較（開く）';old.style.cssText='flex:0 0 100%;min-width:0;order:2';old.append(h);for(const el of Array.from(host.children))if(el!==primaryDisplay)old.append(el);if(primaryDisplay){primaryDisplay.style.order='-2';}else{const note=document.createElement('p');note.textContent='厳選・選定の保存予想なし。信頼度は未確認です。';host.append(note);}if(old.children.length>1)host.append(old);}
 }
 // Member-only pilot: no client prediction logic and no upstream requests.
 function axisLegacyBrandHeader(adminLinks=false){return "<header aria-label=\"AXIS 6\" style=\"display:flex;align-items:center;gap:12px;padding:12px 4px 14px;border-bottom:1px solid #354760;margin-bottom:10px\"><svg width=\"52\" height=\"52\" viewBox=\"0 0 64 64\" aria-hidden=\"true\" style=\"flex:none\"><rect x=\"1\" y=\"1\" width=\"62\" height=\"62\" rx=\"14\" fill=\"#17253b\" stroke=\"#4590c8\"/><path d=\"M9 47 L24 15 L39 47 M15 35 H33\" stroke=\"#72c8ff\" stroke-width=\"4\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M53 16 C39 16 36 29 36 38 C36 51 55 51 55 39 C55 29 43 28 37 35\" stroke=\"#e5f0ff\" stroke-width=\"3\" fill=\"none\" stroke-linecap=\"round\"/></svg><div><h1 style=\"margin:0;letter-spacing:.12em;font-size:1.65rem\">AXIS 6</h1><small style=\"letter-spacing:.08em;color:#72c8ff\">RACE ANALYTICS SYSTEM</small></div></header>" .replace('</header>',adminLinks?"<a id=\"axisAdminAccessLink\" href=\"/admin/access\" hidden style=\"margin-left:auto;color:#72c8ff;padding:10px\">利用者管理</a><a id=\"axisAdminCommonLink\" href=\"/app\" hidden style=\"color:#72c8ff;padding:10px\">共通画面</a></header>":'</header>');}
