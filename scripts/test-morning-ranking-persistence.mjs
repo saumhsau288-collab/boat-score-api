@@ -2229,10 +2229,10 @@ assert.ok(!read(host).includes('厳選・選定の保存予想なし'));
 const mixed={version:'axis6_mixed_selection_shadow_v1',policy:'axis6_fit_threshold_v4',category:'main',savedAt:'2026-12-28T20:00:00Z',morning:{venue:1,race:2,orders}};
 host=node();cards(host,{...base,batchAssignment:{version:'axis_individual_batch_read_v1',date:base.date,venue:1,race:2,groups:[],mixedSelections:[mixed]}});
 assert.ok(host.children.some(x=>x.tag==='div'&&read(x).includes('AXIS6 適合度厳選・本命')));
-assert.ok(host.children.some(x=>x.tag==='details'&&x.open===false&&read(x).includes('個別・基礎（現在の表示）')),'integrated scheme retains collapsed comparison');
+assert.ok(!read(host).includes('個別・基礎（現在の表示）'),'current integrated scheme omits retired comparison');
 host=node();cards(host,{...base,newResearch:{},g2Comparison:{order:orders[0],main:orders,upset:orders.map(t=>[t[1],t[0],t[2]])}});
 assert.ok(host.children.some(x=>x.tag==='article'&&read(x).includes('個別参考予想（統合未取得・G2比較）')));
 host=node();cards(host,{...base,newResearch:{}});
 assert.ok(read(host).includes('厳選・選定の保存予想なし'));
-console.log('individual display: unselected, unified saved + collapsed, G2 fallback and unavailable PASS');
+console.log('individual display: unselected, unified saved without retired comparison, G2 fallback and unavailable PASS');
 }
