@@ -1,0 +1,135 @@
+name: AXIS6 ichigeki backfill official verification batch 002
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-backfill-verify-b002.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download exact isolated source artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: axis6-bulk-stage-20260929-20261130
+          run-id: 52226178838
+          github-token: ${{ github.token }}
+          path: stage-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-verified-backfill-b001
+          run-id: 52226834905
+          github-token: ${{ github.token }}
+          path: prior-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-refund-index-triage
+          run-id: 52227672375
+          github-token: ${{ github.token }}
+          path: triage-input
+      - name: Verify 252 candidate records against official results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {readFile,mkdir,writeFile,readdir} from 'node:fs/promises';
+          import {parseMeetingCalendar,reconstructSeriesForm,classifySeriesForm} from './scripts/axis6-series-form.mjs';
+          // Expose the exact production estimator for this read-only run, without altering it.
+          const source=await readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {buildProfiles,selectIchigeki,pooledIndex,pooledEstimates}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {pooledIndex,pooledEstimates};').toString('base64'));
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const end=Date.parse('2026-12-28T00:00:00+09:00'),dates=Array.from({length:90},(_,i)=>day(end-(i+1)*86400000));
+          async function read(k){
+            const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;if(!r.ok)throw Error('KV read HTTP '+r.status);return r.json();
+          }
+          const worker=await readFile('./worker.js','utf8');
+          function section(a,b){const i=worker.indexOf(a),j=worker.indexOf(b,i+1);assert.ok(i>=0&&j>i);return worker.slice(i,j);}
+          const parsers=section('function parseOfficialResultIdentities(','// Display only; excluded results')+section('function parseOfficialFinishOrder(','// Normalize harmless typography differences')+section('export function axisOfficialSettlement(','export default workerHandler;')+'\nexport {parseOfficialResultIdentities,parseOfficialRaceTraits,parseOfficialFinishOrder};';
+          const {parseOfficialResultIdentities,parseOfficialRaceTraits,parseOfficialFinishOrder,axisOfficialSettlement}=await import('data:text/javascript;base64,'+Buffer.from(parsers).toString('base64'));
+          const methods=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'],boats=[1,2,3,4,5,6],six=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>boats.includes(v)),key=o=>o.join('-');
+          const manifest=JSON.parse(await readFile('stage-input/manifest.json','utf8'));assert.equal(manifest.version,'axis6_bulk_stage_v1');assert.equal(manifest.filesStaged,63);assert.equal(manifest.stagedRecords,8649);
+          const files=(await readdir('stage-input')).filter(x=>/^\d{8}\.json$/.test(x)).sort();assert.equal(files.length,63);
+          let count=0;const batches=new Map();
+          for(const file of files){const d=JSON.parse(await readFile('stage-input/'+file,'utf8'));assert.equal(d.date+'.json',file);assert.equal(d.state,'quarantine_refund_unverified');assert.equal(d.version,'axis6_bulk_stage_v1');const entries=Object.values(d.records);count+=entries.length;batches.set(d.date,entries.sort((a,b)=>a.venue-b.venue||a.race-b.race));}
+          assert.equal(count,manifest.stagedRecords);
+          const priorManifest=JSON.parse(await readFile('prior-input/manifest.json','utf8'));
+          assert.equal(priorManifest.states.verified,24);
+          const priorKeys=new Set(priorManifest.results.filter(x=>x.state==='verified').map(x=>x.date+':'+x.venue+':'+x.race));
+          assert.equal(priorKeys.size,24);
+          const indexManifest=JSON.parse(await readFile('triage-input/manifest.json','utf8'));
+          assert.equal(indexManifest.totals.stage_matched_triage_only,8649);
+          const chosen=[],datesList=[...batches.keys()],legacy=datesList.filter(d=>d>='20261125');
+          const hash=v=>createHash('sha256').update('axis6-b002|'+v.date+':'+v.venue+':'+v.race).digest('hex');
+          for(const d of datesList){
+            const a=JSON.parse(await readFile('triage-input/'+d+'.json','utf8'));
+            assert.equal(a.state,'quarantine_triage_only');
+            const candidates=batches.get(d).filter(v=>!priorKeys.has(v.date+':'+v.venue+':'+v.race)&&a.stageDecisions[v.venue+':'+v.race]==='matched_triage_only');
+            candidates.sort((a,b)=>hash(a).localeCompare(hash(b)));
+            assert.ok(candidates.length>=4);
+            chosen.push(...candidates.slice(0,4));
+          }
+          assert.equal(chosen.length,252);
+          assert.equal(new Set(chosen.map(v=>v.date+':'+v.venue+':'+v.race)).size,252);
+          const original=new Map();
+          for(let i=0;i<legacy.length;i+=3)for(const a of await Promise.all(legacy.slice(i,i+3).map(d=>read('result-archive:v1:'+d))))if(a?.date)original.set(a.date,a);
+          const normalizeIds=ids=>ids?.map(v=>({boat:v.boat,racerId:String(v.racerId)})).sort((a,b)=>a.boat-b.boat),normalizeTraits=t=>({verified:t?.verified===true,kimarite:t?.kimarite??null,rows:t?.rows?.map(v=>({boat:v.boat,course:v.course,st:v.st})).sort((a,b)=>a.course-b.course)||[]});
+          const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+          async function verify(v){
+            assert.equal(v.refundStatus,'unknown');assert.equal(v.verified,false);assert.equal(v.structuralVerified,true);
+            assert.equal(v.sourceKind,'official_daily_result_lzh');assert.match(v.archiveSha256,/^[a-f0-9]{64}$/);
+            assert.ok(six(v.finishOrder)&&six(v.racerIdentities.map(x=>x.boat))&&six(v.raceTraits.rows.map(x=>x.course)));
+            const {date,venue,race}=v,id=venue+':'+race,old=original.get(date),existing=old?.records?.[id],status={date,venue,race};
+            if(old?.exclusions?.[id]||existing?.refundStatus==='yes')return {...status,state:'already_excluded'};
+            try{
+              const u='https://www.boatrace.jp/owpc/pc/race/raceresult?hd='+date+'&jcd='+String(venue).padStart(2,'0')+'&rno='+race;
+              const res=await fetch(u,{redirect:'error',signal:AbortSignal.timeout(15000)});if(!res.ok)return {...status,state:'http_retry',code:res.status};
+              const html=await res.text(),capturedAt=new Date().toISOString();if(html.length>1000000)return {...status,state:'size_retry'};
+              const f=parseOfficialFinishOrder(html),s=axisOfficialSettlement(html);
+              if(s.refundStatus==='yes'||f.reason==='official_nonfinish_excluded')return {...status,state:'official_excluded',reason:s.refundStatus==='yes'?'refund':'nonfinish'};
+              if(f.verified!==true||!six(f.finishOrder)||s.refundStatus!=='none'||s.payouts.length!==1)return {...status,state:'official_unresolved',reason:f.reason||s.refundStatus};
+              const ids=parseOfficialResultIdentities(html,f.finishOrder),tr=parseOfficialRaceTraits(html,f.finishOrder[0]);
+              if(!six(ids?.map(r=>r.boat))||!ids.every(r=>/^\d{4}$/.test(r.racerId))||tr?.verified!==true||!methods.includes(tr.kimarite)||!six(tr.rows?.map(r=>r.boat))||!six(tr.rows?.map(r=>r.course))||!tr.rows.every(r=>typeof r.st==='number'&&r.st>=0&&r.st<=.5))return {...status,state:'official_traits_unresolved'};
+              if(!equal(f.finishOrder,v.finishOrder)||!equal(s.payouts,v.payouts)||!equal(normalizeIds(ids),normalizeIds(v.racerIdentities))||!equal(normalizeTraits(tr),normalizeTraits(v.raceTraits)))return {...status,state:'bulk_conflict'};
+              if(existing?.verified===true&&six(existing.finishOrder)&&!equal(existing.finishOrder,f.finishOrder))return {...status,state:'original_conflict'};
+              if(existing?.payouts?.length===1&&!equal(existing.payouts,s.payouts))return {...status,state:'original_conflict'};
+              const record={date,venue,race,verified:true,refundStatus:'none',source:u,capturedAt,finishOrder:f.finishOrder,payouts:s.payouts,racerIdentities:normalizeIds(ids),raceTraits:normalizeTraits(tr),backfillEvidence:{source:v.source,archiveSha256:v.archiveSha256,bulkCapturedAt:v.capturedAt,verifiedAt:capturedAt,batch:'b002'}};
+              return {...status,state:'verified',record};
+            }catch(e){return {...status,state:'fetch_or_parser_retry',reason:String(e?.name||'error')};}
+          }
+          const results=[];for(let i=0;i<chosen.length;i+=4){results.push(...await Promise.all(chosen.slice(i,i+4).map(verify)));if(results.length%24===0||results.length===chosen.length)console.log('B002_PROGRESS '+results.length);}
+          const grouped=new Map(),states={};for(const z of results){states[z.state]=(states[z.state]||0)+1;if(z.state!=='verified')continue;const a=grouped.get(z.date)||{date:z.date,records:{},exclusions:{}};a.records[z.venue+':'+z.race]=z.record;grouped.set(z.date,a);}
+          const verified=[...grouped.values()],now=Date.now(),today=day(now),profile=buildProfiles(verified,today,now,{windowDays:90});
+          assert.equal(profile.coverage.accepted,states.verified||0);
+          // Check newly captured records cannot enter the original Dec 28 morning model.
+          const originalAsOf=Date.parse('2026-12-28T08:37:19.010+09:00'),oldProfile=buildProfiles(verified,'20261228',originalAsOf,{windowDays:90});
+          assert.equal(oldProfile.coverage.accepted,0);
+          await mkdir('axis6-verified-backfill',{recursive:false});
+          const summary={version:'axis6_verified_backfill_v1',batch:'b002',sourceRun:52226178838,sourceArtifact:18022286765,requested:chosen.length,states,profileAcceptance:profile.coverage,originalMorningAcceptance:oldProfile.coverage.accepted,priorVerified:priorKeys.size,cumulativeVerified:priorKeys.size+(states.verified||0),sampling:'four per day, deterministic hash, not outcome-selected',remaining:count-priorKeys.size-(states.verified||0)-(states.official_excluded||0)-(states.already_excluded||0),results:results.map(({record,...z})=>z)};
+          await writeFile('axis6-verified-backfill/manifest.json',JSON.stringify(summary,null,2));
+          for(const a of verified)await writeFile('axis6-verified-backfill/'+a.date+'.json',JSON.stringify(a));
+          console.log('VERIFIED_BATCH '+JSON.stringify(summary));
+          NODE
+      - name: Preserve verified backfill batch separately
+        uses: actions/upload-artifact@v4
+        with:
+          name: axis6-verified-backfill-b002
+          path: axis6-verified-backfill/
+          retention-days: 30
+          if-no-files-found: error
