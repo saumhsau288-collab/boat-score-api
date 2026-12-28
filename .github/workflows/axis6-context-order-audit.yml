@@ -1,0 +1,69 @@
+name: AXIS6 context order audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-context-order-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Join verified morning and result archives (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const {buildArchiveIndex}=await import('./scripts/axis6-archive-index.mjs');
+          const train=[],test=[];
+          for(let i=1;i<=28;i++){
+            const date='202612'+String(i).padStart(2,'0');
+            const [m,a]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+            const idx=buildArchiveIndex(date,m,null,a);
+            for(const v of Object.values(idx.venues))for(const s of Object.values(v.races)){
+              const r=s.result;if(!r||s.exclusion||r.refundStatus!=='none')continue;
+              const actual=r.finishOrder.slice(0,3),pay=r.payouts?.find(x=>x.combination===actual.join('-'))?.yen;
+              if(!Number.isFinite(pay)||pay<=0)continue;
+              const w=Array.from({length:6},(_,j)=>s.players[j+1]?.stats?.nationwide?.winRate);
+              if(w.some(x=>x==null||String(x).trim()===''||!Number.isFinite(Number(x))||Number(x)<=0||Number(x)>10))continue;
+              const gap=Number(w[0])-Math.max(...w.slice(1).map(Number));
+              const g=gap>=1?'lead1':gap>=0?'lead':gap>=-1?'trail':'trail1';
+              const b=s.race===1?'1':s.race<=4?'2-4':s.race<=8?'5-8':'9-12';
+              const y=actual[0]===1?0:actual.includes(1)?1:actual.filter(x=>x>=4).length>=2?3:2;
+              (i<=20?train:test).push({v:s.venue,b,g,y,high:+(pay>=8000),actual:actual.join('-'),pay,rank:w.map((x,j)=>({boat:j+1,w:Number(x)})).sort((a,b)=>b.w-a.w||a.boat-b.boat).map(x=>x.boat)});
+            }
+          }
+          assert.ok(train.length>1000&&test.length>300);
+          const orders=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)orders.push([a,b,c]);
+          const modes={boat:[[]],ability:[[],['g']],race:[[],['g'],['b','g']],venue:[[],['g'],['b','g'],['v','b','g']],rank:[[],['rank']],rankRace:[[],['rank'],['rank','b']]};
+          const results={};
+          for(const [name,levels] of Object.entries(modes)){
+            const key=(x,f)=>JSON.stringify(f.map(k=>x[k]));
+            const maps=levels.map(f=>{const m=new Map();for(const x of train){const k=key(x,f),c=m.get(k)||{n:0,counts:{}};c.n++;c.counts[x.actual]=(c.counts[x.actual]||0)+1;m.set(k,c);}return m;});
+            const z={n:test.length,hits:0,payout:0,byBand:{}};
+            for(const x of test){let p=orders.map(()=>1/120);for(let i=0;i<levels.length;i++){const c=maps[i].get(key(x,levels[i]));if(!c)continue;const a=30;p=p.map((v,j)=>((c.counts[orders[j].join('-')]||0)+a*v)/(c.n+a));}
+              const picks=orders.map((o,j)=>({o:o.join('-'),p:p[j]})).sort((a,b)=>b.p-a.p||a.o.localeCompare(b.o)).slice(0,10);const hit=picks.some(o=>o.o===x.actual);z.hits+=+hit;z.payout+=hit?x.pay:0;const c=z.byBand[x.b]||{n:0,hits:0,payout:0};c.n++;c.hits+=+hit;c.payout+=hit?x.pay:0;z.byBand[x.b]=c;}
+            results[name]={...z,accuracy:z.hits/z.n,roi:z.payout/(1000*z.n)};
+          }
+          console.log('CONTEXT_ORDER '+JSON.stringify({train:train.length,test:test.length,results}));
+          await fs.writeFile('context-order.json',JSON.stringify({train:train.length,test:test.length,results}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: context-order
+          path: context-order.json
