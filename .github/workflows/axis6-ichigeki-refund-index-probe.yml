@@ -1,0 +1,33 @@
+name: AXIS6 refund list feasibility (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-refund-index-probe.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check official daily payout list for explicit per-race refund evidence
+        run: |
+          node --input-type=module <<'NODE'
+          const clean=s=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').normalize('NFKC').replace(/\s+/g,' ').trim();
+          const dates=['20261227','20261125'];
+          const rows=await Promise.all(dates.map(async date=>{
+            const url='https://www.boatrace.jp/owpc/pc/race/pay?hd='+date;
+            try{
+              const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000)});if(!r.ok)return {date,status:r.status};
+              const h=await r.text();if(h.length>2000000)return {date,status:r.status,oversized:true};
+              const tables=[...h.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(m=>m[0]);
+              const sections=tables.slice(0,3).map(t=>[...t.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].slice(0,4).map(m=>clean(m[1]).slice(0,300)));
+              const markers=[...h.matchAll(/返還(?:艇|あり|なし|金)?/g)].slice(0,10).map(m=>clean(h.slice(Math.max(0,m.index-100),m.index+110)).slice(0,180));
+              const explicitRows=tables.flatMap(t=>[...t.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(m=>clean(m[1]))).filter(s=>/返還/.test(s)).slice(0,20);
+              return {date,status:r.status,tables:tables.length,title:clean(h.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||''),sections,markers,explicitRows};
+            }catch(e){return {date,error:e.name};}
+          }));
+          console.log('REFUND_INDEX '+JSON.stringify(rows));
+          NODE
