@@ -44,7 +44,7 @@ export async function saveBatchBefore(kv,target,evidence,generate,clock=Date.now
  if(!kv||typeof generate!=='function'||!verifiedBatchBefore(target,evidence,clock()))return {status:'not_eligible'};
  const k=key(target.date,target.category,target);
  const existing=await kv.get(k);
- if(existing!=null)return {status:validateBatchBefore(parse(existing),target,clock())?'exists':'invalid_existing'};
+ if(existing!=null){const saved=validateBatchBefore(parse(existing),target,clock());return saved?{status:'exists',saved}:{status:'invalid_existing'};}
  if(!verifiedBatchBefore(target,evidence,clock()))return {status:'deadline_passed'};
  const result=await generate(target,evidence);
  if(!validTen(result?.orders)||typeof result.model!=='string'||!result.model)return {status:'prediction_unavailable'};
@@ -52,7 +52,7 @@ export async function saveBatchBefore(kv,target,evidence,generate,clock=Date.now
  const at=clock();if(!verifiedBatchBefore(target,evidence,at))return {status:'deadline_passed'};
  const saved={version:VERSION,date:target.date,category:target.category,venue:target.venue,race:target.race,deadlineAt:target.deadlineAt,morningSavedAt:target.morningSavedAt,morningOrders:target.orders,beforeCapturedAt:evidence.capturedAt,source:evidence.source,savedAt:new Date(at).toISOString(),orders:result.orders,model:result.model};
  if(!validateBatchBefore(saved,target,at))return {status:'invalid_prediction'};
- const check=await kv.get(k);if(check!=null)return {status:validateBatchBefore(parse(check),target,clock())?'exists':'invalid_existing'};
+ const check=await kv.get(k);if(check!=null){const saved=validateBatchBefore(parse(check),target,clock());return saved?{status:'exists',saved}:{status:'invalid_existing'};}
  if(!verifiedBatchBefore(target,evidence,clock()))return {status:'deadline_passed'};
  await kv.put(k,JSON.stringify(saved),{expirationTtl:31536000});
  return {status:'saved',saved};
@@ -72,4 +72,47 @@ export function batchBeforeTotals(rows){
  }
  for(const t of [morning,before,combined])if(t.settled){t.hitRate=100*t.hit/t.settled;t.roi=100*t.payout/t.stake;}
  return {morning,before,combined,pending,excluded,missing};
+}
+
+// Category-conditioned rank movement. The common before/after rank movement is
+// applied to each category's own morning tickets, not to a common replacement list.
+// Coefficients are a prospective comparison, not validated gains.
+export function batchBeforePrediction(target,morning,revised){
+ const full=a=>Array.isArray(a)&&a.length===120&&a.every(ticket)&&new Set(a.map(String)).size===120;
+ if(!validTen(target?.orders)||!CATEGORIES.includes(target.category)||!full(morning?.scenarioOrders)||!full(revised?.scenarioOrders)||revised.phase!=='before'||revised.coverage?.exhibition!==true||revised.coverage?.course!==true)return null;
+ const a=new Map(morning.scenarioOrders.map((t,i)=>[String(t),i])),b=new Map(revised.scenarioOrders.map((t,i)=>[String(t),i]));
+ const base=new Map(target.orders.map((t,i)=>[String(t),i]));
+ const sameHead=new Set(target.orders.map(t=>t[0]));
+ // Preserve the first-place scenario of each selected category. Ichigeki
+ // explicitly excludes boat 1 as winner, just as the frozen selection does.
+ const allowed=t=>sameHead.has(t[0])&&(target.category!=='ichigeki'||t[0]!==1);
+ const rank=t=>{const k=String(t),i=base.get(k);
+  if(i!==undefined)return i;
+  const distance=Math.min(...target.orders.map(o=>o.reduce((n,x,j)=>n+Number(x!==t[j]),0)));
+  return 10+8*(distance-1)+(a.get(k)/120)*8;
+ };
+ const scored=revised.scenarioOrders.filter(allowed).map(t=>({t,s:rank(t)+(b.get(String(t))-a.get(String(t)))*.20}));
+ const orders=scored.sort((x,y)=>x.s-y.s||b.get(String(x.t))-b.get(String(y.t))).slice(0,10).map(x=>x.t.slice());
+ return validTen(orders)?{model:'axis6_category_rank_movement_before_trial_v1:'+target.category,orders}:null;
+}
+export const batchBeforeId=target=>target.category+':'+identity(target);
+const dayKey=date=>'axis6-batch-before:day-index:v1:'+date;
+export async function readBatchBeforeDay(kv,date,targets,now=Date.now()){
+ const raw=parse(await kv.get(dayKey(date))),result={};
+ if(raw?.date!==date||raw.version!==VERSION||!raw.entries)return result;
+ for(const t of targets){const id=batchBeforeId(t),v=validateBatchBefore(raw.entries[id],t,now);if(v)result[id]=v;}
+ return result;
+}
+// Read model output only through the daily index to minimize phone refresh KV reads.
+// Only scheduler writes this derived index; authoritative per-category save stays immutable.
+export async function publishBatchBeforeDay(kv,date,targets,additions,now=Date.now()){
+ if(!Object.keys(additions).length)return;
+ const entries=await readBatchBeforeDay(kv,date,targets,now);
+ for(const t of targets){const id=batchBeforeId(t),v=validateBatchBefore(additions[id],t,now);if(v&&!entries[id])entries[id]=v;}
+ await kv.put(dayKey(date),JSON.stringify({date,version:VERSION,entries}),{expirationTtl:31536000});
+}
+// Equal-cohort comparison in addition to all-morning totals.
+export function batchBeforeComparison(rows){
+ const available=rows.filter(p=>validTen(p.before?.orders));
+ return {...batchBeforeTotals(rows),matchedMorning:batchBeforeTotals(available).morning,added:available.length};
 }

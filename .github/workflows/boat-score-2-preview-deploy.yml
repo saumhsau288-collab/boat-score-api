@@ -762,7 +762,7 @@ jobs:
           tag = "axis-access-directory-v1"
           new_sqlite_classes = ["AxisAccessDirectory"]
           [triggers]
-          crons = ["*/5 23 * * *", "*/5 15-22 * * *", "*/5 0-14 * * *"]
+          crons = ["* 23 * * *", "*/5 15-22 * * *", "* 0-12 * * *", "*/5 13-14 * * *"]
           TOML
           printf '\n[[kv_namespaces]]\nbinding = "MORNING_KV"\nid = "%s"\n' "$KV_NAMESPACE_ID" >> wrangler.toml
           node --input-type=module <<'NODE'
@@ -1255,7 +1255,7 @@ jobs:
           tag = "axis-access-directory-v1"
           new_sqlite_classes = ["AxisAccessDirectory"]
           [triggers]
-          crons = ["*/5 23 * * *", "*/5 15-22 * * *", "*/5 0-14 * * *"]
+          crons = ["* 23 * * *", "*/5 15-22 * * *", "* 0-12 * * *", "*/5 13-14 * * *"]
           TOML
           printf '\n[[kv_namespaces]]\nbinding = "MORNING_KV"\nid = "%s"\n' "$KV_NAMESPACE_ID" >> wrangler.toml
           node --input-type=module <<'NODE'
