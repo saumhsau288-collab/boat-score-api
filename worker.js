@@ -5901,7 +5901,7 @@ const workerHandler = {
     const hour=new Date(scheduledTime).getUTCHours();
     const scheduledDate=jstDateFromUtc(new Date(scheduledTime));
     if(new Date(scheduledTime).getUTCMinutes()%5!==0){
-      if(axisBatchBeforeEnabled(env,scheduledDate))ctx.waitUntil(runScheduledBatchBeforeMinute(env,scheduledTime).then(s=>console.log('batch_before_minute',JSON.stringify({date:scheduledDate,...s}))).catch(e=>console.warn('batch_before_minute_failed',String(e?.name||'Error'))));
+      if(axisBatchBeforeEnabled(env,scheduledDate))ctx.waitUntil((async()=>{const status=await runScheduledBatchBeforeMinute(env,scheduledTime);console.log('batch_before_minute',JSON.stringify({date:scheduledDate,...status}));if(!['cooldown','access_denied'].includes(status?.status)){const result=await runScheduledResultArchive(env,scheduledTime,true);console.log('result_archive_minute',JSON.stringify({date:scheduledDate,...result}));}})().catch(e=>console.warn('batch_before_or_result_minute_failed',String(e?.name||'Error'))));
       return;
     }
     const earlyMorning=hour>=20&&hour<23&&scheduledDate>='20261229'&&env?.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1';
