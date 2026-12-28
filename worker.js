@@ -1897,7 +1897,7 @@ function axisSharedG2Data(state,date,venue,race,archive,beforeArchive,manual=nul
  if(morningProjection&&g2Comparison.main&&g2Comparison.upset&&JSON.stringify([morningProjection.main,morningProjection.upset])===JSON.stringify([g2Comparison.main,g2Comparison.upset]))g2Comparison.scenarioOrders=morningProjection.scenarioOrders;
  if(morningProjection&&!g2Comparison.main&&!g2Comparison.upset)g2Comparison.referenceExtension={order:morningProjection.order,predictedOrder:morningProjection.predictedOrder,evaluationOrder:morningProjection.evaluationOrder};
  let g2BeforeReference=null,g2WeatherTrial=null,g2IntegratedTrial=null,g2Trace=null,g2BeforeTrace=null,g2IntegratedTrace=null;
- if(row.morningG2Trace&&axisG2TracePredictionValid(row.morningG2Trace,row,date))g2Trace=axisG2TraceView(row.morningG2Trace,g2Comparison);
+ if(date<'20261228'&&row.morningG2Trace&&axisG2TracePredictionValid(row.morningG2Trace,row,date))g2Trace=axisG2TraceView(row.morningG2Trace,g2Comparison);
  if(before){const p=axisG2Projection(row,date,before,manual,true);if(p){
   const actual=g2Comparison.actual;
   g2BeforeReference={...p,actual,status:g2Comparison.status==='excluded'?'excluded':actual?'reference':g2Comparison.status,hit:actual&&g2Comparison.status!=='excluded'?{main:p.main.some(x=>x.join('-')===actual),upset:p.upset.some(x=>x.join('-')===actual)}:null,payout:g2Comparison.payout??null};
@@ -1905,9 +1905,11 @@ function axisSharedG2Data(state,date,venue,race,archive,beforeArchive,manual=nul
  if(!manual){const saved=axisG2FrozenBefore(frozen,row,date,g2Comparison);if(saved){
   if(g2BeforeReference?.scenarioOrders&&JSON.stringify([saved.main,saved.upset,saved.order])===JSON.stringify([g2BeforeReference.main,g2BeforeReference.upset,g2BeforeReference.order]))saved.scenarioOrders=g2BeforeReference.scenarioOrders;
   g2BeforeReference=saved;
-  g2WeatherTrial=axisG2FrozenBefore(frozen,row,date,g2Comparison,Date.now(),true);
-  g2IntegratedTrial=axisG2FrozenBefore(frozen,row,date,g2Comparison,Date.now(),false,true);
-  if(frozen?.integratedTracePrediction)g2IntegratedTrace=axisG2FrozenIntegratedTrace(frozen,row,date,g2Comparison);
+  if(date<'20261228'){
+   g2WeatherTrial=axisG2FrozenBefore(frozen,row,date,g2Comparison,Date.now(),true);
+   g2IntegratedTrial=axisG2FrozenBefore(frozen,row,date,g2Comparison,Date.now(),false,true);
+   if(frozen?.integratedTracePrediction)g2IntegratedTrace=axisG2FrozenIntegratedTrace(frozen,row,date,g2Comparison);
+  }
  }
   // Keep TRACE visibility independent of the baseline prediction, with the same validation gates.
   if(g2Trace&&before&&frozen?.tracePrediction&&axisG2TracePredictionValid(frozen.tracePrediction,row,date,before)&&axisG2FrozenBefore({...frozen,prediction:frozen.tracePrediction},row,date,g2Comparison,Date.now(),false,false,true))g2BeforeTrace=axisG2TraceView(frozen.tracePrediction,g2Comparison,{frozenBefore:true,savedAt:frozen.savedAt});
