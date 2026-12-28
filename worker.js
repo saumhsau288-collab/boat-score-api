@@ -4410,7 +4410,7 @@ async function loadMemberMorning(background=false){
  if(stopped||!authorized||background&&memberMorningController)return;
  memberMorningController?.abort();const controller=new AbortController();memberMorningController=controller;
  const token=++memberMorningGeneration,date=day.value.replaceAll('-',''),host=document.getElementById('memberMorningRows'),note=document.getElementById('memberMorningStatus');
- if(!background){host.replaceChildren();memberMorningRenderedDate=null;memberMorningRenderedKey=null;memberMorningRenderedMixed=false;note.textContent='保存済み朝予想を確認中';}const started=performance.now();
+ if(!background){if(memberMorningRenderedDate!==date){host.replaceChildren();memberMorningRenderedDate=null;memberMorningRenderedKey=null;memberMorningRenderedMixed=false;}note.textContent='保存済み朝予想を確認中';}const started=performance.now();
  try{
   const r=await fetch('/api/member/morning?'+new URLSearchParams({date}),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)])});
   if(token!==memberMorningGeneration||stopped||!authorized)return;if(memberAccessResponse(r.status))return;const d=await r.json();if(token!==memberMorningGeneration||stopped||!authorized)return;if(!d||typeof d!=='object'||Array.isArray(d))throw Error('invalid_response');if(!r.ok&&(!d.status||d.status==='ok'))throw Error('HTTP '+r.status);if(d.date!==date){note.textContent='選択日と取得情報が一致しません。一覧を更新してください。';return;}
@@ -4419,7 +4419,7 @@ async function loadMemberMorning(background=false){
   const renderKey=JSON.stringify([d.mixedSelection??[d.g2PayoutTrial,d.g2Categories,d.categories,d.recovery,d.mixedSelectionHealth],d.ichigekiDaily,d.earlyCollection,d.batchBefore]);
   if(background&&memberMorningRenderedDate===date&&memberMorningRenderedKey===renderKey)return;
   if(background&&memberMorningRenderedDate===date&&memberMorningRenderedMixed&&!d.mixedSelection)return;
-  if(background)host.replaceChildren();memberMorningRenderedDate=date;memberMorningRenderedKey=renderKey;memberMorningRenderedMixed=!!d.mixedSelection;
+  host.replaceChildren();memberMorningRenderedDate=date;memberMorningRenderedKey=renderKey;memberMorningRenderedMixed=!!d.mixedSelection;
   const g2View=d.g2Categories&&typeof d.g2Categories==='object';if(g2View){d.categories=d.g2Categories;d.boatOneRanking=d.g2BoatOne||[];d.researchSelection=false;}
   note.textContent=(g2View?'朝G2保存予想（'+axisSharedG2SelectionLabel(d.g2SelectionMethod)+'）：本命 ':'保存済み予想：本命 ')+(d.categories?.main?.length||0)+'/20R ／ 穴 '+(d.categories?.upset?.length||0)+'/20R ／ 荒れ '+(d.categories?.chaos?.length||0)+'/20R ／ 1号艇1着期待度 '+(d.boatOneRanking?.length||0)+'/20R';if(!d.boatOneRanking?.length&&!['main','upset','chaos'].some(k=>d.categories?.[k]?.length))note.textContent=g2View?'朝G2の20点保存済み選定なし。保存済み着順は下のG2暫定着順欄で確認できます。':'照合可能な朝予想がありません（未保存・検証不足）';if(g2View)note.textContent+=' ／ 20点保存 '+(d.g2SavedCount||0)+'R・着順のみ保存 '+(d.g2OrderOnlyCount||0)+'R';
   if(g2View&&['g2_relative_weights_v1','g2_relative_weights_frozen_v1','g2_outside_mass_v2','g2_outside_mass_frozen_v2'].includes(d.g2SelectionMethod))note.textContent+=' ／ G2選定対象 '+d.g2SelectionEligible+'R・相対評価は確率ではありません';
