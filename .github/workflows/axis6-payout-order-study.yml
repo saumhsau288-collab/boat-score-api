@@ -1,0 +1,61 @@
+name: AXIS6 payout order composition study
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-payout-order-study.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Join verified morning and result archives (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const groups=new Map(),coverage=[];
+          const add=(key,a,p)=>{const c=groups.get(key)||{n:0,one:0,onePlace:0,oneAbsent:0,inner2:0,outer2:0,outer3:0,wins:[0,0,0,0,0,0],orders:{}};c.n++;c.one+=+(a[0]===1);c.onePlace+=+(a[0]!==1&&a.includes(1));c.oneAbsent+=+(!a.includes(1));c.inner2+=+(a.filter(b=>b<=3).length>=2);c.outer2+=+(a.filter(b=>b>=4).length>=2);c.outer3+=+a.every(b=>b>=4);c.wins[a[0]-1]++;const k=a.join('-');c.orders[k]=(c.orders[k]||0)+1;groups.set(key,c);};c.n++;c.one+=+(a[0]===1);c.inner2+=+(a.filter(b=>b<=3).length>=2);c.outer2+=+(a.filter(b=>b>=4).length>=2);for(const t of [2000,4000,6000,8000,10000])c['p'+t]+=+(p>=t);groups.set(key,c);};
+          const {buildArchiveIndex}=await import('./scripts/axis6-archive-index.mjs');
+          for(let i=1;i<=28;i++){
+            const date='202612'+String(i).padStart(2,'0');
+            const [m,a]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+            const idx=buildArchiveIndex(date,m,null,a);let n=0,linked=0;
+            for(const v of Object.values(idx.venues))for(const s of Object.values(v.races)){
+              const r=s.result;if(!r||s.exclusion||r.refundStatus!=='none')continue;
+              const actual=r.finishOrder.slice(0,3),p=r.payouts?.find(x=>x.combination===actual.join('-'))?.yen;
+              if(!Number.isFinite(p)||p<=0)continue;
+              const b=s.race===1?'1':s.race<=4?'2-4':s.race<=8?'5-8':'9-12';n++;const payBand=p<2000?'under2000':p<4000?'2000-3999':p<6000?'4000-5999':p<8000?'6000-7999':'8000plus';const phase=i<=20?'early':'holdout';
+              for(const venue of [0,s.venue])for(const period of ['all',phase])add(JSON.stringify([venue,b,payBand,period,'all']),actual,p);
+              
+              const w=Array.from({length:6},(_,j)=>s.players[j+1]?.stats?.nationwide?.winRate);
+              if(w.some(x=>x==null||String(x).trim()===''||!Number.isFinite(Number(x))||Number(x)<=0||Number(x)>10))continue;
+              linked++;const z=w.map(Number),gap=z[0]-Math.max(...z.slice(1)),g=gap>=1?'one_leads_1':gap>=0?'one_leads_close':gap>=-1?'one_trails_close':'one_trails_1';
+              for(const venue of [0,s.venue])for(const period of ['all',phase])add(JSON.stringify([venue,b,payBand,period,g]),actual,p);
+            }
+            coverage.push({date,n,linked});
+          }
+          console.log('ABILITY_COVERAGE '+JSON.stringify(coverage));
+          for(const [key,c] of groups){const g=JSON.parse(key);if(g[0]===0||g[3]==='all')console.log('ORDER_BAND '+JSON.stringify({group:g,...c,orders:Object.entries(c.orders).sort((a,b)=>b[1]-a[1]).slice(0,10)}));}
+          assert.ok(coverage.some(x=>x.linked>0),'no verified ability joins');
+          await fs.writeFile('payout-order-study.json',JSON.stringify({coverage,groups:[...groups]}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payout-order-study
+          path: payout-order-study.json
