@@ -2238,3 +2238,5 @@ console.log('individual display: unselected, unified saved without retired compa
 }
 
 await import('./test-axis6-continuous-fit.mjs');
+
+await import('./test-axis6-batch-before-store.mjs');
