@@ -1,0 +1,166 @@
+name: AXIS6 official bulk result isolated staging
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-bulk-stage.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: boat-score-2-preview
+    steps:
+      - name: Download and stage missing daily results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, re, shutil, subprocess, tempfile, hashlib, unicodedata
+          from pathlib import Path
+          import os, urllib.request, urllib.parse, urllib.error
+          from concurrent.futures import ThreadPoolExecutor
+          from datetime import datetime, timezone, date, timedelta
+          seven=shutil.which('7z') or shutil.which('7zz')
+          if not seven:
+              raise RuntimeError('7z unavailable')
+          start=date(2026,9,29);end=date(2026,11,30)
+          dates=[(start+timedelta(days=i)).strftime('%Y%m%d') for i in range((end-start).days+1)]
+          stage=Path('axis6-bulk-stage');stage.mkdir(exist_ok=False)
+          assert len(dates)==63
+          def probe(d):
+              url=f'https://www1.mbrace.or.jp/od2/K/{d[:6]}/k{d[2:]}.lzh'
+              result={'date':d,'source':url}
+              try:
+                  with tempfile.TemporaryDirectory() as td:
+                      path=Path(td)/'day.lzh'
+                      r=subprocess.run(['curl','--proto','=https','--fail','--silent','--show-error','--connect-timeout','12','--max-time','25','--max-filesize','3000000','--output',str(path),url],capture_output=True,timeout=30)
+                      if r.returncode: return {**result,'downloaded':False,'curlCode':r.returncode}
+                      data=path.read_bytes()
+                      if not 10<len(data)<=3000000: return {**result,'downloaded':False,'bytes':len(data)}
+                      listing=subprocess.run([seven,'l','-slt',str(path)],capture_output=True,timeout=15,check=True).stdout.decode('utf-8','replace')
+                      members=[m for m in re.findall(r'^Path = (.+)$',listing,re.M) if m!=str(path)]
+                      if len(members)!=1 or members[0].upper()!=f'K{d[2:]}.TXT':
+                          return {**result,'downloaded':True,'bytes':len(data),'memberMismatch':True,'memberCount':len(members)}
+                      raw=subprocess.run([seven,'e','-so',str(path),members[0]],capture_output=True,timeout=15,check=True).stdout
+                      if not 10<len(raw)<=10000000: return {**result,'badExpandedSize':len(raw)}
+                      decoded=raw.decode('cp932',errors='strict')
+                      lines=decoded.splitlines()
+                      norm=[unicodedata.normalize('NFKC',l) for l in lines]
+                      venues=re.findall(r'^\s*(\d{2})KBGN\s*$',decoded,re.M)
+                      endings=re.findall(r'^\s*(\d{2})KEND\s*$',decoded,re.M)
+                      blocks=[];v=None;race=None;buf=[];venueHeaders={};preamble=[]
+                      def close():
+                          if v is not None and race is not None: blocks.append((v,race,buf[:]))
+                      for line in norm:
+                          m=re.fullmatch(r'\s*(\d{2})KBGN\s*',line)
+                          if m: close();v=int(m[1]);race=None;buf=[];preamble=[];continue
+                          m=re.fullmatch(r'\s*(\d{2})KEND\s*',line)
+                          if m: close();venueHeaders[str(v)]=preamble[:20];v=None;race=None;buf=[];continue
+                          m=re.match(r'^\s*(\d{1,2})R\s+.*H\d{3,4}m',line)
+                          if m and v is not None:
+                              close();race=int(m[1]);buf=[line];continue
+                          if v is not None:
+                              if race is not None: buf.append(line)
+                              else: preamble.append(line)
+                      if venues!=endings or len(set(venues))!=len(venues) or any(not 1<=int(v)<=24 for v in venues):
+                          return {**result,'downloaded':True,'invalidVenueMarkers':True}
+                      expected_date=(int(d[:4]),int(d[4:6]),int(d[6:]))
+                      for v in {v for v,rn,buf in blocks}:
+                          headers=venueHeaders.get(str(v),[])
+                          found=[tuple(map(int,m.groups())) for l in headers for m in re.finditer(r'(\d{4})\s*/\s*(\d{1,2})\s*/\s*(\d{1,2})',l)]
+                          if not found or set(found)!={expected_date}:return {**result,'downloaded':True,'invalidDateHeader':True,'venue':v}
+                      records={};rejected={};refundLines=[];formatSamples=[]
+                      def fail(k): rejected[k]=rejected.get(k,0)+1
+                      for v,rn,buf in blocks:
+                          rows=[];method=None;pay=[];explicitReturn=False
+                          for line in buf:
+                              if '返還' in line:
+                                  if len(refundLines)<5: refundLines.append(line.strip())
+                                  explicitReturn=True
+                              if '登番' in line and '進入' in line:
+                                  m=re.search(r'(まくり差し|まくり|逃げ|差し|抜き|恵まれ)\s*$',line)
+                                  if m: method=m[1]
+                              m=re.match(r'^\s*0?([1-6])\s+([1-6])\s+(\d{4})\s+.+?\s+(\d{1,3})\s+(\d{1,3})\s+(\d\.\d{2})\s+([1-6])\s+(\d\.\d{2})\s+.+$',line)
+                              if m: rows.append({'rank':int(m[1]),'boat':int(m[2]),'racerId':m[3],'course':int(m[7]),'st':float(m[8])})
+                              m=re.match(r'^\s*3連単\s+([1-6])\s*-\s*([1-6])\s*-\s*([1-6])\s+([\d,]+)(?:\s+人気\s*\d+)?\s*$',line)
+                              if m: pay.append({'combination':'-'.join(m.groups()[:3]),'yen':int(m[4].replace(',',''))})
+                          if len(rows)!=6 or any(sorted(x[k] for x in rows)!=list(range(1,7)) for k in ['rank','boat','course']) or len(set(x['racerId'] for x in rows))!=6:
+                              fail('six_rows_or_permutation')
+                              if len(formatSamples)<2: formatSamples.append({'venue':v,'race':rn,'lines':buf[:12]})
+                              continue
+                          if method is None: fail('method');continue
+                          if any(not 0<=x['st']<=.5 for x in rows): fail('st_range');continue
+                          order=[x['boat'] for x in sorted(rows,key=lambda x:x['rank'])]
+                          if len(pay)!=1 or pay[0]['combination']!='-'.join(map(str,order[:3])) or pay[0]['yen']<=0:
+                              fail('payout')
+                              if len(formatSamples)<2: formatSamples.append({'venue':v,'race':rn,'lines':buf[-15:]})
+                              continue
+                          if explicitReturn: fail('explicit_return_marker');continue
+                          k=f'{v}:{rn}'
+                          if k in records: raise RuntimeError('duplicate slot')
+                          records[k]={'finishOrder':order,'racerIdentities':[{'boat':x['boat'],'racerId':x['racerId']} for x in sorted(rows,key=lambda x:x['boat'])],'raceTraits':{'verified':True,'kimarite':method,'rows':[{'boat':x['boat'],'course':x['course'],'st':x['st']} for x in sorted(rows,key=lambda x:x['course'])]},'payouts':pay}
+                      # Bulk provenance alone is not proof of no refunds. Existing verified
+                      # archive matches are counted independently; unmatched data is staged.
+                      cross={'oldRecords':0,'overlap':0,'orderMatch':0,'payoutMatch':0,'identityMatch':0,'traitsMatch':0,'oldRefundNone':0,'fullConfirmed':0,'conflicts':0}
+                      account=os.environ.get('ACCOUNT','');token=os.environ.get('TOKEN','');kv=os.environ.get('KV','')
+                      if not re.fullmatch('[a-fA-F0-9]{32}',account) or not re.fullmatch('[a-fA-F0-9]{32}',kv) or not token: raise RuntimeError('missing credentials')
+                      req=urllib.request.Request(f'https://api.cloudflare.com/client/v4/accounts/{account}/storage/kv/namespaces/{kv}/values/'+urllib.parse.quote('result-archive:v1:'+d,safe=''),headers={'Authorization':'Bearer '+token})
+                      old={};conflictKeys=set();confirmedKeys=set();excludedKeys=set()
+                      if d>='20261125':
+                          try:
+                              with urllib.request.urlopen(req,timeout=20) as resp: old=json.load(resp)
+                          except urllib.error.HTTPError as e:
+                              if e.code!=404: raise
+                      oldRows=old.get('records',{});cross['oldRecords']=len(oldRows)
+                      for k,v in records.items():
+                          x=oldRows.get(k)
+                          if not x: continue
+                          cross['overlap']+=1
+                          om=x.get('finishOrder')==v['finishOrder']
+                          pm=x.get('payouts')==v['payouts']
+                          im=sorted(x.get('racerIdentities') or [],key=lambda z:z['boat'])==v['racerIdentities']
+                          tr=x.get('raceTraits') or {}
+                          tm=tr.get('verified') is True and tr.get('kimarite')==v['raceTraits']['kimarite'] and sorted(tr.get('rows') or [],key=lambda z:z['course'])==v['raceTraits']['rows']
+                          none=x.get('refundStatus')=='none' and not old.get('exclusions',{}).get(k)
+                          for name,flag in [('orderMatch',om),('payoutMatch',pm),('identityMatch',im),('traitsMatch',tm),('oldRefundNone',none),('fullConfirmed',om and pm and im and tm and none)]: cross[name]+=int(flag)
+                          if not om or (x.get('payouts') and not pm) or (x.get('racerIdentities') and not im) or (tr.get('verified') and not tm): cross['conflicts']+=1;conflictKeys.add(k)
+                          if om and pm and im and tm and none: confirmedKeys.add(k)
+                          if x.get('refundStatus')=='yes' or old.get('exclusions',{}).get(k): excludedKeys.add(k)
+                      excludedKeys.update(k for k in records if old.get('exclusions',{}).get(k))
+                      ts=datetime.now(timezone.utc).isoformat()
+                      digest=hashlib.sha256(data).hexdigest()
+                      staged={}
+                      for k,v in records.items():
+                          if k in conflictKeys or k in confirmedKeys or k in excludedKeys: continue
+                          venue,race=map(int,k.split(':'))
+                          staged[k]={**v,'date':d,'venue':venue,'race':race,'source':url,'capturedAt':ts,'refundStatus':'unknown','verified':False,'structuralVerified':True,'sourceKind':'official_daily_result_lzh','archiveSha256':digest,'oldOrderMatched':k in oldRows and oldRows[k].get('finishOrder')==v['finishOrder']}
+                      stagedDoc={'version':'axis6_bulk_stage_v1','state':'quarantine_refund_unverified','date':d,'source':url,'capturedAt':ts,'archiveSha256':digest,'records':staged,'rejected':rejected,'confirmedOriginal':len(confirmedKeys),'conflicts':len(conflictKeys),'excludedOriginal':len(excludedKeys)}
+                      (stage/(d+'.json')).write_text(json.dumps(stagedDoc,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
+                      result={**result,'staged':len(staged),'confirmedOriginal':len(confirmedKeys),'excludedOriginal':len(excludedKeys),'downloaded':True,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'member':members[0],'venues':venues,'matchingVenueMarkers':venues==endings,'blocks':len(blocks),'parsed':len(records),'rejected':rejected,'refundLineSamples':refundLines,'formatSamples':formatSamples,'headerSample':next(iter(venueHeaders.values()),[])[:12],'cross':cross,'capturedAt':datetime.now(timezone.utc).isoformat()}
+                      return result
+              except Exception as e: return {**result,'error':type(e).__name__}
+          with ThreadPoolExecutor(max_workers=4) as ex:
+              results=list(ex.map(probe,dates))
+          compact=[{k:v for k,v in x.items() if k not in ('formatSamples','headerSample','refundLineSamples')} for x in results]
+          manifest={'version':'axis6_bulk_stage_v1','start':start.isoformat(),'end':end.isoformat(),'daysRequested':len(dates),'filesStaged':sum('staged' in x for x in results),'parsed':sum(x.get('parsed',0) for x in results),'stagedRecords':sum(x.get('staged',0) for x in results),'blocks':sum(x.get('blocks',0) for x in results),'confirmedOriginal':sum(x.get('confirmedOriginal',0) for x in results),'conflicts':sum(x.get('cross',{}).get('conflicts',0) for x in results),'rejectedTotals':{},'results':compact}
+          for x in results:
+              for k,v in x.get('rejected',{}).items(): manifest['rejectedTotals'][k]=manifest['rejectedTotals'].get(k,0)+v
+          (stage/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf-8')
+          print('BULK_STAGE '+json.dumps({k:v for k,v in manifest.items() if k!='results'},ensure_ascii=False))
+          print('STAGE_DATES '+json.dumps([{k:x.get(k) for k in ['date','blocks','parsed','staged','error','curlCode','invalidDateHeader','invalidVenueMarkers']} for x in results],ensure_ascii=False))
+          if manifest['filesStaged']!=len(dates):print('WARNING: incomplete batch; do not treat missing days as zero.')
+
+          PY
+      - name: Preserve quarantined data and manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: axis6-bulk-stage-20260929-20261130
+          path: axis6-bulk-stage/
+          retention-days: 30
+          if-no-files-found: error
