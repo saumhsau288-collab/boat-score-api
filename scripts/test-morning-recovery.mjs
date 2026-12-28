@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const source=readFileSync('worker.js','utf8');
-const start=source.indexOf('function validSavedMorningRecord('),end=source.indexOf('// Separate, bounded official result archive',start);
+const start=source.indexOf('function axisMorningCaptureWindow('),end=source.indexOf('// Separate, bounded official result archive',start);
 assert.ok(start>=0&&end>start);
 const date='20261126',now=new Date('2026-11-26T00:00:00Z');
 const row=race=>({date,venue:20,race,ready:true,officialVerified:true,statsVerified:true,capturedAt:'2026-11-25T23:00:00Z',deadlineAt:new Date(Date.parse('2026-11-26T04:00:00Z')+(race-1)*30*60000).toISOString(),rankedScores:[1,2,3,4,5,6].map(boat=>({boat,score:7-boat})),predictedOrder:[1,2,3,4,5,6]});
