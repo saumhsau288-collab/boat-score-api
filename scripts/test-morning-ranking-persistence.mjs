@@ -1981,7 +1981,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
 
 // Legacy selected-race refresh also supports an unsaved, predeadline reference.
 {
- const a=src.indexOf('function legacyInteractiveG2('),b=src.indexOf('let legacyRefreshTick=',a);
+ const a=src.indexOf('function legacyInteractiveG2('),b=src.indexOf('setInterval(()=>void refreshLegacyG2(),60000);',a);
  assert.ok(a>=0&&b>a);
  let clock=Date.parse('2026-12-12T03:07:00Z'),cutoff=clock+900000;
  const date='20261212',deadlineAt=new Date(cutoff).toISOString(),orders=[];
