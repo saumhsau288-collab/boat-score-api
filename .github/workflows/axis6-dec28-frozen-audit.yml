@@ -1,0 +1,44 @@
+name: AXIS6 December 28 frozen batch read-only audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-dec28-frozen-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read frozen predictions and official settled results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          const date='20261228',now=Date.now();
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const file='./.axis6-dec28-audit.mjs';
+          await fs.writeFile(file,await fs.readFile('worker.js','utf8')+'\nexport {axisMixedResultView};\n',{flag:'wx'});
+          try{
+            const w=await import(file);
+            const [m,a]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+            const v=await w.axisMixedResultView({AXIS_DEPLOYMENT_MODE:'preview',MORNING_KV:kv},date,a,now,false,m?.records);
+            if(!v){console.log('DEC28_AUDIT '+JSON.stringify({date,status:'no_verified_snapshot',morningPresent:!!m,archivePresent:!!a}));}
+            else {
+              const groups={};for(const [k,rows] of Object.entries(v.groups)){
+                const b={selected:rows.length,settled:0,hit:0,excluded:0,pending:0,payout:0,payoutMissing:0};
+                for(const p of rows){if(p.status==='excluded'){b.excluded++;continue;}if(p.status!=='settled'||typeof p.matched!=='boolean'){b.pending++;continue;}b.settled++;b.hit+=Number(p.matched);if(Number.isSafeInteger(p.payout)&&p.payout>0)b.payout+=p.matched?p.payout:0;else b.payoutMissing++;}
+                groups[k]=b;
+              }
+              console.log('DEC28_AUDIT '+JSON.stringify({date,at:new Date(now).toISOString(),savedAt:v.savedAt,policy:v.policy,groups,collectionComplete:v.collectionComplete,collected:v.collected,expected:v.expected}));
+            }
+          }finally{await fs.unlink(file);}
+          NODE
