@@ -1,0 +1,39 @@
+name: AXIS6 adjacent policy wiring
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-adjacent-policy-wiring.yml, scripts/axis6-adjacent-policy-compare.mjs]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wiring:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,writeFile,unlink} from 'node:fs/promises';
+          import {compareAdjacentPolicies} from './scripts/axis6-adjacent-policy-compare.mjs';
+          const temp='./axis6-adjacent-wiring-temp.mjs';
+          const src=await readFile('worker.js','utf8');
+          await writeFile(temp,src+'\nexport {axisStAdjacentOrders,axisRerankV6};\n');
+          try {
+            const {axisStAdjacentOrders:exclude,axisRerankV6:rerank}=await import(temp);
+            const ranked=[];
+            for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)ranked.push([a,b,c]);
+            ranked.sort((a,b)=>Number(b[0]===2)-Number(a[0]===2));
+            const row={rankedScores:[1,2,3,4,5,6].map(boat=>({boat,score:50})),raceCard:{statsByBoat:[.15,.16,.22,.28,.34,.40].map((averageST,i)=>({boat:i+1,averageST}))}};
+            const rule={method:'combined',rank:[5,4,1,2,3,6]};
+            const phase={scenarioOrders:ranked};
+            const result=compareAdjacentPolicies({row,phase,rule,base:ranked.slice(0,10),ranked,exclude,rerank});
+            assert.ok(result.variants.current.some(o=>o[0]===2));
+            assert.ok(result.variants.combined.every(o=>o[0]!==2));
+            assert.ok(result.changed.combined);
+            console.log('WIRING_OK synthetic fixture only; no historical performance claim');
+          } finally {await unlink(temp);}
+          NODE
