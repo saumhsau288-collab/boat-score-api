@@ -33,7 +33,7 @@ const date='20261228',early=Date.parse('2026-12-27T23:40:00Z'),late=Date.parse('
 const records=[1,2,3].flatMap(venue=>Array.from({length:12},(_,i)=>({date,venue,race:i+1,ready:true,officialVerified:true,statsVerified:true,collectionPhase:'morning_08',capturedAt:'2026-12-27T23:30:00Z',deadlineAt:'2026-12-28T02:00:00Z',rankedScores:[1,2,3,4,5,6].map(boat=>({boat,score:7-boat})),predictedOrder:[1,2,3,4,5,6]})));
 const state={date,status:'completed',venues:[1,2,3],records},env={AXIS_DEPLOYMENT_MODE:'preview',MORNING_KV:{}};
 const calls=[];let existing=null,mixedStatus='waiting_for_grade_verification';
-const ops=vm.runInNewContext(cut('function axisG2MorningFreezeWindow(','// TRACE is a separate saved cohort')+cut('function validSavedMorningRecord(','function savedMorningHit(')+cut('async function axisFreezeHybridOnMorningSaved(','async function persistMorningState(')+'\n({run:axisFreezeHybridOnMorningSaved,allowed:axisLegacyFreezeWriteAllowed,window:axisG2MorningFreezeWindow})',{
+const ops=vm.runInNewContext(cut('function axisG2MorningFreezeWindow(','// TRACE is a separate saved cohort')+cut('function axisMorningCaptureWindow(','function savedMorningHit(')+cut('async function axisFreezeHybridOnMorningSaved(','async function persistMorningState(')+'\n({run:axisFreezeHybridOnMorningSaved,allowed:axisLegacyFreezeWriteAllowed,window:axisG2MorningFreezeWindow})',{
  console:{log(){},warn(){}},
  readMixedSelection:async()=>existing,
  freezeAxisPairBatch:async(e,d,c,st)=>{assert.equal(st,state);assert.equal(c(),early);calls.push('pair');return {date:d}},

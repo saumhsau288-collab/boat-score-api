@@ -55,3 +55,15 @@ assert.equal((await freezeMixedFromMorningState(pkv,partial,date,()=>true,()=>fi
 const ps=await readMixedSelection(pkv,date,final);assert.equal(ps.collectionComplete,false);assert.equal(ps.gradeComplete,false);assert.equal(ps.collected,18);assert.equal(ps.expected,24);assert.ok(ps.groups.main.length);assert.equal(ps.groups.rough.length,0);
 assert.equal((await readMixedSelection(kv,date,now)).policy,HYBRID_POLICY,'old disjoint v1 still readable');
 console.log('AXIS6_INDEPENDENT_V2 passed: full-set duplicate guard, independent race selection, frozen references, fewer than 30 eligible, partial last attempt, unchanged v1');
+
+ // 05:00 cohort uses identical selection/ticket rules and rejects early captures on legacy dates.
+ const earlyDate='20261229',earlyAt=Date.parse('2026-12-28T20:30:00Z'),earlyCapture='2026-12-28T20:10:00Z',earlyDeadline='2026-12-29T02:00:00Z';
+ const earlyRows=records.map(r=>({...r,date:earlyDate,capturedAt:earlyCapture,deadlineAt:earlyDeadline}));
+ const earlyState={date:earlyDate,venues:state.venues,records:earlyRows};
+ const earlyLegacy={date:earlyDate,savedAt:{main:new Date(earlyAt).toISOString(),hole:new Date(earlyAt).toISOString()},main:earlyRows.slice(0,20).map(pick),hole:earlyRows.slice(0,16).map(r=>({...pick(r),orders:altTickets}))};
+ const et=new Map(),ekv={get:async k=>et.get(k)??null,put:async(k,v)=>et.set(k,v)};
+ assert.equal((await freezeMixedFromMorningState(ekv,earlyState,earlyDate,()=>true,()=>earlyAt,grades,async()=>earlyLegacy,opts)).status,'saved_or_verified');
+ const es=await readMixedSelection(ekv,earlyDate,earlyAt);assert.ok(es);assert.equal(es.collectionComplete,true);
+ assert.deepEqual(es.groups.main.map(p=>p.orders),earlyLegacy.main.map(p=>p.orders));
+ assert.equal((await freezeMixedFromMorningState(ekv,state,date,()=>true,()=>Date.parse('2026-12-27T20:30:00Z'),grades,async()=>legacy,opts)).status,'outside_window');
+ console.log('AXIS6 early independent hybrid freeze, exact tickets and historical boundary passed.');
