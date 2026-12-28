@@ -1,4 +1,4 @@
-name: AXIS6 daily Ichigeki authenticated preview request
+name: AXIS6 05 JST authenticated preview request
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dispatch:
-    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 retry daily Ichigeki preview rollout after fixture repair'
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request 05 JST authenticated preview rollout'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -22,10 +22,10 @@ jobs:
       - name: Verify exact tested integration commit and Worker
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 'f798a5b36074ba416e951dcbf4baec600081b081'
+          test "$(git rev-parse HEAD^)" = '279e17790aa3f603a6f6f39890702f2a2883da73'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/axis6-ichigeki-daily-preview-once.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git hash-object worker.js)" = 'ce2bf9f65f294938a6fa3ee844d040c5dbad1cc0'
+          test "$(git hash-object worker.js)" = 'ae2179e058b4a3da43ff9b1bd527d6c2b3de1741'
       - name: Dispatch existing authenticated preview workflow only
         env:
           GH_TOKEN: ${{ github.token }}
