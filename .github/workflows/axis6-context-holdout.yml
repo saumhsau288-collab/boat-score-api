@@ -1,0 +1,67 @@
+name: AXIS6 context holdout comparison
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-context-holdout.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Join verified morning and result archives (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const {buildArchiveIndex}=await import('./scripts/axis6-archive-index.mjs');
+          const train=[],test=[];
+          for(let i=1;i<=28;i++){
+            const date='202612'+String(i).padStart(2,'0');
+            const [m,a]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+            const idx=buildArchiveIndex(date,m,null,a);
+            for(const v of Object.values(idx.venues))for(const s of Object.values(v.races)){
+              const r=s.result;if(!r||s.exclusion||r.refundStatus!=='none')continue;
+              const actual=r.finishOrder.slice(0,3),pay=r.payouts?.find(x=>x.combination===actual.join('-'))?.yen;
+              if(!Number.isFinite(pay)||pay<=0)continue;
+              const w=Array.from({length:6},(_,j)=>s.players[j+1]?.stats?.nationwide?.winRate);
+              if(w.some(x=>x==null||String(x).trim()===''||!Number.isFinite(Number(x))||Number(x)<=0||Number(x)>10))continue;
+              const gap=Number(w[0])-Math.max(...w.slice(1).map(Number));
+              const g=gap>=1?'lead1':gap>=0?'lead':gap>=-1?'trail':'trail1';
+              const b=s.race===1?'1':s.race<=4?'2-4':s.race<=8?'5-8':'9-12';
+              const y=actual[0]===1?0:actual.includes(1)?1:actual.filter(x=>x>=4).length>=2?3:2;
+              (i<=20?train:test).push({v:s.venue,b,g,y,high:+(pay>=8000)});
+            }
+          }
+          assert.ok(train.length>1000&&test.length>300);
+          const modes={base:[],race:['b'],venue:['v'],ability:['g'],combined:['v','b','g']};
+          const results={};
+          for(const [name,fields] of Object.entries(modes)){
+            const key=x=>JSON.stringify(fields.map(f=>x[f])),groups=new Map(),prior=[0,0,0,0];let high=0;
+            for(const x of train){prior[x.y]++;high+=x.high;const c=groups.get(key(x))||{n:0,y:[0,0,0,0],high:0};c.n++;c.y[x.y]++;c.high+=x.high;groups.set(key(x),c);}
+            const z={n:test.length,correct:0,logloss:0,brier:0,highBrier:0,unseen:0};
+            for(const x of test){const c=groups.get(key(x))||{n:0,y:[0,0,0,0],high:0};if(!c.n)z.unseen++;const p=c.y.map((v,i)=>(v+30*prior[i]/train.length)/(c.n+30));const h=(c.high+30*high/train.length)/(c.n+30);z.correct+=+(p.indexOf(Math.max(...p))===x.y);z.logloss-=Math.log(p[x.y]);z.brier+=p.reduce((s,v,i)=>s+(v-+(i===x.y))**2,0);z.highBrier+=(h-x.high)**2;}
+            results[name]={...z,accuracy:z.correct/z.n,logloss:z.logloss/z.n,brier:z.brier/z.n,highBrier:z.highBrier/z.n};
+          }
+          console.log('CONTEXT_HOLDOUT '+JSON.stringify({train:train.length,test:test.length,results}));
+          await fs.writeFile('context-holdout.json',JSON.stringify({train:train.length,test:test.length,results}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: context-holdout
+          path: context-holdout.json
