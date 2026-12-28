@@ -77,13 +77,15 @@ function pooledEstimates(index,id,i,minStarts){
  const outer=cs.slice(1).reduce(sumInto,blank());
  return {a:estimate('w'),b:estimate('second'),c:estimate('third'),m:estimate('m'),ms:estimate('ms'),ownStarts:c.n,allStarts:all.n,outerAttacks:outer.m+outer.ms,makuri:outer.m,archiveST:all.stSum/all.n};
 }
-function pooledPrediction(q,attackMode){
+// Shared ranking kernel; default path preserves existing scoring and tie order.
+function pooledPrediction(q,attackMode,scoreAdjustment=null){
  const out=[];
  for(let i=1;i<6;i++)for(let j=0;j<6;j++)for(let k=0;k<6;k++)if(i!==j&&i!==k&&j!==k){
   const x=q[i],m=clamp(x.m/Math.max(x.a,.001),0,.8),ms=clamp(x.ms/Math.max(x.a,.001),0,.8-m);
   const drop=j===0||k===0?.6:1,im=j===i-1?1.5:1,om=k===i+1?1.5:1,is=j===i-1||j===0?1.5:1,os=k===i+1||k===0?1.5:1;
   const modifier=(1-m-ms)+m*im*om*drop+ms*is*os;
-  out.push({order:[i+1,j+1,k+1],score:x.a*q[j].b*q[k].c*modifier*(attackMode?1+2*(x.m+x.ms):1+2*x.m)});
+  const order=[i+1,j+1,k+1],baseScore=x.a*q[j].b*q[k].c*modifier*(attackMode?1+2*(x.m+x.ms):1+2*x.m);
+  out.push({order,score:scoreAdjustment===null?baseScore:scoreAdjustment(baseScore,order)});
  }
  return out.sort((a,b)=>b.score-a.score||a.order.join('').localeCompare(b.order.join(''))).slice(0,10).map(x=>x.order);
 }
@@ -133,3 +135,6 @@ export function selectIchigeki(state,model,at,{minStarts=10,mode='course_only'}=
  candidates.sort((a,b)=>b.score-a.score||a.venue-b.venue||a.race-b.race);report.eligible=candidates.length;
  return {version:VERSION,date,asOf:new Date(at).toISOString(),minStarts,mode,report,selectionPolicy:'all_eligible',rows:candidates};
 }
+
+// Research-only entry point: callers supply explicit experimental adjustments.
+export function rankIchigekiResearch(q,attackMode,scoreAdjustment=null){return pooledPrediction(q,attackMode,scoreAdjustment);}
