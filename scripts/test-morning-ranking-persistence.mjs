@@ -1419,7 +1419,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const transformed=plain.replace("function axisSharedG2Cards(host,data){","function axisSharedG2Cards(host,data){ __name(()=>{},'line');").replace("function axisRenderSharedVenueRates(box,data,selected){","function axisRenderSharedVenueRates(box,data,selected){ __name(()=>{},'fmt');");
  const sources=[['source',plain],['keepNames fixture',transformed]].map(([label,code])=>[label,vm.runInNewContext(code+'\n({axisMemberPage});',{Response,generateTwelveIndependentMethods:()=>{},matchOfficialCourseStats:()=>{},officialCourseData:{}}).axisMemberPage]);
  if(process.env.AXIS_UI_BUNDLE){const bundled=await import(process.env.AXIS_UI_BUNDLE);sources.push(['actual esbuild keepNames bundle',bundled.axisMemberPage]);}
- for(const [variant,axisMemberPage] of sources)for(const role of ['admin','member'])for(const mode of ['ready','unavailable','network']){
+ for(const [variant,axisMemberPage] of sources)for(const role of ['admin','member'])for(const mode of ['ready','unavailable','network','unified-only']){
   const html=await axisMemberPage(false,role==='admin',role==='admin').text(),script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
   assert.ok(script.includes('function __name('),variant+' browser helper');
   assert.ok(html.includes('flex:0 0 calc((100% - 8px)/2)'),variant+' side-by-side layout');
@@ -1428,13 +1428,13 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   function node(){return {style:{},dataset:{},children:[],options:[],value:'',textContent:'',append(...a){this.children.push(...a)},appendChild(x){this.append(x);return x},replaceChildren(...a){this.children=a},addEventListener(){},setAttribute(){},removeAttribute(){},querySelectorAll(){return []},scrollBy(){},scrollIntoView(){},click(){return this.onclick?.()},contains(){return true}}}
   const document={getElementById(n){if(!nodes.has(n))nodes.set(n,node());return nodes.get(n)},createElement:node,createTextNode:t=>t,createDocumentFragment:node,addEventListener(){},hidden:false};
   const calls=[],racers=[1,2,3,4,5,6].map(boat=>({boat,name:'fixture'+boat,national:6,local:5,motor:35})),date=()=>document.getElementById('day').value.replaceAll('-','');
-  const fetch=async url=>{const u=String(url);calls.push(u);if(u.includes('/saved')&&!u.includes('cardOnly')&&mode==='network')throw new TypeError('fixture network');return {status:200,ok:true,json:async()=>u.includes('session')?{authenticated:true,role,expiresAt:null}:u.includes('cardOnly')?{ready:true,cardOnly:true,date:date(),venue:1,race:2,racers,cardSource:'recovery'}:u.includes('/saved')?mode==='unavailable'?{ready:false,reason:'official_fetch_failed'}:{ready:true,date:date(),venue:1,race:2,deadlineAt:new Date(Date.now()+100000).toISOString(),main:[[1,2,3]],upset:[[2,3,4]],racers}:u.includes('morning')?{status:'not_saved',date:date()}:{} }};
+  const fetch=async url=>{const u=String(url);calls.push(u);if(u.includes('/saved')&&!u.includes('cardOnly')&&mode==='network')throw new TypeError('fixture network');return {status:200,ok:true,json:async()=>u.includes('session')?{authenticated:true,role,expiresAt:null}:u.includes('cardOnly')?{ready:true,cardOnly:true,date:date(),venue:1,race:2,racers,cardSource:'recovery'}:u.includes('/saved')?mode==='unavailable'?{ready:false,reason:'official_fetch_failed'}:mode==='unified-only'?{ready:false,reason:'official_fetch_failed',date:date(),venue:1,race:2,newResearch:{individual:{order:[1,2,3],predictedOrder:[1,2,3,4,5,6],orders:[2,3,4,5,6].flatMap(b=>[2,3,4,5,6].filter(c=>c!==b).map(c=>[1,b,c])).slice(0,10)}}}:{ready:true,date:date(),venue:1,race:2,deadlineAt:new Date(Date.now()+100000).toISOString(),main:[[1,2,3]],upset:[[2,3,4]],racers}:u.includes('morning')?{status:'not_saved',date:date()}:{} }};
   const api=vm.runInNewContext(script+'\n({load,venue,race,status,session});',{document,window:{addEventListener(){}},fetch,setInterval:()=>0,AbortController,AbortSignal,performance,URLSearchParams,Event});
-  await api.session();api.venue.value='1';api.race.value='2';await api.load.onclick();
+  await api.session();if(mode==='unified-only')document.getElementById('day').value='2026-12-28';api.venue.value='1';api.race.value='2';await api.load.onclick();
   assert.equal(document.getElementById('memberRacers').children.length,6,role+' '+mode+' verified rows');
   assert.equal(api.load.disabled,false,role+' '+mode+' button');
   assert.equal(calls.filter(x=>x.includes('/saved')).length,2);
-  assert.match(api.status.textContent,mode==='ready'?/保存済み情報/:mode==='unavailable'?/公式サイトとの通信に失敗/:/TypeError/);
+  assert.match(api.status.textContent,mode==='ready'?/保存済み情報/:mode==='unavailable'?/公式サイトとの通信に失敗/:mode==='unified-only'?/保存・参考予想を表示/:/TypeError/);
   assert.ok(!api.status.textContent.includes('ReferenceError'));
  }
  console.log('Generated common UI: admin/member prediction click, success, official failure, network failure and six verified rows passed. Variants: '+sources.map(x=>x[0]).join(', '));
@@ -2212,3 +2212,27 @@ await import('./test-axis6-focused-orders.mjs');
  assert.deepEqual(await triggerEarly('2026-12-28T20:00:00Z',false),['result']);
  console.log('AXIS6 05:00 scheduler and historical time boundaries passed.');
  }
+
+// Regression: real DOM movement semantics, not just mocked append semantics.
+{
+const start=src.indexOf('function axisSharedG2Cards('), end=src.indexOf('\n}',start)+2;
+assert.ok(start>=0&&end>start);
+const SOURCE=src.slice(start,end);
+function node(tag='div'){return {tag,style:{},dataset:{},children:[],textContent:'',open:false,parentNode:null,append(...xs){for(const x of xs){if(x.parentNode){x.parentNode.children=x.parentNode.children.filter(y=>y!==x)}x.parentNode=this;this.children.push(x)}}};}
+const read=n=>[n.textContent,...n.children.map(read)].join(' ');
+const cards=vm.runInNewContext(SOURCE+'\naxisSharedG2Cards;', {document:{createElement:node},axisApplyG2VenueComparison(){},axisCopyControls(){},axisSharedMorningDeadline(){return '保存時刻'},axisSharedMorningPayout(){return '未確定'},axisCompactBatchTickets(x){return String(x)}});
+const orders=[2,3,4,5,6].flatMap(b=>[2,3,4,5,6].filter(c=>c!==b).map(c=>[1,b,c])).slice(0,10);
+const base={date:'20261229',venue:1,race:2,newResearch:{individual:{order:orders[0],orders,predictedOrder:[1,2,3,4,5,6]}}};
+let host=node();cards(host,base);
+assert.ok(host.children.some(x=>x.tag==='article'&&read(x).includes('個別・基礎（現在の表示）')),'unselected valid individual forecast must remain visible');
+assert.ok(!read(host).includes('厳選・選定の保存予想なし'));
+const mixed={version:'axis6_mixed_selection_shadow_v1',policy:'axis6_fit_threshold_v4',category:'main',savedAt:'2026-12-28T20:00:00Z',morning:{venue:1,race:2,orders}};
+host=node();cards(host,{...base,batchAssignment:{version:'axis_individual_batch_read_v1',date:base.date,venue:1,race:2,groups:[],mixedSelections:[mixed]}});
+assert.ok(host.children.some(x=>x.tag==='div'&&read(x).includes('AXIS6 適合度厳選・本命')));
+assert.ok(host.children.some(x=>x.tag==='details'&&x.open===false&&read(x).includes('個別・基礎（現在の表示）')),'integrated scheme retains collapsed comparison');
+host=node();cards(host,{...base,newResearch:{},g2Comparison:{order:orders[0],main:orders,upset:orders.map(t=>[t[1],t[0],t[2]])}});
+assert.ok(host.children.some(x=>x.tag==='article'&&read(x).includes('個別参考予想（統合未取得・G2比較）')));
+host=node();cards(host,{...base,newResearch:{}});
+assert.ok(read(host).includes('厳選・選定の保存予想なし'));
+console.log('individual display: unselected, unified saved + collapsed, G2 fallback and unavailable PASS');
+}
