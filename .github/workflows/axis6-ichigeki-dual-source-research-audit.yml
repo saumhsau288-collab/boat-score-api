@@ -1,0 +1,115 @@
+name: AXIS6 dual source profile research audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-dual-source-research-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-bulk-stage-20260929-20261130
+          run-id: 52226178838
+          github-token: ${{ github.token }}
+          path: stage-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-refund-index-triage
+          run-id: 52227672375
+          github-token: ${{ github.token }}
+          path: triage-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-verified-backfill-b001
+          run-id: 52226834905
+          github-token: ${{ github.token }}
+          path: b001
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-verified-backfill-b002
+          run-id: 52229177135
+          github-token: ${{ github.token }}
+          path: b002
+      - name: Compare independent aggregate with strict individual-result profile builder
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises';
+          const src=await readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {coverageBuilder}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {buildProfiles as coverageBuilder};').toString('base64'));
+          const at=Date.now(),date=new Date(at+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const read=async(s)=>JSON.parse(await readFile(s,'utf8'));
+          const stageFiles=(await readdir('stage-input')).filter(f=>/^\d{8}\.json$/.test(f));
+          assert.equal(stageFiles.length,63);
+          const six=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>[1,2,3,4,5,6].includes(v));
+          const methods=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'];
+          const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+          const verifiedCapture=x=>Number.isFinite(Date.parse(x))&&Date.parse(x)<=at;
+          const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+          const accepted=new Map(),held=[];
+          const blank=()=>({n:0,w:0,second:0,third:0,m:0,ms:0,stSum:0});
+          function add(p,r){
+            for(const row of r.raceTraits.rows){
+              const id=r.racerIdentities.find(x=>x.boat===row.boat).racerId,k=id+':'+row.course,z=p[k]??=blank();
+              const rank=r.finishOrder.indexOf(row.boat);z.n++;z.stSum+=row.st;
+              if(rank===0){z.w++;z.m+=Number(r.raceTraits.kimarite==='まくり');z.ms+=Number(r.raceTraits.kimarite==='まくり差し');}
+              if(rank===1)z.second++;if(rank===2)z.third++;
+            }
+          }
+          for(const f of stageFiles.sort()){
+            const a=await read('stage-input/'+f),t=await read('triage-input/'+f);
+            assert.equal(a.date+'.json',f);assert.equal(t.date,a.date);assert.ok(a.date<date);
+            assert.equal(a.state,'quarantine_refund_unverified');assert.equal(t.state,'quarantine_triage_only');
+            assert.equal(a.source,'https://www1.mbrace.or.jp/od2/K/'+a.date.slice(0,6)+'/k'+a.date.slice(2)+'.lzh');
+            assert.equal(t.url,'https://www.boatrace.jp/owpc/pc/race/pay?hd='+a.date);
+            assert.ok(hex(a.archiveSha256)&&hex(t.htmlSha256)&&verifiedCapture(a.capturedAt)&&verifiedCapture(t.capturedAt));
+            for(const [k,r] of Object.entries(a.records)){
+              const id=a.date+':'+k,p=t.index[k];
+              const ok=r.date===a.date&&k===r.venue+':'+r.race&&Number.isInteger(r.venue)&&r.venue>=1&&r.venue<=24&&Number.isInteger(r.race)&&r.race>=1&&r.race<=12&&r.source===a.source&&r.sourceKind==='official_daily_result_lzh'&&r.archiveSha256===a.archiveSha256&&r.capturedAt===a.capturedAt&&r.structuralVerified===true&&r.verified===false&&r.refundStatus==='unknown'&&six(r.finishOrder)&&six(r.racerIdentities?.map(x=>x.boat))&&r.racerIdentities.every(x=>/^\d{4}$/.test(x.racerId))&&new Set(r.racerIdentities.map(x=>x.racerId)).size===6&&r.raceTraits?.verified===true&&methods.includes(r.raceTraits.kimarite)&&six(r.raceTraits.rows?.map(x=>x.boat))&&six(r.raceTraits.rows?.map(x=>x.course))&&r.raceTraits.rows.every(x=>typeof x.st==='number'&&x.st>=0&&x.st<=.5)&&r.payouts?.length===1&&r.payouts[0].combination===r.finishOrder.slice(0,3).join('-')&&Number.isInteger(r.payouts[0].yen)&&r.payouts[0].yen>0&&t.stageDecisions[k]==='matched_triage_only'&&p?.state==='numeric_popularity'&&p.combination===r.payouts[0].combination&&p.yen===r.payouts[0].yen;
+              if(!ok||accepted.has(id)){held.push(id);continue;}
+              accepted.set(id,{record:r,evidence:{bulkSource:a.source,bulkSha256:a.archiveSha256,bulkCapturedAt:a.capturedAt,indexSource:t.url,indexSha256:t.htmlSha256,indexCapturedAt:t.capturedAt},state:'dual_source_research_only'});
+            }
+          }
+          assert.equal(accepted.size+held.length,8649);
+          const individual=new Map(),individualDates=new Map();
+          for(const dir of ['b001','b002'])for(const f of (await readdir(dir)).filter(f=>/^\d{8}\.json$/.test(f))){
+            const a=await read(dir+'/'+f),out=individualDates.get(a.date)||{date:a.date,records:{},exclusions:{}};individualDates.set(a.date,out);
+            for(const [k,r] of Object.entries(a.records)){const id=a.date+':'+k;assert.ok(!individual.has(id));individual.set(id,r);out.records[k]=r;}
+          }
+          assert.equal(individual.size,276);
+          const subset={},mismatches=[];
+          for(const a of individualDates.values())for(const [k,r] of Object.entries(a.records)){
+            const id=a.date+':'+k,z=accepted.get(id)?.record;
+            if(!z||!['finishOrder','payouts','racerIdentities','raceTraits'].every(f=>eq(z[f],r[f]))){mismatches.push(id);continue;}
+            add(subset,z);
+          }
+          const strict=coverageBuilder([...individualDates.values()],date,at,{windowDays:90});
+          assert.equal(strict.coverage.accepted,276);assert.equal(mismatches.length,0);
+          const close=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.entries(a).every(([k,v])=>b[k]&&Object.keys(v).every(f=>Math.abs(v[f]-b[k][f])<1e-9));
+          assert.ok(close(subset,strict.profiles),'profile statistics mismatch');
+          const all={};for(const z of accepted.values())add(all,z.record);
+          const course=Array.from({length:6},(_,i)=>({course:i+1,...blank()}));
+          for(const [k,v] of Object.entries(all)){const o=course[Number(k.split(':')[1])-1];for(const f of Object.keys(blank()))o[f]+=v[f];}
+          const overview=course.map(v=>({course:v.course,starts:v.n,wins:v.w,makuri:v.m,makuriSashi:v.ms,winRate:v.w/v.n,attackRate:(v.m+v.ms)/v.n}));
+          const report={state:'research_only_no_runtime_import',date,asOf:new Date(at).toISOString(),candidates:accepted.size,held:held.length,individuallyVerified:individual.size,exactRecordMatches:individual.size-mismatches.length,exactAggregateMatch:true,racerCoursePairs:Object.keys(all).length,course:overview,warning:'No refundStatus upgrade; no prediction or historical as-of claim.'};
+          await mkdir('research-audit');
+          await writeFile('research-audit/summary.json',JSON.stringify(report,null,2));
+          await writeFile('research-audit/profiles.json',JSON.stringify({state:'dual_source_research_only',asOf:report.asOf,profiles:all}));
+          console.log('DUAL_SOURCE_AUDIT '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-dual-source-research-audit
+          path: research-audit/
+          retention-days: 30
+          if-no-files-found: error
