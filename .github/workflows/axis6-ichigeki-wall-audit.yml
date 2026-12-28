@@ -1,0 +1,182 @@
+name: AXIS6 ichigeki historical inside-wall audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-wall-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit historical outside attack exposure and Dec 28 holdout
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          import {parseMeetingCalendar,reconstructSeriesForm,classifySeriesForm} from './scripts/axis6-series-form.mjs';
+          // Expose the exact production estimator for this read-only run, without altering it.
+          const source=await readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {buildProfiles,selectIchigeki,pooledIndex,pooledEstimates}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {pooledIndex,pooledEstimates};').toString('base64'));
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const end=Date.parse('2026-12-28T00:00:00+09:00'),dates=Array.from({length:90},(_,i)=>day(end-(i+1)*86400000));
+          async function read(k){
+            const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404)return null;if(!r.ok)throw Error('KV read HTTP '+r.status);return r.json();
+          }
+          const archives=new Map(),mornings=new Map();
+          for(let i=0;i<dates.length;i+=4)for(const a of await Promise.all(dates.slice(i,i+4).map(d=>read('result-archive:v1:'+d))))if(a?.date)archives.set(a.date,a);
+          for(let i=0;i<27;i+=4)for(const a of await Promise.all(dates.slice(i,Math.min(i+4,27)).map(d=>read('morning:'+d))))if(a?.date)mornings.set(a.date,a);
+          const boats=[1,2,3,4,5,6],six=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>boats.includes(v)),key=o=>o.join('-');
+          const pool=boats.flatMap(a=>boats.filter(b=>b!==a).flatMap(b=>boats.filter(c=>c!==a&&c!==b).map(c=>[a,b,c]))).filter(o=>o[0]!==1);
+          function valid(x,date,venue,race,latest){
+            if(x?.date!==date||x.venue!==venue||x.race!==race||x.verified!==true||x.refundStatus!=='none'||!six(x.finishOrder)||!Number.isFinite(Date.parse(x.capturedAt))||Date.parse(x.capturedAt)>latest||day(Date.parse(x.capturedAt))<date)return false;
+            try{const u=new URL(x.source);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(venue).padStart(2,'0')&&u.searchParams.get('rno')===String(race)}catch{return false}
+          }
+          // All gate inputs are from saved morning cards. Null means unavailable, not false.
+          const val=(r,b,k)=>{const x=r.raceCard?.statsByBoat?.find(z=>z.boat===b),v=k==='st'?x?.averageST:x?.nationwide?.winRate;return typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=(k==='st'?.5:10)?v:null;};
+          const diff=(a,b)=>a===null||b===null?null:a-b;
+          const mean=a=>a.length&&a.every(v=>v!==null)?a.reduce((s,v)=>s+v,0)/a.length:null;
+          const ge=(v,t)=>v===null?null:v>=t-1e-9;
+          const and=(a,b)=>a===false||b===false?false:a===null||b===null?null:true;
+          const calendarCache=new Map(),formCoverage={verified:0,unknown:0,fetchFailed:0};
+          async function calendar(date,venue){
+            const k=date+':'+venue;if(calendarCache.has(k))return calendarCache.get(k);let c=null;
+            try{const u='https://www.boatrace.jp/owpc/pc/race/racelist?hd='+date+'&jcd='+String(venue).padStart(2,'0')+'&rno=1';const r=await fetch(u,{redirect:'error',signal:AbortSignal.timeout(15000)});if(r.ok)c=parseMeetingCalendar(await r.text(),date,venue);else formCoverage.fetchFailed++;}catch{formCoverage.fetchFailed++;}
+            calendarCache.set(k,c);return c;
+          }
+          function gates(p,r,model,index,form){
+            const a=p.attackBoat,st=val(r,a,'st'),w=val(r,a,'win'),innerST=val(r,a-1,'st'),innerW=val(r,a-1,'win');
+            const adv=ge(diff(innerST,st),.02),ability=ge(diff(w,innerW),0),strong=and(adv,ability);
+            const roster=r.raceCard.racers,ids=boats.map(b=>String(roster.find(x=>x.boat===b).racerId)),q=ids.map((id,i)=>pooledEstimates(index,id,i,10));
+            assert.ok(q.every(Boolean));const eligible=boats.slice(1).filter(b=>q[b-1].outerAttacks>0&&q[b-1].m+q[b-1].ms>=.05);
+            const ranked=eligible.slice().sort((x,y)=>(q[y-1].m+q[y-1].ms)-(q[x-1].m+q[x-1].ms)||x-y);
+            assert.equal(ranked[0],a);assert.ok(Math.abs(q[a-1].m+q[a-1].ms-p.attackRate)<1e-10);
+            const own=model.profiles[ids[a-1]+':'+a],sameCourse=!!own&&(own.m+own.ms)>0;
+            const past2=q[a-1].outerAttacks>=2,rate10=p.attackRate>=.10;
+            const twoInner=a>=3?and(adv,ge(diff(val(r,a-2,'st'),st),.02)):false;
+            const multi=eligible.length>=2,nearStrong=eligible.filter(b=>and(ge(diff(val(r,b-1,'st'),val(r,b,'st')),.02),ge(diff(val(r,b,'win'),val(r,b-1,'win')),0))===true);
+            const competing=nearStrong.some(b=>b!==a);
+            const grp=classifySeriesForm(form,a),formAhead=grp==='unknown'?null:grp==='attacker_form_ahead',formNotBehind=grp==='unknown'?null:grp!=='inner_form_ahead';
+            return {eligible,nearStrong,groups:{baseline:true,strong,twoInner,twoInnerAbility:and(twoInner,ability),
+              sameCourse,past2,rate10,multi,single:!multi,competing,
+              strongSameCourse:and(strong,sameCourse),strongPast2:and(strong,past2),strongRate10:and(strong,rate10),
+              strongMulti:and(strong,multi),strongSingle:and(strong,!multi),strongCompeting:and(strong,competing),
+              formAhead,formNotBehind,strongFormAhead:and(strong,formAhead),strongFormNotBehind:and(strong,formNotBehind)}};
+          }
+          const names=['baseline','strong','twoInnerAbility','past2','strongPast2','strongSingle','venueAttackAbove','strongSingleVenueAttack','wallWeak','wallWeakPlus5','wallAdjacentWeak','twoWallWeak','strongWallWeak','strongSingleWallWeak','strongSingleWallAdjacentWeak'];
+          // A defeat-exposure proxy, not a claim about intent or causal defensive skill.
+          // In each historical start, count wins by an outside course using makuri/makurizashi.
+          // Separate the immediately outside course. Compare the same historical course.
+          function wallHistory(date,at){
+            const empty=()=>({n:0,outside:0,adjacent:0}),all=boats.map(empty),by=new Map();
+            for(const [d,a] of archives){if(d>=date)continue;for(const [id,x] of Object.entries(a.records||{})){
+              if(a.exclusions?.[id]||id!==x.venue+':'+x.race||!valid(x,d,x.venue,x.race,at))continue;
+              const tr=x.raceTraits,ids=x.racerIdentities;
+              if(tr?.verified!==true||!six(tr.rows?.map(v=>v.boat))||!six(tr.rows?.map(v=>v.course))||!tr.rows.every(v=>typeof v.st==='number'&&v.st>=0&&v.st<=.5)||!six(ids?.map(v=>v.boat))||!ids.every(v=>/^\d{4}$/.test(String(v.racerId)))||new Set(ids.map(v=>String(v.racerId))).size!==6||!['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(tr.kimarite))continue;
+              const winner=tr.rows.find(z=>z.boat===x.finishOrder[0]).course,attack=['まくり','まくり差し'].includes(tr.kimarite);
+              for(const row of tr.rows){const c=row.course,k=String(ids.find(z=>z.boat===row.boat).racerId)+':'+c,z=by.get(k)||empty();by.set(k,z);
+                for(const v of [z,all[c-1]]){v.n++;v.outside+=Number(attack&&winner>c);v.adjacent+=Number(attack&&winner===c+1);}}
+            }}
+            return {all,by};
+          }
+          function wallDelta(h,r,b,k){
+            if(b<1||b>5)return null;
+            const id=String(r.raceCard.racers.find(x=>x.boat===b)?.racerId),z=h.by.get(id+':'+b),g=h.all[b-1];
+            if(!z||z.n<3||g.n<30)return null;
+            const base=g[k]/g.n,estimated=(z[k]+5*base)/(z.n+5);
+            return estimated-base;
+          }
+          // Point-in-time official venue/course frequencies; minimum 30 previous valid races.
+          function venueHistory(date,at){
+            const blank=()=>({n:0,attack:0,byCourse:[0,0,0,0,0,0]}),all=blank(),venues=new Map();
+            for(const [d,a] of archives){if(d>=date)continue;for(const [id,x] of Object.entries(a.records||{})){
+              if(a.exclusions?.[id]||id!==x.venue+':'+x.race||!valid(x,d,x.venue,x.race,at))continue;
+              const tr=x.raceTraits;
+              if(tr?.verified!==true||!six(tr.rows?.map(v=>v.boat))||!six(tr.rows?.map(v=>v.course))||!['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(tr.kimarite))continue;
+              const c=tr.rows.find(z=>z.boat===x.finishOrder[0]).course,is=c!==1&&['まくり','まくり差し'].includes(tr.kimarite);
+              const v=venues.get(x.venue)||blank();venues.set(x.venue,v);
+              for(const z of [all,v]){z.n++;if(is){z.attack++;z.byCourse[c-1]++;}}
+            }}
+            return {all,venues};
+          }
+          const samples=Object.fromEntries(names.map(n=>[n,[]])),holdSamples=Object.fromEntries(names.map(n=>[n,[]]));
+          const blank=()=>({selected:0,n:0,hit:0,payout:0,high:0,highHit:0,attackWin:0,attackMethod:0,attackTop3:0,anyAttackWin:0,anyPressureWin:0});
+          const table=()=>Object.fromEntries(names.map(n=>[n,{pass:blank(),fail:blank(),unknown:blank()}]));
+          const out=table(),periods={early:table(),late:table()},daily={};
+          const coverage={selected:0,settled:0,excluded:0,pending:0,rosterMismatch:0};
+          const holdDate='20261228';
+          const [holdArchive,holdMorning]=await Promise.all([read('result-archive:v1:'+holdDate),read('morning:'+holdDate)]);
+          if(holdArchive?.date===holdDate)archives.set(holdDate,holdArchive);if(holdMorning?.date===holdDate)mornings.set(holdDate,holdMorning);
+          const holdCoverage={selected:0,settled:0,excluded:0,pending:0,rosterMismatch:0},holdDetails=[];let holdAsOf=null;
+          for(const date of [...dates.slice(0,21).reverse(),holdDate]){
+            const isHold=date===holdDate,ctrl=isHold?holdCoverage:coverage;
+            const state=mornings.get(date);if(!state?.records)continue;
+            const caps=state.records.filter(r=>r?.date===date&&r.collectionPhase==='morning_08'&&r.ready&&r.officialVerified&&r.statsVerified).map(r=>Date.parse(r.capturedAt)).filter(t=>Number.isFinite(t)&&day(t)===date);
+            if(!caps.length)continue;
+            const at=Math.max(...caps),model=buildProfiles([...archives.values()],date,at,{windowDays:90});
+            const select=mode=>selectIchigeki(state,model,at,{mode,minStarts:10}).rows;
+            const rows=select('pooled_attack'),index=pooledIndex(model.profiles),venues=[...new Set(rows.map(x=>x.venue))];if(isHold)holdAsOf=new Date(at).toISOString();
+            // Independent archive-only pass; meeting-form checks remain in the full audit.
+            const dayTable=daily[date]=table(),archive=archives.get(date),vh=venueHistory(date,at),wh=wallHistory(date,at);
+            for(const p of rows){
+              ctrl.selected++;const id=p.venue+':'+p.race,r=state.records.find(z=>z.venue===p.venue&&z.race===p.race),x=archive?.records?.[id];
+              assert.equal(p.orders.length,10);assert.equal(new Set(p.orders.map(key)).size,10);
+              const form=null;
+              const {groups:g,eligible,nearStrong}=gates(p,r,model,index,form),stats=[];
+              const v=vh.venues.get(p.venue),a=p.attackBoat;
+              g.venueCourseAbove=v?.n>=30&&vh.all.n>0?v.byCourse[a-1]/v.n>=vh.all.byCourse[a-1]/vh.all.n:null;
+              g.venueAttackAbove=v?.n>=30&&vh.all.n>0?v.attack/v.n>=vh.all.attack/vh.all.n:null;
+              g.strongSingleVenue=and(g.strongSingle,g.venueCourseAbove);g.strongSingleVenueAttack=and(g.strongSingle,g.venueAttackAbove);
+              const w1=wallDelta(wh,r,a-1,'outside'),w2=wallDelta(wh,r,a-2,'outside'),adj=wallDelta(wh,r,a-1,'adjacent');
+              g.wallWeak=ge(w1,0);g.wallWeakPlus5=ge(w1,.05);g.wallAdjacentWeak=ge(adj,0);
+              g.twoWallWeak=a<3?false:and(g.wallWeak,ge(w2,0));
+              g.strongWallWeak=and(g.strong,g.wallWeak);g.strongSingleWallWeak=and(g.strongSingle,g.wallWeak);g.strongSingleWallAdjacentWeak=and(g.strongSingle,g.wallAdjacentWeak);
+              for(const n of names){const b=g[n]===null?'unknown':g[n]?'pass':'fail';const z=isHold?[dayTable[n][b]]:[out[n][b],periods[date<='20261223'?'early':'late'][n][b],dayTable[n][b]];for(const v of z)v.selected++;stats.push([n,z]);}
+              const detail=isHold?{venue:p.venue,race:p.race,deadline:p.deadlineAt,attackBoat:p.attackBoat,groups:names.filter(n=>g[n]===true),state:'pending'}:null;if(detail)holdDetails.push(detail);
+              if(archive?.exclusions?.[id]||x?.refundStatus==='yes'){ctrl.excluded++;if(detail)detail.state='excluded';continue;}
+              if(!valid(x,date,p.venue,p.race,Date.now())||Date.parse(x.capturedAt)<Date.parse(p.deadlineAt)){ctrl.pending++;continue;}
+              const roster=r?.raceCard?.racers,ids=x.racerIdentities;
+              if(!Array.isArray(roster)||!Array.isArray(ids)||!six(ids.map(v=>v.boat))||!roster.every(v=>ids.some(y=>y.boat===v.boat&&String(y.racerId)===String(v.racerId)))){ctrl.rosterMismatch++;continue;}
+              const actual=x.finishOrder.slice(0,3),pay=x.payouts?.length===1?x.payouts[0]:null;
+              if(pay?.combination!==key(actual)||!Number.isSafeInteger(pay.yen)||pay.yen<=0){ctrl.pending++;continue;}
+              ctrl.settled++;const hit=p.orders.some(o=>key(o)===key(actual)),high=pay.yen>=10000,method=x.raceTraits?.verified===true&&['まくり','まくり差し'].includes(x.raceTraits.kimarite);
+              if(detail){detail.state='settled';detail.hit=hit;detail.actual=actual;detail.payout=pay.yen;detail.attackWin=actual[0]===p.attackBoat;}
+              for(const n of names)if(g[n]===true)(isHold?holdSamples:samples)[n].push({date,venue:p.venue,hit,payout:hit?pay.yen:0,attackWin:actual[0]===p.attackBoat,actualHigh:high});
+              for(const [n,zs] of stats){const a=p.attackBoat;
+                for(const z of zs){z.n++;z.hit+=Number(hit);z.payout+=hit?pay.yen:0;z.high+=Number(high);z.highHit+=Number(high&&hit);z.attackWin+=Number(actual[0]===a);z.attackMethod+=Number(actual[0]===a&&method);z.attackTop3+=Number(actual.includes(a));z.anyAttackWin+=Number(eligible.includes(actual[0]));z.anyPressureWin+=Number(nearStrong.includes(actual[0]));}}
+            }
+          }
+          for(const name of names){let sum=Object.values(out[name]).reduce((s,z)=>s+z.n,0);assert.equal(sum,coverage.settled);}
+          const metric=z=>({...z,hitRate:z.n?100*z.hit/z.n:null,roi:z.n?100*z.payout/(z.n*1000):null,attackWinRate:z.n?100*z.attackWin/z.n:null,highRate:z.n?100*z.high/z.n:null});
+          const render=t=>Object.fromEntries(Object.entries(t).map(([n,z])=>[n,Object.fromEntries(Object.entries(z).map(([b,v])=>[b,metric(v)]))]));
+          console.log('GATE_COVERAGE '+JSON.stringify({archives:archives.size,mornings:mornings.size,...coverage}));
+          console.log('GATE_COMPARE '+JSON.stringify(render(out)));
+          console.log('GATE_PERIODS '+JSON.stringify(Object.fromEntries(Object.entries(periods).map(([k,v])=>[k,render(v)]))));
+          const sum=rows=>({n:rows.length,hit:rows.filter(x=>x.hit).length,payout:rows.reduce((s,x)=>s+x.payout,0),roi:rows.length?rows.reduce((s,x)=>s+x.payout,0)/rows.length/10:null});
+          function robust(rows){
+            const total=sum(rows),venues=[...new Set(rows.map(x=>x.venue))],days=[...new Set(rows.map(x=>x.date))];
+            const top=rows.reduce((v,x)=>Math.max(v,x.payout),0);
+            const byVenue=Object.fromEntries(venues.map(v=>[v,sum(rows.filter(x=>x.venue===v))]));
+            const byDay=Object.fromEntries(days.map(d=>[d,sum(rows.filter(x=>x.date===d))]));
+            const loo=keys=>keys.map(k=>({key:k,...sum(rows.filter(x=>typeof k==='number'?x.venue!==k:x.date!==k))})).filter(x=>x.n>0).sort((a,b)=>a.roi-b.roi);
+            return {...total,venues:venues.length,days:days.length,top,topShare:total.payout?top/total.payout:null,roiDropLargest:total.n?(total.payout-top)/total.n/10:null,roiCap10000:total.n?rows.reduce((s,x)=>s+Math.min(10000,x.payout),0)/total.n/10:null,
+              byVenue,byDay,worstVenue:loo(venues)[0]??null,worstDay:loo(days)[0]??null};
+          }
+          console.log('ROBUST '+JSON.stringify(Object.fromEntries(names.map(n=>[n,robust(samples[n])]))));
+          console.log('HOLDOUT '+JSON.stringify({coverage:holdCoverage,asOf:holdAsOf,groups:Object.fromEntries(names.map(n=>[n,sum(holdSamples[n])])),selection:Object.fromEntries(names.map(n=>[n,daily[holdDate]?.[n]?.pass.selected??0])),details:holdDetails}));
+          NODE
