@@ -1,0 +1,163 @@
+name: AXIS6 integrated evidence audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-integrated-evidence-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare frozen categories and deduplicated research candidates (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const file='./.axis6-integrated-evidence-audit.mjs',now=Date.now();
+          const exports='validSavedMorningRecord,axisG2MorningRows,axisPairBatchRead,axisG2MorningDisplaySelection,axisNewResearchAssignments,axisPairBatchOverlay,axisNewResearchSettlement,axisMixedResultView';
+          await fs.writeFile(file,await fs.readFile('worker.js','utf8')+'\nexport {'+exports+'};\n',{flag:'wx'});
+          const w=await import(file);
+          const src=await fs.readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {buildProfiles,pooledIndex,pooledEstimates,unifiedAttack}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {pooledIndex,pooledEstimates};').toString('base64'));
+          const B=[1,2,3,4,5,6],orders=B.flatMap(a=>B.flatMap(b=>B.filter(c=>a!==b&&a!==c&&b!==c).map(c=>[a,b,c])));
+          assert.equal(orders.length,120);
+          const ticket=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>B.includes(b));
+          const valid=o=>Array.isArray(o)&&o.length===10&&o.every(ticket)&&new Set(o.map(String)).size===10;
+          const id=p=>p.venue+':'+p.race;
+          const num=(v,min,max)=>v!=null&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max?Number(v):null;
+          const prior=[[.55,.16,.10],[.14,.23,.17],[.13,.19,.20],[.10,.17,.20],[.055,.14,.19],[.025,.11,.14]];
+          const z=a=>{const m=a.reduce((s,x)=>s+x,0)/6,sd=Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/6)||1;return a.map(x=>(x-m)/sd);};
+          function features(r,idx){
+           const stats=r.raceCard?.statsByBoat,roster=r.raceCard?.racers;
+           if(!Array.isArray(stats)||stats.length!==6||new Set(stats.map(x=>x.boat)).size!==6||!B.every(b=>stats.some(x=>x.boat===b)))return null;
+           const s=B.map(b=>stats.find(x=>x.boat===b)),win=s.map(x=>num(x.nationwide?.winRate,.01,10));
+           if(win.some(x=>x===null))return null;
+           const two=s.map(x=>num(x.nationwide?.secondPlaceRate,0,100)),three=s.map(x=>num(x.nationwide?.thirdPlaceRate,0,100)),st=s.map(x=>num(x.averageST,.01,.5));
+           const rates=two.every((x,i)=>x!==null&&three[i]!==null&&x<=three[i]);
+           const ids=Array.isArray(roster)&&roster.length===6&&B.every(b=>roster.some(x=>x.boat===b&&/^\d{4}$/.test(String(x.racerId))&&String(x.racerId)===String(s[b-1].racerId)))?B.map(b=>String(roster.find(x=>x.boat===b).racerId)):null;
+           const q=ids&&new Set(ids).size===6?ids.map((x,i)=>pooledEstimates(idx,x,i,10)):null;
+           return {win,two,three,st:st.every(x=>x!==null)?st:null,rates,q:q&&q.every(Boolean)?q:null};
+          }
+          function list(score,allow=()=>true){const o=orders.filter(allow).map(t=>({t,s:score(t)})).sort((a,b)=>b.s-a.s||String(a.t).localeCompare(String(b.t))).slice(0,10).map(x=>x.t);assert.ok(valid(o));return o;}
+          // All candidate decisions use morning evidence or strictly prior archives.
+          function models(f){
+           const {win,two,three,st,q}=f;
+           const w=win.map((v,i)=>Math.exp(v/2)*prior[i][0]*(st?Math.exp(8*(.17-st[i])):1));
+           const b=win.map((v,i)=>Math.exp(f.rates?two[i]/20:v/2)*prior[i][1]);
+           const c=win.map((v,i)=>Math.exp(f.rates?three[i]/25:v/2)*prior[i][2]);
+           const e=win.map((v,i)=>Math.exp(f.rates?(three[i]-two[i])/10:v/2)*prior[i][2]);
+           const sum=(a,exc)=>a.reduce((s,v,i)=>s+(exc.includes(i)?0:v),0);
+           const sc=(t,x)=>{const [i,j,k]=t;return w[i-1]/sum(w,[])*b[j-1]/sum(b,[i-1])*x[k-1]/sum(x,[i-1,j-1]);};
+           const role=t=>sc(t,c),exact=t=>sc(t,e);
+           const adj=([i,j,k])=>{let v=1;if(st&&i>1&&st[i-2]-st[i-1]>=.02&&win[i-1]>=win[i-2])v*=1.5;if(i<6&&(j===i+1||k===i+1))v*=1.25;return v;};
+           const out={role:list(role),exact_third:list(exact),role_exact:list(t=>Math.sqrt(role(t)*exact(t)))};
+           if(q){
+            const hist=([i,j,k])=>Math.max(.001,q[i-1].a)*Math.max(.001,q[j-1].b)*Math.max(.001,q[k-1].c);
+            const atk=([i,j,k])=>1+Math.min(1,Math.max(0,(q[i-1].m+q[i-1].ms)/Math.max(.001,q[i-1].a)))*((j===i+1||k===i+1)?.5:0);
+            const a=t=>Math.sqrt(role(t)*hist(t))*atk(t)*adj(t),ae=t=>Math.sqrt(exact(t)*hist(t))*atk(t)*adj(t);
+            out.attack_role=list(a);out.attack_exact=list(ae);out.attack_fusion=list(t=>Math.sqrt(a(t)*ae(t)));
+           }
+           const ranked=B.slice().sort((i,j)=>win[j-1]-win[i-1]||i-j),top=ranked[0],gap=win[ranked[3]-1]-win[ranked[4]-1];
+           return {out,top,gap};
+          }
+          const groups={},daily={},coverage={};
+          const init=()=>({n:0,hit:0,pay:0,max:0,highN:0,highHit:0,veryHighN:0,veryHighHit:0});
+          function add(root,scope,mm,actual,pay){
+           const g=root[scope]??={};
+           for(const [k,t] of Object.entries(mm)){
+            if(!valid(t))continue;
+            const z=g[k]??=init(),h=t.some(x=>String(x)===String(actual));
+            z.n++;z.hit+=+h;z.pay+=h?pay:0;z.max=Math.max(z.max,h?pay:0);
+            if(pay>=2000){z.highN++;z.highHit+=+h;}if(pay>=10000){z.veryHighN++;z.veryHighHit+=+h;}
+           }
+          }
+          function report(scope,mm,actual,pay,date){
+           for(const bin of ['all',date<'20261220'?'early':date<'20261226'?'middle':'late'])add(groups[bin]??={},scope,mm,actual,pay);
+           add(daily[date]??={},scope,mm,actual,pay);
+          }
+          const aMap=new Map(),archives=[];
+          const compact=z=>[z.n,z.hit,z.pay,z.max,z.highN,z.highHit,z.veryHighN,z.veryHighHit];
+          try{
+           for(let i=1;i<=28;i+=4){
+            const results=await Promise.all(Array.from({length:Math.min(4,29-i)},(_,j)=>'202612'+String(i+j).padStart(2,'0')).map(async date=>[date,await read('result-archive:v1:'+date)]));
+            for(const [date,a] of results)if(a?.date===date){archives.push(a);aMap.set(date,a);}
+           }
+           for(let i=16;i<=28;i++){
+            const date='202612'+String(i).padStart(2,'0'),at=Date.parse('2026-12-'+String(i).padStart(2,'0')+'T00:00:00+09:00'),a=aMap.get(date);
+            const [m,pairRaw]=await Promise.all([read('morning:'+date),read('axis-pair-batch:v1:'+date)]);
+            if(m?.date!==date||!a){console.log('MISSING_DAY '+date);continue;}
+            const model=buildProfiles(archives,date,at,{windowDays:90}),idx=pooledIndex(model.profiles);
+            const records=m.records||[],pair=w.axisPairBatchRead(pairRaw,records,date,now),morning=w.axisG2MorningRows(records,date,a,now);
+            const view=await w.axisG2MorningDisplaySelection(kv,date,morning,m.categories||{},[],pair,records),as=w.axisNewResearchAssignments(date,records,a,view,now)||{};
+            const mixed=await w.axisMixedResultView({MORNING_KV:kv,AXIS_DEPLOYMENT_MODE:'preview'},date,a,now,true,records);
+            const main=new Set((pair?.rows||[]).map(id));
+            const oldMaps=Object.fromEntries(['single','combined'].map(k=>[k,new Map((as[k]||[]).filter(p=>valid(p.morning?.orders)).map(p=>[id(p),p.morning.orders]))]));
+            const newMaps=Object.fromEntries(['main','hole','rough'].map(k=>[k,new Map((mixed?.groups?.[k]||[]).filter(p=>valid(p.orders)).map(p=>[id(p),p.orders]))]));
+            const cc=coverage[date]={prior:model.coverage.accepted,pair:!!pair,pairMain:main.size,mixed:!!mixed,legacyHole:oldMaps.single.size,legacyRough:oldMaps.combined.size,mixedMain:newMaps.main.size,mixedHole:newMaps.hole.size,mixedRough:newMaps.rough.size,valid:0,missing:0,nonmain:0,q:0,selectedUnion:0,settledUnion:0,excluded:0,pending:0,ichigeki:0,overlap:{}};
+            const counts=new Map();for(const r of records)counts.set(id(r),(counts.get(id(r))||0)+1);
+            for(const r of records){
+             const k=id(r);
+             if(counts.get(k)!==1||!w.validSavedMorningRecord(r,date)||r.collectionPhase!=='morning_08'){cc.missing++;continue;}
+             const f=features(r,idx);if(!f){cc.missing++;continue;}
+             cc.valid++;
+             // Primary non-favorite research population: identical frozen strict-pair definition.
+             const nonmain=!!pair&&main.size>0&&!main.has(k)&&valid(r.morningG2?.main);
+             const {out,top,gap}=models(f);
+             const top3=top===3,gap1=gap>=1-1e-9,midGap=(top===3||top===4)&&gap>=.5-1e-9;
+             const union=!!f.q&&(top3||gap1||midGap);
+             const bit=[top3,gap1,midGap].map(Number).join('');
+             if(nonmain){cc.nonmain++;if(f.q){cc.q++;cc.overlap[bit]=(cc.overlap[bit]||0)+1;if(union)cc.selectedUnion++;}}
+             // Reuse the existing strict one-shot candidate gate without consulting the result.
+             const ich=f.q&&f.q[0].a<=.5?unifiedAttack(f.q,idx,model.context,r.venue):null;
+             if(ich&&valid(ich.orders))cc.ichigeki++;
+             const result=w.axisNewResearchSettlement({order:[1,2,3]},r,a,date,now);
+             if(result?.status==='excluded'){cc.excluded++;continue;}
+             if(result?.status!=='settled'||!ticket(result.actual)||!Number.isSafeInteger(result.payout)||result.payout<=0){cc.pending++;continue;}
+             const actual=result.actual,pay=result.payout;
+             if(nonmain){
+              const base=r.morningG2.main,mm={g2:base,...out};
+              report('nonmain_all',{g2:base,role:out.role,exact_third:out.exact_third,role_exact:out.role_exact,adaptive:union?out.attack_role:out.role},actual,pay,date);
+              if(f.q){
+               report('nonmain_profile',mm,actual,pay,date);
+               for(const [scope,cond] of Object.entries({top3,gap1,midGap,union,union_narrow:top3||gap1,overlap_all:top3&&gap1&&midGap,only_top3:top3&&!gap1&&!midGap,only_gap1:gap1&&!top3&&!midGap,only_middle:midGap&&!top3&&!gap1}))if(cond){report(scope,mm,actual,pay,date);}
+               if(union){cc.settledUnion++;report('union_bit_'+bit,mm,actual,pay,date);}
+              }
+             }
+             // Paired within already frozen category cohorts; actual original tickets, not G2 proxy.
+             for(const [scope,old] of [['legacy_hole',oldMaps.single.get(k)],['legacy_rough',oldMaps.combined.get(k)],['mixed_hole',newMaps.hole.get(k)],['mixed_rough',newMaps.rough.get(k)]]){
+              if(!valid(old))continue;
+              const m={saved:old,role:out.role,exact_third:out.exact_third,role_exact:out.role_exact,adaptive:union?out.attack_role:old};
+              report(scope,m,actual,pay,date);
+              if(f.q)report(scope+'_profile',{saved:old,...out},actual,pay,date);
+              if(union)report(scope+'_union',{saved:old,...out},actual,pay,date);
+             }
+             // Independent high-variance policy, all matching races (no forced quota).
+             if(ich&&valid(ich.orders)){
+              const mm={strict_attack:ich.orders,role:out.role,attack_role:out.attack_role,attack_fusion:out.attack_fusion};
+              if(valid(r.morningG2?.main))mm.g2=r.morningG2.main;
+              report('ichigeki_gate',mm,actual,pay,date);
+             }
+            }
+            console.log('EVIDENCE_COVERAGE '+JSON.stringify({date,...cc}));
+           }
+           assert.ok(groups.all?.nonmain_profile?.attack_role?.n>0,'no valid profile cohort');
+           for(const [bin,scopes] of Object.entries(groups))for(const [scope,mm] of Object.entries(scopes))console.log('EVIDENCE_SUMMARY '+JSON.stringify({bin,scope,methods:Object.fromEntries(Object.entries(mm).map(([k,z])=>[k,compact(z)]))}));
+           for(const [date,scopes] of Object.entries(daily))for(const [scope,mm] of Object.entries(scopes))if(['union','nonmain_profile','legacy_hole','legacy_rough','mixed_hole','mixed_rough','ichigeki_gate'].includes(scope))console.log('EVIDENCE_DAY '+JSON.stringify({date,scope,methods:Object.fromEntries(Object.entries(mm).map(([k,z])=>[k,compact(z)]))}));
+          }finally{await fs.unlink(file);}
+          NODE
