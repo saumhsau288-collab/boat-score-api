@@ -1,0 +1,95 @@
+name: AXIS6 historical profile coverage audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-backfill-coverage-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-bulk-stage-20260929-20261130
+          run-id: 52226178838
+          github-token: ${{ github.token }}
+          path: stage-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-verified-backfill-b001
+          run-id: 52226834905
+          github-token: ${{ github.token }}
+          path: verified-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-refund-index-triage
+          run-id: 52227672375
+          github-token: ${{ github.token }}
+          path: triage-input
+      - name: Measure actual verified coverage and quarantined coverage ceiling separately
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,readdir} from 'node:fs/promises';
+          const src=await readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {buildProfiles}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {buildProfiles as coverageBuilder};').toString('base64')).then(m=>({buildProfiles:m.coverageBuilder}));
+          const at=Date.now(),day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''),date=day(at),d0=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)+'T00:00:00+09:00'),windowDays=90;
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(d){const r=await fetch(root+encodeURIComponent('result-archive:v1:'+d),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);const a=await r.json();assert.equal(a.date,d);return a;}
+          const dates=Array.from({length:90},(_,i)=>day(d0-(i+1)*86400000)),archives=[];
+          for(let i=0;i<dates.length;i+=6){for(const a of await Promise.all(dates.slice(i,i+6).map(read)))if(a)archives.push(a);}
+          const byDate=new Map(archives.map(a=>[a.date,a])),base=buildProfiles(archives,date,at,{windowDays});
+          const actualKeys=new Set(),excluded=new Set();
+          for(const a of archives){
+            for(const key of Object.keys(a.exclusions||{}))excluded.add(a.date+':'+key);
+            for(const [key,r] of Object.entries(a.records||{})){
+              if(r.refundStatus==='yes')excluded.add(a.date+':'+key);
+              if(buildProfiles([{date:a.date,records:{[key]:r},exclusions:a.exclusions||{}}],date,at,{windowDays}).coverage.accepted===1)actualKeys.add(a.date+':'+key);
+            }
+          }
+          assert.equal(actualKeys.size,base.coverage.accepted);
+          const clone=new Map(archives.map(a=>[a.date,{...a,records:{...a.records},exclusions:{...a.exclusions}}]));
+          const readJSON=async p=>JSON.parse(await readFile(p,'utf8'));
+          const b001=(await readdir('verified-input')).filter(x=>/^\d{8}\.json$/.test(x));let added=0,blocked=0;
+          for(const f of b001){const a=await readJSON('verified-input/'+f);if(!dates.includes(a.date))continue;
+            const target=clone.get(a.date)||{date:a.date,records:{},exclusions:{}};clone.set(a.date,target);
+            for(const [key,r] of Object.entries(a.records)){
+              const k=a.date+':'+key;
+              if(excluded.has(k)||actualKeys.has(k)){blocked++;continue;}
+              assert.equal(buildProfiles([{date:a.date,records:{[key]:r},exclusions:{}}],date,at,{windowDays}).coverage.accepted,1);
+              target.records[key]=r;actualKeys.add(k);added++;
+            }
+          }
+          const verified=buildProfiles([...clone.values()],date,at,{windowDays});assert.equal(verified.coverage.accepted,base.coverage.accepted+added);
+          const starts=p=>Object.fromEntries(Object.entries(p).map(([k,v])=>[k,v.n]));
+          const summarize=p=>{
+            const ids={};for(const [k,n] of Object.entries(p)){const id=k.split(':')[0];ids[id]=(ids[id]||0)+n;}
+            const a=Object.values(ids);return {racers:a.length,starts:a.reduce((x,y)=>x+y,0),atLeast10:a.filter(n=>n>=10).length,atLeast20:a.filter(n=>n>=20).length,atLeast50:a.filter(n=>n>=50).length,racerCoursePairs:Object.keys(p).length,courseAtLeast10:Object.values(p).filter(n=>n>=10).length};
+          };
+          const potential=starts(verified.profiles);let possible=0,skipped=0;
+          const stage=(await readdir('stage-input')).filter(x=>/^\d{8}\.json$/.test(x));
+          for(const f of stage){const a=await readJSON('stage-input/'+f),t=await readJSON('triage-input/'+f);if(!dates.includes(a.date))continue;
+            for(const [key,r] of Object.entries(a.records)){
+              if(t.stageDecisions[key]!=='matched_triage_only'||actualKeys.has(a.date+':'+key)||excluded.has(a.date+':'+key)){skipped++;continue;}
+              assert.equal(r.verified,false);assert.equal(r.refundStatus,'unknown');assert.equal(r.structuralVerified,true);
+              for(const v of r.raceTraits.rows){const id=r.racerIdentities.find(z=>z.boat===v.boat)?.racerId;assert.match(id,/^\d{4}$/);const k=id+':'+v.course;potential[k]=(potential[k]||0)+1;}
+              possible++;
+            }
+          }
+          console.log('PROFILE_COVERAGE '+JSON.stringify({date,asOf:new Date(at).toISOString(),windowDays,live:{acceptedRaces:base.coverage.accepted,archiveDays:base.coverage.archives,...summarize(starts(base.profiles))},withVerifiedB001:{added,blocked,acceptedRaces:verified.coverage.accepted,...summarize(starts(verified.profiles))},unverifiedCeilingOnly:{possibleAdditionalRaces:possible,skipped,maximumRaces:verified.coverage.accepted+possible,...summarize(potential)},warning:'Ceiling is a starts-count scenario only; quarantined records are not accepted or fed to predictor.'}));
+          NODE
