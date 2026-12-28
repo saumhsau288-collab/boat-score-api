@@ -1,0 +1,102 @@
+name: AXIS6 course attack historical walk forward
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-course-attack-walkforward.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-bulk-stage-20260929-20261130
+          run-id: 52226178838
+          github-token: ${{ github.token }}
+          path: stage-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: axis6-refund-index-triage
+          run-id: 52227672375
+          github-token: ${{ github.token }}
+          path: triage-input
+      - name: Compare fixed race selection hypotheses on chronological partitions
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises';
+          const src=await readFile('./scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {pooledIndex,pooledEstimates,pooledPrediction}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {pooledIndex,pooledEstimates,pooledPrediction};').toString('base64'));
+          const read=async f=>JSON.parse(await readFile(f,'utf8'));
+          const files=(await readdir('stage-input')).filter(f=>/^\d{8}\.json$/.test(f)).sort();
+          assert.equal(files.length,63);
+          const six=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>[1,2,3,4,5,6].includes(v));
+          const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+          const methods=['逃げ','差し','まくり','まくり差し','抜き','恵まれ'];
+          const blank=()=>({n:0,w:0,second:0,third:0,m:0,ms:0,stSum:0});
+          const profiles={};
+          const definitions=['baseline','st02','ability','st02_ability','single_st02_ability','course345','course345_st02','course345_st02_ability','single_course345_st02_ability','course345_st02_ability_soft03'];
+          const bins=['calibration','holdout'],days=[],records=[];
+          const empty=()=>({selected:0,hit:0,wager:0,payout:0,innerWins:0,highPayout:0,highHits:0});
+          const daily=()=>Object.fromEntries(definitions.map(x=>[x,empty()]));
+          const summaries=Object.fromEntries(bins.map(x=>[x,{races:0,profileComplete:0,days:0,variants:daily()}]));
+          let loaded=0,training=0;
+          function add(r){
+            for(const row of r.raceTraits.rows){const id=r.racerIdentities.find(x=>x.boat===row.boat).racerId,k=id+':'+row.course,z=profiles[k]??=blank();const rank=r.finishOrder.indexOf(row.boat);z.n++;z.stSum+=row.st;if(rank===0){z.w++;z.m+=Number(r.raceTraits.kimarite==='まくり');z.ms+=Number(r.raceTraits.kimarite==='まくり差し');}if(rank===1)z.second++;if(rank===2)z.third++;}
+          }
+          function settle(o,r,hit){const payout=r.payouts[0].yen;o.selected++;o.hit+=Number(hit);o.wager+=1000;o.payout+=hit?payout:0;o.innerWins+=Number(r.finishOrder[0]===1);o.highPayout+=Number(payout>=10000);o.highHits+=Number(hit&&payout>=10000);}
+          for(const f of files){
+            const a=await read('stage-input/'+f),t=await read('triage-input/'+f),date=a.date;
+            assert.equal(date+'.json',f);assert.equal(a.state,'quarantine_refund_unverified');assert.equal(t.state,'quarantine_triage_only');assert.equal(t.date,date);assert.ok(hex(a.archiveSha256)&&hex(t.htmlSha256));
+            const rows=[];
+            for(const [k,r] of Object.entries(a.records)){
+              const p=t.index[k];assert.ok(r.date===date&&k===r.venue+':'+r.race&&r.archiveSha256===a.archiveSha256&&r.sourceKind==='official_daily_result_lzh'&&r.verified===false&&r.refundStatus==='unknown'&&r.structuralVerified===true&&six(r.finishOrder)&&six(r.racerIdentities?.map(v=>v.boat))&&r.racerIdentities.every(v=>/^\d{4}$/.test(v.racerId))&&new Set(r.racerIdentities.map(v=>v.racerId)).size===6&&r.raceTraits?.verified===true&&methods.includes(r.raceTraits.kimarite)&&six(r.raceTraits.rows?.map(v=>v.course))&&six(r.raceTraits.rows?.map(v=>v.boat))&&r.raceTraits.rows.every(v=>Number.isFinite(v.st)&&v.st>=0&&v.st<=.5)&&t.stageDecisions[k]==='matched_triage_only'&&p?.state==='numeric_popularity'&&r.payouts?.length===1&&p.combination===r.payouts[0].combination&&p.combination===r.finishOrder.slice(0,3).join('-')&&p.yen===r.payouts[0].yen&&Number.isInteger(p.yen)&&p.yen>0);
+              rows.push(r);
+            }
+            loaded+=rows.length;
+            if(date<'20261029'){training+=rows.length;for(const r of rows)add(r);continue;}
+            const bin=date<'20261114'?'calibration':'holdout',summary=summaries[bin],d={date,bin,races:rows.length,profileComplete:0,variants:daily()};
+            summary.races+=rows.length;summary.days++;
+            // Frozen before any race from this date: only prior dates supply historical statistics.
+            const index=pooledIndex(profiles);
+            for(const r of rows){
+              const roster=[...r.racerIdentities].sort((x,y)=>x.boat-y.boat);
+              // Expected course equals boat. Actual current-day course/ST and payouts are never features.
+              const q=roster.map((x,i)=>pooledEstimates(index,x.racerId,i,10));
+              if(q.some(x=>!x))continue;
+              d.profileComplete++;summary.profileComplete++;
+              if(q[0].a>.5)continue;
+              const attacks=q.slice(1).map((x,j)=>({boat:j+2,rate:x.m+x.ms,courseRate:j===1?x.m+x.ms:j===2?x.m:j===3?x.ms:0,evidence:x.outerAttacks,stDelta:q[j].archiveST-x.archiveST,ability:x.a>=q[j].a}));
+              const base=attacks.filter(x=>x.evidence>0&&x.rate>=.05),st=base.filter(x=>x.stDelta>=.02-1e-9),ab=base.filter(x=>x.ability),both=st.filter(x=>x.ability);
+              const course=base.filter(x=>x.boat>=3&&x.boat<=5&&x.courseRate>=.05),courseST=course.filter(x=>x.stDelta>=.02-1e-9),courseBoth=courseST.filter(x=>x.ability);
+              const soft=base.filter(x=>x.boat>=3&&x.boat<=5&&x.courseRate>=.03&&x.stDelta>=.02-1e-9&&x.ability);
+              const candidates={baseline:base.length>0,st02:st.length>0,ability:ab.length>0,st02_ability:both.length>0,single_st02_ability:both.length===1,course345:course.length>0,course345_st02:courseST.length>0,course345_st02_ability:courseBoth.length>0,single_course345_st02_ability:courseBoth.length===1,course345_st02_ability_soft03:soft.length>0};
+              if(!Object.values(candidates).some(Boolean))continue;
+              const tickets=pooledPrediction(q,true);assert.equal(tickets.length,10);assert.equal(new Set(tickets.map(x=>x.join('-'))).size,10);
+              const hit=tickets.some(x=>x.join('-')===r.finishOrder.slice(0,3).join('-'));
+              for(const name of definitions)if(candidates[name]){settle(d.variants[name],r,hit);settle(summary.variants[name],r,hit);}
+              records.push({date,venue:r.venue,race:r.race,bin,selected:Object.keys(candidates).filter(x=>candidates[x]),hit,payout:r.payouts[0].yen,first:r.finishOrder[0]});
+            }
+            days.push(d);
+            for(const r of rows)add(r);
+          }
+          assert.equal(loaded,8649);assert.equal(days.length,33);
+          const calc=z=>({...z,hitRate:z.selected?z.hit/z.selected:null,roi:z.wager?z.payout/z.wager:null,innerWinRate:z.selected?z.innerWins/z.selected:null});
+          for(const b of bins){for(const k of definitions)summaries[b].variants[k]=calc(summaries[b].variants[k]);}
+          const report={state:'research_only_reconstructed_walk_forward',sourceRaces:loaded,trainingRaces:training,trainingEnd:'20261028',calibrationEnd:'20261113',holdoutEnd:'20261130',minStarts:10,tickets:10,assumedUnitYen:100,features:'prior date historical results only; course=boat; personal prior mean actual ST; ability proxy is course win estimate',limits:'Quarantined dual-source cohort; no original pre-race cards, no real-time historical capture, no odds, selection bias possible. No production import.',summaries};
+          await mkdir('walk-forward');await writeFile('walk-forward/summary.json',JSON.stringify(report,null,2));await writeFile('walk-forward/daily.json',JSON.stringify(days));await writeFile('walk-forward/selected.json',JSON.stringify(records));console.log('COURSE_WALK_FORWARD '+JSON.stringify(report));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis6-course-attack-walkforward
+          path: walk-forward/
+          retention-days: 30
+          if-no-files-found: error
