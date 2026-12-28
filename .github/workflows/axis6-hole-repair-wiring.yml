@@ -1,0 +1,39 @@
+name: AXIS6 hole repair wiring
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-hole-repair-wiring.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,writeFile,unlink} from 'node:fs/promises';
+          const src=await readFile('worker.js','utf8');
+          const file='./axis6-hole-repair-temp.mjs';
+          await writeFile(file,src+'\nexport {axisRerankV6};\n');
+          try {
+            const {axisRerankV6}=await import(file);
+            const rank=[];
+            for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)rank.push([a,b,c]);
+            rank.sort((a,b)=>Number([4,6].includes(a[2]))-Number([4,6].includes(b[2])));
+            const base=rank.slice(0,10);
+            const candidate=rank.find(o=>[4,6].includes(o[2])&&base.some(b=>b[0]===o[0]&&b[1]===o[1]));
+            assert.ok(candidate);
+            const repaired=[...base.slice(0,9),candidate];
+            const row={rankedScores:[1,2,3,4,5,6].map(boat=>({boat,score:50})),raceCard:{statsByBoat:[.15,.16,.22,.28,.34,.40].map((averageST,i)=>({boat:i+1,averageST}))}};
+            const actual=axisRerankV6(row,{scenarioOrders:rank},{method:'single'},repaired);
+            assert.deepEqual(actual,base);
+            assert.ok(!actual.some(o=>String(o)===String(candidate)));
+            console.log('HOLE_REPAIR_OVERWRITE synthetic fixture; repair input constructed, actual rerank invoked');
+          } finally {await unlink(file);}
+          NODE
