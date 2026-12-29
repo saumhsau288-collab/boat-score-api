@@ -1,0 +1,163 @@
+name: AXIS6 position factor ablation (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-position-factor-ablation.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Chronological factor ablation and paired beforeinfo
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,writeFile,unlink} from 'node:fs/promises';
+          import {readMixedSelection} from './scripts/axis6-mixed-selection.mjs';
+          const now=Date.now(),{ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function raw(k){const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}
+          async function read(k){const s=await raw(k);return s?JSON.parse(s):null;}
+          const tmp='.axis-today-main-count-shadow.mjs';await writeFile(tmp,(await readFile('worker.js','utf8'))+'\nexport {axisNewResearchSaved,axisFusionWide,axisPolicyOrders,axisPolicyForDate,axisPolicyValid,axisInside12,axisFavoriteLayout,axisPairBatchRead,AXIS_UNIFIED_PROFILE_SEED,AXIS_UNIFIED_SEED_META};\n',{flag:'wx'});
+          let w;try{w=await import('./'+tmp);}finally{await unlink(tmp);}
+          const id=x=>x.venue+':'+x.race,boats=[1,2,3,4,5,6],six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>boats.includes(x)),key=t=>t.join('-');
+          const ticket=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(x=>boats.includes(x)),valid=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a.map(key)).size===n&&a.every(ticket);
+          const src=await readFile('scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {buildProfiles,pooledIndex,pooledEstimates}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {pooledIndex,pooledEstimates};').toString('base64'));
+          const seed=w.AXIS_UNIFIED_PROFILE_SEED,meta=w.AXIS_UNIFIED_SEED_META,alpha='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+          assert.equal(meta.through,'20261213');assert.equal(meta.from,'20260915');assert.equal(Object.keys(seed).length,meta.racers);
+          const venueSeed={},courseSeed={},seedProfiles={},blank=()=>({n:0,w:0,second:0,third:0,m:0,ms:0,stSum:0}),day=t=>new Date(t).toISOString().slice(0,10).replaceAll('-','');
+          let seedRows=0,seedUsed=0;
+          for(const [rid,encoded] of Object.entries(seed)){
+           assert.equal(encoded.length%8,0);
+           for(let i=0;i<encoded.length;i+=8){
+            const z=Array.from(encoded.slice(i,i+8),v=>alpha.indexOf(v)),d=day(Date.UTC(2026,8,15)+(62*z[0]+z[1])*86400000);seedRows++;
+            assert.ok(d>=meta.from&&d<=meta.through);
+            // Seed encoding used by axisUnifiedProfileReRank: 3 makuri, 4 makurizashi,
+            // 61 missing ST. Keep normal finishes with known ST only.
+            if(!boats.includes(z[4])||!boats.includes(z[5])||z[6]<0||z[6]>50)continue;
+            const vp=venueSeed[z[2]+':'+z[4]]??=[0,0,0,0],cp=courseSeed[z[4]]??=[0,0,0,0];for(const a of [vp,cp]){a[0]++;if(z[5]<=3)a[z[5]]++;} const p=seedProfiles[rid+':'+z[4]]??=blank();p.n++;p.stSum+=z[6]/100;seedUsed++;
+            if(z[5]===1){p.w++;p.m+=+(z[7]===3);p.ms+=+(z[7]===4);}if(z[5]===2)p.second++;if(z[5]===3)p.third++;
+           }
+          }
+          assert.equal(seedRows,meta.starts);
+          const dates=Array.from({length:16},(_,i)=>'202612'+(14+i)),nList=[6,8,10,12,15,18],cutoff=Date.parse('2026-12-29T09:15:32.835Z');
+          const universe=boats.flatMap(a=>boats.filter(b=>a!==b).flatMap(b=>boats.filter(c=>a!==c&&b!==c).map(c=>[a,b,c])));
+          const archives=[];for(let i=0;i<dates.length;i+=4)for(const a of await Promise.all(dates.slice(i,i+4).map(d=>read('result-archive:v1:'+d))))if(a)archives.push(a);
+          const num=(x,l,h)=>typeof x==='number'&&Number.isFinite(x)&&x>=l&&x<=h;
+          const sourceOK=(x,date,page)=>{try{const u=new URL(x.source);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/'+page&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(x.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(x.race);}catch{return false;}};
+          const clip=(v,l=-4,h=4)=>Math.max(l,Math.min(h,v));
+          const center=a=>a.map(x=>x-a.reduce((s,y)=>s+y,0)/a.length);
+          function features(q,venue,course,score,st,motor,late=null){
+           const sc=center(score).map(x=>clip(x/15)),ss=center(st).map(x=>clip(-x/.04)),mo=center(motor).map(x=>clip(x/10));
+           const ex=late?center(late.ex).map(x=>clip(-x/.15)):null,est=late?center(late.st).map(x=>clip(-x/.05)):null;
+           const byCourse=c=>course.indexOf(c);
+           return boats.map((b,i)=>[0,1,2].map(j=>{
+            const c=course[i],p=courseSeed[c]??[0,0,0,0],v=venueSeed[venue+':'+c]??[0,0,0,0],prior=(p[j+1]+2)/(p[0]+12);
+            const vp=Math.log((v[j+1]+100*prior)/(v[0]+100)/prior);
+            const inner=byCourse(c-1),outer=byCourse(c+1),x=q[i];
+            const log=Math.log(Math.max(.0001,[x.a,x.b,x.c][j]));
+            const a=[log, vp,sc[i],(x.m+x.ms)*5,x.m*5,x.ms*5,inner<0?0:(x.a-q[inner].a)*2,outer<0?0:(x.a-q[outer].a)*2,outer<0?0:(q[outer].m+q[outer].ms)*5,ss[i],inner<0?0:clip((st[inner]-st[i])/.04),mo[i]];
+            if(late)a.push(ex[i],est[i],(c-b)/2,late.tilt[i],late.wind/5*(c===1?1:c>=4?-1:0),late.wave/5*(c===1?1:c>=4?-1:0));
+            return a;
+           }));
+          }
+          const rows=[],cov=[];
+          for(const date of dates){
+           const [state,before]=await Promise.all([read('morning:'+date),read('before-archive:v1:'+date)]),archive=archives.find(a=>a.date===date),asOf=date==='20261229'?cutoff:now;
+           const counts={date,settled:0,excluded:0,invalid:0,matched:0,profile:0,score:0,st:0,motor:0,grade:0,complete:0,beforeVerified:0,weather:0,beforeComplete:0};
+           if(!state?.records?.length||!archive){cov.push(counts);continue;}
+           const stDates=state.records.filter(r=>r.ready&&r.officialVerified&&r.statsVerified&&r.collectionPhase==='morning_08').map(r=>Date.parse(r.capturedAt)).filter(Number.isFinite);
+           if(!stDates.length){cov.push(counts);continue;}
+           const at=Math.min(...stDates),profiles=structuredClone(seedProfiles),model=buildProfiles(archives,date,at,{windowDays:90});
+           for(const [k,p] of Object.entries(model.profiles)){const out=profiles[k]??=blank();for(const f of Object.keys(out))out[f]+=p[f];}
+           const index=pooledIndex(profiles),m=new Map();
+           for(const r of state.records)m.set(id(r),m.has(id(r))?null:r);
+           for(const [slot,x] of Object.entries(archive.records??{})){
+            const capture=Date.parse(x?.capturedAt);if(capture>asOf)continue;
+            if(archive.exclusions?.[slot]||x?.refundStatus==='yes'||x?.excluded===true||x?.excludedBoats?.length||x?.boats?.some(b=>/転覆|フライング|返還|^F$/.test(String(b?.status)))){counts.excluded++;continue;}
+            if(x?.date!==date||id(x)!==slot||x.verified!==true||x.refundStatus!=='none'||!six(x.finishOrder)||!sourceOK(x,date,'raceresult')||!Number.isFinite(capture)){counts.invalid++;continue;}
+            counts.settled++;
+            const r=m.get(slot),actual=x.finishOrder.slice(0,3),pay=x.payouts?.length===1?x.payouts[0]:null;
+            if(!r||!state.venues?.includes(r.venue)||pay?.combination!==key(actual)||!Number.isSafeInteger(pay.yen)||pay.yen<=0)continue;
+            const d=Date.parse(r.deadlineAt),t=Date.parse(r.capturedAt);
+            if(!Number.isFinite(d)||!Number.isFinite(t)||!(t<d&&d<=capture)||!r.ready||!r.officialVerified||!r.statsVerified||r.collectionPhase!=='morning_08')continue;
+            const f=w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,asOf);
+            // 14–17 warmup can use valid frozen input even without a 120-order saved ranking.
+            if(date>='20261218'&&(!f||!valid(f.scenarioOrders,120)))continue;
+            const roster=r.raceCard?.racers,stats=r.raceCard?.statsByBoat,ids=x.racerIdentities;
+            if(!six(roster?.map(z=>z.boat))||!six(stats?.map(z=>z.boat))||!six(ids?.map(z=>z.boat))||!roster.every(z=>/^\d{4}$/.test(String(z.racerId))&&ids.some(y=>y.boat===z.boat&&String(y.racerId)===String(z.racerId))&&stats.some(y=>y.boat===z.boat&&String(y.racerId)===String(z.racerId))))continue;
+            counts.matched++;
+            const rid=boats.map(b=>String(roster.find(z=>z.boat===b).racerId)),q=rid.map((z,i)=>pooledEstimates(index,z,i,10));
+            if(q.some(z=>!z))continue;counts.profile++;
+            const score=boats.map(b=>r.rankedScores?.find(z=>z.boat===b)?.score),st=boats.map(b=>stats.find(z=>z.boat===b).averageST),motor=boats.map(b=>stats.find(z=>z.boat===b).motor?.secondPlaceRate);
+            const sc=score.every(z=>num(z,-1000,1000)),ss=st.every(z=>num(z,.01,.5)),mo=motor.every(z=>num(z,0,100));
+            counts.score+=+sc;counts.st+=+ss;counts.motor+=+mo;
+            if(!sc||!ss||!mo)continue;counts.complete++;
+            const item={date,at,capture,actual,pay:pay.yen,base:f?.scenarioOrders??null,q,features:features(q,r.venue,boats,score,st,motor),late:null};
+            const b=before?.date===date?before.records?.[slot]:null,bt=Date.parse(b?.capturedAt);
+            if(b?.date===date&&id(b)===slot&&sourceOK(b,date,'beforeinfo')&&Date.parse(b.deadlineAt)===d&&t<=bt&&bt<d&&d-bt<=900000&&b.exhibition?.verified===true&&b.start?.verified===true&&six(b.exhibition.rows?.map(z=>z.boat))&&six(b.start.rows?.map(z=>z.boat))&&six(b.start.rows?.map(z=>z.course))){
+             counts.beforeVerified++;
+             const course=boats.map(z=>b.start.rows.find(y=>y.boat===z).course),ex=boats.map(z=>b.exhibition.rows.find(y=>y.boat===z).exhibitionTime),tilt=boats.map(z=>b.exhibition.rows.find(y=>y.boat===z).tilt),bst=boats.map(z=>b.start.rows.find(y=>y.boat===z).startTiming);
+             const weather=b.weather?.verified===true&&num(b.weather.windSpeed,0,30)&&num(b.weather.waveHeight,0,100);counts.weather+=+weather;
+             if(weather&&ex.every(z=>num(z,5,9))&&tilt.every(z=>num(z,-2,3))&&bst.every(z=>num(z,0,.5))){
+              const lq=rid.map((z,i)=>pooledEstimates(index,z,course[i]-1,10));if(lq.every(Boolean)){counts.beforeComplete++;item.late={q:lq,features:features(lq,r.venue,course,score,st,motor,{ex,st:bst,tilt,wind:b.weather.windSpeed,wave:b.weather.waveHeight})};}
+             }
+            }
+            rows.push(item);
+           }
+           cov.push(counts);console.log('COVERAGE '+JSON.stringify(counts));
+          }
+          const specs=[['course',1],['venue',2],['score',3],['attack',9],['st',11],['motor',12]];
+          const lateSpecs=[['lateCourse',12],['exhibition',16],['weather',18]];
+          // For every date, fit only preceding dates, captured before the day's earliest frozen card.
+          // Conditional likelihood of each finishing position; fixed strengths, regularization and iteration count.
+          function fit(data,k,late=false,lambda=.03){
+           const coef=Array.from({length:3},()=>Array(k).fill(0));for(let j=0;j<3;j++)coef[j][0]=1;
+           for(let it=0;it<65;it++){
+            const grad=coef.map(a=>a.map(()=>0));
+            for(const r of data){const F=late?r.late.features:r.features;let left=[0,1,2,3,4,5];
+             for(let j=0;j<3;j++){const a=r.actual[j]-1,c=coef[j],ls=left.map(i=>c.reduce((s,v,h)=>s+v*F[i][j][h],0)),mx=Math.max(...ls),es=ls.map(x=>Math.exp(x-mx)),den=es.reduce((s,v)=>s+v,0);
+              for(let h=0;h<k;h++){let e=0;for(let z=0;z<left.length;z++)e+=es[z]/den*F[left[z]][j][h];grad[j][h]+=F[a][j][h]-e;}
+              left=left.filter(i=>i!==a);
+             }
+            }
+            for(let j=0;j<3;j++)for(let h=0;h<k;h++)coef[j][h]+= .18*(grad[j][h]/Math.max(1,data.length)-lambda*(coef[j][h]-(h===0?1:0)));
+           }return coef;
+          }
+          function rank(r,c,late=false){const F=late?r.late.features:r.features,weights=Array.from({length:3},(_,j)=>F.map(a=>Math.exp(clip(c[j].reduce((s,v,h)=>s+v*a[j][h],0),-30,30))));return universe.map(t=>{let left=[0,1,2,3,4,5],p=1;for(let j=0;j<3;j++){const i=t[j]-1;p*=weights[j][i]/left.reduce((s,z)=>s+weights[j][z],0);left=left.filter(z=>z!==i);}return {t,p};}).sort((a,b)=>b.p-a.p||key(a.t).localeCompare(key(b.t))).map(x=>x.t);}
+          const fixed=r=>universe.map(t=>({t,p:r.q[t[0]-1].a*r.q[t[1]-1].b*r.q[t[2]-1].c})).sort((a,b)=>b.p-a.p||key(a.t).localeCompare(key(b.t))).map(x=>x.t);
+          const names=['saved','fixed',...specs.map(x=>x[0]),'motorStrong','firstOnly','secondOnly','thirdOnly','firstSecond','firstThird','secondThird'];
+          const lnames=[...names.slice(0,2),'motor','pairedMorning',...lateSpecs.map(x=>x[0])];
+          const mk=ns=>Object.fromEntries(ns.map(s=>[s,nList.map(n=>[0,0,0,0,0])]));
+          const add=(o,s,r,orders)=>{assert.ok(valid(orders,120));for(let i=0;i<nList.length;i++){const n=nList[i],a=o[s][i];a[0]++;a[3]+=n*100;if(orders.slice(0,n).some(t=>key(t)===key(r.actual))){a[1]++;a[2]+=r.pay;a[4]=Math.max(a[4],r.pay);}}};
+          const merge=(a,b)=>{for(const s of Object.keys(a))for(let i=0;i<nList.length;i++){for(let j=0;j<4;j++)a[s][i][j]+=b[s][i][j];a[s][i][4]=Math.max(a[s][i][4],b[s][i][4]);}};
+          const agg={past:mk(names),early:mk(names),late:mk(names),today:mk(names),beforePast:mk(lnames),beforeToday:mk(lnames)};
+          for(const date of dates.filter(d=>d>='20261218')){
+           const test=rows.filter(r=>r.date===date&&r.base),at=test[0]?.at??0,train=rows.filter(r=>r.date<date&&r.capture<=at);
+           if(!test.length||train.length<50){console.log('SKIP '+JSON.stringify({date,test:test.length,train:train.length}));continue;}
+           const C=Object.fromEntries(specs.map(([s,k])=>[s,fit(train,k)]));C.motorStrong=fit(train,12,false,.12);for(const [name,positions] of Object.entries({firstOnly:[0],secondOnly:[1],thirdOnly:[2],firstSecond:[0,1],firstThird:[0,2],secondThird:[1,2]})){C[name]=C.st.map((v,j)=>positions.includes(j)?v:C.course[j]);}
+           const o=mk(names),lt=mk(lnames),prior=train.filter(r=>r.late),paired=test.filter(r=>r.late);
+           const pairedMorning=prior.length>=50?fit(prior,12):null;const L=prior.length>=50?Object.fromEntries(lateSpecs.map(([s,k])=>[s,fit(prior,k,true)])):null;
+           for(const r of test){add(o,'saved',r,r.base);add(o,'fixed',r,fixed(r));for(const [s,c] of Object.entries(C))add(o,s,r,rank(r,c));}
+           if(L)for(const r of paired){add(lt,'saved',r,r.base);add(lt,'fixed',r,fixed(r));add(lt,'motor',r,rank(r,C.motor));add(lt,'pairedMorning',r,rank(r,pairedMorning));for(const [s,c] of Object.entries(L))add(lt,s,r,rank(r,c,true));}
+           merge(agg[date==='20261229'?'today':'past'],o);if(date!=='20261229')merge(agg[date<'20261225'?'early':'late'],o);
+           merge(agg[date==='20261229'?'beforeToday':'beforePast'],lt);
+           console.log('DAY '+JSON.stringify({date,train:train.length,beforeTrain:prior.length,beforeTest:paired.length,main:o,before:lt}));
+          }
+          for(const [period,a] of Object.entries(agg))console.log('TOTAL '+JSON.stringify({period,results:a}));
+          console.log('DATA '+JSON.stringify({seedRows,seedUsed,warmup:rows.filter(r=>r.date<'20261218').length,all:rows.length,gradeNote:'No contemporaneous verified grade in frozen morning schema; omitted, not inferred.',weatherNote:'before archive only; wind speed and wave height only, direction omitted.'}));
+          NODE
