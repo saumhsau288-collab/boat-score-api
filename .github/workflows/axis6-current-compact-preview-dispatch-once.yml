@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dispatch:
-    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request one current compact preview rollout'
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request validated latency preview rollout'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -22,7 +22,7 @@ jobs:
       - name: Verify only inert request file differs from tested commit
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = '788dcf6493922df6437b542531a8dccf527fd679'
+          test "$(git rev-parse HEAD^)" = 'c1f41e6031b258f13d594fd73df2db3cd7663260'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/axis6-current-compact-preview-dispatch-once.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Dispatch the existing authenticated preview workflow only
