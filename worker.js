@@ -2811,15 +2811,15 @@ async function runScheduledBatchBeforeMinuteCore(env,scheduledTime,storage){
   if(!cooling)for(const [id,t] of [...byRace].sort((a,b)=>Date.parse(a[1].deadlineAt)-Date.parse(b[1].deadlineAt))){
    if(denied||requested>=4||Date.now()-now>38000)break;
    const base=morningByRace.get(id),d=Date.parse(t.deadlineAt),prior=tracker.attempts[id]||{count:0,at:0};
-   if(!base||Date.parse(base.deadlineAt)!==d||state.records[id]||d-Date.now()<=15000||d-Date.now()>900000||prior.count>=6||Date.now()-prior.at<50000)continue;
+   if(!base||Date.parse(base.deadlineAt)!==d||state.records[id]||d-Date.now()<=15000||d-Date.now()>900000||prior.count>=14||Date.now()-prior.at<50000)continue;
    tracker.attempts[id]={count:prior.count+1,at:Date.now()};changed=true;requested++;
    try{
     const q='?rno='+t.race+'&jcd='+String(t.venue).padStart(2,'0')+'&hd='+date,origin='https://www.boatrace.jp/owpc/pc/race/';
-    const card=await fetch(origin+'racelist'+q,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(7000)});
+    const card=await fetch(origin+'racelist'+q,{headers:{Accept:'text/html','Cache-Control':'no-cache, no-store'},cache:'no-store',signal:AbortSignal.timeout(7000)});
     if(!card.ok){noteDenied(card);continue;}
     const cardText=await card.text();if(cardText.length>1000000||extractOfficialBoatRows(cardText).verified!==true||Date.parse(extractOfficialRaceDeadline(cardText,date,t.race))!==d)continue;
     const timeout=Math.min(7000,d-Date.now()-1000);if(timeout<1000)continue;
-    const source=origin+'beforeinfo'+q,res=await fetch(source,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(timeout)});
+    const source=origin+'beforeinfo'+q,res=await fetch(source,{headers:{Accept:'text/html','Cache-Control':'no-cache, no-store'},cache:'no-store',signal:AbortSignal.timeout(timeout)});
     if(!res.ok){noteDenied(res);continue;}
     const html=await res.text();if(html.length>1000000)continue;
     const exhibition=extractOfficialExhibition(html),start=await enrichGamagoriStart(date,t.venue,t.race,extractOfficialStartExhibition(html)),weather=extractOfficialWeather(html),capturedAt=new Date().toISOString();
