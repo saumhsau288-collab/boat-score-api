@@ -1,0 +1,89 @@
+name: AXIS6 venue rank pattern holdout
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-venue-rank-pattern-holdout.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Join verified morning and result archives (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const {buildArchiveIndex}=await import('./scripts/axis6-archive-index.mjs');
+          const names=['A_nationwide','B_national_local','C_plus_ST','D_plus_motor','E_saved_score','F_boat_number'];
+          const groups=new Map(),coverage=[],test=[];
+          const valid=(x,min,max)=>x!==null&&x!==undefined&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=min&&Number(x)<=max;
+          const normalize=a=>{let lo=Math.min(...a),hi=Math.max(...a);return a.map(x=>hi===lo?.5:(x-lo)/(hi-lo));};
+          const blend=(...as)=>as[0].map((_,j)=>as.reduce((s,a)=>s+a[j],0)/as.length);
+          const ranks=a=>[1,2,3,4,5,6].sort((x,y)=>a[y-1]-a[x-1]||x-y);
+          const add=(key,actual,values)=>{let c=groups.get(key);if(!c){c={n:0,first:0,top1In3:0,top2In3:0,top3Set:0,adjTop2:0,adjBoth:0,rankOrders:{},ties:0,firstRanks:[0,0,0,0,0,0]};groups.set(key,c);}c.n++;const r=ranks(values),order=actual.map(x=>r.indexOf(x)+1),k=order.join('-');c.first+=+(order[0]===1);c.firstRanks[order[0]-1]++;c.top1In3+=+actual.includes(r[0]);c.top2In3+=+r.slice(0,2).every(x=>actual.includes(x));c.top3Set+=+r.slice(0,3).every(x=>actual.includes(x));c.ties+=+values.some((x,j)=>values.slice(j+1).some(y=>Math.abs(x-y)<1e-9));if(Math.abs(r[0]-r[1])===1){c.adjTop2++;c.adjBoth+=+r.slice(0,2).every(x=>actual.includes(x));}c.rankOrders[k]=(c.rankOrders[k]||0)+1;};
+          for(let i=1;i<=28;i++){
+            const date='202612'+String(i).padStart(2,'0'),phase=i<=20?'early':'holdout';
+            const [m,a]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]),idx=buildArchiveIndex(date,m,null,a);
+            const count={date,verified:0,national:0,local:0,st:0,motor:0,saved:0,complete:0};
+            for(const v of Object.values(idx.venues))for(const s of Object.values(v.races)){
+              const r=s.result;if(!r||s.exclusion||r.refundStatus!=='none')continue;
+              const actual=r.finishOrder.slice(0,3),p=r.payouts?.find(x=>x.combination===actual.join('-'))?.yen;
+              if(!Number.isFinite(p)||p<=0)continue;count.verified++;
+              const b=Array.from({length:6},(_,j)=>s.players[j+1]);
+              const raw=[b.map(x=>x?.stats?.nationwide?.winRate),b.map(x=>x?.stats?.local?.winRate),b.map(x=>x?.stats?.averageST),b.map(x=>x?.stats?.motor?.secondPlaceRate),b.map(x=>x?.score)];
+              const bounds=[[.01,10],[.01,10],[.001,.5],[0,100],[-1e6,1e6]],flags=raw.map((a,j)=>a.every(x=>valid(x,...bounds[j])));
+              for(const [j,k] of ['national','local','st','motor','saved'].entries())count[k]+=+flags[j];
+              if(!flags.every(Boolean))continue;count.complete++;
+              const z=raw.map((a,j)=>normalize(a.map(x=>Number(x)*(j===2?-1:1))));
+              const values=[z[0],blend(z[0],z[1]),blend(z[0],z[1],z[2]),blend(z[0],z[1],z[2],z[3]),z[4],[6,5,4,3,2,1]];
+              if(phase==='holdout')test.push({venue:s.venue,date,p,actual,orders:values.map(a=>actual.map(x=>ranks(a).indexOf(x)+1).join('-'))});
+              const bands=['all',p<3000?'under3000':p<10000?'3000to9999':p<20000?'10000to19999':'20000plus',...(p>=3000?['3000plus']:[]),...(p>=10000?['10000plus']:[])];
+              for(const venue of [0,s.venue])for(const period of ['all',phase])for(const band of bands)for(let j=0;j<names.length;j++)add(JSON.stringify([venue,period,band,names[j]]),actual,values[j]);
+            }
+            coverage.push(count);
+          }
+          const trainBands=['all','3000plus','10000plus'];
+          const permutations=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)permutations.push([a,b,c].join('-'));
+          const get=(v,b,m)=>groups.get(JSON.stringify([v,'early',b,m]))||{n:0,rankOrders:{}};
+          const templates=new Map();
+          for(const band of trainBands)for(const method of names)for(let v=0;v<=24;v++){
+            const global=get(0,band,method),local=get(v,band,method);assert.ok(global.n>0);
+            for(const mode of ['national','venueOnly','venueShrink30']){
+              const score=k=>{const g=(global.rankOrders[k]||0)/global.n,l=local.rankOrders[k]||0;return mode==='national'?g:mode==='venueOnly'?(local.n>=20?l/local.n:g):(l+30*g)/(local.n+30);};
+              const top=permutations.slice().sort((a,b)=>score(b)-score(a)||a.localeCompare(b)).slice(0,10);
+              assert.equal(new Set(top).size,10);
+              templates.set(JSON.stringify([band,method,v,mode]),{top,trainN:local.n});
+            }
+          }
+          const results=new Map();
+          const addResult=(key,row,hit)=>{const c=results.get(key)||{n:0,hits:0,paid:0,highN:0,highHits:0,highPaid:0,veryHighN:0,veryHighHits:0,veryHighPaid:0};c.n++;c.hits+=+hit;c.paid+=hit?row.p:0;if(row.p>=3000){c.highN++;c.highHits+=+hit;c.highPaid+=hit?row.p:0;}if(row.p>=10000){c.veryHighN++;c.veryHighHits+=+hit;c.veryHighPaid+=hit?row.p:0;}results.set(key,c);};
+          for(const row of test)for(const band of trainBands)for(let j=0;j<names.length;j++)for(const mode of ['national','venueOnly','venueShrink30']){
+            const method=names[j],t=templates.get(JSON.stringify([band,method,row.venue,mode])),hit=t.top.includes(row.orders[j]);
+            for(const v of [0,row.venue])addResult(JSON.stringify([v,band,method,mode]),row,hit);
+          }
+          console.log('HOLDOUT_COVERAGE '+JSON.stringify({test:test.length,high:test.filter(r=>r.p>=3000).length,veryHigh:test.filter(r=>r.p>=10000).length,train:coverage.filter(x=>x.date<='20261220').reduce((a,b)=>a+b.complete,0)}));
+          for(const [k,c] of results){const g=JSON.parse(k);if(g[0]===0)console.log('HOLDOUT_RESULT '+JSON.stringify({g,...c}));}
+          for(let v=1;v<=24;v++)for(const band of ['3000plus','10000plus']){const rows=names.map(m=>{const r=results.get(JSON.stringify([v,band,m,'venueShrink30']));return r?[m,r.highHits,r.veryHighHits,r.hits]:null});const r=results.get(JSON.stringify([v,band,names[0],'venueShrink30']));if(r)console.log('HOLDOUT_VENUE '+JSON.stringify({v,band,n:r.n,highN:r.highN,veryHighN:r.veryHighN,rows}));}
+          assert.ok(test.length>0);
+          await fs.writeFile('venue-rank-pattern-holdout.json',JSON.stringify({names,coverage,templates:[...templates],results:[...results],definition:'Fixed early 12/1-20 train and 12/21-28 holdout; ten patterns per method for each training band; every holdout race evaluated regardless of payout; venue-only falls back below 20 training examples; shrink adds 30 national pseudo-races; historical descriptive subset metrics are not prospective selection.'}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: venue-rank-pattern-holdout
+          path: venue-rank-pattern-holdout.json
