@@ -1,0 +1,70 @@
+name: AXIS6 ability ranking comparison
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ability-ranking-compare.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Join verified morning and result archives (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const {buildArchiveIndex}=await import('./scripts/axis6-archive-index.mjs');
+          const names=['A_nationwide','B_national_local','C_plus_ST','D_plus_motor','E_saved_score'];
+          const groups=new Map(),coverage=[];
+          const valid=(x,min,max)=>x!==null&&x!==undefined&&String(x).trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=min&&Number(x)<=max;
+          const normalize=a=>{let lo=Math.min(...a),hi=Math.max(...a);return a.map(x=>hi===lo?.5:(x-lo)/(hi-lo));};
+          const blend=(...as)=>as[0].map((_,j)=>as.reduce((s,a)=>s+a[j],0)/as.length);
+          const ranks=a=>[1,2,3,4,5,6].sort((x,y)=>a[y-1]-a[x-1]||x-y);
+          const add=(key,actual,values)=>{let c=groups.get(key);if(!c){c={n:0,first:0,top1In3:0,top2In3:0,top3Set:0,adjTop2:0,adjBoth:0,rankOrders:{},ties:0,firstRanks:[0,0,0,0,0,0]};groups.set(key,c);}c.n++;const r=ranks(values),order=actual.map(x=>r.indexOf(x)+1),k=order.join('-');c.first+=+(order[0]===1);c.firstRanks[order[0]-1]++;c.top1In3+=+actual.includes(r[0]);c.top2In3+=+r.slice(0,2).every(x=>actual.includes(x));c.top3Set+=+r.slice(0,3).every(x=>actual.includes(x));c.ties+=+values.some((x,j)=>values.slice(j+1).some(y=>Math.abs(x-y)<1e-9));if(Math.abs(r[0]-r[1])===1){c.adjTop2++;c.adjBoth+=+r.slice(0,2).every(x=>actual.includes(x));}c.rankOrders[k]=(c.rankOrders[k]||0)+1;};
+          for(let i=1;i<=28;i++){
+            const date='202612'+String(i).padStart(2,'0'),phase=i<=20?'early':'holdout';
+            const [m,a]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]),idx=buildArchiveIndex(date,m,null,a);
+            const count={date,verified:0,national:0,local:0,st:0,motor:0,saved:0,complete:0};
+            for(const v of Object.values(idx.venues))for(const s of Object.values(v.races)){
+              const r=s.result;if(!r||s.exclusion||r.refundStatus!=='none')continue;
+              const actual=r.finishOrder.slice(0,3),p=r.payouts?.find(x=>x.combination===actual.join('-'))?.yen;
+              if(!Number.isFinite(p)||p<=0)continue;count.verified++;
+              const b=Array.from({length:6},(_,j)=>s.players[j+1]);
+              const raw=[b.map(x=>x?.stats?.nationwide?.winRate),b.map(x=>x?.stats?.local?.winRate),b.map(x=>x?.stats?.averageST),b.map(x=>x?.stats?.motor?.secondPlaceRate),b.map(x=>x?.score)];
+              const bounds=[[.01,10],[.01,10],[.001,.5],[0,100],[-1e6,1e6]],flags=raw.map((a,j)=>a.every(x=>valid(x,...bounds[j])));
+              for(const [j,k] of ['national','local','st','motor','saved'].entries())count[k]+=+flags[j];
+              if(!flags.every(Boolean))continue;count.complete++;
+              const z=raw.map((a,j)=>normalize(a.map(x=>Number(x)*(j===2?-1:1))));
+              const values=[z[0],blend(z[0],z[1]),blend(z[0],z[1],z[2]),blend(z[0],z[1],z[2],z[3]),z[4]];
+              const bands=['all',p<3000?'under3000':p<10000?'3000to9999':p<20000?'10000to19999':'20000plus',...(p>=3000?['3000plus']:[]),...(p>=10000?['10000plus']:[])];
+              for(const venue of [0,s.venue])for(const period of ['all',phase])for(const band of bands)for(let j=0;j<names.length;j++)add(JSON.stringify([venue,period,band,names[j]]),actual,values[j]);
+            }
+            coverage.push(count);
+          }
+          const totals=Object.fromEntries(Object.keys(coverage[0]).filter(k=>k!=='date').map(k=>[k,coverage.reduce((a,b)=>a+b[k],0)]));
+          console.log('RANK_COVERAGE '+JSON.stringify(totals));
+          assert.ok(totals.complete>0,'No complete five-method joins');
+          for(const [key,c] of groups){const g=JSON.parse(key);if(g[0]===0)console.log('RANK_COMPARE '+JSON.stringify({g,...c,rankOrders:Object.entries(c.rankOrders).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,5)}));}
+          for(const venue of Array.from({length:24},(_,i)=>i+1)){const band='3000plus',period='holdout';const rows=names.map(n=>groups.get(JSON.stringify([venue,period,band,n])));if(rows[0])console.log('RANK_VENUE '+JSON.stringify({venue,n:rows[0].n,first:rows.map(c=>c.first),top2:rows.map(c=>c.top2In3),top3:rows.map(c=>c.top3Set)}));}
+          await fs.writeFile('ability-ranking-comparison.json',JSON.stringify({names,coverage,groups:[...groups],definition:'Race-normalized equal weights; local zero excluded; tied ranks sorted inner first; verified pre-deadline saved scores; fixed date split; realized payout descriptive only.'}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ability-ranking-comparison
+          path: ability-ranking-comparison.json
