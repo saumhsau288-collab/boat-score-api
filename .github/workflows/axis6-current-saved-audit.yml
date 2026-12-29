@@ -1,0 +1,31 @@
+name: AXIS6 current saved audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-current-saved-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit actual saved predictions (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          set -o pipefail
+          node scripts/axis6-current-saved-audit.mjs | tee current-saved-audit.log
+          grep '^AXIS_CURRENT_STATUS ' current-saved-audit.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: current-saved-audit
+          path: current-saved-audit.log
