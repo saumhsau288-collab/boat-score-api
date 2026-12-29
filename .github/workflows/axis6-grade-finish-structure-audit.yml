@@ -1,0 +1,95 @@
+name: AXIS6 historical grade and finish audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-grade-finish-structure-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: historical-grade-race-programs
+          run-id: 51787329043
+          github-token: ${{ github.token }}
+          path: historical-grade-input
+      - name: Match dated official grades and verified race orders
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          const {ACCOUNT,TOKEN,KV}=process.env;assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const grades=JSON.parse(await readFile('historical-grade-input/extracted/historical-grades.json','utf8'));
+          const levels=['A1','A2','B1','B2'],value=g=>4-levels.indexOf(g),boats=[1,2,3,4,5,6],six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(b=>boats.includes(b)),key=a=>a.join('-');
+          const dates=Object.keys(grades).filter(d=>/^202612\d{2}$/.test(d)).sort();assert.ok(dates.length);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('Archive HTTP '+r.status);return r.json();}
+          function sourceOK(x,date){try{const u=new URL(x.source);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(x.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(x.race);}catch{return false;}}
+          const accum=()=>({n:0,fin:[0,0,0,0,0,0]});
+          const byGrade=Object.fromEntries(levels.map(g=>[g,accum()])),byBoat=Object.fromEntries(boats.map(b=>[b,Object.fromEntries(levels.map(g=>[g,accum()]))])),byCourse=Object.fromEntries(boats.map(b=>[b,Object.fromEntries(levels.map(g=>[g,accum()]))]));
+          const bands={},patterns={},conditions={},adjacent={},daily={},presence={},winnerGradeRank={},coverage={records:0,excluded:0,invalid:0,identityMissing:0,gradeMissing:0,complete:0,payoutMissing:0,courseComplete:0};
+          const inc=(o,k,n=1)=>o[k]=(o[k]||0)+n;
+          const band=p=>p<2000?'under2000':p<4000?'2000_3999':p<6000?'4000_5999':p<8000?'6000_7999':p<10000?'8000_9999':'10000plus';
+          const finish=(b,j)=>{b.n++;b.fin[j]++;};
+          function cond(name,yes,p,o,gs){if(!yes)return;const v=conditions[name]??={n:0,payN:0,mid:0,high:0,one:0,a1:0};v.n++;v.one+=+(o[0]===1);v.a1+=+(gs[o[0]-1]==='A1');if(p!==null){v.payN++;v.mid+=+(p>=3000);v.high+=+(p>=10000);}}
+          for(const date of dates){
+           const a=await read('result-archive:v1:'+date);const d=daily[date]={gradeIds:Object.keys(grades[date]).length,present:a?.date===date,complete:0,gradeMissing:0,excluded:0};if(a?.date!==date||!a.records)continue;
+           for(const [slot,x] of Object.entries(a.records)){
+            coverage.records++;if(a.exclusions?.[slot]||x?.refundStatus==='yes'){coverage.excluded++;d.excluded++;continue;}
+            if(!x||x.date!==date||slot!==x.venue+':'+x.race||x.verified!==true||x.refundStatus!=='none'||!six(x.finishOrder)||!sourceOK(x)||!Number.isFinite(Date.parse(x.capturedAt))||Date.parse(x.capturedAt)>Date.now()){coverage.invalid++;continue;}
+            const ids=x.racerIdentities;if(!six(ids?.map(z=>z.boat))||!ids.every(z=>/^\d{4}$/.test(String(z.racerId)))||new Set(ids.map(z=>String(z.racerId))).size!==6){coverage.identityMissing++;continue;}
+            const gs=boats.map(b=>{const g=grades[date][String(ids.find(z=>z.boat===b).racerId)];return typeof g==='string'?g:g?.grade;});
+            if(gs.some(g=>!levels.includes(g))){coverage.gradeMissing++;d.gradeMissing++;continue;}
+            coverage.complete++;d.complete++;
+            const o=x.finishOrder,gradesFinish=o.map(b=>gs[b-1]),win=gradesFinish[0],top=gradesFinish.slice(0,3),max=Math.max(...gs.map(value));
+            for(const g of levels){const v=presence[g]??={races:0,win:0,top3:0,top3Seats:0};if(gs.includes(g)){v.races++;v.win+=+(win===g);v.top3+=+top.includes(g);v.top3Seats+=top.filter(z=>z===g).length;}}
+            inc(winnerGradeRank,value(win)===max?'highest_or_tied':'below_highest');
+            const tr=x.raceTraits,courseOK=tr?.verified===true&&six(tr.rows?.map(z=>z.boat))&&six(tr.rows?.map(z=>z.course));
+            if(courseOK)coverage.courseComplete++;
+            for(const b of boats){const g=gs[b-1],j=o.indexOf(b);finish(byGrade[g],j);finish(byBoat[b][g],j);if(courseOK)finish(byCourse[tr.rows.find(z=>z.boat===b).course][g],j);}
+            const pay=x.payouts?.length===1&&x.payouts[0].combination===key(o.slice(0,3))&&Number.isSafeInteger(x.payouts[0].yen)&&x.payouts[0].yen>0?x.payouts[0].yen:null;if(pay===null)coverage.payoutMissing++;
+            else{
+             const k=band(pay),v=bands[k]??={n:0,one:0,winGrade:{},seats:[{},{},{}],highest:0,allA:0,allB:0,mixed:0};v.n++;v.one+=+(o[0]===1);inc(v.winGrade,win);for(let j=0;j<3;j++)inc(v.seats[j],top[j]);v.highest+=+(value(win)===max);v.allA+=+top.every(g=>g[0]==='A');v.allB+=+top.every(g=>g[0]==='B');v.mixed+=+(top.some(g=>g[0]==='A')&&top.some(g=>g[0]==='B'));
+             const p=patterns[key(top)]??={n:0,mid:0,high:0,bands:{}};p.n++;p.mid+=+(pay>=3000);p.high+=+(pay>=10000);inc(p.bands,k);
+            }
+            cond('all',true,pay,o,gs);
+            for(const g of levels)cond('boat1_'+g,gs[0]===g,pay,o,gs);
+            for(let n=0;n<=6;n++)cond('A1_count_'+n,gs.filter(g=>g==='A1').length===n,pay,o,gs);
+            cond('outer456_higher_than_one',gs.slice(3).some(g=>value(g)>value(gs[0])),pay,o,gs);
+            cond('outer456_A1_one_B',gs[0][0]==='B'&&gs.slice(3).includes('A1'),pay,o,gs);
+            cond('one_A1_outer456_no_A1',gs[0]==='A1'&&!gs.slice(3).includes('A1'),pay,o,gs);
+            cond('one_A1_outer456_A1',gs[0]==='A1'&&gs.slice(3).includes('A1'),pay,o,gs);
+            cond('equal_neighbor',gs.slice(1).some((g,j)=>g===gs[j]),pay,o,gs);
+            // Actual entry course is descriptive only, not a pre-race input.
+            if(courseOK)for(let c=2;c<=6;c++){
+             const outer=tr.rows.find(z=>z.course===c).boat,inner=tr.rows.find(z=>z.course===c-1).boat;
+             const diff=value(gs[outer-1])-value(gs[inner-1]),label=diff>0?'outer_higher':diff<0?'inner_higher':'same_grade';
+             for(const k of [label,'course'+c+'_'+label]){const q=adjacent[k]??={n:0,outerAhead:0,outerWin:0,innerWin:0,outerTop3:0,innerTop3:0};q.n++;q.outerAhead+=+(o.indexOf(outer)<o.indexOf(inner));q.outerWin+=+(o[0]===outer);q.innerWin+=+(o[0]===inner);q.outerTop3+=+o.slice(0,3).includes(outer);q.innerTop3+=+o.slice(0,3).includes(inner);}
+            }
+           }
+          }
+          assert.ok(coverage.complete>0);assert.equal(Object.values(byGrade).reduce((n,x)=>n+x.n,0),6*coverage.complete);
+          for(let j=0;j<6;j++)assert.equal(Object.values(byGrade).reduce((n,x)=>n+x.fin[j],0),coverage.complete);
+          console.log('GRADE_COVERAGE '+JSON.stringify({dates,daily,...coverage}));
+          console.log('GRADE_FINISH '+JSON.stringify({byGrade,presence,winnerGradeRank}));
+          console.log('GRADE_BOAT '+JSON.stringify(byBoat));
+          console.log('GRADE_COURSE '+JSON.stringify(byCourse));
+          console.log('GRADE_BANDS '+JSON.stringify(bands));
+          console.log('GRADE_PATTERNS '+JSON.stringify(patterns));
+          console.log('GRADE_CONDITIONS '+JSON.stringify(conditions));
+          console.log('GRADE_ADJACENT '+JSON.stringify(adjacent));
+          NODE
