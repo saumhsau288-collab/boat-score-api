@@ -1,0 +1,48 @@
+name: Dec29 current frozen morning audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dec29-current-readonly.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.match(KV||'',/^[a-f0-9]{32}$/i);
+          assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const date='20261229',now=Date.now();
+          const [state,archive]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+          const file='./.current-readonly.mjs';
+          await fs.writeFile(file,await fs.readFile('worker.js','utf8')+'\nexport {axisCurrentMixedCompactView};\n',{flag:'wx'});
+          try{
+            const w=await import(file);
+            const env={MORNING_KV:kv,AXIS_DEPLOYMENT_MODE:'preview',AXIS_MEMBER_DATA_APPROVED:'1'};
+            const view=await w.axisCurrentMixedCompactView(env,state,date,archive,{verifiedRecords:state?.records?.length||0,complete:false},now);
+            const summarize=rows=>{
+              const t={selected:rows.length,settled:0,hit:0,excluded:0,pending:0,missing:0,payout:0,stake:0};
+              for(const p of rows){if(p.status==='excluded'){t.excluded++;continue;}if(p.status!=='settled'){t.pending++;continue;}if(!Array.isArray(p.orders)||p.orders.length!==10||typeof p.matched!=='boolean'||!Number.isSafeInteger(p.payout)||p.payout<=0){t.missing++;continue;}t.settled++;t.hit+=+p.matched;t.stake+=1000;t.payout+=p.matched?p.payout:0;}
+              return {...t,hitRate:t.settled?100*t.hit/t.settled:null,roi:t.stake?100*t.payout/t.stake:null};
+            };
+            const m=view?.mixedSelection;
+            console.log('CURRENT_AUDIT '+JSON.stringify({date,at:new Date(now).toISOString(),source:state?.records?.length,policy:m?.policy??null,groups:Object.fromEntries(Object.entries(m?.groups||{}).map(([k,v])=>[k,summarize(v)])),comparison:Object.fromEntries(Object.entries(m?.comparisonGroups||{}).map(([k,v])=>[k,summarize(v)])),ichigeki:view?.ichigekiDaily?.totals??null,before:Object.fromEntries(Object.entries(view?.batchBefore?.groups||{}).map(([k,v])=>[k,v.summary]))}));
+          }finally{await fs.unlink(file);}
+          NODE
