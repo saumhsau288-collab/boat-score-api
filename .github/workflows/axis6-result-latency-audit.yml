@@ -1,0 +1,37 @@
+name: AXIS6 result latency audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-result-latency-audit.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: boat-score-2-preview
+    steps:
+      - name: Read actual result archive coverage
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const get=async key=>{const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.json()};
+          const now=Date.now(),date=new Date(now+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const [m,a,h,s]=await Promise.all(['morning:','result-archive:v1:','scheduler-health:v1:before:','axis6-mixed-selection:shadow:v1:'].map(p=>get(p+date)));
+          const rows=m?.records||[],counts={},sample=[],selected=new Set(Object.values(s?.groups||{}).flat().map(p=>p.venue+':'+p.race));
+          for(const p of rows){
+            const id=p.venue+':'+p.race,mins=(now-Date.parse(p.deadlineAt))/60000;
+            if(!Number.isFinite(mins)||mins<7)continue;
+            const r=a?.records?.[id],e=a?.exclusions?.[id];
+            const status=e?'excluded':r?(r.verified===true&&r.refundStatus==='none'&&r.payouts?.length===1?'settled':'partial_result'):'missing';
+            counts[status]=(counts[status]||0)+1;
+            if(status==='missing'||status==='partial_result')sample.push({id,mins:Math.round(mins),selected:selected.has(id),attempts:a?.attempts?.[id]||0,failure:a?.failures?.[id]||null,refund:r?.refundStatus??null,payouts:r?.payouts?.length??0});
+          }
+          console.log('RESULT_LATENCY '+JSON.stringify({date,time:new Date(now).toISOString(),morning:rows.length,archiveUpdatedAt:a?.updatedAt,verified:Object.keys(a?.records||{}).length,excluded:Object.keys(a?.exclusions||{}).length,lastScan:a?.lastScan,counts,missing:sample.sort((x,y)=>y.mins-x.mins).slice(0,80),health:h?{scheduledAt:h.scheduledAt,finishedAt:h.finishedAt,status:h.status,beforeStatus:h.beforeArchive?.status,resultStatus:h.resultArchive?.status,resultReason:h.resultArchive?.reason,error:h.error}:null}));
+          JS
