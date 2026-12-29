@@ -2570,9 +2570,12 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
  const date=jstDateFromUtc(new Date(scheduledTime-daysAgo*86400000));
  const key='result-archive:v1:'+date;
- const morning=shared?.date===date?shared.morning:JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
- let state=JSON.parse(await env.MORNING_KV.get(key)||'null');
- const before=shared?.date===date?shared.before:JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');
+ const [morning,storedState,before]=await Promise.all([
+  shared?.date===date?shared.morning:env.MORNING_KV.get('morning:'+date).then(v=>JSON.parse(v||'null')),
+  env.MORNING_KV.get(key).then(v=>JSON.parse(v||'null')),
+  shared?.date===date?shared.before:env.MORNING_KV.get('before-archive:v1:'+date).then(v=>JSON.parse(v||'null'))
+ ]);
+ let state=storedState;
  const known=[...(morning?.date===date&&Array.isArray(morning.venues)?morning.venues:[]),...(before?.date===date&&Array.isArray(before.venues)?before.venues:[]),...(state?.date===date&&Array.isArray(state.venues)?state.venues:[])];
  const candidates=known.length?known:await officialScheduleVenueCandidates(date);
  const venues=[...new Set((candidates||[]).filter(v=>Number.isInteger(v)&&v>=1&&v<=24))];
@@ -2857,10 +2860,9 @@ async function axisBatchBeforeResultView(env,date,view,archive,now=Date.now()){
 async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
  const date=jstDateFromUtc(new Date(scheduledTime)),now=Date.now();
- const morning=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
- 
  const key='before-archive:v1:'+date;
- const state=JSON.parse(await env.MORNING_KV.get(key)||'null')||{date,version:1,records:{},attempts:{}};
+ const [morning,storedState]=await Promise.all([env.MORNING_KV.get('morning:'+date).then(v=>JSON.parse(v||'null')),env.MORNING_KV.get(key).then(v=>JSON.parse(v||'null'))]);
+ const state=storedState||{date,version:1,records:{},attempts:{}};
  const previousFingerprint=beforeArchiveFingerprint(state);
  const batchTargets=await axisBatchBeforeTargetRows(env,date).catch(()=>[]),batchRaceIds=new Set(batchTargets.map(p=>p.venue+':'+p.race));
  if(batchTargets.length){try{const t=JSON.parse(await env.MORNING_KV.get('axis6-batch-before:minute-attempts:v1:'+date)||'null');if(t?.date===date&&t.cooldownUntil>now)return {date,status:'cooldown',cooldownUntil:new Date(t.cooldownUntil).toISOString(),cooldownReason:'batch_before_upstream'};}catch{}}
