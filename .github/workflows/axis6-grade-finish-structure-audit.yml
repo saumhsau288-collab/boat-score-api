@@ -39,7 +39,7 @@ jobs:
           const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
           async function read(k){const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('Archive HTTP '+r.status);return r.json();}
           function sourceOK(x,date){try{const u=new URL(x.source);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(x.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(x.race);}catch{return false;}}
-          const invalidReasons={};
+          const invalidReasons={},sourceShapes={};
           const accum=()=>({n:0,fin:[0,0,0,0,0,0]});
           const byGrade=Object.fromEntries(levels.map(g=>[g,accum()])),byBoat=Object.fromEntries(boats.map(b=>[b,Object.fromEntries(levels.map(g=>[g,accum()]))])),byCourse=Object.fromEntries(boats.map(b=>[b,Object.fromEntries(levels.map(g=>[g,accum()]))]));
           const bands={},patterns={},conditions={},adjacent={},daily={},presence={},winnerGradeRank={},coverage={records:0,excluded:0,invalid:0,identityMissing:0,gradeMissing:0,complete:0,payoutMissing:0,courseComplete:0};
@@ -51,7 +51,7 @@ jobs:
            const a=await read('result-archive:v1:'+date);const d=daily[date]={gradeIds:Object.keys(grades[date]).length,present:a?.date===date,complete:0,gradeMissing:0,excluded:0};if(a?.date!==date||!a.records)continue;
            for(const [slot,x] of Object.entries(a.records)){
             coverage.records++;if(a.exclusions?.[slot]||x?.refundStatus==='yes'){coverage.excluded++;d.excluded++;continue;}
-            if(!x||x.date!==date||slot!==x.venue+':'+x.race||x.verified!==true||x.refundStatus!=='none'||!six(x.finishOrder)||!sourceOK(x)||!Number.isFinite(Date.parse(x.capturedAt))||Date.parse(x.capturedAt)>Date.now()){coverage.invalid++;for(const [k,invalid] of Object.entries({date:x?.date!==date,slot:slot!==x?.venue+':'+x?.race,verified:x?.verified!==true,refund:x?.refundStatus!=='none',order:!six(x?.finishOrder),source:!sourceOK(x),capture:!Number.isFinite(Date.parse(x?.capturedAt)),future:Date.parse(x?.capturedAt)>Date.now()}))if(invalid)inc(invalidReasons,k);continue;}
+            if(!x||x.date!==date||slot!==x.venue+':'+x.race||x.verified!==true||x.refundStatus!=='none'||!six(x.finishOrder)||!sourceOK(x)||!Number.isFinite(Date.parse(x.capturedAt))||Date.parse(x.capturedAt)>Date.now()){coverage.invalid++;if(!sourceOK(x)){let k;try{const u=new URL(x.source);k=JSON.stringify({origin:u.origin,path:u.pathname,hd:u.searchParams.get('hd')===date,jcd:u.searchParams.get('jcd'),venue:x.venue,rno:u.searchParams.get('rno'),race:x.race});}catch{k=JSON.stringify({type:typeof x.source,value:typeof x.source==='string'?x.source.slice(0,80):null,keys:Object.keys(x).sort()});}if(Object.keys(sourceShapes).length<8||sourceShapes[k])inc(sourceShapes,k);}for(const [k,invalid] of Object.entries({date:x?.date!==date,slot:slot!==x?.venue+':'+x?.race,verified:x?.verified!==true,refund:x?.refundStatus!=='none',order:!six(x?.finishOrder),source:!sourceOK(x),capture:!Number.isFinite(Date.parse(x?.capturedAt)),future:Date.parse(x?.capturedAt)>Date.now()}))if(invalid)inc(invalidReasons,k);continue;}
             const ids=x.racerIdentities;if(!six(ids?.map(z=>z.boat))||!ids.every(z=>/^\d{4}$/.test(String(z.racerId)))||new Set(ids.map(z=>String(z.racerId))).size!==6){coverage.identityMissing++;continue;}
             const gs=boats.map(b=>{const g=grades[date][String(ids.find(z=>z.boat===b).racerId)];return typeof g==='string'?g:g?.grade;});
             if(gs.some(g=>!levels.includes(g))){coverage.gradeMissing++;d.gradeMissing++;d.gradeMatches??=Array(7).fill(0);d.gradeMatches[gs.filter(g=>levels.includes(g)).length]++;continue;}
@@ -83,7 +83,7 @@ jobs:
             }
            }
           }
-          console.log('GRADE_DIAGNOSTIC '+JSON.stringify({dates,daily,...coverage,invalidReasons}));assert.ok(coverage.complete>0);assert.equal(Object.values(byGrade).reduce((n,x)=>n+x.n,0),6*coverage.complete);
+          console.log('GRADE_DIAGNOSTIC '+JSON.stringify({dates,daily,...coverage,invalidReasons,sourceShapes}));assert.ok(coverage.complete>0);assert.equal(Object.values(byGrade).reduce((n,x)=>n+x.n,0),6*coverage.complete);
           for(let j=0;j<6;j++)assert.equal(Object.values(byGrade).reduce((n,x)=>n+x.fin[j],0),coverage.complete);
           console.log('GRADE_COVERAGE '+JSON.stringify({dates,daily,...coverage}));
           console.log('GRADE_FINISH '+JSON.stringify({byGrade,presence,winnerGradeRank}));
