@@ -14,7 +14,7 @@ assert.ok(s.includes('const hybrid=await axisFreezeHybridOnMorningSaved(env,stat
 assert.ok(s.includes('await axisFreezeHybridOnMorningSaved(env,state);\n      await axisFreezePositionOnMorningSaved(env,state);'),'unchanged complete morning must retry hybrid');
 const a=s.indexOf('function axisSharedG2MorningSelection('),b=s.indexOf('\nfunction ',a+30);
 function el(tag){return {tag,children:[],style:{},textContent:'',open:false,append(...items){for(const item of items){if(item.parent){const i=item.parent.children.indexOf(item);if(i>=0)item.parent.children.splice(i,1);}item.parent=this;this.children.push(item);}}};}
-const context={document:{createElement:el},axisSharedIchigekiTrial:(date,names,onSelect,endpoint)=>{assert.equal(date,'20261228');assert.equal(endpoint,'/api/member/morning');const node=el('section');node.textContent='一撃予想';return node;},axisSharedMorningDeadline:v=>v,axisSharedMorningRaceFrame:()=>el('article'),axisSharedMorningRaceButton:()=>el('button'),axisCopyControls:(host,groups)=>{assert.ok(groups[0][0].includes('朝10点'));assert.ok(Array.isArray(groups[0][1]));const button=el('button');button.textContent='朝10点コピー';host.append(button);},axisCompactBatchTickets:()=> '10点',axisSharedMorningPayout:v=>v??'なし',axisSharedMorningVerdict:v=>v,axisSharedG2PayoutTrialSection:()=>el('legacy')};
+const context={document:{createElement:el},axisSharedIchigekiTrial:(date,names,onSelect,endpoint)=>{assert.equal(date,'20261228');assert.equal(endpoint,'/api/member/morning');const node=el('section');node.textContent='一撃予想';return node;},axisSharedMorningDeadline:v=>v,axisSharedMorningRaceFrame:()=>el('article'),axisSharedMorningRaceButton:()=>el('button'),axisCopyControls:(host,groups)=>{assert.ok(groups[0][0].includes('朝10点'));assert.ok(Array.isArray(groups[0][1]));const button=el('button');button.textContent='朝10点コピー';host.append(button);},axisCompactBatchTickets:()=> '10点',axisSharedMorningPayout:v=>v??'なし',axisSharedMorningVerdict:v=>v,axisSharedG2PayoutTrialSection:()=>{throw Error('retired morning DOM must not be constructed when active selection exists')}};
 const render=vm.runInNewContext(s.slice(a,b)+'\naxisSharedG2MorningSelection',context);
 const p=(race,source,matched)=>({venue:1,race,source,orders:[[1,2,3]],deadlineAt:'2026-12-28T01:00:00Z',status:'settled',matched,payout:1000});
 const d={date:'20261228',mixedSelection:{version:'axis6_mixed_selection_shadow_v1',policy:'axis6_legacy_main_hole_new_rough_v1',savedAt:'2026-12-28T00:00:00Z',eligible:40,groups:{main:[p(1,'legacy_main',true),p(2,'additional',false)],hole:[p(3,'legacy_hole_new_orders',true)],rough:[p(4,'new_rough',false)]}}};
@@ -24,8 +24,8 @@ assert.ok(all.some(x=>x.textContent.includes('本命 1R ／ 1/1 的中')),'suppl
 assert.ok(all.some(x=>x.textContent.includes('追加候補（別集計） 1R')));
 assert.ok(all.some(x=>x.textContent.includes('旧本命・固定10点')));
 assert.equal(all.filter(x=>x.textContent==='朝10点コピー').length,4);
-assert.ok(all.some(x=>x.textContent.includes('その他の予想方式')));
-assert.ok(tree.children.some(x=>x.textContent==='一撃予想'),'ichigeki must remain visible outside folded legacy options');
+assert.ok(!all.some(x=>x.textContent.includes('その他の予想方式')),'retired sections are removed from current UI');
+assert.ok(tree.children.some(x=>x.textContent==='一撃予想'),'ichigeki must remain visible beside the active selection');
 console.log('AXIS6_HYBRID_MEMBER_ROUTE passed: approved compact route, embedded member rendering, separate supplement stats, and early scheduler order');
 
  // Clock-controlled Worker orchestration: actual write gates, exact persisted cohort, mocked independent storage/model boundaries.
