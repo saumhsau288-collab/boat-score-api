@@ -2230,6 +2230,8 @@ const mixed={version:'axis6_mixed_selection_shadow_v1',policy:'axis6_fit_thresho
 host=node();cards(host,{...base,batchAssignment:{version:'axis_individual_batch_read_v1',date:base.date,venue:1,race:2,groups:[],mixedSelections:[mixed]}});
 assert.ok(host.children.some(x=>x.tag==='div'&&read(x).includes('AXIS6 適合度厳選・本命')));
 assert.ok(!read(host).includes('個別・基礎（現在の表示）'),'current integrated scheme omits retired comparison');
+host=node();cards(host,{...base,manualApplied:true,newResearch:{manual:{...base.newResearch.individual,manual:true}},batchAssignment:{version:'axis_individual_batch_read_v1',date:base.date,venue:1,race:2,groups:[],mixedSelections:[mixed]}});
+assert.ok(read(host).includes('手動進入・S/D（現在の表示）'),'current manual recalculation must remain visible beside the immutable morning ticket');
 host=node();cards(host,{...base,newResearch:{},g2Comparison:{order:orders[0],main:orders,upset:orders.map(t=>[t[1],t[0],t[2]])}});
 assert.ok(host.children.some(x=>x.tag==='article'&&read(x).includes('個別参考予想（統合未取得・G2比較）')));
 host=node();cards(host,{...base,newResearch:{}});
@@ -2240,3 +2242,41 @@ console.log('individual display: unselected, unified saved without retired compa
 await import('./test-axis6-continuous-fit.mjs');
 
 await import('./test-axis6-batch-before-store.mjs');
+
+// Current authenticated compact view keeps the exact active snapshots and skips retired work.
+// Fixtures are synthetic and exercise control flow only; they are not prediction performance evidence.
+{
+ const a=src.indexOf('async function axisCurrentMixedCompactView('),b=src.indexOf('\n}',a)+2;
+ assert.ok(a>=0&&b>a);
+ const calls=[],date='20261229',state={date,records:[{venue:1,race:2}],venues:[1]},archive={date},completion={verifiedRecords:1,complete:false};
+ const mixed={policy:'axis6_fit_threshold_v4',groups:{main:[],hole:[],rough:[]},comparisonGroups:{hole:[],rough:[]}},ichigeki={rows:[]},batch={groups:{main:{summary:{},rows:[]}}};
+ let valid=true;
+ const fast=vm.runInNewContext(src.slice(a,b)+'\naxisCurrentMixedCompactView;',{
+  axisMixedResultView:async(env,d,r,now,refs,rows)=>{calls.push('mixed');assert.equal(rows,state.records);assert.equal(r,archive);assert.equal(refs,false);return valid?mixed:null;},
+  readIchigekiSnapshot:async()=>{calls.push('ichigeki');return ichigeki;},settleIchigekiSnapshot:x=>x,
+  axisBatchBeforeEnabled:()=>true,axisBatchBeforeResultView:async(env,d,view,r)=>{calls.push('before');assert.equal(view.mixedSelection,mixed);assert.equal(view.ichigekiDaily,ichigeki);assert.equal(r,archive);return batch;},
+  axisHybridPreviewEnabled:()=>true
+ });
+ const env={AXIS_MEMBER_DATA_APPROVED:'1',AXIS_DEPLOYMENT_MODE:'preview',MORNING_KV:{}};
+ const view=await fast(env,state,date,archive,completion,1);
+ assert.equal(view.mixedSelection,mixed);assert.equal(view.ichigekiDaily,ichigeki);assert.equal(view.batchBefore,batch);assert.equal(view.earlyCollection.verified,1);
+ assert.deepEqual(calls,['mixed','ichigeki','before']);
+ calls.length=0;valid=false;assert.equal(await fast(env,state,date,archive,completion,1),null);assert.deepEqual(calls,['mixed']);
+ calls.length=0;assert.equal(await fast({...env,AXIS_MEMBER_DATA_APPROVED:'0'},state,date,archive,completion,1),null);assert.equal(calls.length,0);
+ console.log('AXIS6 fast current compact view: active data, before, collection, missing snapshot and approval gates PASS');
+}
+
+// A valid, matching mixed race must not invoke the legacy whole-day selection.
+{
+ const start=src.indexOf('async function axisIndividualBatchRead('),end=src.indexOf('\n}',start)+2;
+ const date='20261228',row={date,venue:1,race:2,capturedAt:'2026-12-28T00:00:00Z',deadlineAt:'2026-12-28T01:00:00Z'},orders=[2,3,4,5,6].flatMap(b=>[2,3,4,5,6].filter(c=>c!==b).map(c=>[1,b,c])).slice(0,10);
+ let legacyCalls=0;
+ const mixed={version:'axis6_mixed_selection_shadow_v1',policy:'axis6_legacy_main_hole_new_rough_independent_v2',savedAt:row.capturedAt,groups:{main:[{...row,orders}],hole:[],rough:[]}};
+ const run=vm.runInNewContext(src.slice(start,end)+'\naxisIndividualBatchRead;',{
+  validSavedMorningRecord:()=>true,axisMixedResultView:async()=>mixed,axisG2MorningRows:()=>{legacyCalls++;throw Error('retired cohort must not be calculated')},console:{warn(){}}
+ });
+ const env={MORNING_KV:{get(){throw Error('retired read')}}};
+ const result=await run(env,date,1,2,{date,records:[row]},{date});
+ assert.equal(legacyCalls,0);assert.equal(JSON.stringify(result.mixedSelections[0].morning.orders),JSON.stringify(orders));assert.equal(result.groups.length,0);
+ console.log('AXIS6 current individual shortcut: exact saved tickets, zero retired cohort calls PASS');
+}
