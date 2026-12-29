@@ -5777,10 +5777,11 @@ async function axisMemberSaved(request,env){
  }catch(error){console.warn('member_official_review_failed',date,venue,race,String(error?.name||'Error'));return reply(request,{ready:false,reason:'official_inputs_unavailable'},503);}};
  if(manual||env.AXIS_MEMBER_DATA_APPROVED!=='1')return fallback();
  try{
-  const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
+  const [morningRaw,researchRaw]=await Promise.all([env.MORNING_KV.get('morning:'+date),env.MORNING_KV.get('research-g:v1:'+date+':'+venue+':'+race).catch(()=>null)]);
+  const state=JSON.parse(morningRaw||'null');
   const m=(state?.records||[]).find(x=>x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));
   if(!m)return fallback();
-  const f=JSON.parse(await env.MORNING_KV.get('research-g:v1:'+date+':'+venue+':'+race)||'null');
+  const f=JSON.parse(researchRaw||'null');
   if(f?.date!==date||f.venue!==venue||f.race!==race||f.morningCapturedAt!==m.capturedAt||f.deadlineAt!==m.deadlineAt||!(Date.parse(f.savedAt)>=Date.parse(m.capturedAt)&&Date.parse(f.savedAt)<Date.parse(m.deadlineAt)&&Date.parse(f.savedAt)<=Date.now())||!validFrozenResearchG(f.prediction))return fallback();
   const id=venue+':'+race;
   // Independent reads after frozen morning validation; optional read failures remain isolated.
