@@ -1,0 +1,96 @@
+name: AXIS6 frozen day review 20261229 (read only)
+on:
+  push:
+    branches: [research/axis6-walkforward-20261229]
+    paths: [.github/workflows/axis6-frozen-day-review-20261229.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/research/axis6-walkforward-20261229'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3bb86e657f3a5a1f6f376d2b45df25ee36394945
+          persist-credentials: false
+      - name: Read frozen morning forecasts and verified result archive only
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,writeFile,unlink} from 'node:fs/promises';
+          import {readMixedSelection} from './scripts/axis6-mixed-selection.mjs';
+          import {readIchigekiSnapshot,settleIchigekiSnapshot} from './scripts/axis6-ichigeki-store.mjs';
+          const date='20261229',now=Date.now();
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const cache=new Map();
+          const kv={get:async key=>{
+           if(cache.has(key))return cache.get(key);
+           for(let i=0;i<3;i++){
+            try{const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(r.status===404){cache.set(key,null);return null;}
+            if(!r.ok)throw Error('KV HTTP '+r.status);
+            const s=await r.text();cache.set(key,s);return s;
+            }catch(e){if(i===2)throw Error('read failed: '+key+' ('+e.name+')');await new Promise(r=>setTimeout(r,500*(i+1)));}
+           }
+          }};
+          const json=async key=>JSON.parse(await kv.get(key)||'null');
+          const [state,archive,mixedRaw,ichigekiRaw]=await Promise.all([json('morning:'+date),json('result-archive:v1:'+date),json('axis6-mixed-selection:shadow:v1:'+date),json('axis6-ichigeki:shadow:v1:'+date)]);
+          const tmp='.axis-frozen-review-shadow.mjs';
+          await writeFile(tmp,(await readFile('worker.js','utf8'))+'\nexport {axisMixedResultView,axisBatchBeforeResultView,validSavedMorningRecord};\n',{flag:'wx'});
+          let w;try{w=await import('./'+tmp);}finally{await unlink(tmp);}
+          const env={MORNING_KV:kv,AXIS_DEPLOYMENT_MODE:'preview'};
+          const mixed=await readMixedSelection(kv,date,now);
+          const result=state?.date===date&&Array.isArray(state.records)?await w.axisMixedResultView(env,date,archive,now,false,state.records):null;
+          const ichigeki=await readIchigekiSnapshot(kv,date,now);
+          const ichi=ichigeki?settleIchigekiSnapshot(ichigeki,archive,now):null;
+          const id=x=>x.venue+':'+x.race;
+          const stateIndex=new Map();
+          for(const r of state?.records||[])stateIndex.set(id(r),stateIndex.has(id(r))?null:r);
+          const official=(r,p)=>{try{const u=new URL(r.source),t=Date.parse(r.capturedAt);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(p.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(p.race)&&t>=Date.parse(p.deadlineAt)&&t<=now;}catch{return false;}};
+          console.log('REVIEW_COVERAGE '+JSON.stringify({date,at:new Date(now).toISOString(),morning:state?.records?.length??null,archiveRecords:Object.keys(archive?.records||{}).length,archiveExclusions:Object.keys(archive?.exclusions||{}).length,mixedRaw:!!mixedRaw,mixedValid:!!mixed,mixedLinked:!!result,mixedPolicy:mixedRaw?.policy??null,mixedSavedAt:mixedRaw?.savedAt??null,mixedCollectionComplete:mixedRaw?.collectionComplete??null,ichigekiRaw:!!ichigekiRaw,ichigekiValid:!!ichigeki,ichigekiSavedAt:ichigekiRaw?.savedAt??null}));
+          const summaries={};
+          function tally(cat,rows){
+           if(!Array.isArray(rows)){console.log('REVIEW_GROUP '+JSON.stringify({cat,status:'not_verified'}));return;}
+           const s={selected:rows.length,settled:0,hit:0,pending:0,upcoming:0,excluded:0,unverified:0,stake:0,payout:0,firstMiss:0,secondMiss:0,thirdMiss:0,techniqueMissing:0,identityMissing:0,techniques:{},venues:{}};
+           const bump=(map,k,hit)=>{const x=map[k]??={n:0,hit:0};x.n++;x.hit+=+hit;};
+           for(const p of rows){
+            const r=stateIndex.get(id(p)),a=archive?.records?.[id(p)],e=archive?.exclusions?.[id(p)];
+            let status=p.status;
+            if(cat==='ichigeki'&&(!w.validSavedMorningRecord(r,date)||Date.parse(r.deadlineAt)!==Date.parse(p.deadlineAt)))status='unverified';
+            if(status==='settled'&&(!official(a,p)||a?.finishOrder?.slice(0,3).join('-')!==p.actual?.join('-')))status='unverified';
+            if(status==='excluded'&&!official(e||a,p))status='unverified';
+            if(status!=='settled'){s[Object.hasOwn(s,status)?status:'unverified']++;console.log('REVIEW_ROW '+JSON.stringify({cat,venue:p.venue,race:p.race,status}));continue;}
+            const actual=p.actual,orders=p.orders,hit=orders.some(t=>t.join('-')===actual.join('-'));
+            assert.equal(orders.length,10);assert.equal(hit,p.matched);
+            const miss=hit?null:!orders.some(t=>t[0]===actual[0])?1:!orders.some(t=>t[0]===actual[0]&&t[1]===actual[1])?2:3;
+            const technique=a.raceTraits?.verified===true?a.raceTraits.kimarite||null:null;
+            const idRow=Array.isArray(a.racerIdentities)?a.racerIdentities.find(x=>x.boat===actual[0]):null;
+            const winnerId=idRow?.racerId??idRow?.registrationNumber??null;
+            const course=a.raceTraits?.verified===true?a.raceTraits.rows?.find(x=>x.boat===actual[0])?.course??null:null;
+            s.settled++;s.hit+=+hit;s.stake+=100*orders.length;s.payout+=hit?p.payout:0;
+            if(miss)s[['','firstMiss','secondMiss','thirdMiss'][miss]]++;
+            if(!technique)s.techniqueMissing++;if(!winnerId)s.identityMissing++;
+            bump(s.techniques,technique||'unknown',hit);bump(s.venues,p.venue,hit);
+            console.log('REVIEW_ROW '+JSON.stringify({cat,venue:p.venue,race:p.race,status,hit,miss,actual,payout:p.payout,technique,course,winnerId,orders}));
+           }
+           assert.equal(s.hit+s.firstMiss+s.secondMiss+s.thirdMiss,s.settled);
+           assert.equal(s.settled+s.pending+s.upcoming+s.excluded+s.unverified,s.selected);
+           summaries[cat]={...s,hitRate:s.settled?100*s.hit/s.settled:null,roi:s.stake?100*s.payout/s.stake:null};
+           console.log('REVIEW_GROUP '+JSON.stringify({cat,...summaries[cat]}));
+          }
+          for(const cat of ['main','hole','rough'])tally(cat,result?.groups[cat]);
+          tally('ichigeki',ichi?.rows);
+          if(result?.comparisonGroups)for(const [cat,rows] of Object.entries(result.comparisonGroups))tally('comparison_'+cat,rows);
+          const before=await w.axisBatchBeforeResultView(env,date,{mixedSelection:result,ichigekiDaily:ichi},archive,now);
+          console.log('REVIEW_BEFORE '+JSON.stringify(before?Object.fromEntries(Object.entries(before.groups).map(([cat,v])=>[cat,v.summary])):null));
+          console.log('REVIEW_DONE '+JSON.stringify({groups:Object.keys(summaries)}));
+          NODE
