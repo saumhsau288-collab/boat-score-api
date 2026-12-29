@@ -1,0 +1,16 @@
+name: Dec29 read-only saved prediction audit request
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dec29-readonly-audit-request.yml']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  audit:
+    if: github.event.head_commit.message == 'Request Dec29 read-only saved prediction audit'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run axis6-saved-main-ten-audit.yml --repo "$GITHUB_REPOSITORY" --ref fix-boat-score-2-syntax-20261115 -f audit_date=20261229
