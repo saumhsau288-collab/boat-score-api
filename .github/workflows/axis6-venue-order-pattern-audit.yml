@@ -1,0 +1,56 @@
+name: AXIS6 venue order pattern audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-venue-order-pattern-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Join verified morning and result archives (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.text();}};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const groups=new Map(),coverage=[];
+          const add=(key,a)=>{const c=groups.get(key)||{n:0,adjacent:0,consecutive:0,skip:0,patterns:{},orders:{}};c.n++;const z=[...a].sort((x,y)=>x-y);c.adjacent+=+(z[1]-z[0]===1||z[2]-z[1]===1);c.consecutive+=+(z[2]-z[0]===2);c.skip+=+(z[1]-z[0]===2&&z[2]-z[1]===2);const pattern=a.map(x=>x<=3?'I':'O').join('');c.patterns[pattern]=(c.patterns[pattern]||0)+1;const k=a.join('-');c.orders[k]=(c.orders[k]||0)+1;groups.set(key,c);};
+          const {buildArchiveIndex}=await import('./scripts/axis6-archive-index.mjs');
+          for(let i=1;i<=28;i++){
+            const date='202612'+String(i).padStart(2,'0');
+            const [m,a]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+            const idx=buildArchiveIndex(date,m,null,a);let n=0,linked=0;
+            for(const v of Object.values(idx.venues))for(const s of Object.values(v.races)){
+              const r=s.result;if(!r||s.exclusion||r.refundStatus!=='none')continue;
+              const actual=r.finishOrder.slice(0,3),p=r.payouts?.find(x=>x.combination===actual.join('-'))?.yen;
+              if(!Number.isFinite(p)||p<=0)continue;
+              n++;const band=p<3000?'under3000':p<5000?'3000-4999':p<8000?'5000-7999':p<10000?'8000-9999':p<20000?'10000-19999':'20000plus';const phase=i<=20?'early':'holdout';
+              for(const venue of [0,s.venue])for(const period of ['all',phase])for(const category of [band,'all',...(p>=3000?['3000plus']:[]),...(p>=10000?['10000plus']:[])])add(JSON.stringify([venue,category,period]),actual);
+            }
+            coverage.push({date,n,linked});
+          }
+          console.log('ABILITY_COVERAGE '+JSON.stringify(coverage));
+          for(const [key,c] of groups){const g=JSON.parse(key);if(g[2]==='all'||g[1]==='3000plus'||g[1]==='10000plus')console.log('ORDER_BAND '+JSON.stringify({group:g,...c,orders:Object.entries(c.orders).sort((a,b)=>b[1]-a[1]).slice(0,10)}));}
+          assert.ok(coverage.some(x=>x.n>0),'no verified results');
+          await fs.writeFile('payout-order-study.json',JSON.stringify({coverage,groups:[...groups]}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payout-order-study
+          path: payout-order-study.json
