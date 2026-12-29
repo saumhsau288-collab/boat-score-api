@@ -53,7 +53,7 @@ jobs:
             if(!x||x.date!==date||slot!==x.venue+':'+x.race||x.verified!==true||x.refundStatus!=='none'||!six(x.finishOrder)||!sourceOK(x)||!Number.isFinite(Date.parse(x.capturedAt))||Date.parse(x.capturedAt)>Date.now()){coverage.invalid++;continue;}
             const ids=x.racerIdentities;if(!six(ids?.map(z=>z.boat))||!ids.every(z=>/^\d{4}$/.test(String(z.racerId)))||new Set(ids.map(z=>String(z.racerId))).size!==6){coverage.identityMissing++;continue;}
             const gs=boats.map(b=>{const g=grades[date][String(ids.find(z=>z.boat===b).racerId)];return typeof g==='string'?g:g?.grade;});
-            if(gs.some(g=>!levels.includes(g))){coverage.gradeMissing++;d.gradeMissing++;continue;}
+            if(gs.some(g=>!levels.includes(g))){coverage.gradeMissing++;d.gradeMissing++;d.gradeMatches??=Array(7).fill(0);d.gradeMatches[gs.filter(g=>levels.includes(g)).length]++;continue;}
             coverage.complete++;d.complete++;
             const o=x.finishOrder,gradesFinish=o.map(b=>gs[b-1]),win=gradesFinish[0],top=gradesFinish.slice(0,3),max=Math.max(...gs.map(value));
             for(const g of levels){const v=presence[g]??={races:0,win:0,top3:0,top3Seats:0};if(gs.includes(g)){v.races++;v.win+=+(win===g);v.top3+=+top.includes(g);v.top3Seats+=top.filter(z=>z===g).length;}}
@@ -82,7 +82,7 @@ jobs:
             }
            }
           }
-          assert.ok(coverage.complete>0);assert.equal(Object.values(byGrade).reduce((n,x)=>n+x.n,0),6*coverage.complete);
+          console.log('GRADE_DIAGNOSTIC '+JSON.stringify({dates,daily,...coverage}));assert.ok(coverage.complete>0);assert.equal(Object.values(byGrade).reduce((n,x)=>n+x.n,0),6*coverage.complete);
           for(let j=0;j<6;j++)assert.equal(Object.values(byGrade).reduce((n,x)=>n+x.fin[j],0),coverage.complete);
           console.log('GRADE_COVERAGE '+JSON.stringify({dates,daily,...coverage}));
           console.log('GRADE_FINISH '+JSON.stringify({byGrade,presence,winnerGradeRank}));
