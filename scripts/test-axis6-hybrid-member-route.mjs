@@ -63,5 +63,5 @@ assert.ok(ops.allowed(env,{...state,status:'partial',records:records.slice(1)},d
 assert.ok(!ops.allowed(env,{...state,status:'partial',records:[...records,records[0]]},date,Date.parse('2026-12-28T00:10:00Z')));
 assert.ok(s.includes('setInterval(refreshMemberMorningToday,120000)'));
 assert.ok(s.includes('setInterval(refreshAdminMorningToday,120000)'));
-assert.ok(s.includes('if(background&&memberMorningRenderedDate===date&&memberMorningRenderedKey===renderKey)return'));
+assert.ok(s.includes('if(memberMorningRenderedDate===date&&memberMorningRenderedKey===renderKey&&host.children.length)'));
 console.log('AXIS6_AUTO_REFRESH_AND_PARTIAL passed: timer wiring, unchanged view guard and final verified partial cohort');
