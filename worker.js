@@ -2570,7 +2570,16 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  if(!state||state.date!==date)state={date,version:1,records:{},attempts:{},updatedAt:null};
  const targets=venues.flatMap(venue=>Array.from({length:12},(_,i)=>({venue,race:i+1})));
  state.exclusions??={};
- const retryAllowed=id=>!state.records[id]&&!state.exclusions[id]&&((state.attempts[id]||0)<(today?3:6)||(today&&(state.attempts[id]||0)===3&&state.failures?.[id]==='result_rows_incomplete_or_nonstandard'));
+ // Preview result retries must not be exhausted during the first few minutes.
+ const freshRetry=env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&date>='20261229';
+ state.resultRetryV2??={};
+ const retryAllowed=id=>{
+  if(state.records[id]||state.exclusions[id])return false;
+  if(!freshRetry)return (state.attempts[id]||0)<(today?3:6)||(today&&(state.attempts[id]||0)===3&&state.failures?.[id]==='result_rows_incomplete_or_nonstandard');
+  const r=state.resultRetryV2[id]||{};
+  const elapsed=Date.now()-(Date.parse(r.lastAt||'')||0);
+  return today?(r.today||0)<18&&elapsed>=5*60000:(r.history||0)<6&&elapsed>=5*60000;
+ };
  const due=new Set();
  let settledVenuesSkipped=0;
  if(today){
@@ -2604,7 +2613,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  const enrichedIds=new Set(enrichment.map(x=>x.venue+':'+x.race));
  const rows=await mapOfficialLimited([...pending,...enrichment],2,async ({venue,race})=>{
   const id=venue+':'+race,source='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
-  try{const response=await fetch(source,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(18000)});
+  try{const response=await fetch(source,{headers:{Accept:'text/html',...(freshRetry?{'Cache-Control':'no-cache, no-store','Pragma':'no-cache'}:{})},...(freshRetry?{cache:'no-store'}:{}),signal:AbortSignal.timeout(18000)});
    if(!response.ok)return {id,reason:'http_'+response.status};
    const html=await response.text();if(html.length>1000000)return {id,reason:'response_too_large'};
    const result=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html);
@@ -2640,6 +2649,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    continue;
   }
   state.attempts[row.id]=(state.attempts[row.id]||0)+1;
+  if(freshRetry){const r=state.resultRetryV2[row.id]??={today:0,history:0};const field=today?'today':'history';r[field]=(r[field]||0)+1;r.lastAt=new Date().toISOString();}
   if(row.record){state.records[row.id]=row.record;delete state.failures[row.id];}
   else if(row.exclusion){state.exclusions[row.id]=row.exclusion;delete state.failures[row.id];}
   else state.failures[row.id]=row.reason;
@@ -2648,7 +2658,7 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  state.verifiedCount=Object.keys(state.records).length;
  state.lastScan={...summarizeResultScan(targets,due,pending,rows,today),settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',settlementShapes:rows.filter(r=>r.record||r.exclusion).slice(0,4).map(r=>({id:r.id,...(r.record||r.exclusion).settlementShape})),racerTraitsKnown:Object.values(state.records).filter(r=>r.raceTraits?.verified===true).length,kimariteKnown:Object.values(state.records).filter(r=>r.raceTraits?.kimarite).length,enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>r.payouts?.length===1).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
  console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
- state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>state.records[venue+':'+race]||state.exclusions[venue+':'+race]||(state.attempts[venue+':'+race]||0)>=6)?'incomplete':'partial';
+ state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>{const id=venue+':'+race;return state.records[id]||state.exclusions[id]||(freshRetry?(state.resultRetryV2[id]?.[today?'today':'history']||0)>=(today?18:6):(state.attempts[id]||0)>=6);})?'incomplete':'partial';
  const nextMetadata=JSON.stringify([state.venues,state.targetCount,state.verifiedCount,state.status]);
  if(rows.length||previousMetadata!==nextMetadata)await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});
  // Write derived audits only if their serialized contents changed; a failed read must not be treated as empty.
