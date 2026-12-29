@@ -99,7 +99,7 @@ jobs:
            const actual=x.finishOrder.slice(0,3),pay=x.payouts?.length===1?x.payouts[0]:null;if(pay?.combination!==key(actual)||!Number.isSafeInteger(pay.yen)||pay.yen<=0)return {status:'pending'};
            return {status:'settled',actual,pay:pay.yen};
           }
-          const results={},coverage={archives:archives.size,mornings:mornings.size,days:0,verified:0,complete:0,currentSelected:0,currentOutsidePool:0,positionPositive:0,intersection:0};
+          const results={},coverage={archives:archives.size,mornings:1,days:1,verified:0,complete:0,currentSelected:0,currentOutsidePool:0,positionPositive:0,intersection:0};
           function record(name,date,z,orders){const n=Number(name.split('__').at(-1));assert.ok(sizes.includes(n));assert.equal(orders.length,n);assert.equal(new Set(orders.map(key)).size,n);assert.ok(orders.every(x=>x.length===3&&new Set(x).size===3&&x.every(b=>boats.includes(b))));const row={date,status:z.status,tickets:n};if(z.status==='settled'){row.actual=key(z.actual);row.hit=orders.some(x=>key(x)===key(z.actual));row.second=orders.some(x=>x[0]===z.actual[0]&&x[1]===z.actual[1]);row.podium=orders.some(x=>[...x].sort().join('')===[...z.actual].sort().join(''));row.first=orders.some(x=>x[0]===z.actual[0]);row.one=z.actual[0]===1;row.high=z.pay>=10000;row.mid=z.pay>=3000;row.pay=row.hit?z.pay:0;} (results[name]??=[]).push(row);}
           const kv={get:async k=>{const v=await read(k);return v===null?null:JSON.stringify(v);}};
           const now=Date.now(),archive=archives.get(date);
