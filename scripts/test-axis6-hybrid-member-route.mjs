@@ -6,7 +6,7 @@ const start=s.indexOf('function axisMemberPage('),end=s.indexOf('function axisMe
 assert.ok(member.includes('${axisSharedG2MorningSelection.toString()}'));
 const branch=member.indexOf("if(date>='20261228'&&d.mixedSelection?.version==='axis6_mixed_selection_shadow_v1')");
 assert.ok(branch>=0&&branch<member.indexOf("if(date>='20261218'){note.textContent=date>='20261228'"));
-assert.ok(member.slice(branch,branch+450).includes("axisSharedG2MorningSelection(d,names,openMorningRace,'/api/member/morning')"));
+assert.ok(member.slice(branch,branch+450).includes("axisSharedG2MorningSelection(d,names,openMorningRace,'/api/member/morning',previousMorningRoot)"));
 assert.ok(s.includes("if(g2MorningView&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))&&date>='20261228')try{g2MorningView.mixedSelection"));
 const payout=s.indexOf('status.g2PayoutTrial=pairMain?'),freeze=s.indexOf('status.mixedSelection=await axisFreezeHybridOnMorningSaved'),before=s.indexOf('status.beforeArchive=await runScheduledBeforeArchive',freeze);
 assert.ok(freeze<before,'hybrid freeze must precede slow before/result requests');
@@ -47,6 +47,32 @@ assert.equal(supplement.children[1],extraCard,'reopening reuses existing DOM');
 assert.equal(copyCount(tree),4);
 assert.ok(!all.some(x=>x.textContent.includes('その他の予想方式')),'retired sections are removed from current UI');
 assert.ok(tree.children.some(x=>x.textContent==='一撃予想'),'ichigeki must remain visible beside the active selection');
+// A refresh creates only changed categories, retaining controls and disclosure state.
+const mainGroup=tree.axisMorningGroups.get('main').group,holeGroup=tree.axisMorningGroups.get('hole').group,roughGroup=tree.axisMorningGroups.get('rough').group;
+mainGroup.open=false;
+const next=structuredClone(d);next.mixedSelection.groups.hole[0].payout=2500;next.mixedSelection.groups.hole[0].actual=[1,2,3];
+const newSelections=[];const updated=render(next,['桐生'],(race,button)=>newSelections.push({race,button}),'/api/member/morning',tree);
+assert.equal(updated.axisMorningGroups.get('main').group,mainGroup,'unchanged main DOM reused');
+assert.equal(updated.axisMorningGroups.get('rough').group,roughGroup,'unchanged rough DOM reused');
+assert.notEqual(updated.axisMorningGroups.get('hole').group,holeGroup,'changed payout category recreated');
+assert.equal(mainGroup.open,false);assert.equal(supplement.open,true);
+assert.ok(flat(updated.axisMorningGroups.get('hole').group).some(x=>x.textContent.includes('公式着順：1-2-3')&&x.textContent.includes('払戻：2500')));
+extraButton.onclick();assert.equal(newSelections.length,1,'reused button dispatches through newest handler');
+assert.equal(newSelections[0].race.race,2);
+const next2=structuredClone(next);next2.mixedSelection.groups.main[1].payout=3200;
+const updated2=render(next2,['桐生'],()=>{},'/api/member/morning',updated);
+const changedMain=updated2.axisMorningGroups.get('main');
+assert.notEqual(changedMain.group,mainGroup);
+assert.equal(changedMain.group.open,false);assert.equal(changedMain.supplemental.open,true);
+assert.equal(changedMain.supplemental.children.length,2);
+assert.ok(flat(changedMain.supplemental).some(x=>x.textContent.includes('払戻：3200')));
+assert.equal(updated2.axisMorningGroups.get('hole').group,updated.axisMorningGroups.get('hole').group);
+const switched=structuredClone(next2);switched.mixedSelection.policy='axis6_four_category_unified_v3';
+const switchedTree=render(switched,['桐生'],()=>{},'/api/member/morning',updated2);
+assert.notEqual(switchedTree.axisMorningGroups.get('hole').group,updated2.axisMorningGroups.get('hole').group,'policy change invalidates group reuse');
+assert.ok(s.includes("d.ichigekiDaily,d.earlyCollection,d.batchBefore,d.recovery]"),'recovery update must invalidate mixed view key');
+assert.ok(s.includes("links.dataset.savedDate===requestedDate?links.children[0]:null"),'admin refresh must pass prior root only for same date');
+console.log('AXIS6_MORNING_GROUP_REUSE passed: unchanged DOM reused; changed result refreshed; disclosure and selection retained; policy boundary; recovery key');
 console.log('AXIS6_HYBRID_MEMBER_ROUTE passed: approved compact route, embedded member rendering, separate supplement stats, first-open lazy rendering, stable reopen, and early scheduler order');
 
  // Clock-controlled Worker orchestration: actual write gates, exact persisted cohort, mocked independent storage/model boundaries.
