@@ -13,20 +13,41 @@ assert.ok(freeze<before,'hybrid freeze must precede slow before/result requests'
 assert.ok(s.includes('const hybrid=await axisFreezeHybridOnMorningSaved(env,state);\n  await axisFreezePositionOnMorningSaved(env,state);'),'persisted morning must trigger hybrid before research');
 assert.ok(s.includes('await axisFreezeHybridOnMorningSaved(env,state);\n      await axisFreezePositionOnMorningSaved(env,state);'),'unchanged complete morning must retry hybrid');
 const a=s.indexOf('function axisSharedG2MorningSelection('),b=s.indexOf('\nfunction ',a+30);
-function el(tag){return {tag,children:[],style:{},textContent:'',open:false,append(...items){for(const item of items){if(item.parent){const i=item.parent.children.indexOf(item);if(i>=0)item.parent.children.splice(i,1);}item.parent=this;this.children.push(item);}}};}
+function el(tag){return {tag,children:[],style:{},textContent:'',open:false,listeners:new Map(),addEventListener(type,handler){const handlers=this.listeners.get(type)||[];handlers.push(handler);this.listeners.set(type,handlers);},dispatchEvent(event){for(const handler of this.listeners.get(event.type)||[])handler.call(this,event);},append(...items){for(const item of items){if(item.parent){const i=item.parent.children.indexOf(item);if(i>=0)item.parent.children.splice(i,1);}item.parent=this;this.children.push(item);}}};}
 const context={document:{createElement:el},axisSharedIchigekiTrial:(date,names,onSelect,endpoint)=>{assert.equal(date,'20261228');assert.equal(endpoint,'/api/member/morning');const node=el('section');node.textContent='一撃予想';return node;},axisSharedMorningDeadline:v=>v,axisSharedMorningRaceFrame:()=>el('article'),axisSharedMorningRaceButton:()=>el('button'),axisCopyControls:(host,groups)=>{assert.ok(groups[0][0].includes('朝10点'));assert.ok(Array.isArray(groups[0][1]));const button=el('button');button.textContent='朝10点コピー';host.append(button);},axisCompactBatchTickets:()=> '10点',axisSharedMorningPayout:v=>v??'なし',axisSharedMorningVerdict:v=>v,axisSharedG2PayoutTrialSection:()=>{throw Error('retired morning DOM must not be constructed when active selection exists')}};
 const render=vm.runInNewContext(s.slice(a,b)+'\naxisSharedG2MorningSelection',context);
 const p=(race,source,matched)=>({venue:1,race,source,orders:[[1,2,3]],deadlineAt:'2026-12-28T01:00:00Z',status:'settled',matched,payout:1000});
 const d={date:'20261228',mixedSelection:{version:'axis6_mixed_selection_shadow_v1',policy:'axis6_legacy_main_hole_new_rough_v1',savedAt:'2026-12-28T00:00:00Z',eligible:40,groups:{main:[p(1,'legacy_main',true),p(2,'additional',false)],hole:[p(3,'legacy_hole_new_orders',true)],rough:[p(4,'new_rough',false)]}}};
-const tree=render(d,['桐生'],()=>{},'/api/member/morning');const flat=node=>[node,...node.children.flatMap(flat)];const all=flat(tree);
+const selected=[];const tree=render(d,['桐生'],(race,button)=>selected.push({race,button}),'/api/member/morning');const flat=node=>[node,...node.children.flatMap(flat)];const all=flat(tree);
 assert.ok(all.some(x=>x.textContent.includes('本命維持・穴荒れ融合')));
 assert.ok(all.some(x=>x.textContent.includes('本命 1R ／ 1/1 的中')),'supplement must be excluded from primary stats');
 assert.ok(all.some(x=>x.textContent.includes('追加候補（別集計） 1R')));
 assert.ok(all.some(x=>x.textContent.includes('旧本命・固定10点')));
-assert.equal(all.filter(x=>x.textContent==='朝10点コピー').length,4);
+const copyCount=node=>flat(node).filter(x=>x.textContent==='朝10点コピー').length;
+const supplement=all.find(x=>x.tag==='details'&&x.children[0]?.textContent.includes('追加候補（別集計） 1R'));
+assert.ok(supplement,'supplement disclosure must exist');
+assert.equal(supplement.open,false);
+assert.equal(supplement.children.length,1,'closed supplement must not construct race cards');
+assert.equal(copyCount(tree),3,'only primary races are rendered initially');
+supplement.dispatchEvent({type:'toggle'});
+assert.equal(supplement.children.length,1,'closed toggle must not render');
+supplement.open=true;supplement.dispatchEvent({type:'toggle'});
+assert.equal(supplement.children.length,2,'first opening creates exactly one supplemental card');
+assert.equal(copyCount(supplement),1,'supplement copy control must be created on demand');
+assert.equal(copyCount(tree),4);
+const extraCard=supplement.children[1];
+assert.ok(flat(extraCard).some(x=>x.textContent.includes('追加候補 ／ 締切')&&x.textContent.includes('予想10点：10点')&&x.textContent.includes('払戻：1000')));
+const extraButton=flat(extraCard).find(x=>x.tag==='button'&&typeof x.onclick==='function');
+assert.ok(extraButton,'supplement must remain selectable');extraButton.onclick();
+assert.equal(selected.length,1);assert.equal(selected[0].race,d.mixedSelection.groups.main[1]);assert.equal(selected[0].button,extraButton);
+supplement.open=false;supplement.dispatchEvent({type:'toggle'});
+supplement.open=true;supplement.dispatchEvent({type:'toggle'});
+assert.equal(supplement.children.length,2,'reopening must not duplicate race cards');
+assert.equal(supplement.children[1],extraCard,'reopening reuses existing DOM');
+assert.equal(copyCount(tree),4);
 assert.ok(!all.some(x=>x.textContent.includes('その他の予想方式')),'retired sections are removed from current UI');
 assert.ok(tree.children.some(x=>x.textContent==='一撃予想'),'ichigeki must remain visible beside the active selection');
-console.log('AXIS6_HYBRID_MEMBER_ROUTE passed: approved compact route, embedded member rendering, separate supplement stats, and early scheduler order');
+console.log('AXIS6_HYBRID_MEMBER_ROUTE passed: approved compact route, embedded member rendering, separate supplement stats, first-open lazy rendering, stable reopen, and early scheduler order');
 
  // Clock-controlled Worker orchestration: actual write gates, exact persisted cohort, mocked independent storage/model boundaries.
 const cut=(a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert.ok(i>=0&&j>i);return s.slice(i,j)};
