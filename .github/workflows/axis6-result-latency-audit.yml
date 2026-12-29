@@ -34,4 +34,16 @@ jobs:
             if(status==='missing'||status==='partial_result')sample.push({id,mins:Math.round(mins),selected:selected.has(id),attempts:a?.attempts?.[id]||0,failure:a?.failures?.[id]||null,refund:r?.refundStatus??null,payouts:r?.payouts?.length??0});
           }
           console.log('RESULT_LATENCY '+JSON.stringify({date,time:new Date(now).toISOString(),morning:rows.length,archiveUpdatedAt:a?.updatedAt,verified:Object.keys(a?.records||{}).length,excluded:Object.keys(a?.exclusions||{}).length,lastScan:a?.lastScan,counts,missing:sample.sort((x,y)=>y.mins-x.mins).slice(0,80),health:h?{scheduledAt:h.scheduledAt,finishedAt:h.finishedAt,status:h.status,beforeStatus:h.beforeArchive?.status,resultStatus:h.resultArchive?.status,resultReason:h.resultArchive?.reason,error:h.error}:null}));
+          const chosen=sample.filter(p=>p.failure==='result_table_missing'&&p.mins>25).slice(0,3);
+          for(const p of chosen){
+            const [venue,race]=p.id.split(':');
+            const url='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+venue.padStart(2,'0')+'&hd='+date;
+            try{
+              const res=await fetch(url,{headers:{Accept:'text/html','Cache-Control':'no-cache'},signal:AbortSignal.timeout(15000)});
+              const html=await res.text(),clean=x=>x.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim().slice(0,180);
+              const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)].map(m=>m[0]);
+              const heads=tables.slice(0,12).map(t=>[...t.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)].map(m=>clean(m[1])).slice(0,12));
+              console.log('RESULT_ORIGIN '+JSON.stringify({id:p.id,status:res.status,bytes:html.length,title:clean(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||''),tables:tables.length,heads,hasRank:/着順|ボートレーサー/.test(html),hasPayout:/3連単|３連単/.test(html)}));
+            }catch(e){console.log('RESULT_ORIGIN '+JSON.stringify({id:p.id,error:e.name}));}
+          }
           JS
