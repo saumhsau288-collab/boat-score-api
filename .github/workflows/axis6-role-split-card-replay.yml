@@ -1,0 +1,101 @@
+name: AXIS6 card-only role split replay (read only)
+on:
+  push:
+    branches: [research/axis6-walkforward-20261229]
+    paths: [.github/workflows/axis6-role-split-card-replay.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/research/axis6-walkforward-20261229'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Evaluate frozen card and beforeinfo snapshots
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readArchiveIndex} from './scripts/axis6-archive-index.mjs';
+          import {orders,points} from './scripts/axis6-walkforward-core.mjs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={get:async key=>{for(let i=0;i<3;i++){try{const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});if(r.status===404)return null;if(!r.ok)throw Error('HTTP '+r.status);return await r.text();}catch(e){if(i===2)throw Error('archive read failure '+key);await new Promise(r=>setTimeout(r,500*(i+1)));}}}};
+          const boats=[1,2,3,4,5,6],num=(v,a,b)=>typeof v==='number'&&Number.isFinite(v)&&v>=a&&v<=b?v:null;
+          const day=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):null;
+          const official=(x,p,date,kind)=>{try{const u=new URL(x.source);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/'+kind&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(p.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(p.race);}catch{return false;}};
+          const valid6=x=>Array.isArray(x)&&x.length===6&&new Set(x.map(b=>b.boat)).size===6&&x.every(b=>boats.includes(b.boat));
+          const complete=(a,fields)=>a.every(b=>fields.every(k=>Number.isFinite(b[k])));
+          const baseFields=['avg','motor','win','n2','n3','lwin','l2','l3'];
+          // Fixed race-relative min/max: no fitted weights, no use of results in ranking.
+          function norm(a,k,low=false){const v=a.map(x=>x[k]),lo=Math.min(...v),hi=Math.max(...v);return v.map(z=>hi===lo?0.5:low?(hi-z)/(hi-lo):(z-lo)/(hi-lo));}
+          const mix=(...a)=>a[0].map((_,i)=>a.reduce((s,v)=>s+v[i],0)/a.length);
+          const plus=(a,b,weight)=>a.map((v,i)=>v+weight*b[i]);
+          function ranked(p){
+           const a=p.boats,w=norm(a,'win'),lw=norm(a,'lwin'),n2=norm(a,'n2'),n3=norm(a,'n3'),l2=norm(a,'l2'),l3=norm(a,'l3'),st=norm(a,'avg',true),motor=norm(a,'motor'),sm=mix(st,motor),both2=mix(n2,l2),both3=mix(n3,l3),course=a.map(b=>+(b.course===1));
+           const total=mix(w,lw,st,motor);
+           const methods={raw_total:[total,total,total],win_only:[w,w,w],st_only:[st,n2,n3],motor_only:[motor,n2,n3],st_motor:[sm,n2,n3],st_motor_local:[sm,l2,l3],st_motor_combined:[sm,both2,both3],st_motor_course1:[plus(sm,course,.2),n2,n3]};
+           if(p.phase==='before'){
+            const est=norm(a,'est',true),ex=norm(a,'ex',true);
+            methods.exst_motor=[mix(est,motor),n2,n3];
+            methods.st_motor_exst=[mix(st,motor,est),n2,n3];
+            methods.st_motor_exst_ex=[mix(st,motor,est,ex),n2,n3];
+            methods.exst_ex_motor=[mix(est,ex,motor),n2,n3];
+            methods.exst_ex_motor_local=[mix(est,ex,motor),l2,l3];
+            methods.exst_ex_motor_combined=[mix(est,ex,motor),both2,both3];
+            methods.exst_ex_motor_course1=[plus(mix(est,ex,motor),course,.2),n2,n3];
+           }
+           return Object.fromEntries(Object.entries(methods).map(([k,v])=>[k,orders.map((o,i)=>({o,i,s:o.reduce((s,b,j)=>s*Math.max(.01,.2+.8*v[j][b-1]),1)})).sort((a,b)=>b.s-a.s||a.i-b.i).map(x=>x.o)]));
+          }
+          const total=new Map(),daily=new Map(),coverage=[];
+          const make=(cohort,method,n,date=null)=>({cohort,method,points:n,...(date?{date}:{}),n:0,hit:0,stake:0,paid:0,top:[0,0,0],pos:[0,0,0]});
+          function record(cohort,p){
+           const {actual,payout,...input}=p,a=ranked(input);
+           for(const [method,rank] of Object.entries(a)){assert.equal(new Set(rank.map(x=>x.join('-'))).size,120);
+           for(const n of points){const picks=rank.slice(0,n),hit=picks.some(o=>o.join('-')===actual.join('-'));
+           for(const [map,date] of [[total,null],[daily,p.date]]){const k=[cohort,method,n,date].join(':');const q=map.get(k)??make(cohort,method,n,date);q.n++;q.hit+=+hit;q.stake+=n*100;q.paid+=hit?payout:0;for(let j=0;j<3;j++){q.top[j]+=+(rank[0][j]===actual[j]);q.pos[j]+=+picks.some(o=>o[j]===actual[j]);}map.set(k,q);}
+           }}
+          }
+          for(let i=6;i<=29;i++){
+           const date='202612'+String(i).padStart(2,'0'),idx=await readArchiveIndex(kv,date),c={date,slots:0,excluded:0,resultMissing:0,identityMismatch:0,morningMissing:0,rawMissing:0,missingByField:{},morning:0,beforeMissing:0,beforeSTMissing:0,beforeExMissing:0,before:0,exSTSubstitutedBoats:0,turnFieldPresent:0};coverage.push(c);
+           for(const v of Object.values(idx.venues))for(const s of Object.values(v.races)){
+            c.slots++;const r=s.result,m=s.morning,b=s.before;
+            if(s.exclusion||r?.refundStatus&&r.refundStatus!=='none'||r?.excluded||r?.excludedBoats?.length||r?.boats?.some(x=>/転覆|フライング|返還|^F$/.test(String(x?.status)))){c.excluded++;continue;}
+            const a=Date.parse(m?.capturedAt),d=Date.parse(m?.deadlineAt),actual=r?.finishOrder?.slice(0,3),pay=r?.payouts?.length===1?r.payouts[0]:null,rt=Date.parse(r?.capturedAt);
+            if(r?.verified!==true||r.refundStatus!=='none'||!official(r,s,date,'raceresult')||!actual||pay?.combination!==actual.join('-')||!Number.isSafeInteger(pay?.yen)||pay.yen<=0){c.resultMissing++;continue;}
+            const h=Number.isFinite(a)?new Date(a+32400000).getUTCHours():-1;
+            if(Object.keys(s.players).length!==6||!(a<d)||day(a)!==date||day(d)!==date||h<(date>='20261229'?5:8)||h>=9||!(rt>=d)){c.morningMissing++;continue;}
+            if(valid6(r.racerIdentities)&&r.racerIdentities.some(x=>String(x.racerId)!==s.players[x.boat].racerId)){c.identityMismatch++;continue;}
+            const rows=boats.map(boat=>{const t=s.players[boat].stats;return {boat,course:boat,avg:num(t.averageST,.001,.5),motor:num(t.motor?.secondPlaceRate,0,100),win:num(t.nationwide?.winRate,0,10),n2:num(t.nationwide?.secondPlaceRate,0,100),n3:num(t.nationwide?.thirdPlaceRate,0,100),lwin:num(t.local?.winRate,0,10),l2:num(t.local?.secondPlaceRate,0,100),l3:num(t.local?.thirdPlaceRate,0,100)};});
+            for(const k of baseFields)if(!complete(rows,[k]))c.missingByField[k]=(c.missingByField[k]||0)+1;
+            if(!complete(rows,baseFields)){c.rawMissing++;continue;}
+            const p={date,venue:s.venue,race:s.race,actual,payout:pay.yen,boats:rows,phase:'morning'};
+            record('morning_all',p);c.morning++;
+            const t=Date.parse(b?.capturedAt);
+            if(!(a<t&&t<d&&d-t<=900000&&Date.parse(b.deadlineAt)===d&&official(b,s,date,'beforeinfo'))){c.beforeMissing++;continue;}
+            const st=b.start?.verified===true&&valid6(b.start.rows)&&new Set(b.start.rows.map(x=>x.course)).size===6&&b.start.rows.every(x=>boats.includes(x.course))?b.start.rows:null;
+            const ex=b.exhibition?.verified===true&&valid6(b.exhibition.rows)?b.exhibition.rows:null;
+            if(!st){c.beforeSTMissing++;continue;}if(!ex){c.beforeExMissing++;continue;}
+            if(ex.some(x=>Object.keys(x).some(k=>/turnTime|mawariashi|roundTime/i.test(k))))c.turnFieldPresent++;
+            let substitutions=0;
+            const updated=rows.map(x=>{const v=st.find(z=>z.boat===x.boat),e=ex.find(z=>z.boat===x.boat);let est=num(v.startTiming,0,1);if(est===null){est=x.avg;substitutions++;}return {...x,course:v.course,est,ex:num(e.exhibitionTime,5,9)};});
+            if(!complete(updated,['est'])){c.beforeSTMissing++;continue;}if(!complete(updated,['ex'])){c.beforeExMissing++;continue;}
+            c.exSTSubstitutedBoats+=substitutions;c.before++;
+            record('morning_matched',p);record('before_matched',{...p,phase:'before',boats:updated});
+           }
+           console.log('ROLE_COVERAGE '+JSON.stringify(c));
+          }
+          const fmt=q=>({...q,hitRate:+(100*q.hit/q.n).toFixed(2),roi:+(100*q.paid/q.stake).toFixed(2)});
+          for(const q of total.values())console.log('ROLE_TOTAL '+JSON.stringify(fmt(q)));
+          for(const q of daily.values())console.log('ROLE_DAILY '+JSON.stringify(fmt(q)));
+          assert.ok([...total.values()].some(x=>x.cohort==='morning_all'&&x.n>0),'no eligible race');
+          console.log('ROLE_DONE '+JSON.stringify({days:coverage.length,coverage:coverage.reduce((a,x)=>{for(const k of ['slots','excluded','resultMissing','identityMismatch','morningMissing','rawMissing','morning','beforeMissing','beforeSTMissing','beforeExMissing','before','exSTSubstitutedBoats','turnFieldPresent'])a[k]=(a[k]||0)+x[k];return a;},{})}));
+          NODE
