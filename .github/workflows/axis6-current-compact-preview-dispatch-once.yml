@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dispatch:
-    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request validated redraw preview rollout'
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request validated individual and copy optimization rollout'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -22,7 +22,7 @@ jobs:
       - name: Verify only inert request file differs from tested commit
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = '53cc2e31ba899d46da48282bcd84df744d025c8c'
+          test "$(git rev-parse HEAD^)" = '098008ff4304f1b605ee22f37ac266ce74e184fc'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/axis6-current-compact-preview-dispatch-once.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Dispatch the existing authenticated preview workflow only
