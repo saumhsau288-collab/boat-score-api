@@ -54,20 +54,6 @@ jobs:
            }
            return Object.fromEntries(Object.entries(methods).map(([k,v])=>[k,orders.map((o,i)=>({o,i,s:o.reduce((s,b,j)=>s*Math.max(.01,.2+.8*v[j][b-1]),1)})).sort((a,b)=>b.s-a.s||a.i-b.i).map(x=>x.o)]));
           }
-          const total=mix(w,lw,st,motor);
-           const methods={raw_total:[total,total,total],win_only:[w,w,w],st_only:[st,n2,n3],motor_only:[motor,n2,n3],st_motor:[sm,n2,n3],st_motor_local:[sm,l2,l3],st_motor_combined:[sm,both2,both3],st_motor_course1:[plus(sm,course,.2),n2,n3]};
-           if(p.phase==='before'){
-            const est=norm(a,'est',true),ex=norm(a,'ex',true);
-            methods.exst_motor=[mix(est,motor),n2,n3];
-            methods.st_motor_exst=[mix(st,motor,est),n2,n3];
-            methods.st_motor_exst_ex=[mix(st,motor,est,ex),n2,n3];
-            methods.exst_ex_motor=[mix(est,ex,motor),n2,n3];
-            methods.exst_ex_motor_local=[mix(est,ex,motor),l2,l3];
-            methods.exst_ex_motor_combined=[mix(est,ex,motor),both2,both3];
-            methods.exst_ex_motor_course1=[plus(mix(est,ex,motor),course,.2),n2,n3];
-           }
-           return Object.fromEntries(Object.entries(methods).map(([k,v])=>[k,orders.map((o,i)=>({o,i,s:o.reduce((s,b,j)=>s*Math.max(.01,.2+.8*v[j][b-1]),1)})).sort((a,b)=>b.s-a.s||a.i-b.i).map(x=>x.o)]));
-          }
           const total=new Map(),daily=new Map(),coverage=[];
           const make=(cohort,method,n,date=null)=>({cohort,method,points:n,...(date?{date}:{}),n:0,hit:0,stake:0,paid:0,top:[0,0,0],pos:[0,0,0]});
           function record(cohort,p){
