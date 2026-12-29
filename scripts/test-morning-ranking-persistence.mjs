@@ -1429,11 +1429,12 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const document={getElementById(n){if(!nodes.has(n))nodes.set(n,node());return nodes.get(n)},createElement:node,createTextNode:t=>t,createDocumentFragment:node,addEventListener(){},hidden:false};
   const calls=[],racers=[1,2,3,4,5,6].map(boat=>({boat,name:'fixture'+boat,national:6,local:5,motor:35})),date=()=>document.getElementById('day').value.replaceAll('-','');
   const fetch=async url=>{const u=String(url);calls.push(u);if(u.includes('/saved')&&!u.includes('cardOnly')&&mode==='network')throw new TypeError('fixture network');return {status:200,ok:true,json:async()=>u.includes('session')?{authenticated:true,role,expiresAt:null}:u.includes('cardOnly')?{ready:true,cardOnly:true,date:date(),venue:1,race:2,racers,cardSource:'recovery'}:u.includes('/saved')?mode==='unavailable'?{ready:false,reason:'official_fetch_failed'}:mode==='unified-only'?{ready:false,reason:'official_fetch_failed',date:date(),venue:1,race:2,newResearch:{individual:{order:[1,2,3],predictedOrder:[1,2,3,4,5,6],orders:[2,3,4,5,6].flatMap(b=>[2,3,4,5,6].filter(c=>c!==b).map(c=>[1,b,c])).slice(0,10)}}}:{ready:true,date:date(),venue:1,race:2,deadlineAt:new Date(Date.now()+100000).toISOString(),main:[[1,2,3]],upset:[[2,3,4]],racers}:u.includes('morning')?{status:'not_saved',date:date()}:{} }};
-  const api=vm.runInNewContext(script+'\n({load,venue,race,status,session});',{document,window:{addEventListener(){}},fetch,setInterval:()=>0,AbortController,AbortSignal,performance,URLSearchParams,Event});
+  const api=vm.runInNewContext(script+'\n({load,venue,race,status,session});',{document,window:{addEventListener(){}},fetch,setInterval:()=>0,setTimeout,AbortController,AbortSignal,performance,URLSearchParams,Event});
   await api.session();if(mode==='unified-only')document.getElementById('day').value='2026-12-28';api.venue.value='1';api.race.value='2';await api.load.onclick();
   assert.equal(document.getElementById('memberRacers').children.length,6,role+' '+mode+' verified rows');
   assert.equal(api.load.disabled,false,role+' '+mode+' button');
-  assert.equal(calls.filter(x=>x.includes('/saved')).length,2);
+  assert.equal(calls.filter(x=>x.includes('/saved')).length,mode==='ready'?1:2,role+' '+mode+' request count');
+  assert.equal(calls.filter(x=>x.includes('cardOnly')).length,mode==='ready'?0:1,'fast success skips auxiliary card; failures retain fallback');
   assert.match(api.status.textContent,mode==='ready'?/保存済み情報/:mode==='unavailable'?/公式サイトとの通信に失敗/:mode==='unified-only'?/保存・参考予想を表示/:/TypeError/);
   assert.ok(!api.status.textContent.includes('ReferenceError'));
  }
