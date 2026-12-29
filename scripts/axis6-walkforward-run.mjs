@@ -12,3 +12,11 @@ assert.ok(rows.length,'No eligible historical races');
 const result=evaluate(rows,models);
 console.log('AXIS_WALKFORWARD '+JSON.stringify(result));
 assert.ok(result.total.length,'No common eligible test races');
+
+const {readResultTraits}=await import('./axis6-result-traits.mjs');
+for(const date of dates){
+ const records=await readResultTraits(kv,date);
+ const counts={date,races:records.length,identity:0,course:0,kimarite:0,linkedWinner:0,methods:{}};
+ for(const r of records){counts.identity+=+r.quality.identity;counts.course+=+r.quality.course;counts.kimarite+=+r.quality.kimarite;counts.linkedWinner+=+(r.quality.kimarite&&r.players[0].racerId!==null);if(r.kimarite)counts.methods[r.kimarite]=(counts.methods[r.kimarite]??0)+1;}
+ console.log('AXIS_RESULT_TRAITS '+JSON.stringify(counts));
+}
