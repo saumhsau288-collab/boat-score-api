@@ -1,0 +1,169 @@
+name: AXIS6 ichigeki saved-day-ticket-count audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-saved-day-ticket-count-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Replay saved December 28 morning selection with ticket counts
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,writeFile,unlink} from 'node:fs/promises';
+          import {readMixedSelection} from './scripts/axis6-mixed-selection.mjs';
+          import {readIchigekiSnapshot} from './scripts/axis6-ichigeki-store.mjs';
+          // Expose existing internal estimators only within this isolated read-only process.
+          const source=await readFile('scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {buildProfiles,selectIchigeki,pooledIndex,pooledEstimates,rankIchigekiResearch}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {pooledIndex,pooledEstimates};').toString('base64'));
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const end=Date.parse('2026-12-29T00:00:00+09:00');
+          const dates=Array.from({length:112},(_,i)=>day(end-(i+1)*86400000));
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV read HTTP '+r.status);return r.json();}
+          const archives=new Map();
+          for(let i=0;i<dates.length;i+=6){const batch=dates.slice(i,i+6);for(const [j,a] of (await Promise.all(batch.map(d=>read('result-archive:v1:'+d)))).entries())if(a?.date===batch[j])archives.set(a.date,a);}
+          const date='20261228',state=await read('morning:'+date);assert.equal(state?.date,date);assert.ok(Array.isArray(state.records));
+          const boats=[1,2,3,4,5,6],six=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>boats.includes(v)),key=o=>o.join('-'),id=r=>r.venue+':'+r.race;
+          const clamp=(x,l=0,h=1)=>Math.max(l,Math.min(h,x));
+          const podium=x=>clamp(x.a+x.b+x.c);
+          function position(q,index){
+           const weak=q.map((x,i)=>{const g=index.byCourse[i];return g?.n?clamp((g.w+g.second+g.third)/g.n-podium(x)):null;});
+           if(weak.some(x=>x===null))return null;
+           // No attack-rate, attack-count, unique-attacker or venue-attack cutoff.
+           // All five neighboring pairs assessed using only predate estimated podium and ST.
+           const p=q.slice(1).map((x,j)=>weak[j]*(1+clamp((q[j].archiveST-x.archiveST)/.05))*(1+clamp(podium(x)-podium(q[j]))));
+           const score=(1-q[0].a)*Math.max(...p);
+           return {score,pressure:[0,...p],weak};
+          }
+          const triples=boats.flatMap(a=>boats.filter(b=>a!==b).flatMap(b=>boats.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+          function neutral(q,positionData=null,allowOne=false){
+           return triples.filter(t=>allowOne||t[0]!==1).map(t=>{const [i,j,k]=t.map(b=>b-1);const score=q[i].a*q[j].b*q[k].c*(positionData?1+positionData.pressure[i]:1);return {t,score};}).sort((a,b)=>b.score-a.score||key(a.t).localeCompare(key(b.t))).map(x=>x.t);
+          }
+          // Stage 1: pick two most pressured outside boats (ties resolved by boat number).
+          // Stage 2: five distinct orders per candidate; compare pure ability and
+          // adjacent follow/drop hypotheses without using observed finish.
+          function driverOrders(q,pd,adjacent=false){
+           const drivers=boats.slice(1).sort((a,b)=>pd.pressure[b-1]-pd.pressure[a-1]||q[b-1].a-q[a-1].a||a-b).slice(0,2);
+           return drivers.flatMap(b=>triples.filter(t=>t[0]===b).map(t=>{
+            const [,j,k]=t;let score=q[j-1].b*q[k-1].c;
+            if(adjacent){if(j===b-1||k===b-1)score*=1-clamp(pd.weak[b-2]);if(j===b+1||k===b+1)score*=1+pd.pressure[b-1];}
+            return {t,score};
+           }).sort((a,b)=>b.score-a.score||key(a.t).localeCompare(key(b.t))).map(x=>x.t));
+          }
+          const sizes=[6,8,10,12,15,18];
+          // All 20 permutations per driver; interleave in conditional ranking order.
+          function roundRobinDriver(d){
+           assert.equal(d.length,40);
+           return Array.from({length:20},(_,i)=>[d[i],d[i+20]]).flat();
+          }
+          function fuse(a,d,k,n){
+           const out=[],seen=new Set();
+           const add=o=>{const x=key(o);if(!seen.has(x)&&out.length<n){out.push(o);seen.add(x);}};
+           a.slice(0,k).forEach(add);d.slice(0,n).forEach(add);a.forEach(add);
+           assert.equal(out.length,n);return out;
+          }
+          {
+           const a=triples.filter(t=>t[0]!==1),d=roundRobinDriver(triples.filter(t=>t[0]===2||t[0]===3));
+           for(const n of sizes)for(const f of [.4,.6,.8]){
+            const k=Math.round(n*f),o=fuse(a,d,k,n);
+            assert.equal(new Set(o.map(key)).size,n);assert.deepEqual(o.slice(0,k),a.slice(0,k));
+           }
+          }
+          function validMorning(r,date,at,state,counts){
+           if(!Number.isInteger(r?.venue)||r.venue<1||r.venue>24||!Number.isInteger(r?.race)||r.race<1||r.race>12||r.date!==date||counts.get(id(r))!==1||!state.venues?.includes(r.venue)||r.ready!==true||r.officialVerified!==true||r.statsVerified!==true||r.collectionPhase!=='morning_08')return false;
+           const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt),roster=r.raceCard?.racers,stats=r.raceCard?.statsByBoat;
+           return Number.isFinite(c)&&Number.isFinite(d)&&day(c)===date&&day(d)===date&&c<=at&&c<d&&d>at+120000&&six(roster?.map(x=>x.boat))&&roster.every(x=>/^\d{4}$/.test(String(x.racerId??'')))&&new Set(roster.map(x=>String(x.racerId))).size===6&&six(stats?.map(x=>x.boat))&&stats.every(x=>roster.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)));
+          }
+          function result(r,archive,date){
+           const x=archive?.records?.[id(r)];if(archive?.exclusions?.[id(r)]||x?.refundStatus==='yes')return {status:'excluded'};
+           if(!x||x.date!==date||x.venue!==r.venue||x.race!==r.race||x.verified!==true||x.refundStatus!=='none'||!six(x.finishOrder)||!Number.isFinite(Date.parse(x.capturedAt))||Date.parse(x.capturedAt)<Date.parse(r.deadlineAt)||Date.parse(x.capturedAt)>Date.now())return {status:'pending'};
+           try{const u=new URL(x.source);if(u.origin!=='https://www.boatrace.jp'||u.pathname!=='/owpc/pc/race/raceresult'||u.searchParams.get('hd')!==date||u.searchParams.get('jcd')!==String(r.venue).padStart(2,'0')||u.searchParams.get('rno')!==String(r.race))return {status:'pending'};}catch{return {status:'pending'};}
+           const roster=r.raceCard.racers,ids=x.racerIdentities;if(!six(ids?.map(v=>v.boat))||!roster.every(v=>ids.some(y=>y.boat===v.boat&&String(y.racerId)===String(v.racerId))))return {status:'mismatch'};
+           const actual=x.finishOrder.slice(0,3),pay=x.payouts?.length===1?x.payouts[0]:null;if(pay?.combination!==key(actual)||!Number.isSafeInteger(pay.yen)||pay.yen<=0)return {status:'pending'};
+           return {status:'settled',actual,pay:pay.yen};
+          }
+          const results={},coverage={archives:archives.size,mornings:mornings.size,days:0,verified:0,complete:0,currentSelected:0,currentOutsidePool:0,positionPositive:0,intersection:0};
+          function record(name,date,z,orders){const n=Number(name.split('__').at(-1));assert.ok(sizes.includes(n));assert.equal(orders.length,n);assert.equal(new Set(orders.map(key)).size,n);assert.ok(orders.every(x=>x.length===3&&new Set(x).size===3&&x.every(b=>boats.includes(b))));const row={date,status:z.status,tickets:n};if(z.status==='settled'){row.actual=key(z.actual);row.hit=orders.some(x=>key(x)===key(z.actual));row.second=orders.some(x=>x[0]===z.actual[0]&&x[1]===z.actual[1]);row.podium=orders.some(x=>[...x].sort().join('')===[...z.actual].sort().join(''));row.first=orders.some(x=>x[0]===z.actual[0]);row.one=z.actual[0]===1;row.high=z.pay>=10000;row.mid=z.pay>=3000;row.pay=row.hit?z.pay:0;} (results[name]??=[]).push(row);}
+          const kv={get:async k=>{const v=await read(k);return v===null?null:JSON.stringify(v);}};
+          const now=Date.now(),archive=archives.get(date);
+          const snap=await readMixedSelection(kv,date,now);
+          const ichi=await readIchigekiSnapshot(kv,date,now);
+          // Independently validate legacy snapshots through the worker's own readers.
+          const file='./.axis-day-count-'+process.pid+'.mjs',src=await readFile('worker.js','utf8');
+          await writeFile(file,src+'\nexport {axisPairBatchRead,axisFocusRead,axisG2MorningRows};',{flag:'wx'});
+          let pair,trial;
+          try{
+           const w=await import(file);
+           const [pairRaw,trialRaw]=await Promise.all([read('axis-pair-batch:v1:'+date),read('g2-payout-trial:v1:'+date)]);
+           pair=w.axisPairBatchRead(pairRaw,state.records,date,now);
+           const m=w.axisG2MorningRows(state.records,date,null,now).map(p=>({...p,g2Saved:p.extensionVersion==='g2_order_20_v1'}));
+           trial=pair&&trialRaw?w.axisFocusRead(trialRaw,date,m,pair,state.records,now):null;
+          }finally{await unlink(file);}
+          const sources=[];
+          if(snap)for(const [cat,list] of Object.entries(snap.groups))sources.push({name:'mixed_'+cat,at:Date.parse(snap.savedAt),rows:list});
+          if(ichi)sources.push({name:'ichigeki',at:Date.parse(ichi.savedAt),rows:ichi.rows});
+          if(pair)sources.push({name:'legacy_main',at:Date.parse(pair.savedAt),rows:pair.rows});
+          if(trial)for(const [cat,list] of Object.entries({hole:trial.groups.single,rough:trial.groups.combined}))sources.push({name:'legacy_'+cat,at:Date.parse(trial.savedAt),rows:list.map(p=>({...p,...p.forecast}))});
+          const counts=new Map();for(const r of state.records)counts.set(id(r),(counts.get(id(r))||0)+1);
+          const cards=new Map(state.records.map(r=>[id(r),r]));
+          console.log('SAVED_DAY_COUNT_SOURCES '+JSON.stringify({date,mixed:!!snap,policy:snap?.policy??null,mixedSavedAt:snap?.savedAt??null,ichigeki:!!ichi,legacyMain:!!pair,legacyGroups:!!trial,groups:sources.map(x=>({name:x.name,n:x.rows.length,at:new Date(x.at).toISOString()})),records:state.records.length}));
+          function variants(q,pd){
+           const a=neutral(q),posRank=neutral(q,pd),d=roundRobinDriver(driverOrders(q,pd)),orders={};
+           for(const n of sizes){
+            orders['ability__'+n]=a.slice(0,n);orders['position__'+n]=posRank.slice(0,n);orders['driver__'+n]=d.slice(0,n);
+            for(const f of [.4,.6,.8])orders['fusion'+Math.round(f*100)+'__'+n]=fuse(a,d,Math.round(n*f),n);
+           }
+           return orders;
+          }
+          for(const {name,at,rows} of sources){
+           assert.ok(Number.isFinite(at)&&day(at)===date);assert.equal(new Set(rows.map(id)).size,rows.length);
+           const model=buildProfiles([...archives.values()],date,at,{windowDays:90}),index=pooledIndex(model.profiles);
+           const c={selected:rows.length,missingCard:0,invalidCard:0,profileMissing:0,complete:0,matchedSettled:0,allSettled:0,excluded:0,pending:0,positionPositive:0};
+           for(const pred of rows){
+            const r=cards.get(id(pred));if(!r){c.missingCard++;continue;}
+            const z=result(r,archive,date);
+            if(z.status==='settled')c.allSettled++;else if(z.status==='excluded')c.excluded++;else c.pending++;
+            record(name+'__saved_all__10',date,z,pred.orders);
+            if(!validMorning(r,date,at,state,counts)||pred.deadlineAt!==r.deadlineAt||(pred.capturedAt&&pred.capturedAt!==r.capturedAt)){c.invalidCard++;continue;}
+            const q=boats.map(b=>pooledEstimates(index,String(r.raceCard.racers.find(x=>x.boat===b).racerId),b-1,10));
+            if(q.some(x=>!x)){c.profileMissing++;continue;}const pd=position(q,index);if(!pd){c.profileMissing++;continue;}
+            c.complete++;if(z.status==='settled')c.matchedSettled++;if(pd.score>0)c.positionPositive++;
+            record(name+'__saved_matched__10',date,z,pred.orders);
+            for(const [k,o] of Object.entries(variants(q,pd)))record(name+'__'+k,date,z,o);
+           }
+           console.log('SAVED_DAY_COUNT_GROUP '+JSON.stringify({name,...c}));
+          }
+          // Yesterday-only research selection (explicitly not a saved prediction).
+          const caps=state.records.filter(r=>r?.date===date&&r.collectionPhase==='morning_08'&&r.ready&&r.officialVerified&&r.statsVerified).map(r=>Date.parse(r.capturedAt)).filter(t=>Number.isFinite(t)&&day(t)===date);
+          assert.ok(caps.length);const at=Math.max(...caps),model=buildProfiles([...archives.values()],date,at,{windowDays:90}),index=pooledIndex(model.profiles);
+          for(const r of state.records){
+           if(!validMorning(r,date,at,state,counts))continue;coverage.verified++;
+           const q=boats.map(b=>pooledEstimates(index,String(r.raceCard.racers.find(x=>x.boat===b).racerId),b-1,10));if(q.some(x=>!x))continue;
+           const pd=position(q,index);if(!pd)continue;coverage.complete++;if(pd.score<=0)continue;coverage.positionPositive++;
+           const v=model.context.venues[r.venue],g=model.context.global,z=result(r,archive,date);
+           const venue=v?.n>=100&&g.n>0&&v.escape/v.n<g.escape/g.n;
+           const labels=['replay_positive'];if(q[0].a<=.5){labels.push('replay_inner50');if(venue)labels.push('replay_inner50_venue');}if(q[0].a<=.4)labels.push('replay_inner40');
+           for(const name of labels)for(const [k,o] of Object.entries(variants(q,pd)))record(name+'__'+k,date,z,o);
+          }
+          assert.ok(coverage.complete>0);
+          const metric=rows=>{const settled=rows.filter(x=>x.status==='settled'),n=settled.length,hit=settled.filter(x=>x.hit).length,pay=settled.reduce((s,x)=>s+x.pay,0),stake=settled.reduce((s,x)=>s+100*x.tickets,0),max=Math.max(0,...settled.map(x=>x.pay)),pcts=v=>n?100*v/n:null;return {selected:rows.length,n,hit,hitRate:pcts(hit),firstRate:pcts(settled.filter(x=>x.first).length),firstSecondRate:pcts(settled.filter(x=>x.second).length),podiumRate:pcts(settled.filter(x=>x.podium).length),oneWinRate:pcts(settled.filter(x=>x.one).length),midN:settled.filter(x=>x.mid).length,midHit:settled.filter(x=>x.mid&&x.hit).length,highN:settled.filter(x=>x.high).length,highHit:settled.filter(x=>x.high&&x.hit).length,pay,stake,roi:stake?100*pay/stake:null,roiWithoutLargest:stake?100*(pay-max)/stake:null,excluded:rows.filter(x=>x.status==='excluded').length,pending:rows.filter(x=>x.status==='pending').length,mismatch:rows.filter(x=>x.status==='mismatch').length};};
+          console.log('SAVED_DAY_COUNT_COVERAGE '+JSON.stringify(coverage));
+          for(const [name,rows] of Object.entries(results))console.log('SAVED_DAY_COUNT_RESULT '+JSON.stringify({name,...metric(rows)}));
+          NODE
