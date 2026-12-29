@@ -1,0 +1,30 @@
+name: AXIS6 isolated walk-forward research
+on:
+  push:
+    branches: [research/axis6-walkforward-20261229]
+    paths: ['scripts/axis6-walkforward-*.mjs', '.github/workflows/axis6-walkforward-research.yml']
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node scripts/axis6-walkforward-test.mjs
+  replay:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read-only historical replay
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: node scripts/axis6-walkforward-run.mjs $(seq 20261206 20261228)
