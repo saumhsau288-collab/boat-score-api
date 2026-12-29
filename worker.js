@@ -5112,8 +5112,8 @@ async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=nu
  const pack=(groups=[],joint=null,position=null)=>({version:'axis_individual_batch_read_v1',date,venue,race,groups,...(joint?{jointFavorite:joint}:{}),...(position?{positionSelection:position}:{}),...(mixed?{mixedSelection:mixed,mixedSelections}:{})});
  try{
   const kv=env.MORNING_KV,now=Date.now();
-  if(!state)state=JSON.parse(await kv.get('morning:'+date)||'null');
-  if(!archive)archive=JSON.parse(await kv.get('result-archive:v1:'+date)||'null');
+  const [stateRead,archiveRead]=await Promise.all([state?Promise.resolve(state):kv.get('morning:'+date).then(v=>JSON.parse(v||'null')),archive?Promise.resolve(archive):kv.get('result-archive:v1:'+date).then(v=>JSON.parse(v||'null'))]);
+  state=stateRead;archive=archiveRead;
   if(state?.date!==date||!Array.isArray(state.records))return null;
   const records=state.records,matched=records.filter(r=>r?.venue===venue&&r.race===race);
   if(matched.length!==1||!validSavedMorningRecord(matched[0],date))return null;
@@ -5738,8 +5738,9 @@ async function axisMemberSaved(request,env){
    const kv=env.MORNING_KV,[m,a,b,f,rr]=await Promise.all([kv.get('morning:'+date),kv.get('result-archive:v1:'+date),kv.get('before-archive:v1:'+date),readAxisG2FrozenBefore(kv,date,venue,race),date>='20261218'?kv.get('recent50-evidence:v1:'+date+':'+venue+':'+race).catch(()=>null):null]);
    const state=JSON.parse(m||'null'),before=await axisLatestBeforeView(env,state,date,venue,race,JSON.parse(b||'null'));
    if(manual){const row=(state?.records||[]).find(x=>x.venue===venue&&x.race===race&&validSavedMorningRecord(x,date));if(!row||Date.now()>=Date.parse(row.deadlineAt))return reply(request,{ready:false,date,venue,race,reason:'manual_deadline_closed'},409);}
-   const data=axisSharedG2Data(state,date,venue,race,JSON.parse(a||'null'),before,manual,f,JSON.parse(rr||'null'));
-   const batchAssignment=date>='20261218'?await axisIndividualBatchRead(env,date,venue,race,state,JSON.parse(a||'null'),f):null;
+   const archive=JSON.parse(a||'null');
+   const data=axisSharedG2Data(state,date,venue,race,archive,before,manual,f,JSON.parse(rr||'null'));
+   const batchAssignment=date>='20261218'?await axisIndividualBatchRead(env,date,venue,race,state,archive,f):null;
    return reply(request,{ready:!!data.g2Comparison,date,venue,race,...data,...(manual?{manualApplied:data.newResearch?.manual?.manual===true}:{}),...(batchAssignment?{batchAssignment}:{})});
   }catch{return reply(request,{ready:false,date,venue,race,reason:'g2_saved_unavailable'});}
  }
