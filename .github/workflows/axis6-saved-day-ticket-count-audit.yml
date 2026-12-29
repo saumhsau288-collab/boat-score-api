@@ -2,7 +2,7 @@ name: AXIS6 ichigeki saved-day-ticket-count audit (read only)
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
-    paths: [.github/workflows/axis6-ichigeki-saved-day-ticket-count-audit.yml]
+    paths: [.github/workflows/axis6-saved-day-ticket-count-audit.yml]
   workflow_dispatch:
 permissions:
   contents: read
