@@ -1,0 +1,113 @@
+name: AXIS6 ichigeki position-fit audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-ichigeki-position-fit-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare preregistered selection scores with fixed position-only orders
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          // Expose existing internal estimators only within this isolated read-only process.
+          const source=await readFile('scripts/axis6-ichigeki-selection.mjs','utf8');
+          const {buildProfiles,selectIchigeki,pooledIndex,pooledEstimates,rankIchigekiResearch}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {pooledIndex,pooledEstimates};').toString('base64'));
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const end=Date.parse('2026-12-29T00:00:00+09:00');
+          const dates=Array.from({length:112},(_,i)=>day(end-(i+1)*86400000));
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV read HTTP '+r.status);return r.json();}
+          const archives=new Map(),mornings=new Map();
+          for(let i=0;i<dates.length;i+=6){const batch=dates.slice(i,i+6);for(const [j,a] of (await Promise.all(batch.map(d=>read('result-archive:v1:'+d)))).entries())if(a?.date===batch[j])archives.set(a.date,a);}
+          for(let i=0;i<22;i+=6){const batch=dates.slice(i,Math.min(i+6,22));for(const [j,a] of (await Promise.all(batch.map(d=>read('morning:'+d)))).entries())if(a?.date===batch[j])mornings.set(a.date,a);}
+          const boats=[1,2,3,4,5,6],six=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>boats.includes(v)),key=o=>o.join('-'),id=r=>r.venue+':'+r.race;
+          const clamp=(x,l=0,h=1)=>Math.max(l,Math.min(h,x));
+          const podium=x=>clamp(x.a+x.b+x.c);
+          function position(q,index){
+           const weak=q.map((x,i)=>{const g=index.byCourse[i];return g?.n?clamp((g.w+g.second+g.third)/g.n-podium(x)):null;});
+           if(weak.some(x=>x===null))return null;
+           // No attack-rate, attack-count, unique-attacker or venue-attack cutoff.
+           // All five neighboring pairs assessed using only predate estimated podium and ST.
+           const p=q.slice(1).map((x,j)=>weak[j]*(1+clamp((q[j].archiveST-x.archiveST)/.05))*(1+clamp(podium(x)-podium(q[j]))));
+           const score=(1-q[0].a)*Math.max(...p);
+           return {score,pressure:[0,...p],weak};
+          }
+          const triples=boats.flatMap(a=>boats.filter(b=>a!==b).flatMap(b=>boats.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+          function neutral(q,positionData=null,allowOne=false){
+           return triples.filter(t=>allowOne||t[0]!==1).map(t=>{const [i,j,k]=t.map(b=>b-1);const score=q[i].a*q[j].b*q[k].c*(positionData?1+positionData.pressure[i]:1);return {t,score};}).sort((a,b)=>b.score-a.score||key(a.t).localeCompare(key(b.t))).slice(0,10).map(x=>x.t);
+          }
+          function validMorning(r,date,at,state,counts){
+           if(!Number.isInteger(r?.venue)||r.venue<1||r.venue>24||!Number.isInteger(r?.race)||r.race<1||r.race>12||r.date!==date||counts.get(id(r))!==1||!state.venues?.includes(r.venue)||r.ready!==true||r.officialVerified!==true||r.statsVerified!==true||r.collectionPhase!=='morning_08')return false;
+           const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt),roster=r.raceCard?.racers,stats=r.raceCard?.statsByBoat;
+           return Number.isFinite(c)&&Number.isFinite(d)&&day(c)===date&&day(d)===date&&c<=at&&c<d&&d>at+120000&&six(roster?.map(x=>x.boat))&&roster.every(x=>/^\d{4}$/.test(String(x.racerId??'')))&&new Set(roster.map(x=>String(x.racerId))).size===6&&six(stats?.map(x=>x.boat))&&stats.every(x=>roster.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)));
+          }
+          function result(r,archive,date){
+           const x=archive?.records?.[id(r)];if(archive?.exclusions?.[id(r)]||x?.refundStatus==='yes')return {status:'excluded'};
+           if(!x||x.date!==date||x.venue!==r.venue||x.race!==r.race||x.verified!==true||x.refundStatus!=='none'||!six(x.finishOrder)||!Number.isFinite(Date.parse(x.capturedAt))||Date.parse(x.capturedAt)<Date.parse(r.deadlineAt)||Date.parse(x.capturedAt)>Date.now())return {status:'pending'};
+           try{const u=new URL(x.source);if(u.origin!=='https://www.boatrace.jp'||u.pathname!=='/owpc/pc/race/raceresult'||u.searchParams.get('hd')!==date||u.searchParams.get('jcd')!==String(r.venue).padStart(2,'0')||u.searchParams.get('rno')!==String(r.race))return {status:'pending'};}catch{return {status:'pending'};}
+           const roster=r.raceCard.racers,ids=x.racerIdentities;if(!six(ids?.map(v=>v.boat))||!roster.every(v=>ids.some(y=>y.boat===v.boat&&String(y.racerId)===String(v.racerId))))return {status:'mismatch'};
+           const actual=x.finishOrder.slice(0,3),pay=x.payouts?.length===1?x.payouts[0]:null;if(pay?.combination!==key(actual)||!Number.isSafeInteger(pay.yen)||pay.yen<=0)return {status:'pending'};
+           return {status:'settled',actual,pay:pay.yen};
+          }
+          const results={},coverage={archives:archives.size,mornings:mornings.size,days:0,verified:0,complete:0,currentSelected:0,currentOutsidePool:0,positionPositive:0,intersection:0};
+          function record(name,date,z,orders){assert.equal(orders.length,10);assert.equal(new Set(orders.map(key)).size,10);assert.ok(orders.every(x=>x.length===3&&new Set(x).size===3&&x.every(b=>boats.includes(b))));const row={date,status:z.status};if(z.status==='settled'){row.hit=orders.some(x=>key(x)===key(z.actual));row.first=orders.some(x=>x[0]===z.actual[0]);row.one=z.actual[0]===1;row.high=z.pay>=10000;row.mid=z.pay>=3000;row.pay=row.hit?z.pay:0;} (results[name]??=[]).push(row);}
+          for(const date of dates.slice(0,22).reverse()){
+           const state=mornings.get(date);if(!Array.isArray(state?.records))continue;
+           const caps=state.records.filter(r=>r?.date===date&&r.collectionPhase==='morning_08'&&r.ready&&r.officialVerified&&r.statsVerified).map(r=>Date.parse(r.capturedAt)).filter(t=>Number.isFinite(t)&&day(t)===date);
+           if(!caps.length)continue;
+           const at=Math.max(...caps),model=buildProfiles([...archives.values()],date,at,{windowDays:90}),index=pooledIndex(model.profiles),counts=new Map();
+           for(const r of state.records)counts.set(id(r),(counts.get(id(r))||0)+1);
+           const current=selectIchigeki(state,model,at,{mode:'unified_attack',minStarts:10}).rows,cur=new Map(current.map(x=>[id(x),x])),pool=[];
+           coverage.days++;coverage.currentSelected+=current.length;
+           for(const r of state.records){
+            if(!validMorning(r,date,at,state,counts))continue;coverage.verified++;
+            const q=boats.map(b=>pooledEstimates(index,String(r.raceCard.racers.find(x=>x.boat===b).racerId),b-1,10));if(q.some(x=>!x))continue;
+            const pd=position(q,index);if(!pd)continue;
+            coverage.complete++;
+            const z=result(r,archives.get(date),date),old=cur.get(id(r));
+            const orders={pooled:rankIchigekiResearch(q,true),neutral:neutral(q),position:neutral(q,pd),allow1:neutral(q,pd,true)};
+            if(old){record('current_exact',date,z,old.orders);for(const [k,o] of Object.entries(orders))record('current_'+k,date,z,o);}
+            const v=model.context.venues[r.venue],g=model.context.global;
+              const venueDelta=v?.n>=100&&g.n>0?g.escape/g.n-v.escape/v.n:null;
+              const p=pd.pressure.slice(1),sorted=[...p].sort((a,b)=>b-a);
+              const outerWin=Math.max(...q.slice(1).map(x=>x.a));
+              const features={base:pd.score,inner:1-q[0].a,weak:Math.max(...pd.weak.slice(0,5)),multi:(1-q[0].a)*(sorted[0]+sorted[1]),innerWall:(1-q[0].a)*(pd.weak[0]+pd.weak[1]),outerWin:(1-q[0].a)*outerWin,venue:venueDelta===null?null:pd.score*(1+2*venueDelta),venueDelta,innerWin:q[0].a};
+              pool.push({r,pd,z,orders,features,old:!!old});
+           }
+           coverage.currentOutsidePool+=current.length-pool.filter(x=>x.old).length;
+           const ranked=pool.filter(x=>x.pd.score>0).sort((a,b)=>b.pd.score-a.pd.score||a.r.venue-b.r.venue||a.r.race-b.r.race);coverage.positionPositive+=ranked.length;
+           for(const cap of [3,5,10,20]){
+            for(const name of ['base','inner','weak','multi','innerWall','outerWin','venue']){
+             const eligible=ranked.filter(x=>Number.isFinite(x.features[name]));
+             const rows=eligible.slice().sort((a,b)=>b.features[name]-a.features[name]||a.r.venue-b.r.venue||a.r.race-b.r.race).slice(0,cap);
+             for(const x of rows)record(name+'_top'+cap,date,x.z,x.orders.position);
+             // Venue model has incomplete coverage; compare base on exactly that eligible pool.
+             if(name==='venue')for(const x of eligible.slice(0,cap))record('base_venuepool_top'+cap,date,x.z,x.orders.position);
+            }
+           }
+           for(const [name,rows] of [['all_positive',ranked],['inner50',ranked.filter(x=>x.features.innerWin<=.5)],['inner40',ranked.filter(x=>x.features.innerWin<=.4)],['venue_low_escape',ranked.filter(x=>x.features.venueDelta!==null&&x.features.venueDelta>0)],['inner50_venue_low',ranked.filter(x=>x.features.innerWin<=.5&&x.features.venueDelta!==null&&x.features.venueDelta>0)]])
+             for(const x of rows)record(name,date,x.z,x.orders.position);
+          }
+          assert.ok(coverage.complete>0,'no verified complete samples');assert.equal(coverage.currentOutsidePool,0,'current cohort mismatch');
+          const metric=rows=>{const settled=rows.filter(x=>x.status==='settled'),n=settled.length,hit=settled.filter(x=>x.hit).length,pay=settled.reduce((s,x)=>s+x.pay,0),max=Math.max(0,...settled.map(x=>x.pay)),pcts=v=>n?100*v/n:null;return {selected:rows.length,n,hit,hitRate:pcts(hit),firstRate:pcts(settled.filter(x=>x.first).length),oneWinRate:pcts(settled.filter(x=>x.one).length),midN:settled.filter(x=>x.mid).length,midHit:settled.filter(x=>x.mid&&x.hit).length,highN:settled.filter(x=>x.high).length,highHit:settled.filter(x=>x.high&&x.hit).length,pay,roi:n?pay/(10*n):null,roiWithoutLargest:n?(pay-max)/(10*n):null,excluded:rows.filter(x=>x.status==='excluded').length,pending:rows.filter(x=>x.status==='pending').length,mismatch:rows.filter(x=>x.status==='mismatch').length};};
+          console.log('POSITION_FIT_COVERAGE '+JSON.stringify(coverage));
+          for(const [name,rows] of Object.entries(results))for(const [period,part] of [['all',rows],['early',rows.filter(x=>x.date<='20261223')],['late',rows.filter(x=>x.date>'20261223')]])console.log('POSITION_FIT_RESULT '+JSON.stringify({name,period,...metric(part)}));
+          NODE
