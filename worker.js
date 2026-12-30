@@ -2630,6 +2630,14 @@ async function axisResultReadCooldown(kv,now=Date.now()){
  const v=JSON.parse(await kv.get(AXIS_RESULT_COOLDOWN_KEY)||'null');
  return Number.isFinite(v?.until)&&v.until>now?v:null;
 }
+// A payout is usable only when its amount and combination match verified podium evidence.
+function axisResultPayoutProblem(row){
+ const pay=Array.isArray(row?.payouts)&&row.payouts.length===1?row.payouts[0]:null;
+ if(!pay||!Number.isSafeInteger(pay.yen)||pay.yen<=0)return 'payout_unverified';
+ const order=Array.isArray(row.finishOrder)&&row.finishOrder.length>=3?row.finishOrder.slice(0,3):row.displayPodium;
+ if(!Array.isArray(order)||order.length!==3||new Set(order).size!==3||!order.every(n=>Number.isInteger(n)&&n>=1&&n<=6))return 'payout_podium_unverified';
+ return pay.combination===order.join('-')?null:'payout_order_mismatch';
+}
 async function axisResultDurableLoad(storage,kv,date){
  const prefix='result:'+date+':',meta=await storage.get(prefix+'meta');
  if(!meta)return {state:JSON.parse(await kv.get('result-archive:v1:'+date)||'null'),meta:null};
@@ -2735,16 +2743,22 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
  }
  const pendingCandidates=targets.filter(({venue,race})=>{const id=venue+':'+race;return retryAllowed(id)&&(!today||due.has(id));}).sort((a,b)=>(state.attempts[a.venue+':'+a.race]||0)-(state.attempts[b.venue+':'+b.race]||0));
  // Bounded settlement enrichment for already archived results. Never replace verified finish evidence.
- const settlementMissing=r=>r&&(!Array.isArray(r.payouts)||!r.payouts.length||!['yes','none'].includes(r.refundStatus));
+ const settlementProblem=r=>r?(axisResultPayoutProblem(r)||(!['yes','none'].includes(r.refundStatus)?'refund_unverified':null)):null;
+ const settlementMissing=r=>!!settlementProblem(r);
+ // Separate bounded current and historical recovery budgets, with paced retries.
+ state.settlementRecoveryV4??={};
+ const recoveryField=today?'today':'history';
+ const settlementRetryAt=id=>{const r=state.settlementRecoveryV4[id]||{};return (r[recoveryField]||0)<3?(Date.parse(r.lastAt||'')||0)+300000:null;};
+ const settlementRetryAllowed=id=>settlementRetryAt(id)!==null&&Date.now()>=settlementRetryAt(id);
  state.settlementAttempts??={};
  state.settlementAttemptsV2??={};
  state.settlementAttemptsV3??={};
  state.racerEvidenceAttemptsV2??={};
  const racerEvidenceMissing=r=>r?.verified===true&&(!Array.isArray(r.racerIdentities)||r.racerIdentities.length!==6||r.raceTraits?.verified!==true||!r.raceTraits?.kimarite);
- const enrichmentPriority=id=>Math.min(settlementMissing(state.exclusions[id]||state.records[id])?(state.settlementAttemptsV3[id]||0):Infinity,racerEvidenceMissing(state.records[id])?(state.racerEvidenceAttemptsV2[id]||0):Infinity);
+ const enrichmentPriority=id=>Math.min(settlementMissing(state.exclusions[id]||state.records[id])?(settlementRetryAllowed(id)?state.settlementRecoveryV4[id]?.[recoveryField]||0:Infinity):Infinity,racerEvidenceMissing(state.records[id])?(state.racerEvidenceAttemptsV2[id]||0):Infinity);
  const enrichment=targets.filter(({venue,race})=>{
   const id=venue+':'+race;
-  return (settlementMissing(state.exclusions[id]||state.records[id])&&(state.settlementAttemptsV3[id]||0)<3)||(racerEvidenceMissing(state.records[id])&&(state.racerEvidenceAttemptsV2[id]||0)<3);
+  return (settlementMissing(state.exclusions[id]||state.records[id])&&settlementRetryAllowed(id))||(racerEvidenceMissing(state.records[id])&&(state.racerEvidenceAttemptsV2[id]||0)<3);
  }).sort((a,b)=>enrichmentPriority(a.venue+':'+a.race)-enrichmentPriority(b.venue+':'+b.race)).slice(0,today?Math.min(4,Math.max(1,12-pendingCandidates.length)):Math.max(4,12-pendingCandidates.length));
  // Reserve one settlement slot even during a busy current-day backlog; keep the total request budget at 12.
  // Historical scans reserve up to four settlement slots; unused slots return to result collection.
@@ -2779,40 +2793,45 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
   const failure={reason:row.reason||'unverified',at:new Date().toISOString(),retryAt:row.rateLimited?new Date(denied.until).toISOString():freshRetry?new Date(Date.now()+300000).toISOString():null};
   if(row.rateLimited){if(enrichedIds.has(row.id))state.settlementFailureDetails[row.id]=failure;else{state.failures[row.id]=row.reason;state.resultFailureDetails[row.id]=failure;}continue;}
   if(enrichedIds.has(row.id)){
-   if(!row.record&&!row.exclusion)state.settlementFailureDetails[row.id]=failure;else delete state.settlementFailureDetails[row.id];
+   const pendingSettlement=settlementMissing(state.exclusions[row.id]||state.records[row.id]);
+   if(pendingSettlement&&settlementRetryAllowed(row.id)){const recovery=state.settlementRecoveryV4[row.id]??={today:0,history:0};recovery[recoveryField]=(recovery[recoveryField]||0)+1;recovery.lastAt=new Date().toISOString();}
+   if(!row.record&&!row.exclusion)state.settlementFailureDetails[row.id]=failure;
    if(racerEvidenceMissing(state.records[row.id]))state.racerEvidenceAttemptsV2[row.id]=(state.racerEvidenceAttemptsV2[row.id]||0)+1;
    state.settlementAttempts[row.id]=(state.settlementAttempts[row.id]||0)+1;
    state.settlementAttemptsV2[row.id]=(state.settlementAttemptsV2[row.id]||0)+1;
    state.settlementAttemptsV3[row.id]=(state.settlementAttemptsV3[row.id]||0)+1;
    const oldExclusion=state.exclusions[row.id],old=oldExclusion||state.records[row.id],fresh=row.exclusion||row.record;
-   if(!old||!fresh||old.date!==fresh.date||old.venue!==fresh.venue||old.race!==fresh.race)continue;
-   if(old.finishOrder&&fresh.finishOrder&&old.finishOrder.join(',')!==fresh.finishOrder.join(','))continue;
-   if(!oldExclusion&&!fresh.finishOrder&&!row.exclusion)continue;
+   if(!fresh)continue;
+   if(!old||old.date!==fresh.date||old.venue!==fresh.venue||old.race!==fresh.race){state.settlementFailureDetails[row.id]={...failure,reason:'settlement_identity_mismatch'};continue;}
+   if(old.finishOrder&&fresh.finishOrder&&old.finishOrder.join(',')!==fresh.finishOrder.join(',')){state.settlementFailureDetails[row.id]={...failure,reason:'settlement_finish_order_conflict'};continue;}
+   if(!oldExclusion&&!fresh.finishOrder&&!row.exclusion){state.settlementFailureDetails[row.id]={...failure,reason:'settlement_finish_order_unverified'};continue;}
    if(fresh.settlementShape)old.settlementShape=fresh.settlementShape;
    if(Array.isArray(fresh.racerIdentities)&&fresh.racerIdentities.length===6&&!old.racerIdentities)old.racerIdentities=fresh.racerIdentities;
    if(fresh.raceTraits?.verified===true&&old.raceTraits?.verified!==true)old.raceTraits=fresh.raceTraits;
    else if(fresh.raceTraits?.kimarite&&!old.raceTraits?.kimarite)old.raceTraits={...(old.raceTraits||{verified:false,rows:[]}),kimarite:fresh.raceTraits.kimarite};
    if(oldExclusion&&!old.displayPodium&&Array.isArray(fresh.displayPodium))old.displayPodium=fresh.displayPodium;
-    const payout=fresh.payouts?.length===1?fresh.payouts:null;
-   if(payout&&(!old.payouts?.length)&&(!old.finishOrder||old.finishOrder.slice(0,3).join('-')===payout[0].combination))old.payouts=payout;
+   const payout=fresh.payouts?.length===1?fresh.payouts:null;
+   // Replace invalid payout evidence only when the new payout matches the preserved podium.
+   if(payout&&axisResultPayoutProblem(old)&&!axisResultPayoutProblem(fresh)&&!axisResultPayoutProblem({...old,payouts:payout}))old.payouts=payout;
    if(fresh.refundStatus==='yes'||(!['yes','none'].includes(old.refundStatus)&&fresh.refundStatus==='none'))old.refundStatus=fresh.refundStatus;
    if(!oldExclusion&&row.exclusion){
     state.exclusions[row.id]={...old,boats:fresh.boats||[],settlementCapturedAt:fresh.capturedAt};
     delete state.records[row.id];
    }else old.settlementCapturedAt=fresh.capturedAt;
-   const settled=state.exclusions[row.id]||state.records[row.id];if(settlementMissing(settled))state.settlementFailureDetails[row.id]={reason:'payout_or_refund_unverified',at:new Date().toISOString(),retryAt:null};
+   const settled=state.exclusions[row.id]||state.records[row.id],problem=settlementProblem(settled);
+   if(problem)state.settlementFailureDetails[row.id]={reason:problem,at:new Date().toISOString(),retryAt:settlementRetryAt(row.id)!==null?new Date(Math.max(Date.now(),settlementRetryAt(row.id))).toISOString():null};else delete state.settlementFailureDetails[row.id];
    continue;
   }
   state.attempts[row.id]=(state.attempts[row.id]||0)+1;
   if(freshRetry){const r=state.resultRetryV2[row.id]??={today:0,history:0};const field=today?'today':'history';r[field]=(r[field]||0)+1;r.lastAt=new Date().toISOString();}
-  if(row.record){state.records[row.id]=row.record;delete state.failures[row.id];delete state.resultFailureDetails[row.id];if(settlementMissing(row.record))state.settlementFailureDetails[row.id]={reason:'payout_or_refund_unverified',at:row.record.capturedAt,retryAt:null};}
-  else if(row.exclusion){state.exclusions[row.id]=row.exclusion;delete state.failures[row.id];delete state.resultFailureDetails[row.id];}
+  if(row.record){state.records[row.id]=row.record;delete state.failures[row.id];delete state.resultFailureDetails[row.id];if(settlementMissing(row.record))state.settlementFailureDetails[row.id]={reason:settlementProblem(row.record),at:row.record.capturedAt,retryAt:null};else delete state.settlementFailureDetails[row.id];}
+  else if(row.exclusion){state.exclusions[row.id]=row.exclusion;delete state.failures[row.id];delete state.resultFailureDetails[row.id];if(settlementMissing(row.exclusion))state.settlementFailureDetails[row.id]={reason:settlementProblem(row.exclusion),at:row.exclusion.capturedAt,retryAt:null};else delete state.settlementFailureDetails[row.id];}
   else {state.failures[row.id]=row.reason;state.resultFailureDetails[row.id]=failure;}
  }
  state.venues=venues;state.targetCount=targets.length;state.updatedAt=new Date().toISOString();
  state.verifiedCount=Object.keys(state.records).length;
  state.deadlineUnverified=unknownDeadlines;
- state.lastScan={...summarizeResultScan(targets,due,pending.filter(p=>attemptedRows.some(r=>r.id===p.venue+':'+p.race)),attemptedRows,today),deferredCount:rows.length-attemptedRows.length,deadlineUnverifiedCount:unknownDeadlines.length,deadlineUnverified:unknownDeadlines,cooldownUntil:denied?new Date(denied.until).toISOString():null,cooldownReason:denied?.reason||null,settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',settlementShapes:rows.filter(r=>r.record||r.exclusion).slice(0,4).map(r=>({id:r.id,...(r.record||r.exclusion).settlementShape})),racerTraitsKnown:Object.values(state.records).filter(r=>r.raceTraits?.verified===true).length,kimariteKnown:Object.values(state.records).filter(r=>r.raceTraits?.kimarite).length,enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>r.payouts?.length===1).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
+ state.lastScan={...summarizeResultScan(targets,due,pending.filter(p=>attemptedRows.some(r=>r.id===p.venue+':'+p.race)),attemptedRows,today),deferredCount:rows.length-attemptedRows.length,deadlineUnverifiedCount:unknownDeadlines.length,deadlineUnverified:unknownDeadlines,cooldownUntil:denied?new Date(denied.until).toISOString():null,cooldownReason:denied?.reason||null,settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',settlementShapes:rows.filter(r=>r.record||r.exclusion).slice(0,4).map(r=>({id:r.id,...(r.record||r.exclusion).settlementShape})),racerTraitsKnown:Object.values(state.records).filter(r=>r.raceTraits?.verified===true).length,kimariteKnown:Object.values(state.records).filter(r=>r.raceTraits?.kimarite).length,enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>!axisResultPayoutProblem(r)).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
  console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
  state.status=targets.every(({venue,race})=>state.records[venue+':'+race]||state.exclusions[venue+':'+race])?'completed':targets.every(({venue,race})=>{const id=venue+':'+race;return state.records[id]||state.exclusions[id]||(freshRetry?(state.resultRetryV2[id]?.[today?'today':'history']||0)>=(today?18:6):(state.attempts[id]||0)>=6);})?'incomplete':'partial';
  const nextMetadata=JSON.stringify([state.venues,state.targetCount,state.verifiedCount,state.status,state.deadlineUnverified]);
@@ -5517,6 +5536,9 @@ async function axisMorningLiveSettlement(request,env,date,key){
   const present=(r,excluded=false)=>{const actual=excluded?excludedDisplayOrder(r,date,venue,race):r?.verified===true&&full(r.finishOrder)?r.finishOrder.slice(0,3).join('-'):null;const pay=r?.payouts?.length===1?r.payouts[0]:null;return {...pending,status:excluded?'excluded':actual&&r.refundStatus==='none'?'settled':'pending',actual,payout:actual&&pay?.combination===actual&&Number.isSafeInteger(pay.yen)&&pay.yen>0?pay.yen:null};};
   const archived=same(ex)?present(ex,true):same(existing)?present(existing,existing.refundStatus==='yes'):pending;
   if(['excluded','settled'].includes(archived.status)&&archived.actual&&archived.payout!==null)return reply(request,archived);
+  // Read-only UI fallback follows the scheduler's upstream cooldown.
+  const cooling=await axisResultReadCooldown(env.MORNING_KV);
+  if(cooling)return reply(request,{...archived,reason:'result_upstream_cooldown',retryAt:new Date(cooling.until).toISOString()});
   try{
    const source='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
    const res=await fetch(source,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(12000)});
