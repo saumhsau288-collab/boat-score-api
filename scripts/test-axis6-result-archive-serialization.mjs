@@ -1,0 +1,54 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const src=fs.readFileSync('worker.js','utf8');
+const cut=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i);return src.slice(i,j);};
+const code=cut('async function mapOfficialLimited(','async function officialScheduleVenueCandidates(')+cut('function summarizeResultScan(','// Preserve verified individual exhibition readings')+cut('export class YellowRaceLock {','// Strict result-table extraction.').replace('export class','class')+'\n({runScheduledResultArchive,YellowRaceLock,axisResultRetryDelay,axisResultDurableLoad})';
+const date='20261229',first=Date.parse('2026-12-29T01:00:00Z'),resultKey='result-archive:v1:'+date;
+const times=Array.from({length:12},(_,i)=>new Date(first+i*60000).toISOString());
+const jstDateFromUtc=t=>new Date(t.getTime()+32400000).toISOString().slice(0,10).replaceAll('-','');
+let now=first+7*60000;
+class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}}
+class Storage{
+ constructor(map=new Map()){this.map=map;}
+ async get(k){return Array.isArray(k)?new Map(k.filter(v=>this.map.has(v)).map(v=>[v,structuredClone(this.map.get(v))])):structuredClone(this.map.get(k));}
+ async put(k,v){for(const [id,value] of typeof k==='string'?[[k,v]]:Object.entries(k))this.map.set(id,structuredClone(value));}
+ async delete(k){this.map.delete(k);}
+}
+function make(){
+ const map=new Map([['display-timetable:v1:'+date+':1',JSON.stringify({date,venue:1,times})]]);
+ const storage=new Storage();let failMirror=false,staleResult=false,mode='ok',calls=[],hold=null,signal=null;
+ const kv={get:async k=>k===resultKey&&staleResult?null:map.get(k)??null,put:async(k,v)=>{if(k===resultKey&&failMirror)throw Error('KV down');map.set(k,v);}};
+ const fetch=async u=>{const n=Number(new URL(u).searchParams.get('rno'));calls.push(n);if(hold)await hold;if(signal)signal();
+  if(mode==='429')return {ok:false,status:429,headers:new Headers({'Retry-After':'1800'})};
+  if(mode==='403')return {ok:false,status:403,headers:new Headers()};
+  return {ok:true,text:async()=>String(n)};};
+ const context=vm.createContext({Date:Clock,URL,Request,Response,AbortSignal,fetch,jstDateFromUtc,reply:(rq,v,status=200)=>new Response(JSON.stringify(v),{status}),officialScheduleVenueCandidates:async()=>[1],validSavedMorningRecord:()=>true,parseOfficialFinishOrder:html=>mode==='pending'?{verified:false,reason:'result_rows_incomplete_or_nonstandard'}:mode==='accident'?{verified:false,reason:'official_nonfinish_excluded',excludedBoats:[{boat:6,status:'F'}]}:{verified:true,finishOrder:[1,2,3,4,5,6]},axisOfficialSettlement:()=>mode==='accident'?{refundStatus:'yes',payouts:[]}:{refundStatus:'none',payouts:[{combination:'1-2-3',yen:1000}]},axisSettlementShape:()=>({}),parseOfficialResultIdentities:()=>Array.from({length:6},(_,i)=>({boat:i+1})),parseOfficialRaceTraits:()=>({verified:true,kimarite:'逃げ'}),summarizeArchivedRanks:()=>({}),summarizeRacerHistory:()=>({}),summarizeBeforeArchive:()=>({}),console:{log(){},warn(){}}});
+ const api=vm.runInContext(code,context),env={MORNING_KV:kv,AXIS_DEPLOYMENT_MODE:'preview'};
+ let object=new api.YellowRaceLock({storage},env);
+ env.YELLOW_RACE_LOCK={idFromName:n=>{assert.equal(n,'axis6-result-archive:v1');return n;},get:()=>object};
+ return {api,env,storage,map,scan:(t=now,today=true,daysAgo=0)=>api.runScheduledResultArchive(env,t,today,null,daysAgo),state:()=>JSON.parse(map.get(resultKey)||'null'),calls,mode:v=>mode=v,fail:v=>failMirror=v,stale:v=>staleResult=v,restart:()=>{object=new api.YellowRaceLock({storage},env);},hold:(p,fn)=>{hold=p;signal=fn;}};
+}
+// Queue overlapping cron jobs. Even with stale KV reads and object restart, never lose verified races.
+const x=make();let resume,firstStarted;const gate=new Promise(r=>resume=r),started=new Promise(r=>firstStarted=r);
+x.hold(gate,firstStarted);const a=x.scan(first+7*60000);await Promise.resolve();const b=x.scan(first+8*60000);resume();await started;await Promise.all([a,b]);assert.deepEqual(Object.keys(x.state().records),['1:1','1:2']);
+x.stale(true);x.restart();now=first+9*60000;await x.scan();assert.deepEqual(Object.keys(x.state().records),['1:1','1:2','1:3']);assert.deepEqual(x.calls,[1,2,3]);
+// Failed KV mirror: durable state survives restart; do not collect further until mirror recovery.
+const y=make();now=first+7*60000;y.fail(true);assert.equal((await y.scan()).status,'mirror_pending');assert.equal(y.state(),null);
+y.restart();y.fail(false);now+=60000;assert.equal((await y.scan()).status,'mirror_pending');assert.equal(y.calls.length,1);
+now+=240000;await y.scan();assert.deepEqual(Object.keys(y.state().records),['1:1','1:2','1:3','1:4','1:5','1:6']);
+// No new requests after restriction observed, no retry budget consumed by 429.
+const z=make();now=first+12*60000;z.mode('429');const denied=await z.scan();assert.equal(denied.status,'cooldown');assert.equal(z.calls.length,2);assert.equal(denied.deferredCount,4);assert.equal(Object.keys(z.state().attempts).length,0);assert.equal(z.state().resultFailureDetails['1:1'].reason,'http_429');assert.equal(Date.parse(denied.cooldownUntil),now+1800000);
+z.restart();now+=60000;assert.equal((await z.scan()).status,'cooldown');assert.equal(z.calls.length,2);assert.equal((await z.scan(now,false,1)).status,'cooldown');assert.equal(z.calls.length,2);
+z.mode('ok');now+=1740000;await z.scan();assert.equal(Object.keys(z.state().records).length,12);assert.equal(Object.keys(z.state().resultFailureDetails).length,0);
+// 403 and HTTP-date Retry-After.
+const w=make();now=first+7*60000;w.mode('403');assert.equal(Date.parse((await w.scan()).cooldownUntil),now+1800000);
+assert.equal(w.api.axisResultRetryDelay({status:429,headers:new Headers({'Retry-After':new Date(now+2400000).toUTCString()})},now),2400000);
+// Due boundary, pending result, retry reason, accident exclusion.
+const q=make();now=first+6*60000;await q.scan();assert.equal(q.calls.length,0);now+=60000;q.mode('pending');await q.scan();assert.equal(q.state().resultFailureDetails['1:1'].reason,'result_rows_incomplete_or_nonstandard');assert.equal(q.state().attempts['1:1'],1);
+now+=60000;await q.scan();assert.equal(q.calls.filter(n=>n===1).length,1);
+now+=240000;q.mode('accident');await q.scan();assert(q.state().exclusions['1:1']);assert(!q.state().records['1:1']);assert(!q.state().resultFailureDetails['1:1']);
+// Missing lock must fail closed.
+const no=await q.api.runScheduledResultArchive({MORNING_KV:q.env.MORNING_KV},now,true);assert.equal(no.status,'lock_unavailable');
+assert(src.includes('Date.parse(t)+7*60000<=scheduledTime'));assert(src.includes("d-Date.now()>900000"));assert(src.includes("axisMorningSortControl(root,head)"));
+console.log('AXIS6 result archive PASS: serialized concurrent cron, stale KV/restart, failed mirror recovery, 429/403 + Retry-After, historical cooldown, retries, cutoff+7, accident exclusion, missing-lock fail closed');
