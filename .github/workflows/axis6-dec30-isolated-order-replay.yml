@@ -104,6 +104,14 @@ jobs:
           assert official['schema']==1 and official['periodEnd'].replace('-','')<'20261223'
           assert all(r['date']=='20261230' for r in te)
           print('DEC30_FEATURE_COVERAGE',json.dumps(dict(train=len(tr),settledInputs=len(rows),complete=len(te),missing=dict(Counter(r['category'] for r in rows if not(m['valid'](r) and m['complete'](r)))))))
+          missing=defaultdict(Counter);full=defaultdict(list)
+          for r in rows:
+              for k in m['FIELDS']:
+                  if any(not(type(b.get(k)) in (int,float) and np.isfinite(b[k]) and (b[k]>0 if k in ['national','local','averageST','motor'] else b[k]>=0)) for b in r['rows']): missing[r['category']][k]+=1
+              full[r['category']].append((tuple(r['actual']) in [tuple(t) for t in r['old']],r['payout'],len(r['old'])))
+          print('DEC30_MISSING_FIELDS '+json.dumps(missing))
+          print('DEC30_FULL_CURRENT '+json.dumps({cat:dict(n=len(rr),hits=sum(r[0] for r in rr),payout=sum(r[1] for r in rr if r[0]),stake=sum(100*r[2] for r in rr)) for cat,rr in full.items()}))
+          print('DEC30_UNIQUE_COMPARABLE '+json.dumps(dict(unique=len({(r['venue'],r['race']) for r in te}),categoryEntries=len(te))))
           groups=defaultdict(list)
           if te:
               X,y=m['design'](tr);Z,z=m['design'](te);O=m['ORDERS']
