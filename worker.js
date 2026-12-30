@@ -2117,7 +2117,7 @@ async function axisFavorite46View(env,state,date,archive,now=Date.now()){
 // Called immediately after successful morning persistence (and on unchanged complete-cohort retries).
 async function axisFreezeHybridOnMorningSaved(env,state,clock=Date.now){
  const date=state?.date,now=clock();
- try{await axisFreezeFavorite46(env,state,clock);}catch(e){console.warn('favorite46_freeze_failed',String(e?.name||'Error'));}
+ if(date>='20261231')try{await axisFreezeFavorite46(env,state,clock);}catch(e){console.warn('favorite46_freeze_failed',String(e?.name||'Error'));}
  if(!(date>='20261228')||!axisHybridPreviewEnabled(env,date)||!axisLegacyFreezeWriteAllowed(env,state,date,now))return {status:'waiting_for_complete_collection'};
  const report=async result=>{try{await env.MORNING_KV.put('axis6-mixed-selection:health:v1:'+date,JSON.stringify({date,at:new Date(clock()).toISOString(),...result}),{expirationTtl:2592000});}catch(e){console.warn('mixed_selection_health_failed',String(e?.name||'Error'));}return result;};
  try{
@@ -4514,7 +4514,7 @@ async function loadMemberMorning(background=false){
   if(token!==memberMorningGeneration||stopped||!authorized)return;if(memberAccessResponse(r.status))return;const d=await r.json();if(token!==memberMorningGeneration||stopped||!authorized)return;if(!d||typeof d!=='object'||Array.isArray(d))throw Error('invalid_response');if(!r.ok&&(!d.status||d.status==='ok'))throw Error('HTTP '+r.status);if(d.date!==date){note.textContent='選択日と取得情報が一致しません。一覧を更新してください。';return;}
   if(d.status!=='ok'&&background&&memberMorningRenderedDate===date&&memberMorningRenderedKey)return;
   if(d.status!=='ok'){note.textContent=d.status==='approval_pending'?'この接続先では朝予想を公開していません。公開版URL（axis6.saumh-sau-288.workers.dev）から開き直してください。':d.status==='not_saved'?'保存済み朝予想なし':'保存データ取得不可（'+(d.reason||'再試行してください')+'）';renderMemberRecovery(host,d.recovery);return;}
-  const renderKey=JSON.stringify([d.mixedSelection??[d.g2PayoutTrial,d.g2Categories,d.categories,d.recovery,d.mixedSelectionHealth],d.ichigekiDaily,d.earlyCollection,d.batchBefore,d.recovery,d.favorite46]);
+  const renderKey=JSON.stringify([d.mixedSelection??[d.g2PayoutTrial,d.g2Categories,d.categories,d.recovery,d.mixedSelectionHealth],d.favorite46,d.ichigekiDaily,d.earlyCollection,d.batchBefore,d.recovery]);
   if(memberMorningRenderedDate===date&&memberMorningRenderedKey===renderKey&&host.children.length){if(!background)note.textContent='保存済み朝予想・更新確認済み（変更なし）';return;}
   if(background&&memberMorningRenderedDate===date&&memberMorningRenderedMixed&&!d.mixedSelection)return;
   const previousMorningRoot=memberMorningRenderedDate===date?host.children[0]:null;
