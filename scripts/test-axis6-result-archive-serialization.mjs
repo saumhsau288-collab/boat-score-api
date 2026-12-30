@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 const src=fs.readFileSync('worker.js','utf8');
 const cut=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i);return src.slice(i,j);};
-const code=cut('async function mapOfficialLimited(','async function officialScheduleVenueCandidates(')+cut('function summarizeResultScan(','// Preserve verified individual exhibition readings')+cut('export class YellowRaceLock {','// Strict result-table extraction.').replace('export class','class')+'\n({runScheduledResultArchive,YellowRaceLock,axisResultRetryDelay,axisResultDurableLoad})';
+const code=cut('async function mapOfficialLimited(','// Never share in-flight fetch promises')+cut('function summarizeResultScan(','// Preserve verified individual exhibition readings')+cut('export class YellowRaceLock {','// Strict result-table extraction.').replace('export class','class')+'\n({runScheduledResultArchive,YellowRaceLock,axisResultRetryDelay,axisResultDurableLoad})';
 const date='20261229',first=Date.parse('2026-12-29T01:00:00Z'),resultKey='result-archive:v1:'+date;
 const times=Array.from({length:12},(_,i)=>new Date(first+i*60000).toISOString());
 const jstDateFromUtc=t=>new Date(t.getTime()+32400000).toISOString().slice(0,10).replaceAll('-','');
@@ -19,11 +19,11 @@ function make(){
  const map=new Map([['display-timetable:v1:'+date+':1',JSON.stringify({date,venue:1,times})]]);
  const storage=new Storage();let failMirror=false,staleResult=false,mode='ok',calls=[],hold=null,signal=null;
  const kv={get:async k=>k===resultKey&&staleResult?null:map.get(k)??null,put:async(k,v)=>{if(k===resultKey&&failMirror)throw Error('KV down');map.set(k,v);}};
- const fetch=async u=>{const n=Number(new URL(u).searchParams.get('rno'));calls.push(n);if(hold)await hold;if(signal)signal();
+ const fetch=async u=>{const url=new URL(u);if(url.pathname.endsWith('/index')){if(mode==='schedule429'){calls.push('index');return {ok:false,status:429,headers:new Headers({'Retry-After':'1800'})};}return {ok:true,text:async()=>'<a href="/owpc/pc/race/racelist?jcd=01">x</a>'};}const n=Number(url.searchParams.get('rno'));calls.push(n);if(hold)await hold;if(signal)signal();
   if(mode==='429')return {ok:false,status:429,headers:new Headers({'Retry-After':'1800'})};
   if(mode==='403')return {ok:false,status:403,headers:new Headers()};
   return {ok:true,text:async()=>String(n)};};
- const context=vm.createContext({Date:Clock,URL,Request,Response,AbortSignal,fetch,jstDateFromUtc,reply:(rq,v,status=200)=>new Response(JSON.stringify(v),{status}),officialScheduleVenueCandidates:async()=>[1],validSavedMorningRecord:()=>true,parseOfficialFinishOrder:html=>mode==='pending'?{verified:false,reason:'result_rows_incomplete_or_nonstandard'}:mode==='accident'?{verified:false,reason:'official_nonfinish_excluded',excludedBoats:[{boat:6,status:'F'}]}:{verified:true,finishOrder:[1,2,3,4,5,6]},axisOfficialSettlement:()=>mode==='accident'?{refundStatus:'yes',payouts:[]}:{refundStatus:'none',payouts:[{combination:'1-2-3',yen:1000}]},axisSettlementShape:()=>({}),parseOfficialResultIdentities:()=>Array.from({length:6},(_,i)=>({boat:i+1})),parseOfficialRaceTraits:()=>({verified:true,kimarite:'逃げ'}),summarizeArchivedRanks:()=>({}),summarizeRacerHistory:()=>({}),summarizeBeforeArchive:()=>({}),console:{log(){},warn(){}}});
+ const context=vm.createContext({Date:Clock,URL,Request,Response,AbortSignal,fetch,jstDateFromUtc,reply:(rq,v,status=200)=>new Response(JSON.stringify(v),{status}),validSavedMorningRecord:()=>true,parseOfficialFinishOrder:html=>mode==='pending'?{verified:false,reason:'result_rows_incomplete_or_nonstandard'}:mode==='accident'?{verified:false,reason:'official_nonfinish_excluded',excludedBoats:[{boat:6,status:'F'}]}:{verified:true,finishOrder:[1,2,3,4,5,6]},axisOfficialSettlement:()=>mode==='accident'?{refundStatus:'yes',payouts:[]}:{refundStatus:'none',payouts:[{combination:'1-2-3',yen:1000}]},axisSettlementShape:()=>({}),parseOfficialResultIdentities:()=>Array.from({length:6},(_,i)=>({boat:i+1})),parseOfficialRaceTraits:()=>({verified:true,kimarite:'逃げ'}),summarizeArchivedRanks:()=>({}),summarizeRacerHistory:()=>({}),summarizeBeforeArchive:()=>({}),console:{log(){},warn(){}}});
  const api=vm.runInContext(code,context),env={MORNING_KV:kv,AXIS_DEPLOYMENT_MODE:'preview'};
  let object=new api.YellowRaceLock({storage},env);
  env.YELLOW_RACE_LOCK={idFromName:n=>{assert.equal(n,'axis6-result-archive:v1');return n;},get:()=>object};
@@ -48,7 +48,18 @@ assert.equal(w.api.axisResultRetryDelay({status:429,headers:new Headers({'Retry-
 const q=make();now=first+6*60000;await q.scan();assert.equal(q.calls.length,0);now+=60000;q.mode('pending');await q.scan();assert.equal(q.state().resultFailureDetails['1:1'].reason,'result_rows_incomplete_or_nonstandard');assert.equal(q.state().attempts['1:1'],1);
 now+=60000;await q.scan();assert.equal(q.calls.filter(n=>n===1).length,1);
 now+=240000;q.mode('accident');await q.scan();assert(q.state().exclusions['1:1']);assert(!q.state().records['1:1']);assert(!q.state().resultFailureDetails['1:1']);
+// A missing display timetable must not make a verified official deadline inaccessible.
+const f=make();now=first+6*60000;f.map.delete('display-timetable:v1:'+date+':1');
+f.map.set('before-archive:v1:'+date,JSON.stringify({date,venues:[1],deadlines:{'1:1':{date,venue:1,race:1,deadlineAt:times[0]},'1:2':{date,venue:1,race:2,deadlineAt:times[1]},'1:3':{date:'20261228',venue:1,race:3,deadlineAt:times[0]}}}));
+f.map.set('morning:'+date,JSON.stringify({date,venues:[1],records:[{date,venue:1,race:1,deadlineAt:new Date(first+60000).toISOString()}]}));
+await f.scan();assert.equal(f.calls.length,0);assert(f.state().deadlineUnverified.includes('1:3'));
+now+=60000;await f.scan();assert.equal(f.calls.length,0);now+=60000;await f.scan();assert.deepEqual(f.calls,[1,2]);
+// Discovery can be rate limited before any race is identified.
+const g=make();now=first+7*60000;g.mode('schedule429');const blocked=await g.scan();assert.equal(blocked.status,'cooldown');assert.equal(blocked.reason,'schedule_http_429');assert.equal(blocked.stage,'venue_discovery');assert.deepEqual(g.calls,['index']);
+g.restart();now+=60000;assert.equal((await g.scan()).status,'cooldown');assert.deepEqual(g.calls,['index']);now+=1740000;g.mode('ok');await g.scan();assert.equal(Object.keys(g.state().records).length,12);
+// All official exclusions are settled but not counted as verified finishes.
+const h=make();now=first+20*60000;h.mode('accident');const settled=await h.scan();assert.equal(settled.status,'completed');assert.equal(h.state().verifiedCount,0);assert.equal(Object.keys(h.state().exclusions).length,12);
 // Missing lock must fail closed.
 const no=await q.api.runScheduledResultArchive({MORNING_KV:q.env.MORNING_KV},now,true);assert.equal(no.status,'lock_unavailable');
 assert(src.includes('Date.parse(t)+7*60000<=scheduledTime'));assert(src.includes("d-Date.now()>900000"));assert(src.includes("axisMorningSortControl(root,head)"));
-console.log('AXIS6 result archive PASS: serialized concurrent cron, stale KV/restart, failed mirror recovery, 429/403 + Retry-After, historical cooldown, retries, cutoff+7, accident exclusion, missing-lock fail closed');
+console.log('AXIS6 result archive PASS: serialized concurrent cron, stale KV/restart, failed mirror recovery, 429/403 + Retry-After, historical cooldown, retries, cutoff+7, accident exclusion, missing-lock fail closed, verified deadline fallback, discovery cooldown, excluded completion');
