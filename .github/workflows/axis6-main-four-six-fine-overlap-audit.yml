@@ -1,0 +1,123 @@
+name: AXIS6 main four six fine overlap audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-main-four-six-fine-overlap-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 63a92b273427dea232933c44cf23c04a35b8196b
+          path: research-model
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: finish-role-evidence
+          run-id: 49812230813
+          github-token: ${{ github.token }}
+          path: evidence
+      - run: pip install numpy scipy
+      - name: Read frozen pre-deadline inputs and independently reconcile archived results
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,writeFile,unlink} from 'node:fs/promises';
+          const {ACCOUNT,TOKEN,KV}=process.env,now=Date.now();
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(k){const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(!r.ok)throw Error('KV HTTP '+r.status);return r.json();}
+          const tmp='.axis-main-count-shadow.mjs';
+          await writeFile(tmp,(await readFile('worker.js','utf8'))+'\nexport {axisNewResearchSaved,axisNewResearchSettlement};\n',{flag:'wx'});
+          let w;try{w=await import('./'+tmp);}finally{await unlink(tmp);}
+          const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+          const all=[];
+          for(let day=23;day<=29;day++){
+           const date='202612'+day,[state,archive]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date)]);
+           if(!state||state.date!==date||!Array.isArray(state.records)){console.log('MISSING_MORNING '+date);continue;}
+           assert.ok(!archive||archive.date===date);
+           const counts=new Map();for(const r of state.records){const key=r.venue+':'+r.race;counts.set(key,(counts.get(key)||0)+1);}
+           const candidates=[],cover={date,scheduled:state.venues?.length*12,records:state.records.length,invalidFrozen:0,invalidRoster:0};
+           for(const r of state.records){
+            const slot=r.venue+':'+r.race,ct=Date.parse(r.capturedAt),dl=Date.parse(r.deadlineAt);
+            if(counts.get(slot)!==1||!state.venues?.includes(r.venue)||!(ct<dl&&ct<=now)||!w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,now)){cover.invalidFrozen++;continue;}
+            const roster=r.raceCard?.racers,stats=r.raceCard?.statsByBoat;
+            if(!six(roster?.map(v=>v.boat))||!six(stats?.map(v=>v.boat))||!roster.every(v=>/^\d{4}$/.test(String(v.racerId)))){cover.invalidRoster++;continue;}
+            const rows=stats.map(t=>({boat:t.boat,racerId:String(roster.find(v=>v.boat===t.boat).racerId),national:t.nationwide?.winRate,local:t.local?.winRate,top2:t.nationwide?.secondPlaceRate,top3:t.nationwide?.thirdPlaceRate,motor:t.motor?.secondPlaceRate,averageST:t.averageST}));
+            // Candidate eligibility is based exclusively on the saved morning input. Labels cannot influence selection.
+            const x=archive?.records?.[slot],e=archive?.exclusions?.[slot];
+            let status='unverified',actual=null,payout=null;
+            if(e||x?.refundStatus==='yes'||x?.excluded===true||x?.excludedBoats?.length||x?.boats?.some(b=>/転覆|フライング|返還|^F$/.test(String(b?.status))))status='excluded';
+            else if(x?.date===date&&x.venue===r.venue&&x.race===r.race&&x.verified===true&&x.refundStatus==='none'&&six(x.finishOrder)&&Date.parse(x.capturedAt)>=dl&&Date.parse(x.capturedAt)<=now){
+             let sourceOK=false;try{const u=new URL(x.source);sourceOK=u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(r.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(r.race);}catch{}
+             const ids=x.racerIdentities,p=x.payouts?.length===1?x.payouts[0]:null;
+             if(sourceOK&&six(ids?.map(v=>v.boat))&&roster.every(v=>ids.some(y=>y.boat===v.boat&&String(y.racerId)===String(v.racerId)))&&p?.combination===x.finishOrder.slice(0,3).join('-')&&Number.isSafeInteger(p.yen)&&p.yen>0){status='settled';actual=x.finishOrder.slice(0,3);payout=p.yen;}
+            }
+            candidates.push({date,venue:r.venue,race:r.race,rows,status,actual,payout});
+           }
+           console.log('INPUT_COVERAGE '+JSON.stringify({...cover,candidates:candidates.length}));
+           all.push(...candidates);
+          }
+          assert.ok(all.length);await writeFile('main-shadow-candidates.json',JSON.stringify(all));
+          NODE
+      - name: Chronological daily favorite-only shadow comparison
+        run: |
+          OPENBLAS_NUM_THREADS=1 python - <<'PY'
+          import runpy,json,numpy as np
+          from scipy.special import softmax
+          from collections import Counter
+          m=runpy.run_path('research-model/scripts/axis6-low-payout-inverse.py')
+          raw=json.load(open('evidence/finish-role-evidence.json'))['data']
+          tr=[r for r in raw if r['date']<='20261210' and m['valid'](r) and m['complete'](r)]
+          assert len({m['KEY'](r) for r in tr})==len(tr)
+          X,y=m['design'](tr);w=m['train'](X,y)
+          allrows=json.load(open('main-shadow-candidates.json'))
+          assert len({m['KEY'](r) for r in allrows})==len(allrows)
+          assert max(r['date'] for r in tr)<min(r['date'] for r in allrows)
+          # Keep outcomes entirely out of the design matrix: dummy valid order only to satisfy the design helper.
+          rows=[r for r in allrows if m['complete'](r)]
+          assert len(rows)>0
+          Z,_=m['design']([{**r,'actual':[1,2,3]} for r in rows])
+          p=softmax(Z@w,axis=1);rank=np.argsort(-p,axis=1,kind='stable')
+          cum=np.cumsum(np.take_along_axis(p,rank,axis=1),axis=1)
+          def summary(ids,k):
+              settled=[i for i in ids if rows[i]['status']=='settled']
+              hits=[i for i in settled if any(np.array_equal(m['ORDERS'][j],np.array(rows[i]['actual'])-1) for j in rank[i,:k])]
+              stake=len(settled)*k*100; pay=sum(rows[i]['payout'] for i in hits)
+              return dict(selected=len(ids),n=len(settled),hits=len(hits),hitRate=round(100*len(hits)/len(settled),2) if settled else None,roi=round(100*pay/stake,2) if stake else None,stake=stake,pay=pay,excluded=sum(rows[i]['status']=='excluded' for i in ids),unverified=sum(rows[i]['status']=='unverified' for i in ids))
+          fit=cum[:,3]/cum[:,9]
+          mass=cum[:,5]
+          for k in [4,6]:
+              score=fit if k==4 else mass
+              thresholds=np.arange(.605,.6251,.001) if k==4 else np.arange(.40,.4501,.005)
+              for threshold in thresholds:
+                  total=[]
+                  for d in sorted({r['date'] for r in rows}):
+                      ids=[i for i,r in enumerate(rows) if r['date']==d and score[i]>=threshold]
+                      total.extend(sorted(ids,key=lambda i:(-score[i],rows[i]['venue'],rows[i]['race']))[:20])
+                  print('FINECUT '+json.dumps(dict(k=k,threshold=round(float(threshold),4),**summary(total,k))))
+          for a in [.605,.61,.615]:
+              for b in [.40,.415,.425]:
+                  for mode in ['both','fourOnly','sixOnly']:
+                      total=[]
+                      for d in sorted({r['date'] for r in rows}):
+                          ids=[i for i,r in enumerate(rows) if r['date']==d and ((fit[i]>=a and mass[i]>=b) if mode=='both' else (fit[i]>=a and mass[i]<b) if mode=='fourOnly' else (fit[i]<a and mass[i]>=b))]
+                          total.extend(sorted(ids,key=lambda i:(-fit[i],-mass[i],rows[i]['venue'],rows[i]['race']))[:20])
+                      for k in [4,6]:
+                          print('OVERLAP '+json.dumps(dict(k=k,a=a,b=b,mode=mode,**summary(total,k))))
+          PY
