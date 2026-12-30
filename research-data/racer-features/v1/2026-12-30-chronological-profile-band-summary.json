@@ -1,0 +1,1826 @@
+{
+  "sourceRun": 52647151480,
+  "sourceJob": 162923152771,
+  "codeCommit": "c8931d21e3cefa858b47357d34a19b899d8604db",
+  "promotionAllowed": false,
+  "summary": {
+    "schema": "axis6_chronological_profile_band_v1",
+    "promotionAllowed": false,
+    "sourceRun": 49812230813,
+    "archive": "202d7adb41188e39a8c29d65e09f17c3442e1213",
+    "sourceRaces": 12257,
+    "join": {
+      "joined": 671,
+      "incomplete_base": 769,
+      "missing_roster": 212
+    },
+    "train": 541,
+    "test": 130,
+    "testDates": [
+      "20261211",
+      "20261212",
+      "20261213"
+    ],
+    "trainGroups": [
+      238,
+      112,
+      191
+    ],
+    "testGroups": [
+      52,
+      37,
+      41
+    ],
+    "gateAccuracy": 37.69,
+    "coverage": {
+      "individual": {
+        "n": 4026,
+        "atLeast10": 4013,
+        "positive": 4026,
+        "median": 47
+      },
+      "course": {
+        "n": 4026,
+        "atLeast10": 1138,
+        "positive": 4009,
+        "median": 8
+      },
+      "venue": {
+        "n": 4026,
+        "atLeast10": 241,
+        "positive": 3165,
+        "median": 3
+      },
+      "knownCourseWinningMethods": {
+        "n": 4026,
+        "atLeast10": 101,
+        "positive": 2109,
+        "median": 1
+      }
+    },
+    "notes": [
+      "Morning only; course=boat assumption. Actual course/ST/finish/kimarite from earlier dates only.",
+      "Racer roster and pre-deadline timestamp matched to archived snapshot; outcome used only for join reconciliation and labels.",
+      "Historical archive retrospectively backfilled; date-cut reconstruction, not proof that exact dataset had been archived before each target.",
+      "Attack proxy = attack WIN per known eligible start; true attack attempt/defense unavailable.",
+      "Three payout groups (<=2000, 2001-4000, >4000) to avoid tiny bands; gate input never uses realized payout.",
+      "Same complete-case cohort, not independent untouched holdout; no production promotion. Prior normal-finish sources have incomplete refund evidence."
+    ]
+  },
+  "models": {
+    "base": {
+      "all": {
+        "6": {
+          "n": 130,
+          "hits": 47,
+          "hitPct": 36.15,
+          "returnPct": 81.29
+        },
+        "8": {
+          "n": 130,
+          "hits": 62,
+          "hitPct": 47.69,
+          "returnPct": 90.88
+        },
+        "10": {
+          "n": 130,
+          "hits": 68,
+          "hitPct": 52.31,
+          "returnPct": 84.58
+        },
+        "12": {
+          "n": 130,
+          "hits": 72,
+          "hitPct": 55.38,
+          "returnPct": 78.12
+        },
+        "15": {
+          "n": 130,
+          "hits": 77,
+          "hitPct": 59.23,
+          "returnPct": 71.14
+        },
+        "18": {
+          "n": 130,
+          "hits": 83,
+          "hitPct": 63.85,
+          "returnPct": 72
+        }
+      },
+      "expert0": {
+        "6": {
+          "n": 130,
+          "hits": 44,
+          "hitPct": 33.85,
+          "returnPct": 72.4
+        },
+        "8": {
+          "n": 130,
+          "hits": 61,
+          "hitPct": 46.92,
+          "returnPct": 93.16
+        },
+        "10": {
+          "n": 130,
+          "hits": 65,
+          "hitPct": 50,
+          "returnPct": 84.25
+        },
+        "12": {
+          "n": 130,
+          "hits": 69,
+          "hitPct": 53.08,
+          "returnPct": 75.8
+        },
+        "15": {
+          "n": 130,
+          "hits": 77,
+          "hitPct": 59.23,
+          "returnPct": 75.32
+        },
+        "18": {
+          "n": 130,
+          "hits": 82,
+          "hitPct": 63.08,
+          "returnPct": 68.83
+        }
+      },
+      "expert1": {
+        "6": {
+          "n": 130,
+          "hits": 52,
+          "hitPct": 40,
+          "returnPct": 106.38
+        },
+        "8": {
+          "n": 130,
+          "hits": 60,
+          "hitPct": 46.15,
+          "returnPct": 93.53
+        },
+        "10": {
+          "n": 130,
+          "hits": 64,
+          "hitPct": 49.23,
+          "returnPct": 87.17
+        },
+        "12": {
+          "n": 130,
+          "hits": 71,
+          "hitPct": 54.62,
+          "returnPct": 85.54
+        },
+        "15": {
+          "n": 130,
+          "hits": 78,
+          "hitPct": 60,
+          "returnPct": 86.84
+        },
+        "18": {
+          "n": 130,
+          "hits": 87,
+          "hitPct": 66.92,
+          "returnPct": 81.76
+        }
+      },
+      "expert2": {
+        "6": {
+          "n": 130,
+          "hits": 18,
+          "hitPct": 13.85,
+          "returnPct": 71.15
+        },
+        "8": {
+          "n": 130,
+          "hits": 23,
+          "hitPct": 17.69,
+          "returnPct": 59.59
+        },
+        "10": {
+          "n": 130,
+          "hits": 28,
+          "hitPct": 21.54,
+          "returnPct": 75.8
+        },
+        "12": {
+          "n": 130,
+          "hits": 33,
+          "hitPct": 25.38,
+          "returnPct": 75.53
+        },
+        "15": {
+          "n": 130,
+          "hits": 40,
+          "hitPct": 30.77,
+          "returnPct": 72.16
+        },
+        "18": {
+          "n": 130,
+          "hits": 47,
+          "hitPct": 36.15,
+          "returnPct": 64.3
+        }
+      },
+      "gated": {
+        "6": {
+          "n": 130,
+          "hits": 47,
+          "hitPct": 36.15,
+          "returnPct": 78.87
+        },
+        "8": {
+          "n": 130,
+          "hits": 61,
+          "hitPct": 46.92,
+          "returnPct": 89.38
+        },
+        "10": {
+          "n": 130,
+          "hits": 66,
+          "hitPct": 50.77,
+          "returnPct": 80.79
+        },
+        "12": {
+          "n": 130,
+          "hits": 72,
+          "hitPct": 55.38,
+          "returnPct": 77.3
+        },
+        "15": {
+          "n": 130,
+          "hits": 79,
+          "hitPct": 60.77,
+          "returnPct": 74.42
+        },
+        "18": {
+          "n": 130,
+          "hits": 86,
+          "hitPct": 66.15,
+          "returnPct": 71.26
+        }
+      },
+      "fixed_mix": {
+        "6": {
+          "n": 130,
+          "hits": 48,
+          "hitPct": 36.92,
+          "returnPct": 84.41
+        },
+        "8": {
+          "n": 130,
+          "hits": 62,
+          "hitPct": 47.69,
+          "returnPct": 91.29
+        },
+        "10": {
+          "n": 130,
+          "hits": 70,
+          "hitPct": 53.85,
+          "returnPct": 91.38
+        },
+        "12": {
+          "n": 130,
+          "hits": 75,
+          "hitPct": 57.69,
+          "returnPct": 85.73
+        },
+        "15": {
+          "n": 130,
+          "hits": 78,
+          "hitPct": 60,
+          "returnPct": 72.95
+        },
+        "18": {
+          "n": 130,
+          "hits": 83,
+          "hitPct": 63.85,
+          "returnPct": 67.11
+        }
+      }
+    },
+    "individual_course_st": {
+      "all": {
+        "6": {
+          "n": 130,
+          "hits": 47,
+          "hitPct": 36.15,
+          "returnPct": 79.44
+        },
+        "8": {
+          "n": 130,
+          "hits": 60,
+          "hitPct": 46.15,
+          "returnPct": 87.18
+        },
+        "10": {
+          "n": 130,
+          "hits": 69,
+          "hitPct": 53.08,
+          "returnPct": 86.39
+        },
+        "12": {
+          "n": 130,
+          "hits": 75,
+          "hitPct": 57.69,
+          "returnPct": 82.69
+        },
+        "15": {
+          "n": 130,
+          "hits": 77,
+          "hitPct": 59.23,
+          "returnPct": 74.13
+        },
+        "18": {
+          "n": 130,
+          "hits": 82,
+          "hitPct": 63.08,
+          "returnPct": 70.37
+        }
+      },
+      "expert0": {
+        "6": {
+          "n": 130,
+          "hits": 46,
+          "hitPct": 35.38,
+          "returnPct": 75.97
+        },
+        "8": {
+          "n": 130,
+          "hits": 61,
+          "hitPct": 46.92,
+          "returnPct": 92.38
+        },
+        "10": {
+          "n": 130,
+          "hits": 66,
+          "hitPct": 50.77,
+          "returnPct": 80.72
+        },
+        "12": {
+          "n": 130,
+          "hits": 74,
+          "hitPct": 56.92,
+          "returnPct": 88.33
+        },
+        "15": {
+          "n": 130,
+          "hits": 77,
+          "hitPct": 59.23,
+          "returnPct": 75.3
+        },
+        "18": {
+          "n": 130,
+          "hits": 81,
+          "hitPct": 62.31,
+          "returnPct": 67.55
+        }
+      },
+      "expert1": {
+        "6": {
+          "n": 130,
+          "hits": 47,
+          "hitPct": 36.15,
+          "returnPct": 93
+        },
+        "8": {
+          "n": 130,
+          "hits": 58,
+          "hitPct": 44.62,
+          "returnPct": 89.54
+        },
+        "10": {
+          "n": 130,
+          "hits": 64,
+          "hitPct": 49.23,
+          "returnPct": 81.09
+        },
+        "12": {
+          "n": 130,
+          "hits": 67,
+          "hitPct": 51.54,
+          "returnPct": 73.5
+        },
+        "15": {
+          "n": 130,
+          "hits": 76,
+          "hitPct": 58.46,
+          "returnPct": 79.92
+        },
+        "18": {
+          "n": 130,
+          "hits": 85,
+          "hitPct": 65.38,
+          "returnPct": 78.74
+        }
+      },
+      "expert2": {
+        "6": {
+          "n": 130,
+          "hits": 20,
+          "hitPct": 15.38,
+          "returnPct": 79.99
+        },
+        "8": {
+          "n": 130,
+          "hits": 24,
+          "hitPct": 18.46,
+          "returnPct": 72.67
+        },
+        "10": {
+          "n": 130,
+          "hits": 31,
+          "hitPct": 23.85,
+          "returnPct": 66.85
+        },
+        "12": {
+          "n": 130,
+          "hits": 38,
+          "hitPct": 29.23,
+          "returnPct": 86.05
+        },
+        "15": {
+          "n": 130,
+          "hits": 45,
+          "hitPct": 34.62,
+          "returnPct": 77.7
+        },
+        "18": {
+          "n": 130,
+          "hits": 51,
+          "hitPct": 39.23,
+          "returnPct": 71.57
+        }
+      },
+      "gated": {
+        "6": {
+          "n": 130,
+          "hits": 48,
+          "hitPct": 36.92,
+          "returnPct": 84.03
+        },
+        "8": {
+          "n": 130,
+          "hits": 58,
+          "hitPct": 44.62,
+          "returnPct": 83.12
+        },
+        "10": {
+          "n": 130,
+          "hits": 68,
+          "hitPct": 52.31,
+          "returnPct": 84.25
+        },
+        "12": {
+          "n": 130,
+          "hits": 73,
+          "hitPct": 56.15,
+          "returnPct": 79.94
+        },
+        "15": {
+          "n": 130,
+          "hits": 78,
+          "hitPct": 60,
+          "returnPct": 71.71
+        },
+        "18": {
+          "n": 130,
+          "hits": 83,
+          "hitPct": 63.85,
+          "returnPct": 72.98
+        }
+      },
+      "fixed_mix": {
+        "6": {
+          "n": 130,
+          "hits": 50,
+          "hitPct": 38.46,
+          "returnPct": 87.49
+        },
+        "8": {
+          "n": 130,
+          "hits": 59,
+          "hitPct": 45.38,
+          "returnPct": 85.03
+        },
+        "10": {
+          "n": 130,
+          "hits": 68,
+          "hitPct": 52.31,
+          "returnPct": 84.76
+        },
+        "12": {
+          "n": 130,
+          "hits": 75,
+          "hitPct": 57.69,
+          "returnPct": 83.37
+        },
+        "15": {
+          "n": 130,
+          "hits": 79,
+          "hitPct": 60.77,
+          "returnPct": 78.47
+        },
+        "18": {
+          "n": 130,
+          "hits": 83,
+          "hitPct": 63.85,
+          "returnPct": 71.47
+        }
+      }
+    },
+    "plus_attack_win_proxy": {
+      "all": {
+        "6": {
+          "n": 130,
+          "hits": 48,
+          "hitPct": 36.92,
+          "returnPct": 81.53
+        },
+        "8": {
+          "n": 130,
+          "hits": 63,
+          "hitPct": 48.46,
+          "returnPct": 93.15
+        },
+        "10": {
+          "n": 130,
+          "hits": 70,
+          "hitPct": 53.85,
+          "returnPct": 87.12
+        },
+        "12": {
+          "n": 130,
+          "hits": 75,
+          "hitPct": 57.69,
+          "returnPct": 82.69
+        },
+        "15": {
+          "n": 130,
+          "hits": 76,
+          "hitPct": 58.46,
+          "returnPct": 67.9
+        },
+        "18": {
+          "n": 130,
+          "hits": 81,
+          "hitPct": 62.31,
+          "returnPct": 69.22
+        }
+      },
+      "expert0": {
+        "6": {
+          "n": 130,
+          "hits": 46,
+          "hitPct": 35.38,
+          "returnPct": 75.32
+        },
+        "8": {
+          "n": 130,
+          "hits": 60,
+          "hitPct": 46.15,
+          "returnPct": 90.16
+        },
+        "10": {
+          "n": 130,
+          "hits": 65,
+          "hitPct": 50,
+          "returnPct": 79.51
+        },
+        "12": {
+          "n": 130,
+          "hits": 74,
+          "hitPct": 56.92,
+          "returnPct": 88.33
+        },
+        "15": {
+          "n": 130,
+          "hits": 76,
+          "hitPct": 58.46,
+          "returnPct": 74.04
+        },
+        "18": {
+          "n": 130,
+          "hits": 81,
+          "hitPct": 62.31,
+          "returnPct": 69.18
+        }
+      },
+      "expert1": {
+        "6": {
+          "n": 130,
+          "hits": 48,
+          "hitPct": 36.92,
+          "returnPct": 94.46
+        },
+        "8": {
+          "n": 130,
+          "hits": 58,
+          "hitPct": 44.62,
+          "returnPct": 89.54
+        },
+        "10": {
+          "n": 130,
+          "hits": 64,
+          "hitPct": 49.23,
+          "returnPct": 81.09
+        },
+        "12": {
+          "n": 130,
+          "hits": 68,
+          "hitPct": 52.31,
+          "returnPct": 74.64
+        },
+        "15": {
+          "n": 130,
+          "hits": 76,
+          "hitPct": 58.46,
+          "returnPct": 80.83
+        },
+        "18": {
+          "n": 130,
+          "hits": 84,
+          "hitPct": 64.62,
+          "returnPct": 77.68
+        }
+      },
+      "expert2": {
+        "6": {
+          "n": 130,
+          "hits": 18,
+          "hitPct": 13.85,
+          "returnPct": 76.96
+        },
+        "8": {
+          "n": 130,
+          "hits": 22,
+          "hitPct": 16.92,
+          "returnPct": 70.44
+        },
+        "10": {
+          "n": 130,
+          "hits": 28,
+          "hitPct": 21.54,
+          "returnPct": 62.82
+        },
+        "12": {
+          "n": 130,
+          "hits": 36,
+          "hitPct": 27.69,
+          "returnPct": 87.11
+        },
+        "15": {
+          "n": 130,
+          "hits": 45,
+          "hitPct": 34.62,
+          "returnPct": 79.98
+        },
+        "18": {
+          "n": 130,
+          "hits": 51,
+          "hitPct": 39.23,
+          "returnPct": 71.48
+        }
+      },
+      "gated": {
+        "6": {
+          "n": 130,
+          "hits": 48,
+          "hitPct": 36.92,
+          "returnPct": 84.03
+        },
+        "8": {
+          "n": 130,
+          "hits": 58,
+          "hitPct": 44.62,
+          "returnPct": 83.12
+        },
+        "10": {
+          "n": 130,
+          "hits": 67,
+          "hitPct": 51.54,
+          "returnPct": 83.15
+        },
+        "12": {
+          "n": 130,
+          "hits": 73,
+          "hitPct": 56.15,
+          "returnPct": 79.94
+        },
+        "15": {
+          "n": 130,
+          "hits": 77,
+          "hitPct": 59.23,
+          "returnPct": 70.33
+        },
+        "18": {
+          "n": 130,
+          "hits": 82,
+          "hitPct": 63.08,
+          "returnPct": 67.79
+        }
+      },
+      "fixed_mix": {
+        "6": {
+          "n": 130,
+          "hits": 50,
+          "hitPct": 38.46,
+          "returnPct": 87.49
+        },
+        "8": {
+          "n": 130,
+          "hits": 59,
+          "hitPct": 45.38,
+          "returnPct": 85.03
+        },
+        "10": {
+          "n": 130,
+          "hits": 68,
+          "hitPct": 52.31,
+          "returnPct": 84.76
+        },
+        "12": {
+          "n": 130,
+          "hits": 74,
+          "hitPct": 56.92,
+          "returnPct": 81.59
+        },
+        "15": {
+          "n": 130,
+          "hits": 78,
+          "hitPct": 60,
+          "returnPct": 72.25
+        },
+        "18": {
+          "n": 130,
+          "hits": 83,
+          "hitPct": 63.85,
+          "returnPct": 71.47
+        }
+      }
+    },
+    "plus_neighbors": {
+      "all": {
+        "6": {
+          "n": 130,
+          "hits": 49,
+          "hitPct": 37.69,
+          "returnPct": 84.08
+        },
+        "8": {
+          "n": 130,
+          "hits": 59,
+          "hitPct": 45.38,
+          "returnPct": 83.07
+        },
+        "10": {
+          "n": 130,
+          "hits": 66,
+          "hitPct": 50.77,
+          "returnPct": 82.88
+        },
+        "12": {
+          "n": 130,
+          "hits": 72,
+          "hitPct": 55.38,
+          "returnPct": 77.67
+        },
+        "15": {
+          "n": 130,
+          "hits": 75,
+          "hitPct": 57.69,
+          "returnPct": 66.15
+        },
+        "18": {
+          "n": 130,
+          "hits": 81,
+          "hitPct": 62.31,
+          "returnPct": 69.22
+        }
+      },
+      "expert0": {
+        "6": {
+          "n": 130,
+          "hits": 43,
+          "hitPct": 33.08,
+          "returnPct": 70.1
+        },
+        "8": {
+          "n": 130,
+          "hits": 57,
+          "hitPct": 43.85,
+          "returnPct": 80.79
+        },
+        "10": {
+          "n": 130,
+          "hits": 64,
+          "hitPct": 49.23,
+          "returnPct": 77.68
+        },
+        "12": {
+          "n": 130,
+          "hits": 73,
+          "hitPct": 56.15,
+          "returnPct": 87.88
+        },
+        "15": {
+          "n": 130,
+          "hits": 75,
+          "hitPct": 57.69,
+          "returnPct": 72.66
+        },
+        "18": {
+          "n": 130,
+          "hits": 78,
+          "hitPct": 60,
+          "returnPct": 64.44
+        }
+      },
+      "expert1": {
+        "6": {
+          "n": 130,
+          "hits": 43,
+          "hitPct": 33.08,
+          "returnPct": 80.32
+        },
+        "8": {
+          "n": 130,
+          "hits": 59,
+          "hitPct": 45.38,
+          "returnPct": 89.58
+        },
+        "10": {
+          "n": 130,
+          "hits": 65,
+          "hitPct": 50,
+          "returnPct": 85.39
+        },
+        "12": {
+          "n": 130,
+          "hits": 69,
+          "hitPct": 53.08,
+          "returnPct": 80.56
+        },
+        "15": {
+          "n": 130,
+          "hits": 75,
+          "hitPct": 57.69,
+          "returnPct": 71.99
+        },
+        "18": {
+          "n": 130,
+          "hits": 83,
+          "hitPct": 63.85,
+          "returnPct": 73.65
+        }
+      },
+      "expert2": {
+        "6": {
+          "n": 130,
+          "hits": 12,
+          "hitPct": 9.23,
+          "returnPct": 79.15
+        },
+        "8": {
+          "n": 130,
+          "hits": 16,
+          "hitPct": 12.31,
+          "returnPct": 76.12
+        },
+        "10": {
+          "n": 130,
+          "hits": 29,
+          "hitPct": 22.31,
+          "returnPct": 91.7
+        },
+        "12": {
+          "n": 130,
+          "hits": 35,
+          "hitPct": 26.92,
+          "returnPct": 86.78
+        },
+        "15": {
+          "n": 130,
+          "hits": 41,
+          "hitPct": 31.54,
+          "returnPct": 79.68
+        },
+        "18": {
+          "n": 130,
+          "hits": 46,
+          "hitPct": 35.38,
+          "returnPct": 78.83
+        }
+      },
+      "gated": {
+        "6": {
+          "n": 130,
+          "hits": 51,
+          "hitPct": 39.23,
+          "returnPct": 89.09
+        },
+        "8": {
+          "n": 130,
+          "hits": 60,
+          "hitPct": 46.15,
+          "returnPct": 89.4
+        },
+        "10": {
+          "n": 130,
+          "hits": 66,
+          "hitPct": 50.77,
+          "returnPct": 81.14
+        },
+        "12": {
+          "n": 130,
+          "hits": 72,
+          "hitPct": 55.38,
+          "returnPct": 75.49
+        },
+        "15": {
+          "n": 130,
+          "hits": 76,
+          "hitPct": 58.46,
+          "returnPct": 69.77
+        },
+        "18": {
+          "n": 130,
+          "hits": 84,
+          "hitPct": 64.62,
+          "returnPct": 70.99
+        }
+      },
+      "fixed_mix": {
+        "6": {
+          "n": 130,
+          "hits": 51,
+          "hitPct": 39.23,
+          "returnPct": 89.09
+        },
+        "8": {
+          "n": 130,
+          "hits": 60,
+          "hitPct": 46.15,
+          "returnPct": 88.31
+        },
+        "10": {
+          "n": 130,
+          "hits": 65,
+          "hitPct": 50,
+          "returnPct": 79.3
+        },
+        "12": {
+          "n": 130,
+          "hits": 73,
+          "hitPct": 56.15,
+          "returnPct": 78.89
+        },
+        "15": {
+          "n": 130,
+          "hits": 78,
+          "hitPct": 60,
+          "returnPct": 73.03
+        },
+        "18": {
+          "n": 130,
+          "hits": 84,
+          "hitPct": 64.62,
+          "returnPct": 73.79
+        }
+      }
+    },
+    "plus_venue": {
+      "all": {
+        "6": {
+          "n": 130,
+          "hits": 49,
+          "hitPct": 37.69,
+          "returnPct": 84.08
+        },
+        "8": {
+          "n": 130,
+          "hits": 60,
+          "hitPct": 46.15,
+          "returnPct": 85.77
+        },
+        "10": {
+          "n": 130,
+          "hits": 66,
+          "hitPct": 50.77,
+          "returnPct": 81.89
+        },
+        "12": {
+          "n": 130,
+          "hits": 72,
+          "hitPct": 55.38,
+          "returnPct": 77.67
+        },
+        "15": {
+          "n": 130,
+          "hits": 77,
+          "hitPct": 59.23,
+          "returnPct": 74.49
+        },
+        "18": {
+          "n": 130,
+          "hits": 82,
+          "hitPct": 63.08,
+          "returnPct": 70.42
+        }
+      },
+      "expert0": {
+        "6": {
+          "n": 130,
+          "hits": 44,
+          "hitPct": 33.85,
+          "returnPct": 71.21
+        },
+        "8": {
+          "n": 130,
+          "hits": 57,
+          "hitPct": 43.85,
+          "returnPct": 80.79
+        },
+        "10": {
+          "n": 130,
+          "hits": 65,
+          "hitPct": 50,
+          "returnPct": 79.62
+        },
+        "12": {
+          "n": 130,
+          "hits": 73,
+          "hitPct": 56.15,
+          "returnPct": 87.18
+        },
+        "15": {
+          "n": 130,
+          "hits": 75,
+          "hitPct": 57.69,
+          "returnPct": 72.66
+        },
+        "18": {
+          "n": 130,
+          "hits": 79,
+          "hitPct": 60.77,
+          "returnPct": 65.82
+        }
+      },
+      "expert1": {
+        "6": {
+          "n": 130,
+          "hits": 45,
+          "hitPct": 34.62,
+          "returnPct": 84.03
+        },
+        "8": {
+          "n": 130,
+          "hits": 56,
+          "hitPct": 43.08,
+          "returnPct": 84.48
+        },
+        "10": {
+          "n": 130,
+          "hits": 64,
+          "hitPct": 49.23,
+          "returnPct": 85.53
+        },
+        "12": {
+          "n": 130,
+          "hits": 68,
+          "hitPct": 52.31,
+          "returnPct": 78.72
+        },
+        "15": {
+          "n": 130,
+          "hits": 75,
+          "hitPct": 57.69,
+          "returnPct": 71.99
+        },
+        "18": {
+          "n": 130,
+          "hits": 83,
+          "hitPct": 63.85,
+          "returnPct": 73.41
+        }
+      },
+      "expert2": {
+        "6": {
+          "n": 130,
+          "hits": 12,
+          "hitPct": 9.23,
+          "returnPct": 75.12
+        },
+        "8": {
+          "n": 130,
+          "hits": 16,
+          "hitPct": 12.31,
+          "returnPct": 76.12
+        },
+        "10": {
+          "n": 130,
+          "hits": 25,
+          "hitPct": 19.23,
+          "returnPct": 85.72
+        },
+        "12": {
+          "n": 130,
+          "hits": 30,
+          "hitPct": 23.08,
+          "returnPct": 81.74
+        },
+        "15": {
+          "n": 130,
+          "hits": 39,
+          "hitPct": 30,
+          "returnPct": 78.69
+        },
+        "18": {
+          "n": 130,
+          "hits": 47,
+          "hitPct": 36.15,
+          "returnPct": 84.11
+        }
+      },
+      "gated": {
+        "6": {
+          "n": 130,
+          "hits": 49,
+          "hitPct": 37.69,
+          "returnPct": 87.64
+        },
+        "8": {
+          "n": 130,
+          "hits": 62,
+          "hitPct": 47.69,
+          "returnPct": 93.82
+        },
+        "10": {
+          "n": 130,
+          "hits": 66,
+          "hitPct": 50.77,
+          "returnPct": 81.14
+        },
+        "12": {
+          "n": 130,
+          "hits": 70,
+          "hitPct": 53.85,
+          "returnPct": 71.97
+        },
+        "15": {
+          "n": 130,
+          "hits": 77,
+          "hitPct": 59.23,
+          "returnPct": 71.19
+        },
+        "18": {
+          "n": 130,
+          "hits": 86,
+          "hitPct": 66.15,
+          "returnPct": 77.23
+        }
+      },
+      "fixed_mix": {
+        "6": {
+          "n": 130,
+          "hits": 50,
+          "hitPct": 38.46,
+          "returnPct": 88.41
+        },
+        "8": {
+          "n": 130,
+          "hits": 60,
+          "hitPct": 46.15,
+          "returnPct": 88.31
+        },
+        "10": {
+          "n": 130,
+          "hits": 65,
+          "hitPct": 50,
+          "returnPct": 79.3
+        },
+        "12": {
+          "n": 130,
+          "hits": 73,
+          "hitPct": 56.15,
+          "returnPct": 78.89
+        },
+        "15": {
+          "n": 130,
+          "hits": 78,
+          "hitPct": 60,
+          "returnPct": 77.32
+        },
+        "18": {
+          "n": 130,
+          "hits": 83,
+          "hitPct": 63.85,
+          "returnPct": 72.68
+        }
+      }
+    }
+  },
+  "bands": {
+    "base": {
+      "all": {
+        "0": {
+          "n": 52,
+          "hits": 47,
+          "hitPct": 90.38,
+          "returnPct": 93.44
+        },
+        "1": {
+          "n": 37,
+          "hits": 19,
+          "hitPct": 51.35,
+          "returnPct": 142.49
+        },
+        "2": {
+          "n": 9,
+          "hits": 2,
+          "hitPct": 22.22,
+          "returnPct": 96
+        },
+        "3": {
+          "n": 6,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "4": {
+          "n": 4,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "5": {
+          "n": 22,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        }
+      },
+      "gated": {
+        "0": {
+          "n": 52,
+          "hits": 46,
+          "hitPct": 88.46,
+          "returnPct": 91.23
+        },
+        "1": {
+          "n": 37,
+          "hits": 18,
+          "hitPct": 48.65,
+          "returnPct": 132.3
+        },
+        "2": {
+          "n": 9,
+          "hits": 2,
+          "hitPct": 22.22,
+          "returnPct": 96
+        },
+        "3": {
+          "n": 6,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "4": {
+          "n": 4,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "5": {
+          "n": 22,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        }
+      }
+    },
+    "individual_course_st": {
+      "all": {
+        "0": {
+          "n": 52,
+          "hits": 48,
+          "hitPct": 92.31,
+          "returnPct": 98.65
+        },
+        "1": {
+          "n": 37,
+          "hits": 19,
+          "hitPct": 51.35,
+          "returnPct": 141.54
+        },
+        "2": {
+          "n": 9,
+          "hits": 2,
+          "hitPct": 22.22,
+          "returnPct": 96
+        },
+        "3": {
+          "n": 6,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "4": {
+          "n": 4,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "5": {
+          "n": 22,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        }
+      },
+      "gated": {
+        "0": {
+          "n": 52,
+          "hits": 47,
+          "hitPct": 90.38,
+          "returnPct": 94.27
+        },
+        "1": {
+          "n": 37,
+          "hits": 19,
+          "hitPct": 51.35,
+          "returnPct": 140.19
+        },
+        "2": {
+          "n": 9,
+          "hits": 2,
+          "hitPct": 22.22,
+          "returnPct": 96
+        },
+        "3": {
+          "n": 6,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "4": {
+          "n": 4,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "5": {
+          "n": 22,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        }
+      }
+    },
+    "plus_attack_win_proxy": {
+      "all": {
+        "0": {
+          "n": 52,
+          "hits": 49,
+          "hitPct": 94.23,
+          "returnPct": 100.48
+        },
+        "1": {
+          "n": 37,
+          "hits": 19,
+          "hitPct": 51.35,
+          "returnPct": 141.54
+        },
+        "2": {
+          "n": 9,
+          "hits": 2,
+          "hitPct": 22.22,
+          "returnPct": 96
+        },
+        "3": {
+          "n": 6,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "4": {
+          "n": 4,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "5": {
+          "n": 22,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        }
+      },
+      "gated": {
+        "0": {
+          "n": 52,
+          "hits": 46,
+          "hitPct": 88.46,
+          "returnPct": 91.5
+        },
+        "1": {
+          "n": 37,
+          "hits": 19,
+          "hitPct": 51.35,
+          "returnPct": 140.19
+        },
+        "2": {
+          "n": 9,
+          "hits": 2,
+          "hitPct": 22.22,
+          "returnPct": 96
+        },
+        "3": {
+          "n": 6,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "4": {
+          "n": 4,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "5": {
+          "n": 22,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        }
+      }
+    },
+    "plus_neighbors": {
+      "all": {
+        "0": {
+          "n": 52,
+          "hits": 45,
+          "hitPct": 86.54,
+          "returnPct": 89.21
+        },
+        "1": {
+          "n": 37,
+          "hits": 19,
+          "hitPct": 51.35,
+          "returnPct": 142.46
+        },
+        "2": {
+          "n": 9,
+          "hits": 2,
+          "hitPct": 22.22,
+          "returnPct": 96
+        },
+        "3": {
+          "n": 6,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "4": {
+          "n": 4,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "5": {
+          "n": 22,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        }
+      },
+      "gated": {
+        "0": {
+          "n": 52,
+          "hits": 46,
+          "hitPct": 88.46,
+          "returnPct": 92.83
+        },
+        "1": {
+          "n": 37,
+          "hits": 18,
+          "hitPct": 48.65,
+          "returnPct": 131.27
+        },
+        "2": {
+          "n": 9,
+          "hits": 2,
+          "hitPct": 22.22,
+          "returnPct": 96
+        },
+        "3": {
+          "n": 6,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "4": {
+          "n": 4,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "5": {
+          "n": 22,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        }
+      }
+    },
+    "plus_venue": {
+      "all": {
+        "0": {
+          "n": 52,
+          "hits": 46,
+          "hitPct": 88.46,
+          "returnPct": 92.83
+        },
+        "1": {
+          "n": 37,
+          "hits": 18,
+          "hitPct": 48.65,
+          "returnPct": 133.92
+        },
+        "2": {
+          "n": 9,
+          "hits": 2,
+          "hitPct": 22.22,
+          "returnPct": 96
+        },
+        "3": {
+          "n": 6,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "4": {
+          "n": 4,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "5": {
+          "n": 22,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        }
+      },
+      "gated": {
+        "0": {
+          "n": 52,
+          "hits": 46,
+          "hitPct": 88.46,
+          "returnPct": 92.83
+        },
+        "1": {
+          "n": 37,
+          "hits": 18,
+          "hitPct": 48.65,
+          "returnPct": 131.27
+        },
+        "2": {
+          "n": 9,
+          "hits": 2,
+          "hitPct": 22.22,
+          "returnPct": 96
+        },
+        "3": {
+          "n": 6,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "4": {
+          "n": 4,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        },
+        "5": {
+          "n": 22,
+          "hits": 0,
+          "hitPct": 0,
+          "returnPct": 0
+        }
+      }
+    }
+  },
+  "daily": {
+    "base": {
+      "all": {
+        "20261211": {
+          "n": 48,
+          "hits": 24,
+          "hitPct": 50,
+          "returnPct": 90.5
+        },
+        "20261212": {
+          "n": 18,
+          "hits": 12,
+          "hitPct": 66.67,
+          "returnPct": 121.17
+        },
+        "20261213": {
+          "n": 64,
+          "hits": 32,
+          "hitPct": 50,
+          "returnPct": 69.84
+        }
+      },
+      "gated": {
+        "20261211": {
+          "n": 48,
+          "hits": 25,
+          "hitPct": 52.08,
+          "returnPct": 94.71
+        },
+        "20261212": {
+          "n": 18,
+          "hits": 12,
+          "hitPct": 66.67,
+          "returnPct": 121.17
+        },
+        "20261213": {
+          "n": 64,
+          "hits": 29,
+          "hitPct": 45.31,
+          "returnPct": 59
+        }
+      }
+    },
+    "individual_course_st": {
+      "all": {
+        "20261211": {
+          "n": 48,
+          "hits": 26,
+          "hitPct": 54.17,
+          "returnPct": 97.4
+        },
+        "20261212": {
+          "n": 18,
+          "hits": 12,
+          "hitPct": 66.67,
+          "returnPct": 121.17
+        },
+        "20261213": {
+          "n": 64,
+          "hits": 31,
+          "hitPct": 48.44,
+          "returnPct": 68.36
+        }
+      },
+      "gated": {
+        "20261211": {
+          "n": 48,
+          "hits": 27,
+          "hitPct": 56.25,
+          "returnPct": 104.08
+        },
+        "20261212": {
+          "n": 18,
+          "hits": 12,
+          "hitPct": 66.67,
+          "returnPct": 121.17
+        },
+        "20261213": {
+          "n": 64,
+          "hits": 29,
+          "hitPct": 45.31,
+          "returnPct": 59
+        }
+      }
+    },
+    "plus_attack_win_proxy": {
+      "all": {
+        "20261211": {
+          "n": 48,
+          "hits": 26,
+          "hitPct": 54.17,
+          "returnPct": 97.4
+        },
+        "20261212": {
+          "n": 18,
+          "hits": 12,
+          "hitPct": 66.67,
+          "returnPct": 121.17
+        },
+        "20261213": {
+          "n": 64,
+          "hits": 32,
+          "hitPct": 50,
+          "returnPct": 69.84
+        }
+      },
+      "gated": {
+        "20261211": {
+          "n": 48,
+          "hits": 26,
+          "hitPct": 54.17,
+          "returnPct": 101.08
+        },
+        "20261212": {
+          "n": 18,
+          "hits": 12,
+          "hitPct": 66.67,
+          "returnPct": 121.17
+        },
+        "20261213": {
+          "n": 64,
+          "hits": 29,
+          "hitPct": 45.31,
+          "returnPct": 59
+        }
+      }
+    },
+    "plus_neighbors": {
+      "all": {
+        "20261211": {
+          "n": 48,
+          "hits": 26,
+          "hitPct": 54.17,
+          "returnPct": 100.06
+        },
+        "20261212": {
+          "n": 18,
+          "hits": 11,
+          "hitPct": 61.11,
+          "returnPct": 105.5
+        },
+        "20261213": {
+          "n": 64,
+          "hits": 29,
+          "hitPct": 45.31,
+          "returnPct": 63.62
+        }
+      },
+      "gated": {
+        "20261211": {
+          "n": 48,
+          "hits": 26,
+          "hitPct": 54.17,
+          "returnPct": 97.4
+        },
+        "20261212": {
+          "n": 18,
+          "hits": 11,
+          "hitPct": 61.11,
+          "returnPct": 105.5
+        },
+        "20261213": {
+          "n": 64,
+          "hits": 29,
+          "hitPct": 45.31,
+          "returnPct": 62.09
+        }
+      }
+    },
+    "plus_venue": {
+      "all": {
+        "20261211": {
+          "n": 48,
+          "hits": 26,
+          "hitPct": 54.17,
+          "returnPct": 97.4
+        },
+        "20261212": {
+          "n": 18,
+          "hits": 11,
+          "hitPct": 61.11,
+          "returnPct": 105.5
+        },
+        "20261213": {
+          "n": 64,
+          "hits": 29,
+          "hitPct": 45.31,
+          "returnPct": 63.62
+        }
+      },
+      "gated": {
+        "20261211": {
+          "n": 48,
+          "hits": 26,
+          "hitPct": 54.17,
+          "returnPct": 97.4
+        },
+        "20261212": {
+          "n": 18,
+          "hits": 11,
+          "hitPct": 61.11,
+          "returnPct": 105.5
+        },
+        "20261213": {
+          "n": 64,
+          "hits": 29,
+          "hitPct": 45.31,
+          "returnPct": 62.09
+        }
+      }
+    }
+  }
+}
