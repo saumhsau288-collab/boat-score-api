@@ -43,9 +43,14 @@ assert.equal(await m.freezeAxisG2MorningSelection({MORNING_KV:kv},day,()=>freeze
 const formerDocument=globalThis.document;
 const clickCalls=[];
 class Element {
- constructor(tag){this.tagName=tag;this.children=[];this.style={};this.dataset={};this.textContent='';this.onclick=null;}
- append(...nodes){this.children.push(...nodes);}
- appendChild(node){this.children.push(node);return node;}
+ constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.style={};this.dataset={};this.attrs={};this.textContent='';this.onclick=null;this.parentElement=null;}
+ get firstChild(){return this.children[0]||null;}
+ get nextSibling(){const a=this.parentElement?.children||[];return a[a.indexOf(this)+1]||null;}
+ setAttribute(k,v){this.attrs[k]=v;}
+ querySelectorAll(q){return this.children.flatMap(c=>c instanceof Element?[...(q==='button'&&c.tagName==='BUTTON'||q==='details[data-axis-morning-fold]'&&c.tagName==='DETAILS'&&c.dataset.axisMorningFold?[c]:[]),...c.querySelectorAll(q)]:[]);}
+ insertBefore(node,anchor){if(node instanceof Element){const p=node.parentElement;if(p){const j=p.children.indexOf(node);if(j>=0)p.children.splice(j,1);}node.parentElement=this;}const i=anchor===null?this.children.length:this.children.indexOf(anchor);assert.ok(i>=0);this.children.splice(i,0,node);}
+ append(...nodes){for(const node of nodes)this.insertBefore(node,null);}
+ appendChild(node){this.append(node);return node;}
 }
 globalThis.document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('#document-fragment')};
 try{
@@ -64,7 +69,7 @@ try{
  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async value=>copied.push(value)}}});
  try{
   for(const [race,label] of [[p,'桐生 1R'],[second,'戸田 3R'],[third,'桐生 4R']]){
-   const card=nodes.find(x=>x.tagName==='article'&&x.children.some(c=>c.textContent.includes(label)));
+   const card=nodes.find(x=>x.tagName==='ARTICLE'&&x.children.some(c=>c.textContent.includes(label)));
    assert.ok(card,'missing '+label);
    const buttons=all(card).filter(x=>x.textContent==='本命コピー'||x.textContent==='穴コピー');
    assert.equal(buttons.length,2);
