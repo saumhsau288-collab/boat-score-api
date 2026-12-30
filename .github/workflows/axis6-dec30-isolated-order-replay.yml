@@ -1,0 +1,139 @@
+name: AXIS6 Dec30 isolated saved order replay
+on:
+  push:
+    branches: [audit/axis6-dec30-order-replay-20261231]
+    paths: [.github/workflows/axis6-dec30-isolated-order-replay.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/audit/axis6-dec30-order-replay-20261231'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 63a92b273427dea232933c44cf23c04a35b8196b
+          path: research-model
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: finish-role-evidence
+          run-id: 49812230813
+          github-token: ${{ github.token }}
+          path: evidence
+      - run: pip install numpy scipy
+      - name: Read only frozen date inputs, no public row output
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {writeFile} from 'node:fs/promises';
+          import {readMixedSelection} from './scripts/axis6-mixed-selection.mjs';
+          import {readIchigekiSnapshot} from './scripts/axis6-ichigeki-store.mjs';
+          import {batchBeforeTargets} from './scripts/axis6-batch-before-store.mjs';
+          const date='20261230',now=Date.now(),{ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN,'Authorized read token unavailable');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const cache=new Map();
+          const kv={async get(k){
+            if(cache.has(k))return cache.get(k);
+            for(let i=0;i<4;i++){
+              const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});
+              if(r.ok||r.status===404){const v=r.ok?await r.text():null;cache.set(k,v);return v;}
+              if(r.status!==429&&r.status<500||i===3)throw Error('Read HTTP '+r.status);
+              const wait=Number(r.headers.get('retry-after'));await r.body?.cancel();
+              await new Promise(f=>setTimeout(f,Math.max(2000*(i+1),Number.isFinite(wait)?Math.min(60,wait)*1000:0)));
+            }
+          }};
+          const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const [state,archive,mixed,ich,fav]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),readMixedSelection(kv,date,now),readIchigekiSnapshot(kv,date,now),read('axis6-favorite46:v1:'+date)]);
+          const id=r=>r.venue+':'+r.race,stamp=s=>Date.parse(s||''),jst=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):null;
+          const slot=r=>Number.isInteger(r?.venue)&&r.venue>=1&&r.venue<=24&&Number.isInteger(r?.race)&&r.race>=1&&r.race<=12;
+          const six=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+          const ticket=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+          const valid=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(ticket)&&new Set(a.map(t=>t.join('-'))).size===n;
+          const by=new Map();for(const r of (state?.date===date?state.records??[]:[])){const k=id(r);by.set(k,by.has(k)?null:r);}
+          const targets=batchBeforeTargets(mixed,ich,date);
+          const favOK=fav?.date===date&&fav.mode==='same_day_catchup'&&jst(stamp(fav.savedAt))===date&&stamp(fav.savedAt)<=now&&stamp(fav.selectionAt)<=stamp(fav.savedAt);
+          if(favOK)for(const [cat,n,min] of [['four',4,.608],['six',6,.43]]){
+            const arr=fav.groups?.[cat];if(!Array.isArray(arr))continue;
+            const count=new Map();for(const p of arr)if(slot(p)){const k=id(p);count.set(k,(count.get(k)||0)+1);}
+            for(const p of arr)if(slot(p)&&count.get(id(p))===1&&valid(p.orders,n)&&Number.isFinite(p.score)&&p.score>=min&&jst(stamp(p.deadlineAt))===date&&stamp(fav.savedAt)<stamp(p.deadlineAt))targets.push({...p,date,category:cat,morningSavedAt:fav.savedAt});
+          }
+          const fit=mixed?.policy==='axis6_fit_threshold_v4';
+          const rawCounts={main:mixed?.groups?.main?.length??null,hole:(fit?mixed?.comparisonGroups?.hole:mixed?.groups?.hole)?.length??null,rough:(fit?mixed?.comparisonGroups?.rough:mixed?.groups?.rough)?.length??null,v4hole:fit?mixed.groups.hole?.length??null:null,v4rough:fit?mixed.groups.rough?.length??null:null,ichigeki:ich?.rows?.length??null,four:favOK?fav.groups?.four?.length??null:null,six:favOK?fav.groups?.six?.length??null:null};
+          const coverage={date,morningRecords:state?.records?.length??null,resultRecords:archive?.date===date?Object.keys(archive.records??{}).length:null,mixedVerified:!!mixed,ichigekiVerified:!!ich,favorite46Verified:favOK,policy:mixed?.policy??null,counts:rawCounts,uniqueSelected:new Set(targets.map(id)).size};
+          const stats=Object.fromEntries(Object.entries(rawCounts).map(([k,v])=>[k,{saved:v,valid:0,reasons:{}}]));
+          const rows=[];
+          function reason(cat,k){const o=stats[cat].reasons;o[k]=(o[k]||0)+1;}
+          function sourceOK(x){try{const u=new URL(x.source);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(x.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(x.race);}catch{return false;}}
+          for(const p of targets){
+            const cat=p.category,k=id(p),r=by.get(k),x=archive?.date===date?archive.records?.[k]:null;stats[cat].valid++;
+            if(archive?.date===date&&(archive.exclusions?.[k]||x?.refundStatus==='yes')){reason(cat,'incidentExcluded');continue;}
+            if(!x||x.date!==date||id(x)!==k||x.verified!==true||x.refundStatus!=='none'||!six(x.finishOrder)||!sourceOK(x)||!(stamp(x.capturedAt)>=stamp(p.deadlineAt)&&stamp(x.capturedAt)<=now)){reason(cat,'resultMissingOrUnverified');continue;}
+            const actual=x.finishOrder.slice(0,3),pay=x.payouts?.length===1?x.payouts[0]:null;
+            if(pay?.combination!==actual.join('-')||!Number.isSafeInteger(pay.yen)||pay.yen<=0){reason(cat,'payoutInvalid');continue;}
+            if(!r||r.date!==date||r.ready!==true||r.officialVerified!==true||r.statsVerified!==true||r.collectionPhase==='outside_morning_window'||r.deadlineAt!==p.deadlineAt||!(stamp(r.capturedAt)<=stamp(p.morningSavedAt)&&stamp(r.capturedAt)<stamp(r.deadlineAt))||(p.capturedAt&&p.capturedAt!==r.capturedAt)){reason(cat,'morningInvalidOrMissing');continue;}
+            const ids=x.racerIdentities,roster=r.raceCard?.racers,ss=r.raceCard?.statsByBoat;
+            if(!six(ids?.map(v=>v.boat))||!six(roster?.map(v=>v.boat))||!six(ss?.map(v=>v.boat))||!roster.every(v=>/^\\d{4}$/.test(String(v.racerId))&&ids.some(y=>y.boat===v.boat&&String(y.racerId)===String(v.racerId)))){reason(cat,'identityMismatch');continue;}
+            const inputs=ss.map(t=>({boat:t.boat,racerId:String(roster.find(v=>v.boat===t.boat).racerId),national:t.nationwide?.winRate,local:t.local?.winRate,top2:t.nationwide?.secondPlaceRate,top3:t.nationwide?.thirdPlaceRate,motor:t.motor?.secondPlaceRate,averageST:t.averageST}));
+            rows.push({date,venue:p.venue,race:p.race,category:cat,actual,payout:pay.yen,old:p.orders,rows:inputs});reason(cat,'settledInputs');
+          }
+          console.log('DEC30_COVERAGE '+JSON.stringify({...coverage,groups:stats}));
+          await writeFile('dec30-private-inputs.json',JSON.stringify({coverage,stats,rows}),{mode:0o600});
+          NODE
+      - name: Replay pinned model and official correction, compare equal cohorts
+        run: |
+          OPENBLAS_NUM_THREADS=1 python - <<'PY'
+          import runpy,json,numpy as np
+          from collections import defaultdict,Counter
+          m=runpy.run_path('research-model/scripts/axis6-low-payout-inverse.py')
+          src=json.load(open('dec30-private-inputs.json'))
+          tr=[r for r in json.load(open('evidence/finish-role-evidence.json'))['data'] if r['date']<='20261210' and m['complete'](r)]
+          rows=src['rows'];te=[r for r in rows if m['valid'](r) and m['complete'](r)]
+          official=json.load(open('research/course-stats/2027-1.json'))
+          assert official['schema']==1 and official['periodEnd'].replace('-','')<'20261223'
+          assert all(r['date']=='20261230' for r in te)
+          print('DEC30_FEATURE_COVERAGE',json.dumps(dict(train=len(tr),settledInputs=len(rows),complete=len(te),missing=dict(Counter(r['category'] for r in rows if not(m['valid'](r) and m['complete'](r)))))))
+          groups=defaultdict(list)
+          if te:
+              X,y=m['design'](tr);Z,z=m['design'](te);O=m['ORDERS']
+              w=m['train'](X,y);baseScores=Z@w
+              pop=np.zeros((6,4))
+              for cs in official['racers'].values():
+                  for c in cs: pop[c['course']-1]+=np.array([c['normalFinishes'],*c['finishCounts'][:3]])
+              prior=pop[:,1:]/pop[:,:1]
+              for i,r in enumerate(te):
+                  a=np.zeros((6,3));matched=0;strong=0
+                  for b in r['rows']:
+                      j=b['boat']-1
+                      c=next((c for c in official['racers'].get(b['racerId'],[]) if c['course']==j+1),None)
+                      if c and c['normalFinishes']>0:
+                          matched+=1;strong+=c['normalFinishes']>=20
+                          q=(np.array(c['finishCounts'][:3])+20*prior[j])/(c['normalFinishes']+20)
+                          a[j]=np.log(q/prior[j])
+                  corr=sum(a[O[:,j],j] for j in range(3))
+                  n=len(r['old']); actual=tuple(r['actual']); old=actual in [tuple(t) for t in r['old']]
+                  base=bool((np.argsort(-baseScores[i],kind='stable')[:n]==z[i]).any())
+                  off=bool((np.argsort(-(baseScores[i]+.5*corr),kind='stable')[:n]==z[i]).any())
+                  groups[(r['category'],n)].append((old,base,off,r['payout'],matched,strong))
+          for cat,v in src['stats'].items():
+              n={'four':4,'six':6}.get(cat,10); rr=groups[(cat,n)]; N=len(rr)
+              out=dict(category=cat,points=n,selected=v['saved'],validated=v['valid'],compared=N,stake=100*n*N,officialRacersMatched=sum(r[4] for r in rr),officialRacersStrong=sum(r[5] for r in rr),officialRacerSlots=N*6,models={})
+              for i,model in enumerate(['current','base','official50']):
+                  h=sum(r[i] for r in rr);p=sum(r[3] for r in rr if r[i])
+                  out['models'][model]=dict(hits=h if N else None,hitRate=100*h/N if N else None,payout=p if N else None,roi=p/(n*N) if N else None,newHits=sum(not r[0] and r[i] for r in rr) if N else None,lostHits=sum(r[0] and not r[i] for r in rr) if N else None)
+              print('DEC30_REPLAY '+json.dumps(out))
+          PY
+      - name: Remove temporary private records
+        if: always()
+        run: rm -f dec30-private-inputs.json
