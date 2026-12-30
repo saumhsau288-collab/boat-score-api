@@ -139,7 +139,7 @@ async function mapOfficialLimited(items, limit, mapper) {
   }));
   return results;
 }
-async function officialScheduleVenueCandidates(date) {
+async function officialScheduleVenueCandidates(date,onHttpError=null) {
   try {
     let res=null;
     // Retry transport timeouts once; never mark venues as closed on failure.
@@ -153,7 +153,7 @@ async function officialScheduleVenueCandidates(date) {
         if(error?.name!=='TimeoutError'&&error?.name!=='AbortError')throw error;
       }
     }
-    if(!res?.ok)return null;
+    if(!res?.ok){if(res&&onHttpError)await onHttpError(res);return null;}
     const html=await res.text();if(html.length>1000000)return null;
     const codes=new Set();
     for(const match of html.matchAll(/href=["']([^"']*racelist[^"']*)["']/gi)){
@@ -2683,11 +2683,20 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
  const restriction=[directCooldown,mirroredCooldown,{until:Date.parse(beforeToday?.cooldownUntil||''),reason:'before_upstream'},{until:minuteTracker?.cooldownUntil,reason:'batch_before_upstream'}].filter(v=>Number.isFinite(v?.until)&&v.until>now).sort((a,b)=>b.until-a.until)[0];
  if(restriction)return {date,status:'cooldown',cooldownUntil:new Date(restriction.until).toISOString(),cooldownReason:restriction.reason,attempted:0};
  const known=[...(morning?.date===date&&Array.isArray(morning.venues)?morning.venues:[]),...(before?.date===date&&Array.isArray(before.venues)?before.venues:[]),...(state?.date===date&&Array.isArray(state.venues)?state.venues:[])];
- const candidates=known.length?known:await officialScheduleVenueCandidates(date);
+ const persistRestriction=async denied=>{
+  await storage.put('resultCooldown',denied);
+  try{await env.MORNING_KV.put(AXIS_RESULT_COOLDOWN_KEY,JSON.stringify(denied),{expirationTtl:Math.max(60,Math.ceil((denied.until-Date.now())/1000))});}catch(e){console.warn('result_archive_cooldown_mirror_failed',String(e?.name||'Error'));}
+ };
+ let discoveryFailure=null,discoveryRestriction=null;
+ const candidates=known.length?known:await officialScheduleVenueCandidates(date,async response=>{
+  discoveryFailure='schedule_http_'+response.status;
+  if(response.status===403||response.status===429){discoveryRestriction={until:Date.now()+axisResultRetryDelay(response),reason:'http_'+response.status};await persistRestriction(discoveryRestriction);}
+ });
+ if(discoveryRestriction)return {date,status:'cooldown',stage:'venue_discovery',reason:discoveryFailure,cooldownUntil:new Date(discoveryRestriction.until).toISOString(),cooldownReason:discoveryRestriction.reason,attempted:0};
  const venues=[...new Set((candidates||[]).filter(v=>Number.isInteger(v)&&v>=1&&v<=24))];
- if(!venues.length)return {date,status:'no_venues',attempted:0,enrichmentAttempted:0};
+ if(!venues.length)return {date,status:'no_venues',reason:discoveryFailure||'schedule_unverified',attempted:0,enrichmentAttempted:0};
  const previousState=state?.date===date?state:null;
- const previousMetadata=previousState?JSON.stringify([previousState.venues,previousState.targetCount,previousState.verifiedCount,previousState.status]):null;
+ const previousMetadata=previousState?JSON.stringify([previousState.venues,previousState.targetCount,previousState.verifiedCount,previousState.status,previousState.deadlineUnverified||[]]):null;
  if(!state||state.date!==date)state={date,version:1,records:{},attempts:{},updatedAt:null};
  const targets=venues.flatMap(venue=>Array.from({length:12},(_,i)=>({venue,race:i+1})));
  state.exclusions??={};
@@ -2701,7 +2710,7 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
   const elapsed=Date.now()-(Date.parse(r.lastAt||'')||0);
   return today?(r.today||0)<18&&elapsed>=5*60000:(r.history||0)<6&&elapsed>=5*60000;
  };
- const due=new Set();
+ const due=new Set(),unknownDeadlines=[];
  let settledVenuesSkipped=0;
  if(today){
   for(const venue of venues){
@@ -2709,7 +2718,16 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
    if(Array.from({length:12},(_,i)=>venue+':'+(i+1)).every(id=>!retryAllowed(id))){settledVenuesSkipped++;continue;}
    let table=null;try{table=JSON.parse(await env.MORNING_KV.get('display-timetable:v1:'+date+':'+venue)||'null');}catch{}
    if(table?.date!==date||table.venue!==venue||!Array.isArray(table.times)||table.times.length!==12||!table.times.every((t,i)=>Number.isFinite(Date.parse(t))&&jstDateFromUtc(new Date(t))===date&&(i===0||Date.parse(t)>Date.parse(table.times[i-1])))){
-    for(const row of (Array.isArray(morning?.records)?morning.records:[])){if(row.venue===venue&&validSavedMorningRecord(row,date)&&Date.parse(row.deadlineAt)+7*60000<=scheduledTime)due.add(venue+':'+row.race);}
+     // Officially discovered deadlines are independent of whether a prediction was saved.
+     const deadlines=new Map();
+     const consider=row=>{
+      if(row?.date!==date||row.venue!==venue||!Number.isInteger(row.race)||row.race<1||row.race>12)return;
+      const t=Date.parse(row.deadlineAt||'');if(!Number.isFinite(t)||jstDateFromUtc(new Date(t))!==date)return;
+      deadlines.set(row.race,Math.max(deadlines.get(row.race)||0,t));
+     };
+     if(before?.date===date){for(const row of Object.values(before.deadlines||{}))consider(row);for(const row of Object.values(before.records||{}))consider(row);}
+     for(const row of (Array.isArray(morning?.records)?morning.records:[]))if(validSavedMorningRecord(row,date))consider(row);
+     for(let race=1;race<=12;race++){const id=venue+':'+race;if(!retryAllowed(id))continue;const t=deadlines.get(race);if(t===undefined)unknownDeadlines.push(id);else if(t+7*60000<=scheduledTime)due.add(id);}
     continue;
    }
    table.times.forEach((t,i)=>{if(Date.parse(t)+7*60000<=scheduledTime)due.add(venue+':'+(i+1));});
@@ -2753,7 +2771,7 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
    return {id,record:{date,venue,race,finishOrder:result.finishOrder,verified:true,racerIdentities:parseOfficialResultIdentities(html,result.finishOrder),raceTraits:parseOfficialRaceTraits(html,result.finishOrder[0]),...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
   }catch(error){return {id,reason:['TimeoutError','AbortError'].includes(error?.name)?'official_timeout':'fetch_failed'};}
  });
- if(denied){await storage.put('resultCooldown',denied);try{await env.MORNING_KV.put(AXIS_RESULT_COOLDOWN_KEY,JSON.stringify(denied),{expirationTtl:Math.max(60,Math.ceil((denied.until-Date.now())/1000))});}catch(e){console.warn('result_archive_cooldown_mirror_failed',String(e?.name||'Error'));}}
+ if(denied)await persistRestriction(denied);
  const attemptedRows=rows.filter(r=>!r.deferred);
  if(!state.failures)state.failures={};
  state.resultFailureDetails??={};state.settlementFailureDetails??={};
@@ -2793,10 +2811,11 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
  }
  state.venues=venues;state.targetCount=targets.length;state.updatedAt=new Date().toISOString();
  state.verifiedCount=Object.keys(state.records).length;
- state.lastScan={...summarizeResultScan(targets,due,pending.filter(p=>attemptedRows.some(r=>r.id===p.venue+':'+p.race)),attemptedRows,today),deferredCount:rows.length-attemptedRows.length,cooldownUntil:denied?new Date(denied.until).toISOString():null,cooldownReason:denied?.reason||null,settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',settlementShapes:rows.filter(r=>r.record||r.exclusion).slice(0,4).map(r=>({id:r.id,...(r.record||r.exclusion).settlementShape})),racerTraitsKnown:Object.values(state.records).filter(r=>r.raceTraits?.verified===true).length,kimariteKnown:Object.values(state.records).filter(r=>r.raceTraits?.kimarite).length,enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>r.payouts?.length===1).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
+ state.deadlineUnverified=unknownDeadlines;
+ state.lastScan={...summarizeResultScan(targets,due,pending.filter(p=>attemptedRows.some(r=>r.id===p.venue+':'+p.race)),attemptedRows,today),deferredCount:rows.length-attemptedRows.length,deadlineUnverifiedCount:unknownDeadlines.length,deadlineUnverified:unknownDeadlines,cooldownUntil:denied?new Date(denied.until).toISOString():null,cooldownReason:denied?.reason||null,settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',settlementShapes:rows.filter(r=>r.record||r.exclusion).slice(0,4).map(r=>({id:r.id,...(r.record||r.exclusion).settlementShape})),racerTraitsKnown:Object.values(state.records).filter(r=>r.raceTraits?.verified===true).length,kimariteKnown:Object.values(state.records).filter(r=>r.raceTraits?.kimarite).length,enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>r.payouts?.length===1).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
  console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
- state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>{const id=venue+':'+race;return state.records[id]||state.exclusions[id]||(freshRetry?(state.resultRetryV2[id]?.[today?'today':'history']||0)>=(today?18:6):(state.attempts[id]||0)>=6);})?'incomplete':'partial';
- const nextMetadata=JSON.stringify([state.venues,state.targetCount,state.verifiedCount,state.status]);
+ state.status=targets.every(({venue,race})=>state.records[venue+':'+race]||state.exclusions[venue+':'+race])?'completed':targets.every(({venue,race})=>{const id=venue+':'+race;return state.records[id]||state.exclusions[id]||(freshRetry?(state.resultRetryV2[id]?.[today?'today':'history']||0)>=(today?18:6):(state.attempts[id]||0)>=6);})?'incomplete':'partial';
+ const nextMetadata=JSON.stringify([state.venues,state.targetCount,state.verifiedCount,state.status,state.deadlineUnverified]);
  if(attemptedRows.length||previousMetadata!==nextMetadata){const mirrored=await axisResultDurableSave(storage,env.MORNING_KV,date,state);if(!mirrored)return {date,status:'mirror_pending',...state.lastScan};}
  // Write derived audits only if their serialized contents changed; a failed read must not be treated as empty.
  const auditPayloads=[['rank-audit:v1:'+date,JSON.stringify({...summarizeArchivedRanks(date,morning,state),racerHistory:summarizeRacerHistory(date,morning,state,before)})],['before-audit:v1:'+date,JSON.stringify(summarizeBeforeArchive(date,before,state))]];
