@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 const src=fs.readFileSync('worker.js','utf8');
 const cut=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i);return src.slice(i,j);};
-const code=cut('async function mapOfficialLimited(','// Never share in-flight fetch promises')+cut('function summarizeResultScan(','// Preserve verified individual exhibition readings')+cut('export class YellowRaceLock {','// Strict result-table extraction.').replace('export class','class')+'\n({runScheduledResultArchive,YellowRaceLock,axisResultRetryDelay,axisResultDurableLoad})';
+const code=cut('async function mapOfficialLimited(','// Never share in-flight fetch promises')+cut('function summarizeResultScan(','// Preserve verified individual exhibition readings')+cut('export class YellowRaceLock {','// Strict result-table extraction.').replace('export class','class')+cut('async function axisMorningLiveSettlement(','async function axisMemberMorning(')+'\n({runScheduledResultArchive,YellowRaceLock,axisResultRetryDelay,axisResultDurableLoad,axisMorningLiveSettlement})';
 const date='20261229',first=Date.parse('2026-12-29T01:00:00Z'),resultKey='result-archive:v1:'+date;
 const times=Array.from({length:12},(_,i)=>new Date(first+i*60000).toISOString());
 const jstDateFromUtc=t=>new Date(t.getTime()+32400000).toISOString().slice(0,10).replaceAll('-','');
@@ -23,7 +23,7 @@ function make(){
   if(mode==='429')return {ok:false,status:429,headers:new Headers({'Retry-After':'1800'})};
   if(mode==='403')return {ok:false,status:403,headers:new Headers()};
   return {ok:true,text:async()=>String(n)};};
- const context=vm.createContext({Date:Clock,URL,Request,Response,AbortSignal,fetch,jstDateFromUtc,reply:(rq,v,status=200)=>new Response(JSON.stringify(v),{status}),validSavedMorningRecord:()=>true,parseOfficialFinishOrder:html=>mode==='pending'?{verified:false,reason:'result_rows_incomplete_or_nonstandard'}:mode==='accident'?{verified:false,reason:'official_nonfinish_excluded',excludedBoats:[{boat:6,status:'F'}]}:{verified:true,finishOrder:[1,2,3,4,5,6]},axisOfficialSettlement:()=>mode==='accident'?{refundStatus:'yes',payouts:[]}:{refundStatus:'none',payouts:[{combination:'1-2-3',yen:1000}]},axisSettlementShape:()=>({}),parseOfficialResultIdentities:()=>Array.from({length:6},(_,i)=>({boat:i+1})),parseOfficialRaceTraits:()=>({verified:true,kimarite:'逃げ'}),summarizeArchivedRanks:()=>({}),summarizeRacerHistory:()=>({}),summarizeBeforeArchive:()=>({}),console:{log(){},warn(){}}});
+ const context=vm.createContext({Date:Clock,URL,Request,Response,AbortSignal,fetch,jstDateFromUtc,reply:(rq,v,status=200)=>new Response(JSON.stringify(v),{status}),validSavedMorningRecord:()=>true,parseOfficialFinishOrder:html=>mode==='pending'?{verified:false,reason:'result_rows_incomplete_or_nonstandard'}:mode==='accident'?{verified:false,reason:'official_nonfinish_excluded',excludedBoats:[{boat:6,status:'F'}]}:{verified:true,finishOrder:mode==='conflict'?[2,1,3,4,5,6]:[1,2,3,4,5,6]},axisOfficialSettlement:()=>mode==='accident'?{refundStatus:'yes',payouts:[]}:{refundStatus:'none',payouts:[{combination:mode==='conflict'?'2-1-3':mode==='badpayout'?'1-3-2':'1-2-3',yen:1000}]},axisSettlementShape:()=>({}),parseOfficialResultIdentities:()=>Array.from({length:6},(_,i)=>({boat:i+1})),parseOfficialRaceTraits:()=>({verified:true,kimarite:'逃げ'}),summarizeArchivedRanks:()=>({}),summarizeRacerHistory:()=>({}),summarizeBeforeArchive:()=>({}),console:{log(){},warn(){}}});
  const api=vm.runInContext(code,context),env={MORNING_KV:kv,AXIS_DEPLOYMENT_MODE:'preview'};
  let object=new api.YellowRaceLock({storage},env);
  env.YELLOW_RACE_LOCK={idFromName:n=>{assert.equal(n,'axis6-result-archive:v1');return n;},get:()=>object};
@@ -59,7 +59,22 @@ const g=make();now=first+7*60000;g.mode('schedule429');const blocked=await g.sca
 g.restart();now+=60000;assert.equal((await g.scan()).status,'cooldown');assert.deepEqual(g.calls,['index']);now+=1740000;g.mode('ok');await g.scan();assert.equal(Object.keys(g.state().records).length,12);
 // All official exclusions are settled but not counted as verified finishes.
 const h=make();now=first+20*60000;h.mode('accident');const settled=await h.scan();assert.equal(settled.status,'completed');assert.equal(h.state().verifiedCount,0);assert.equal(Object.keys(h.state().exclusions).length,12);
+// A payout with an incorrect combination is not settled and is eligible for repair.
+const k=make();now=first+20*60000;k.mode('badpayout');await k.scan();assert.equal(k.state().lastScan.payoutKnown,0);assert.equal(k.state().settlementFailureDetails['1:1'].reason,'payout_order_mismatch');
+const original=k.state().records['1:1'].finishOrder;
+k.mode('conflict');now+=300000;await k.scan();assert.deepEqual(k.state().records['1:1'].finishOrder,original);assert.equal(k.state().settlementFailureDetails['1:1'].reason,'settlement_finish_order_conflict');
+// Recovery retries are spaced; a conflicting result must not overwrite the stored finish.
+const calls1=k.calls.length;k.mode('ok');now+=60000;await k.scan();assert.equal(k.calls.length-calls1,4);assert.equal(k.state().records['1:1'].payouts[0].combination,'1-3-2');
+now+=240000;await k.scan();now+=300000;await k.scan();assert.deepEqual(k.state().records['1:1'].finishOrder,original);assert.equal(k.state().records['1:1'].payouts[0].combination,'1-2-3');assert(!k.state().settlementFailureDetails['1:1']);
+// After the current-day recovery budget is exhausted, the historical scan gets a separate bounded budget.
+const j=make();now=first+20*60000;j.mode('badpayout');await j.scan();for(let i=0;i<9;i++){now+=300000;await j.scan();}
+assert.equal(j.state().settlementRecoveryV4['1:1'].today,3);assert.equal(j.state().settlementFailureDetails['1:1'].reason,'payout_order_mismatch');
+const exhausted=j.calls.length;now+=300000;await j.scan();assert.equal(j.calls.length,exhausted);
+now+=86400000;j.mode('ok');await j.scan(now,false,1);assert.equal(j.state().settlementRecoveryV4['1:1'].history,1);assert.equal(j.state().records['1:1'].payouts[0].combination,'1-2-3');
+// Interactive settlement fallback should not fetch upstream during an active cooldown.
+const ui=make();now=first+20*60000;ui.map.set('morning:'+date,JSON.stringify({date,records:[{date,venue:1,race:1,collectionPhase:'morning_08',deadlineAt:times[0]}]}));ui.map.set('axis6-result-cooldown:v1',JSON.stringify({until:now+900000,reason:'http_429'}));
+const uiResp=await ui.api.axisMorningLiveSettlement(new Request('https://example.invalid'),ui.env,date,'1:1');assert.equal((await uiResp.json()).reason,'result_upstream_cooldown');assert.equal(ui.calls.length,0);
 // Missing lock must fail closed.
 const no=await q.api.runScheduledResultArchive({MORNING_KV:q.env.MORNING_KV},now,true);assert.equal(no.status,'lock_unavailable');
 assert(src.includes('Date.parse(t)+7*60000<=scheduledTime'));assert(src.includes("d-Date.now()>900000"));assert(src.includes("axisMorningSortControl(root,head)"));
-console.log('AXIS6 result archive PASS: serialized concurrent cron, stale KV/restart, failed mirror recovery, 429/403 + Retry-After, historical cooldown, retries, cutoff+7, accident exclusion, missing-lock fail closed, verified deadline fallback, discovery cooldown, excluded completion');
+console.log('AXIS6 result archive PASS: serialized concurrent cron, stale KV/restart, failed mirror recovery, 429/403 + Retry-After, historical cooldown, retries, cutoff+7, accident exclusion, missing-lock fail closed, verified deadline fallback, discovery cooldown, excluded completion, payout mismatch repair, conflict preservation, bounded historical recovery, UI cooldown');
