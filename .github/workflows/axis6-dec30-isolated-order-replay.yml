@@ -84,7 +84,7 @@ jobs:
             if(pay?.combination!==actual.join('-')||!Number.isSafeInteger(pay.yen)||pay.yen<=0){reason(cat,'payoutInvalid');continue;}
             if(!r||r.date!==date||r.ready!==true||r.officialVerified!==true||r.statsVerified!==true||r.collectionPhase==='outside_morning_window'||r.deadlineAt!==p.deadlineAt||!(stamp(r.capturedAt)<=stamp(p.morningSavedAt)&&stamp(r.capturedAt)<stamp(r.deadlineAt))||(p.capturedAt&&p.capturedAt!==r.capturedAt)){reason(cat,'morningInvalidOrMissing');continue;}
             const ids=x.racerIdentities,roster=r.raceCard?.racers,ss=r.raceCard?.statsByBoat;
-            if(!six(ids?.map(v=>v.boat))||!six(roster?.map(v=>v.boat))||!six(ss?.map(v=>v.boat))||!roster.every(v=>/^\\d{4}$/.test(String(v.racerId))&&ids.some(y=>y.boat===v.boat&&String(y.racerId)===String(v.racerId)))){reason(cat,'identityMismatch');continue;}
+            if(!six(ids?.map(v=>v.boat))||!six(roster?.map(v=>v.boat))||!six(ss?.map(v=>v.boat))||!roster.every(v=>/^\d{4}$/.test(String(v.racerId))&&ids.some(y=>y.boat===v.boat&&String(y.racerId)===String(v.racerId)))){reason(cat,'identityMismatch');continue;}
             const inputs=ss.map(t=>({boat:t.boat,racerId:String(roster.find(v=>v.boat===t.boat).racerId),national:t.nationwide?.winRate,local:t.local?.winRate,top2:t.nationwide?.secondPlaceRate,top3:t.nationwide?.thirdPlaceRate,motor:t.motor?.secondPlaceRate,averageST:t.averageST}));
             rows.push({date,venue:p.venue,race:p.race,category:cat,actual,payout:pay.yen,old:p.orders,rows:inputs});reason(cat,'settledInputs');
           }
