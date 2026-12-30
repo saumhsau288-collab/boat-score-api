@@ -1,0 +1,56 @@
+name: AXIS6 conditional finish interaction audit
+on:
+  push:
+    branches: ['research/axis6-racer-evaluation-20261230']
+    paths: ['.github/workflows/axis6-conditional-finish-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: finish-role-evidence
+          run-id: 49812230813
+          github-token: ${{ github.token }}
+          path: evidence
+      - run: pip install numpy scipy
+      - run: |
+          python - <<'PY'
+          import runpy,json,pathlib,numpy as np
+          m=runpy.run_path('scripts/axis6-low-payout-inverse.py')
+          rows=json.loads(pathlib.Path('evidence/finish-role-evidence.json').read_text())['data']
+          assert len(rows)==1652 and all(m['valid'](r) for r in rows)
+          rows=[r for r in rows if m['complete'](r)]
+          tr=[r for r in rows if r['date']<='20261210'];te=[r for r in rows if r['date']>'20261210']
+          O=m['ORDERS']; X,y=m['design'](tr); Z,z=m['design'](te)
+          def extend(x,mode):
+              a=x.reshape(len(x),120,3,12)
+              pairs=[]
+              for i,j in [(0,1),(0,2),(1,2)]:
+                  b,c=O[:,i],O[:,j]
+                  p=np.eye(36)[b*6+c]
+                  pairs.append(np.broadcast_to(p,(len(x),120,36)))
+                  if mode=='full':
+                      pairs.append(a[:,:,i,6:]*a[:,:,j,6:])
+                      pairs.append((a[:,:,i,6:]-a[:,:,j,6:])*np.sign(c-b)[None,:,None])
+              return np.concatenate([x]+pairs,axis=2)
+          out={}
+          for mode in ['base','position_pair','full']:
+              A,B=(X,Z) if mode=='base' else (extend(X,mode),extend(Z,mode))
+              w=m['train'](A,y)
+              out[mode]=m['eval_model'](B,z,te,w)
+              print('RESULT',mode,json.dumps(out[mode]))
+          pathlib.Path('conditional-finish.json').write_text(json.dumps(out))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conditional-finish-results
+          path: conditional-finish.json
