@@ -156,7 +156,9 @@ const partialStore=new Map();
 partialStore.set('morning:'+fixtureDate,JSON.stringify({date:fixtureDate,venues:[1],records:Array.from({length:12},(_,i)=>({date:fixtureDate,venue:1,race:i+1,ready:true,deadlineAt:i===0?cutoff:new Date(fixtureNow+3600000).toISOString()}))}));
 const fixtureKV={async get(k){return partialStore.get(k)||null;},async put(k,v){partialStore.set(k,v);}};
 let fullCapture=false;
-const collectBefore=vm.runInNewContext(src.slice(exMergeStart,exMergeEnd)+'\n'+src.slice(beforeStart,beforeEnd)+'\nrunScheduledBeforeArchive;',{
+const resultCooldownStart=src.indexOf("const AXIS_RESULT_COOLDOWN_KEY="),resultCooldownEnd=src.indexOf('async function axisResultDurableLoad(',resultCooldownStart);
+assert.ok(resultCooldownStart>=0&&resultCooldownEnd>resultCooldownStart);
+const collectBefore=vm.runInNewContext(src.slice(resultCooldownStart,resultCooldownEnd)+'\n'+src.slice(exMergeStart,exMergeEnd)+'\n'+src.slice(beforeStart,beforeEnd)+'\nrunScheduledBeforeArchive;',{
  jstDateFromUtc:()=>fixtureDate,mapOfficialLimited:async(items,_limit,fn)=>Promise.all(items.map(fn)),
  fetch:async()=>({ok:true,text:async()=>'<fixture>'}),AbortSignal,
  extractOfficialRaceDeadline:()=>cutoff,extractOfficialBoatRows:()=>({verified:true}),
