@@ -1,4 +1,4 @@
-name: AXIS6 Dec30 isolated saved order replay
+name: AXIS6 isolated saved category order diagnostics
 on:
   push:
     branches: [audit/axis6-dec30-order-replay-20261231]
@@ -40,7 +40,7 @@ jobs:
           import {readMixedSelection} from './scripts/axis6-mixed-selection.mjs';
           import {readIchigekiSnapshot} from './scripts/axis6-ichigeki-store.mjs';
           import {batchBeforeTargets} from './scripts/axis6-batch-before-store.mjs';
-          const date='20261230',now=Date.now(),{ACCOUNT,TOKEN,KV}=process.env;
+          const now=Date.now(),{ACCOUNT,TOKEN,KV}=process.env;
           assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN,'Authorized read token unavailable');
           const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
           const cache=new Map();
@@ -55,6 +55,7 @@ jobs:
             }
           }};
           const read=async k=>JSON.parse(await kv.get(k)||'null');
+          const all=[]; for(const date of ['20261229','20261230']){
           const [state,archive,mixed,ich,fav]=await Promise.all([read('morning:'+date),read('result-archive:v1:'+date),readMixedSelection(kv,date,now),readIchigekiSnapshot(kv,date,now),read('axis6-favorite46:v1:'+date)]);
           const id=r=>r.venue+':'+r.race,stamp=s=>Date.parse(s||''),jst=t=>Number.isFinite(t)?new Date(t+32400000).toISOString().slice(0,10).replaceAll('-',''):null;
           const slot=r=>Number.isInteger(r?.venue)&&r.venue>=1&&r.venue<=24&&Number.isInteger(r?.race)&&r.race>=1&&r.race<=12;
@@ -89,7 +90,9 @@ jobs:
             rows.push({date,venue:p.venue,race:p.race,category:cat,actual,payout:pay.yen,old:p.orders,rows:inputs});reason(cat,'settledInputs');
           }
           console.log('DEC30_COVERAGE '+JSON.stringify({...coverage,groups:stats}));
-          await writeFile('dec30-private-inputs.json',JSON.stringify({coverage,stats,rows}),{mode:0o600});
+          all.push({coverage,stats,rows});
+          }
+          await writeFile('dec30-private-inputs.json',JSON.stringify(all),{mode:0o600});
           NODE
       - name: Replay pinned model and official correction, compare equal cohorts
         run: |
@@ -97,50 +100,61 @@ jobs:
           import runpy,json,numpy as np
           from collections import defaultdict,Counter
           m=runpy.run_path('research-model/scripts/axis6-low-payout-inverse.py')
-          src=json.load(open('dec30-private-inputs.json'))
+          datasets=json.load(open('dec30-private-inputs.json'))
           tr=[r for r in json.load(open('evidence/finish-role-evidence.json'))['data'] if r['date']<='20261210' and m['complete'](r)]
-          rows=src['rows'];te=[r for r in rows if m['valid'](r) and m['complete'](r)]
+          X,y=m['design'](tr);w=m['train'](X,y); O=m['ORDERS']; orders=[tuple(t+1) for t in O]
           official=json.load(open('research/course-stats/2027-1.json'))
           assert official['schema']==1 and official['periodEnd'].replace('-','')<'20261223'
-          assert all(r['date']=='20261230' for r in te)
-          print('DEC30_FEATURE_COVERAGE',json.dumps(dict(train=len(tr),settledInputs=len(rows),complete=len(te),missing=dict(Counter(r['category'] for r in rows if not(m['valid'](r) and m['complete'](r)))))))
-          missing=defaultdict(Counter);full=defaultdict(list)
-          for r in rows:
-              for k in m['FIELDS']:
-                  if any(not(type(b.get(k)) in (int,float) and np.isfinite(b[k]) and (b[k]>0 if k in ['national','local','averageST','motor'] else b[k]>=0)) for b in r['rows']): missing[r['category']][k]+=1
-              full[r['category']].append((tuple(r['actual']) in [tuple(t) for t in r['old']],r['payout'],len(r['old'])))
-          print('DEC30_MISSING_FIELDS '+json.dumps(missing))
-          print('DEC30_FULL_CURRENT '+json.dumps({cat:dict(n=len(rr),hits=sum(r[0] for r in rr),payout=sum(r[1] for r in rr if r[0]),stake=sum(100*r[2] for r in rr)) for cat,rr in full.items()}))
-          print('DEC30_UNIQUE_COMPARABLE '+json.dumps(dict(unique=len({(r['venue'],r['race']) for r in te}),categoryEntries=len(te))))
-          groups=defaultdict(list)
-          if te:
-              X,y=m['design'](tr);Z,z=m['design'](te);O=m['ORDERS']
-              w=m['train'](X,y);baseScores=Z@w
-              pop=np.zeros((6,4))
-              for cs in official['racers'].values():
-                  for c in cs: pop[c['course']-1]+=np.array([c['normalFinishes'],*c['finishCounts'][:3]])
-              prior=pop[:,1:]/pop[:,:1]
+          pop=np.zeros((6,4))
+          for cs in official['racers'].values():
+              for c in cs: pop[c['course']-1]+=np.array([c['normalFinishes'],*c['finishCounts'][:3]])
+          prior=pop[:,1:]/pop[:,:1]
+          groups=defaultdict(list); diag=defaultdict(Counter)
+          for src in datasets:
+              rows=src['rows'];date=src['coverage']['date']
+              for r in rows:
+                  actual=tuple(r['actual']); old=[tuple(t) for t in r['old']]; c=diag[(date,r['category'])]
+                  c['settled']+=1
+                  if actual in old: c['hit']+=1; continue
+                  c['miss']+=1
+                  absent=[j for j in range(3) if not any(t[j]==actual[j] for t in old)]
+                  for j in absent: c['position'+str(j+1)+'Absent']+=1
+                  if absent: c['firstAbsentPosition'+str(absent[0]+1)]+=1
+                  else:
+                      c['allPositionsPresentButOrderMissing']+=1
+                      if actual[:2] not in {t[:2] for t in old}: c['firstSecondPairMissing']+=1
+                      else: c['firstSecondPairPresentThirdComboMissing']+=1
+              te=[r for r in rows if m['valid'](r) and m['complete'](r)]
+              if not te: continue
+              Z,z=m['design'](te); base=Z@w
               for i,r in enumerate(te):
-                  a=np.zeros((6,3));matched=0;strong=0
+                  a=np.zeros((6,3))
                   for b in r['rows']:
                       j=b['boat']-1
                       c=next((c for c in official['racers'].get(b['racerId'],[]) if c['course']==j+1),None)
                       if c and c['normalFinishes']>0:
-                          matched+=1;strong+=c['normalFinishes']>=20
                           q=(np.array(c['finishCounts'][:3])+20*prior[j])/(c['normalFinishes']+20)
                           a[j]=np.log(q/prior[j])
-                  corr=sum(a[O[:,j],j] for j in range(3))
-                  n=len(r['old']); actual=tuple(r['actual']); old=actual in [tuple(t) for t in r['old']]
-                  base=bool((np.argsort(-baseScores[i],kind='stable')[:n]==z[i]).any())
-                  off=bool((np.argsort(-(baseScores[i]+.5*corr),kind='stable')[:n]==z[i]).any())
-                  groups[(r['category'],n)].append((old,base,off,r['payout'],matched,strong))
-          for cat,v in src['stats'].items():
-              n={'four':4,'six':6}.get(cat,10); rr=groups[(cat,n)]; N=len(rr)
-              out=dict(category=cat,points=n,selected=v['saved'],validated=v['valid'],compared=N,stake=100*n*N,officialRacersMatched=sum(r[4] for r in rr),officialRacersStrong=sum(r[5] for r in rr),officialRacerSlots=N*6,models={})
-              for i,model in enumerate(['current','base','official50']):
-                  h=sum(r[i] for r in rr);p=sum(r[3] for r in rr if r[i])
-                  out['models'][model]=dict(hits=h if N else None,hitRate=100*h/N if N else None,payout=p if N else None,roi=p/(n*N) if N else None,newHits=sum(not r[0] and r[i] for r in rr) if N else None,lostHits=sum(r[0] and not r[i] for r in rr) if N else None)
-              print('DEC30_REPLAY '+json.dumps(out))
+                  corr=sum(a[O[:,j],j] for j in range(3)); n=len(r['old'])
+                  actual=tuple(r['actual']); old=[tuple(t) for t in r['old']]
+                  heads={t[0] for t in old}; pairs={t[:2] for t in old}
+                  preds={'current':old}
+                  for name,score in [('base',base[i]),('official50',base[i]+.5*corr)]:
+                      rank=[orders[j] for j in np.argsort(-score,kind='stable')]
+                      preds[name]=rank[:n]
+                      preds[name+'Head']=[t for t in rank if t[0] in heads][:n]
+                      preds[name+'Pair']=[t for t in rank if t[:2] in pairs][:n]
+                  assert all(len(v)==n and len(set(v))==n for v in preds.values())
+                  groups[(date,r['category'],n)].append((r['payout'],{k:actual in v for k,v in preds.items()}))
+                  groups[('combined',r['category'],n)].append((r['payout'],{k:actual in v for k,v in preds.items()}))
+          for (date,cat), c in sorted(diag.items()):print('CATEGORY_DIAG '+json.dumps(dict(date=date,category=cat,**c)))
+          for (date,cat,n),rr in sorted(groups.items()):
+              N=len(rr);out={}
+              for k in rr[0][1]:
+                  h=sum(v[k] for _,v in rr); payout=sum(p for p,v in rr if v[k]); gained=sum(v[k] and not v['current'] for _,v in rr); lost=sum(v['current'] and not v[k] for _,v in rr)
+                  out[k]=dict(hits=h,rate=round(100*h/N,2),roi=round(payout/(n*N),2),new=gained,lost=lost)
+              print('CATEGORY_COMPARE '+json.dumps(dict(date=date,category=cat,points=n,n=N,models=out)))
+
           PY
       - name: Remove temporary private records
         if: always()
