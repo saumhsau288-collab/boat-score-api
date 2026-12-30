@@ -1,0 +1,40 @@
+name: AXIS6 chronological individual profile and payout-band research
+on:
+  push:
+    branches: ['research/axis6-racer-evaluation-20261230']
+    paths: ['.github/workflows/axis6-chronological-profile-band.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/research/axis6-racer-evaluation-20261230'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 202d7adb41188e39a8c29d65e09f17c3442e1213
+          path: history
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: finish-role-evidence
+          run-id: 49812230813
+          github-token: ${{ github.token }}
+          path: evidence
+      - run: pip install numpy scipy
+      - run: |
+          set -eu
+          python scripts/axis6-chronological-profile-band.py --evidence evidence/finish-role-evidence.json --history history/research-data --out chronological-profile-band.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chronological-profile-band-results
+          path: chronological-profile-band.json
+          if-no-files-found: error
