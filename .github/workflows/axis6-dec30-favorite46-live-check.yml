@@ -28,7 +28,7 @@ jobs:
           async function read(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
           let snap=null;
           for(let i=0;i<10;i++){snap=await read('axis6-favorite46:v1:'+date);if(snap)break;console.log('CATCHUP_WAIT '+i);if(i<9)await new Promise(r=>setTimeout(r,30000));}
-          if(!snap){const state=await read('morning:'+date);console.log('CATCHUP_NOT_SAVED '+JSON.stringify({date,records:state?.records?.length||0,open:state?.records?.filter(r=>Date.parse(r.deadlineAt)>Date.now()).length||0,status:state?.status||null}));return;}
+          if(!snap){const state=await read('morning:'+date);console.log('CATCHUP_NOT_SAVED '+JSON.stringify({date,records:state?.records?.length||0,open:state?.records?.filter(r=>Date.parse(r.deadlineAt)>Date.now()).length||0,status:state?.status||null}));process.exit(0);}
           assert.equal(snap.date,date);assert.equal(snap.mode,'same_day_catchup');
           const saved=Date.parse(snap.savedAt),at=Date.parse(snap.selectionAt);assert.ok(at<=saved&&saved<=Date.now());
           for(const [k,n,min] of [['four',4,.608],['six',6,.43]]){const list=snap.groups[k];assert.ok(list.length<=20&&list.every(r=>r.orders.length===n&&r.score>=min&&Date.parse(r.deadlineAt)>saved));}
