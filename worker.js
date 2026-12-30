@@ -2619,16 +2619,69 @@ function summarizeBeforeArchive(date,before,archive){
  return summary;
 }
 function summarizeResultScan(targets,due,pending,rows,today){const failures={};for(const row of rows){if(!row.record){const key=row.reason||'unknown';failures[key]=(failures[key]||0)+1;}}return {targets:targets.length,due:today?due.size:targets.length,attempted:pending.length,saved:rows.filter(row=>row.record).length,failures};}
+// One durable writer for today and historical results; KV is a read mirror.
+const AXIS_RESULT_COOLDOWN_KEY='axis6-result-cooldown:v1';
+function axisResultRetryDelay(response,now=Date.now()){
+ const raw=response.headers?.get?.('Retry-After');
+ const delay=raw&&/^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw||'')-now;
+ return Math.max(response.status===403?1800000:900000,Number.isFinite(delay)?delay:0);
+}
+async function axisResultReadCooldown(kv,now=Date.now()){
+ const v=JSON.parse(await kv.get(AXIS_RESULT_COOLDOWN_KEY)||'null');
+ return Number.isFinite(v?.until)&&v.until>now?v:null;
+}
+async function axisResultDurableLoad(storage,kv,date){
+ const prefix='result:'+date+':',meta=await storage.get(prefix+'meta');
+ if(!meta)return {state:JSON.parse(await kv.get('result-archive:v1:'+date)||'null'),meta:null};
+ if(!Number.isInteger(meta.count)||meta.count<1||meta.count>120)throw Error('result_archive_durable_index_invalid');
+ const keys=Array.from({length:meta.count},(_,i)=>prefix+i),parts=await storage.get(keys);
+ const values=keys.map(k=>parts.get(k));if(values.some(v=>typeof v!=='string'))throw Error('result_archive_durable_chunk_missing');
+ const state=JSON.parse(values.join(''));if(state?.date!==date)throw Error('result_archive_durable_date_invalid');
+ return {state,meta};
+}
+async function axisResultDurableMirror(storage,kv,date,state,meta){
+ const key='result:'+date+':meta';
+ if(meta?.retryAt>Date.now())return false;
+ try{await kv.put('result-archive:v1:'+date,JSON.stringify(state),{expirationTtl:31536000});}
+ catch(e){await storage.put(key,{...meta,pending:true,retryAt:Date.now()+300000});console.warn('result_archive_mirror_failed',date,String(e?.name||'Error'));return false;}
+ await storage.put(key,{...meta,pending:false,retryAt:0});return true;
+}
+async function axisResultDurableSave(storage,kv,date,state){
+ const raw=JSON.stringify(state),prefix='result:'+date+':',entries={};let count=0;
+ // Small chunks; publish index and all chunks in one storage operation.
+ for(let i=0;i<raw.length;){let end=Math.min(raw.length,i+24000);const last=raw.charCodeAt(end-1);if(end<raw.length&&last>=0xd800&&last<=0xdbff)end--;entries[prefix+count++]=raw.slice(i,end);i=end;}
+ if(count>120)throw Error('result_archive_durable_size_limit');
+ const meta={count,pending:true,retryAt:0};entries[prefix+'meta']=meta;
+ await storage.put(entries);
+ return axisResultDurableMirror(storage,kv,date,state,meta);
+}
 async function runScheduledResultArchive(env,scheduledTime,today=false,shared=null,daysAgo=today?0:1){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
+ if(!env.YELLOW_RACE_LOCK)return {status:'lock_unavailable'};
+ const stub=env.YELLOW_RACE_LOCK.get(env.YELLOW_RACE_LOCK.idFromName('axis6-result-archive:v1'));
  const date=jstDateFromUtc(new Date(scheduledTime-daysAgo*86400000));
- const key='result-archive:v1:'+date;
- const [morning,storedState,before]=await Promise.all([
+ const res=await stub.fetch(new Request('https://yellow.internal/internal/result-archive?date='+date,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scheduledTime,today,daysAgo,shared:shared?.date===date?shared:null})}));
+ if(!res.ok)throw Error('result_archive_lock_'+res.status);
+ return res.json();
+}
+async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,daysAgo,storage){
+ if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
+ const date=jstDateFromUtc(new Date(scheduledTime-daysAgo*86400000));
+ const [morning,loaded,before]=await Promise.all([
   shared?.date===date?shared.morning:env.MORNING_KV.get('morning:'+date).then(v=>JSON.parse(v||'null')),
-  env.MORNING_KV.get(key).then(v=>JSON.parse(v||'null')),
+  axisResultDurableLoad(storage,env.MORNING_KV,date),
   shared?.date===date?shared.before:env.MORNING_KV.get('before-archive:v1:'+date).then(v=>JSON.parse(v||'null'))
  ]);
- let state=storedState;
+ let state=loaded.state;
+ if(loaded.meta?.pending&&!await axisResultDurableMirror(storage,env.MORNING_KV,date,state,loaded.meta))return {date,status:'mirror_pending',attempted:0};
+ const now=Date.now(),activeDate=jstDateFromUtc(new Date(now));
+ const [directCooldown,mirroredCooldown,beforeToday,minuteTracker]=await Promise.all([
+  storage.get('resultCooldown'),axisResultReadCooldown(env.MORNING_KV,now),
+  date===activeDate?before:env.MORNING_KV.get('before-archive:v1:'+activeDate).then(v=>JSON.parse(v||'null')),
+  env.MORNING_KV.get('axis6-batch-before:minute-attempts:v1:'+activeDate).then(v=>JSON.parse(v||'null'))
+ ]);
+ const restriction=[directCooldown,mirroredCooldown,{until:Date.parse(beforeToday?.cooldownUntil||''),reason:'before_upstream'},{until:minuteTracker?.cooldownUntil,reason:'batch_before_upstream'}].filter(v=>Number.isFinite(v?.until)&&v.until>now).sort((a,b)=>b.until-a.until)[0];
+ if(restriction)return {date,status:'cooldown',cooldownUntil:new Date(restriction.until).toISOString(),cooldownReason:restriction.reason,attempted:0};
  const known=[...(morning?.date===date&&Array.isArray(morning.venues)?morning.venues:[]),...(before?.date===date&&Array.isArray(before.venues)?before.venues:[]),...(state?.date===date&&Array.isArray(state.venues)?state.venues:[])];
  const candidates=known.length?known:await officialScheduleVenueCandidates(date);
  const venues=[...new Set((candidates||[]).filter(v=>Number.isInteger(v)&&v>=1&&v<=24))];
@@ -2679,10 +2732,19 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  // Historical scans reserve up to four settlement slots; unused slots return to result collection.
  const pending=pendingCandidates.slice(0,12-enrichment.length);
  const enrichedIds=new Set(enrichment.map(x=>x.venue+':'+x.race));
+ let denied=null;
  const rows=await mapOfficialLimited([...pending,...enrichment],2,async ({venue,race})=>{
-  const id=venue+':'+race,source='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
+  const id=venue+':'+race;if(denied)return {id,deferred:true};
+  const source='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
   try{const response=await fetch(source,{headers:{Accept:'text/html',...(freshRetry?{'Cache-Control':'no-cache, no-store','Pragma':'no-cache'}:{})},...(freshRetry?{cache:'no-store'}:{}),signal:AbortSignal.timeout(18000)});
-   if(!response.ok)return {id,reason:'http_'+response.status};
+   if(!response.ok){
+    if(response.status===403||response.status===429){
+     const until=Date.now()+axisResultRetryDelay(response);
+     if(!denied||until>denied.until)denied={until,reason:'http_'+response.status};
+     return {id,reason:'http_'+response.status,rateLimited:true};
+    }
+    return {id,reason:'http_'+response.status};
+   }
    const html=await response.text();if(html.length>1000000)return {id,reason:'response_too_large'};
    const result=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html);
    const settlementShape=axisSettlementShape(html);
@@ -2691,9 +2753,15 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
    return {id,record:{date,venue,race,finishOrder:result.finishOrder,verified:true,racerIdentities:parseOfficialResultIdentities(html,result.finishOrder),raceTraits:parseOfficialRaceTraits(html,result.finishOrder[0]),...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
   }catch(error){return {id,reason:['TimeoutError','AbortError'].includes(error?.name)?'official_timeout':'fetch_failed'};}
  });
+ if(denied){await storage.put('resultCooldown',denied);try{await env.MORNING_KV.put(AXIS_RESULT_COOLDOWN_KEY,JSON.stringify(denied),{expirationTtl:Math.max(60,Math.ceil((denied.until-Date.now())/1000))});}catch(e){console.warn('result_archive_cooldown_mirror_failed',String(e?.name||'Error'));}}
+ const attemptedRows=rows.filter(r=>!r.deferred);
  if(!state.failures)state.failures={};
- for(const row of rows){
+ state.resultFailureDetails??={};state.settlementFailureDetails??={};
+ for(const row of attemptedRows){
+  const failure={reason:row.reason||'unverified',at:new Date().toISOString(),retryAt:row.rateLimited?new Date(denied.until).toISOString():freshRetry?new Date(Date.now()+300000).toISOString():null};
+  if(row.rateLimited){if(enrichedIds.has(row.id))state.settlementFailureDetails[row.id]=failure;else{state.failures[row.id]=row.reason;state.resultFailureDetails[row.id]=failure;}continue;}
   if(enrichedIds.has(row.id)){
+   if(!row.record&&!row.exclusion)state.settlementFailureDetails[row.id]=failure;else delete state.settlementFailureDetails[row.id];
    if(racerEvidenceMissing(state.records[row.id]))state.racerEvidenceAttemptsV2[row.id]=(state.racerEvidenceAttemptsV2[row.id]||0)+1;
    state.settlementAttempts[row.id]=(state.settlementAttempts[row.id]||0)+1;
    state.settlementAttemptsV2[row.id]=(state.settlementAttemptsV2[row.id]||0)+1;
@@ -2714,28 +2782,29 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
     state.exclusions[row.id]={...old,boats:fresh.boats||[],settlementCapturedAt:fresh.capturedAt};
     delete state.records[row.id];
    }else old.settlementCapturedAt=fresh.capturedAt;
+   const settled=state.exclusions[row.id]||state.records[row.id];if(settlementMissing(settled))state.settlementFailureDetails[row.id]={reason:'payout_or_refund_unverified',at:new Date().toISOString(),retryAt:null};
    continue;
   }
   state.attempts[row.id]=(state.attempts[row.id]||0)+1;
   if(freshRetry){const r=state.resultRetryV2[row.id]??={today:0,history:0};const field=today?'today':'history';r[field]=(r[field]||0)+1;r.lastAt=new Date().toISOString();}
-  if(row.record){state.records[row.id]=row.record;delete state.failures[row.id];}
-  else if(row.exclusion){state.exclusions[row.id]=row.exclusion;delete state.failures[row.id];}
-  else state.failures[row.id]=row.reason;
+  if(row.record){state.records[row.id]=row.record;delete state.failures[row.id];delete state.resultFailureDetails[row.id];if(settlementMissing(row.record))state.settlementFailureDetails[row.id]={reason:'payout_or_refund_unverified',at:row.record.capturedAt,retryAt:null};}
+  else if(row.exclusion){state.exclusions[row.id]=row.exclusion;delete state.failures[row.id];delete state.resultFailureDetails[row.id];}
+  else {state.failures[row.id]=row.reason;state.resultFailureDetails[row.id]=failure;}
  }
  state.venues=venues;state.targetCount=targets.length;state.updatedAt=new Date().toISOString();
  state.verifiedCount=Object.keys(state.records).length;
- state.lastScan={...summarizeResultScan(targets,due,pending,rows,today),settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',settlementShapes:rows.filter(r=>r.record||r.exclusion).slice(0,4).map(r=>({id:r.id,...(r.record||r.exclusion).settlementShape})),racerTraitsKnown:Object.values(state.records).filter(r=>r.raceTraits?.verified===true).length,kimariteKnown:Object.values(state.records).filter(r=>r.raceTraits?.kimarite).length,enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>r.payouts?.length===1).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
+ state.lastScan={...summarizeResultScan(targets,due,pending.filter(p=>attemptedRows.some(r=>r.id===p.venue+':'+p.race)),attemptedRows,today),deferredCount:rows.length-attemptedRows.length,cooldownUntil:denied?new Date(denied.until).toISOString():null,cooldownReason:denied?.reason||null,settledVenuesSkipped,dueScope:today?'venues_with_remaining_attempts':'all_targets',settlementShapes:rows.filter(r=>r.record||r.exclusion).slice(0,4).map(r=>({id:r.id,...(r.record||r.exclusion).settlementShape})),racerTraitsKnown:Object.values(state.records).filter(r=>r.raceTraits?.verified===true).length,kimariteKnown:Object.values(state.records).filter(r=>r.raceTraits?.kimarite).length,enrichmentAttempted:enrichment.length,enrichmentResponses:rows.filter(r=>enrichedIds.has(r.id)&&(r.record||r.exclusion)).length,payoutKnown:Object.values({...state.records,...state.exclusions}).filter(r=>r.payouts?.length===1).length,refundKnown:Object.values({...state.records,...state.exclusions}).filter(r=>['yes','none'].includes(r.refundStatus)).length};
  console.log('RESULT_ARCHIVE_SCAN '+JSON.stringify({date,...state.lastScan}));
  state.status=state.verifiedCount===targets.length?'completed':targets.every(({venue,race})=>{const id=venue+':'+race;return state.records[id]||state.exclusions[id]||(freshRetry?(state.resultRetryV2[id]?.[today?'today':'history']||0)>=(today?18:6):(state.attempts[id]||0)>=6);})?'incomplete':'partial';
  const nextMetadata=JSON.stringify([state.venues,state.targetCount,state.verifiedCount,state.status]);
- if(rows.length||previousMetadata!==nextMetadata)await env.MORNING_KV.put(key,JSON.stringify(state),{expirationTtl:31536000});
+ if(attemptedRows.length||previousMetadata!==nextMetadata){const mirrored=await axisResultDurableSave(storage,env.MORNING_KV,date,state);if(!mirrored)return {date,status:'mirror_pending',...state.lastScan};}
  // Write derived audits only if their serialized contents changed; a failed read must not be treated as empty.
  const auditPayloads=[['rank-audit:v1:'+date,JSON.stringify({...summarizeArchivedRanks(date,morning,state),racerHistory:summarizeRacerHistory(date,morning,state,before)})],['before-audit:v1:'+date,JSON.stringify(summarizeBeforeArchive(date,before,state))]];
  for(const [auditKey,payload] of auditPayloads){
   const previous=await env.MORNING_KV.get(auditKey);
   if(previous!==payload)await env.MORNING_KV.put(auditKey,payload,{expirationTtl:31536000});
  }
- return {date,status:state.status,...state.lastScan};
+ return {date,status:denied?'cooldown':state.status,...state.lastScan};
 }
 // Preserve verified individual exhibition readings across predeadline scans.
 function mergeArchivedPartialBeforeinfo(previous,observation){
@@ -2872,7 +2941,7 @@ async function runScheduledBatchBeforeMinuteCore(env,scheduledTime,storage){
   for(const r of morning?.date===date?morning.records||[]:[])if(validSavedMorningRecord(r,date)){const k=r.venue+':'+r.race;counts.set(k,(counts.get(k)||0)+1);morningByRace.set(k,r);}
   for(const [k,n] of counts)if(n!==1)morningByRace.delete(k);
   const tracker=attempts?.date===date?attempts:{date,attempts:{},cooldownUntil:0};
-  const cooling=Date.parse(archive?.cooldownUntil||'')>now||tracker.cooldownUntil>now;
+  const cooling=Date.parse(archive?.cooldownUntil||'')>now||tracker.cooldownUntil>now||!!await axisResultReadCooldown(kv,now);
   const byRace=new Map();for(const t of missing){const k=t.venue+':'+t.race;if(!byRace.has(k))byRace.set(k,t);}
   let changed=false,requested=0,denied=false;
   const noteDenied=res=>{if(res.status!==403&&res.status!==429)return;denied=true;const r=res.headers?.get('Retry-After'),d=r&&/^\d+$/.test(r)?Number(r)*1000:Date.parse(r||'')-Date.now();tracker.cooldownUntil=Date.now()+Math.max(res.status===403?1800000:900000,Number.isFinite(d)?d:0);changed=true;};
@@ -2880,20 +2949,20 @@ async function runScheduledBatchBeforeMinuteCore(env,scheduledTime,storage){
    if(denied||requested>=4||Date.now()-now>38000)break;
    const base=morningByRace.get(id),d=Date.parse(t.deadlineAt),prior=tracker.attempts[id]||{count:0,at:0};
    if(!base||Date.parse(base.deadlineAt)!==d||state.records[id]||d-Date.now()<=15000||d-Date.now()>900000||prior.count>=14||Date.now()-prior.at<50000)continue;
-   tracker.attempts[id]={count:prior.count+1,at:Date.now()};changed=true;requested++;
+   const attempt=tracker.attempts[id]={count:prior.count+1,at:Date.now(),reason:'fetch_started'};changed=true;requested++;
    try{
     const q='?rno='+t.race+'&jcd='+String(t.venue).padStart(2,'0')+'&hd='+date,origin='https://www.boatrace.jp/owpc/pc/race/';
     const card=await fetch(origin+'racelist'+q,{headers:{Accept:'text/html','Cache-Control':'no-cache, no-store'},cache:'no-store',signal:AbortSignal.timeout(7000)});
-    if(!card.ok){noteDenied(card);continue;}
-    const cardText=await card.text();if(cardText.length>1000000||extractOfficialBoatRows(cardText).verified!==true||Date.parse(extractOfficialRaceDeadline(cardText,date,t.race))!==d)continue;
-    const timeout=Math.min(7000,d-Date.now()-1000);if(timeout<1000)continue;
+    if(!card.ok){attempt.reason='deadline_recheck_http_'+card.status;noteDenied(card);continue;}
+    const cardText=await card.text();if(cardText.length>1000000||extractOfficialBoatRows(cardText).verified!==true||Date.parse(extractOfficialRaceDeadline(cardText,date,t.race))!==d){attempt.reason='deadline_or_card_unverified';continue;}
+    const timeout=Math.min(7000,d-Date.now()-1000);if(timeout<1000){attempt.reason='deadline_near';continue;}
     const source=origin+'beforeinfo'+q,res=await fetch(source,{headers:{Accept:'text/html','Cache-Control':'no-cache, no-store'},cache:'no-store',signal:AbortSignal.timeout(timeout)});
-    if(!res.ok){noteDenied(res);continue;}
-    const html=await res.text();if(html.length>1000000)continue;
+    if(!res.ok){attempt.reason='beforeinfo_http_'+res.status;noteDenied(res);continue;}
+    const html=await res.text();if(html.length>1000000){attempt.reason='response_too_large';continue;}
     const exhibition=extractOfficialExhibition(html),start=await enrichGamagoriStart(date,t.venue,t.race,extractOfficialStartExhibition(html)),weather=extractOfficialWeather(html),capturedAt=new Date().toISOString();
-    if(exhibition.verified!==true||start.verified!==true||Date.parse(capturedAt)>=d||d-Date.parse(capturedAt)>900000)continue;
-    state.records[id]={date,venue:t.venue,race:t.race,deadlineAt:base.deadlineAt,capturedAt,source,exhibition,start,weather};
-   }catch(e){console.warn('batch_before_minute_fetch_failed',id,String(e?.name||'Error'));}
+    if(exhibition.verified!==true||start.verified!==true||Date.parse(capturedAt)>=d||d-Date.parse(capturedAt)>900000){attempt.reason=Date.parse(capturedAt)>=d?'deadline_passed':'beforeinfo_unverified_or_outside_window';continue;}
+    state.records[id]={date,venue:t.venue,race:t.race,deadlineAt:base.deadlineAt,capturedAt,source,exhibition,start,weather};attempt.reason='beforeinfo_verified';
+   }catch(e){attempt.reason=['TimeoutError','AbortError'].includes(e?.name)?'official_timeout':'fetch_failed';console.warn('batch_before_minute_fetch_failed',id,String(e?.name||'Error'));}
   }
   if(changed)await kv.put(attemptKey,JSON.stringify(tracker),{expirationTtl:172800});
   return {...await axisBatchBeforeAppendCore(env,date,targets,morningByRace,state,storage),requested,cooling,denied};
@@ -2914,6 +2983,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
  const date=jstDateFromUtc(new Date(scheduledTime)),now=Date.now();
  const key='before-archive:v1:'+date;
+ const resultCooldown=await axisResultReadCooldown(env.MORNING_KV,now);if(resultCooldown)return {date,status:'cooldown',cooldownUntil:new Date(resultCooldown.until).toISOString(),cooldownReason:'result_upstream'};
  const [morning,storedState]=await Promise.all([env.MORNING_KV.get('morning:'+date).then(v=>JSON.parse(v||'null')),env.MORNING_KV.get(key).then(v=>JSON.parse(v||'null'))]);
  const state=storedState||{date,version:1,records:{},attempts:{}};
  const previousFingerprint=beforeArchiveFingerprint(state);
@@ -10627,7 +10697,13 @@ export class YellowRaceLock {
  }
  async handle(request){
   const u=new URL(request.url),date=u.searchParams.get('date')||'',venue=Number(u.searchParams.get('venue')),race=Number(u.searchParams.get('race'));
-  if(u.pathname==='/internal/batch-before'){
+  if(u.pathname==='/internal/result-archive'){
+    if(request.method!=='POST'||!/^20[0-9]{6}$/.test(date))return reply(request,{status:'invalid_request'},400);
+    const body=await request.json(),scheduledTime=body?.scheduledTime,daysAgo=body?.daysAgo,today=body?.today;
+    if(!Number.isFinite(scheduledTime)||!Number.isInteger(daysAgo)||daysAgo<0||daysAgo>7||typeof today!=='boolean'||today!==(daysAgo===0)||jstDateFromUtc(new Date(scheduledTime-daysAgo*86400000))!==date)return reply(request,{status:'invalid_request'},400);
+    return reply(request,await runScheduledResultArchiveCore(this.env,scheduledTime,today,body.shared,daysAgo,this.state.storage));
+   }
+   if(u.pathname==='/internal/batch-before'){
    if(request.method!=='POST'||!axisBatchBeforeEnabled(this.env,date)||date!==jstDateFromUtc(new Date()))return reply(request,{status:'forbidden'},403);
    const body=await request.json();if(body?.kind==='minute'&&Number.isFinite(body.scheduledTime)&&jstDateFromUtc(new Date(body.scheduledTime))===date)return reply(request,await runScheduledBatchBeforeMinuteCore(this.env,body.scheduledTime,this.state.storage));
    if(body?.kind==='append'&&Array.isArray(body.targets)&&Array.isArray(body.rows)&&body.records)return reply(request,await axisBatchBeforeAppendCore(this.env,date,body.targets,new Map(body.rows),{records:body.records},this.state.storage));
