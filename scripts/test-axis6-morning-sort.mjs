@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const s=fs.readFileSync('worker.js','utf8');
 const a=s.indexOf('function axisCopyOrderText('),b=s.indexOf('\nfunction axisIndividualG2Reference(',a);
 assert(a>=0&&b>a);
-for(const f of ['axisMorningSortRead','axisMorningSortApply','axisMorningSortControl','axisMorningSortFolds'])
+for(const f of ['axisMorningSortRead','axisMorningSortApply','axisMorningSortControl','axisMorningSortFolds','axisMorningUniqueAudit'])
  assert.equal(s.split('${'+f+'.toString()}').length-1,2);
 
 class El{
@@ -38,8 +38,20 @@ const rows=()=>[row(1,1,'2026-12-30T18:00:00+09:00'),row(2,2,'2026-12-30T10:00:0
 const f=n=>rows().map(p=>({...p,orders:p.orders.slice(0,n)}));
 const data={date,mixedSelection:{version:'axis6_mixed_selection_shadow_v1',policy:'axis6_fit_threshold_v4',savedAt:'2026-12-30T05:00:00+09:00',eligible:20,groups:{main:rows(),hole:rows(),rough:rows()},comparisonGroups:{hole:rows(),rough:rows()}},favorite46:{status:'saved',eligible:20,complete:true,savedAt:'2026-12-30T05:00:00+09:00',groups:{four:f(4),six:f(6)}},ichigekiDaily:{date,version:'axis6_ichigeki_daily_shadow_v1',savedAt:'2026-12-30T05:00:00+09:00',rows:rows(),report:{insufficient:0},totals:{settled:0,hit:0,excluded:0,pending:4,highPayoutHit:0}},batchBefore:{groups:{main:{rows:[{venue:1,race:1,orders:orders.slice().reverse(),savedAt:'2026-12-30T17:45:00+09:00'}]}}}};
 data.mixedSelection.groups.main.push(row(5,5,'2026-12-30T16:00:00+09:00','additional'),row(6,6,'2026-12-30T09:00:00+09:00','additional'));
+// Cross-method duplicate tickets and races are counted only once, with actual ticket count.
+const a1={...row(1,1,'2026-12-30T10:00:00+09:00'),status:'settled',actual:[1,2,3],payout:1000,matched:true};
+const a2={...a1,orders:a1.orders.slice(0,4)};
+const a3={...a1,venue:2,race:2,actual:[5,6,1],payout:5000,matched:false};
+const a4={...a1,venue:3,race:3,status:'excluded',matched:null};
+const a5={...a1,venue:4,race:4,status:'pending',matched:null};
+const v={mixedSelection:{version:'axis6_mixed_selection_shadow_v1',policy:'axis6_fit_threshold_v4',groups:{main:[a1,a3,a4,a5],hole:[a1],rough:[]}},favorite46:{status:'saved',groups:{four:[a2]}}};
+const before=JSON.stringify(v),audit=ctx.axisMorningUniqueAudit(v,date);
+assert.equal(audit.entries,6);assert.equal(audit.unique,4);assert.equal(audit.overlap,1);assert.equal(audit.settled,2);assert.equal(audit.hit,1);assert.equal(audit.paid,1000);assert.equal(audit.ticketEntries,34);assert.equal(audit.tickets,20);assert.equal(audit.excluded,1);assert.equal(audit.pending,1);assert.equal(JSON.stringify(v),before);
+const inconsistent=structuredClone(v);inconsistent.favorite46.groups.four[0].payout=2000;
+assert.equal(ctx.axisMorningUniqueAudit(inconsistent,date).conflict,1);assert.equal(ctx.axisMorningUniqueAudit(inconsistent,date).paid,0);
+const pending46=structuredClone(v);pending46.favorite46.groups.four[0].status='pending';assert.equal(ctx.axisMorningUniqueAudit(pending46,date).settled,1);
 const snapshot=JSON.stringify(data);let selected=null,root=render(data);
-assert.equal(groups(root).length,8);assert(groups(root).every(g=>String(getRanks(g))==='1,2,3,4'));
+assert(root.textContent.includes('朝予想・重複除外集計'));assert(root.textContent.includes('実レース 6R'));assert.equal(groups(root).length,8);assert(groups(root).every(g=>String(getRanks(g))==='1,2,3,4'));
 getButton(root,'締切順').onclick();
 assert(groups(root).every(g=>String(getRanks(g))==='2,3,1,4'));assert.equal(JSON.stringify(data),snapshot);
 assert.equal(storage.get('axis6_morning_display_order_v1'),'deadline');
@@ -64,4 +76,4 @@ const p=data.mixedSelection.groups.main.slice(0,3).map(x=>({...x,g2Saved:true,ma
 root=render({date,earlyCollection:{complete:false,verified:3,expected:10},g2Categories:{main:p},g2PairMain:{rows:p}});
 assert.deepEqual(allDetails(root).map(g=>g.children.filter(x=>x.axisMorningSortBlock).map(x=>x.children[0].axisMorningSortMeta.rank)).filter(x=>x.length),[[1,2,0],[1,2,0]]);
 blocked=true;getButton(root,'上位順位順').onclick();root=render(data);assert(groups(root).every(g=>String(getRanks(g))==='1,2,3,4'));
-console.log('AXIS6 morning sort PASS: 8 active groups, ties, invalid deadline, original rank/selection, morning + before clipboard callbacks, lazy cards, folds, refresh reuse/redraw, provisional rows, unchanged data, storage failure');
+console.log('AXIS6 morning sort PASS: 8 active groups, ties, invalid deadline, original rank/selection, morning + before clipboard callbacks, lazy cards, folds, refresh reuse/redraw, provisional rows, unchanged data, storage failure, unique race/ticket totals, conflicting outcomes, pending settlement');
