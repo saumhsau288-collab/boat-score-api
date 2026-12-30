@@ -1,0 +1,48 @@
+name: AXIS6 main four six frozen coefficients
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: [.github/workflows/axis6-main-four-six-coefficients.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 63a92b273427dea232933c44cf23c04a35b8196b
+          path: research-model
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: finish-role-evidence
+          run-id: 49812230813
+          github-token: ${{ github.token }}
+          path: evidence
+      - run: pip install numpy scipy
+      - name: Freeze exact model and emit parity fixtures
+        run: |
+          OPENBLAS_NUM_THREADS=1 python - <<'PY'
+          import runpy,json,numpy as np
+          from scipy.special import softmax
+          m=runpy.run_path('research-model/scripts/axis6-low-payout-inverse.py')
+          raw=json.load(open('evidence/finish-role-evidence.json'))['data']
+          tr=[r for r in raw if r['date']<='20261210' and m['valid'](r) and m['complete'](r)]
+          assert len(tr)==541 and len({m['KEY'](r) for r in tr})==len(tr)
+          X,y=m['design'](tr);w=m['train'](X,y)
+          print('FROZEN_MODEL '+json.dumps(w.tolist()))
+          test=[r for r in raw if r['date']>'20261210' and m['valid'](r) and m['complete'](r)][:5]
+          assert len(test)==5
+          Z,_=m['design'](test);p=softmax(Z@w,axis=1);rank=np.argsort(-p,axis=1,kind='stable')
+          for i,r in enumerate(test):
+              probs=p[i,rank[i]]
+              print('PARITY_FIXTURE '+json.dumps(dict(rows=[{k:b[k] for k in ['boat']+m['FIELDS']} for b in r['rows']],orders=(m['ORDERS'][rank[i,:10]]+1).tolist(),mass6=float(probs[:6].sum()),fit4=float(probs[:4].sum()/probs[:10].sum()))))
+          PY
