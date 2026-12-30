@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: 63a92b273427dea232933c44cf23c04a35b8196b
-          path: research
+          path: research-model
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -98,7 +98,7 @@ jobs:
       - run: |
           OPENBLAS_NUM_THREADS=1 python - <<'PY'
           import runpy,json,numpy as np
-          m=runpy.run_path('research/scripts/axis6-low-payout-inverse.py')
+          m=runpy.run_path('research-model/scripts/axis6-low-payout-inverse.py')
           tr=[r for r in json.load(open('evidence/finish-role-evidence.json'))['data'] if r['date']<='20261210' and m['complete'](r)]
           allrows=json.load(open('comparison.json'));te=[r for r in allrows if m['complete'](r)]
           print('COVERAGE',len(allrows),len(te),len(tr))
