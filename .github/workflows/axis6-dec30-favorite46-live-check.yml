@@ -1,0 +1,42 @@
+name: AXIS6 Dec30 favorite 4/6 live read-only check
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-dec30-favorite46-live-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  read-only:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 7
+    steps:
+      - name: Verify catch-up snapshot and authenticated preview response
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          CLIENT: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const {ACCOUNT,TOKEN,KV,CLIENT,SECRET}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN&&CLIENT&&SECRET);
+          const date='20261230',root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          async function read(key){const r=await fetch(root+encodeURIComponent(key),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;assert.ok(r.ok,'KV HTTP '+r.status);return r.json();}
+          let snap=null;
+          for(let i=0;i<10;i++){snap=await read('axis6-favorite46:v1:'+date);if(snap)break;console.log('CATCHUP_WAIT '+i);if(i<9)await new Promise(r=>setTimeout(r,30000));}
+          if(!snap){const state=await read('morning:'+date);console.log('CATCHUP_NOT_SAVED '+JSON.stringify({date,records:state?.records?.length||0,open:state?.records?.filter(r=>Date.parse(r.deadlineAt)>Date.now()).length||0,status:state?.status||null}));return;}
+          assert.equal(snap.date,date);assert.equal(snap.mode,'same_day_catchup');
+          const saved=Date.parse(snap.savedAt),at=Date.parse(snap.selectionAt);assert.ok(at<=saved&&saved<=Date.now());
+          for(const [k,n,min] of [['four',4,.608],['six',6,.43]]){const list=snap.groups[k];assert.ok(list.length<=20&&list.every(r=>r.orders.length===n&&r.score>=min&&Date.parse(r.deadlineAt)>saved));}
+          console.log('CATCHUP_SAVED '+JSON.stringify({date,savedAt:snap.savedAt,eligible:snap.eligible,complete:snap.complete,collected:snap.collected,expected:snap.expected,four:snap.groups.four.length,six:snap.groups.six.length}));
+          const res=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/morning/snapshot?date='+date,{headers:{'CF-Access-Client-Id':CLIENT,'CF-Access-Client-Secret':SECRET},redirect:'manual',signal:AbortSignal.timeout(45000)});
+          assert.equal(res.status,200,'Preview HTTP '+res.status);
+          const data=await res.json(),view=data.g2MorningView?.favorite46;
+          assert.equal(view?.status,'saved');assert.equal(view.mode,'same_day_catchup');assert.equal(view.savedAt,snap.savedAt);
+          assert.equal(view.groups.four.length,snap.groups.four.length);assert.equal(view.groups.six.length,snap.groups.six.length);
+          console.log('CATCHUP_PREVIEW_VERIFIED '+JSON.stringify({four:view.groups.four.length,six:view.groups.six.length,savedAt:view.savedAt}));
+          NODE
