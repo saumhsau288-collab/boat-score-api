@@ -57,6 +57,24 @@ jobs:
            await axisFreezeFavorite46(env2,state,()=>future);assert.equal(empty.size,0);
            await axisFreezeFavorite46({...env2,AXIS_DEPLOYMENT_MODE:'production'},state,()=>at);assert.equal(empty.size,0);
            assert.match(axisSharedG2MorningSelection.toString(),/60\.8%以上/);assert.match(axisSharedG2MorningSelection.toString(),/43%以上/);
+           // One-time 12/30 catch-up: captured morning input, original date and true selection time.
+           const today='20261230',noon=Date.parse('2026-12-30T03:00:00Z'),morning='2026-12-29T23:00:00.000Z';
+           const todayRecords=records.map((r,i)=>{
+            const deadlineAt=i<5?'2026-12-30T02:00:00.000Z':'2026-12-30T06:00:00.000Z';
+            return {...r,date:today,capturedAt:morning,deadlineAt,morningNewResearch:{...r.morningNewResearch,date:today,capturedAt:morning,deadlineAt}};
+           });
+           const todayState={...state,date:today,records:todayRecords},todayMap=new Map(),todayEnv={...env,MORNING_KV:{get:async k=>todayMap.get(k)||null,put:async(k,v)=>todayMap.set(k,v)}};
+           await axisFreezeFavorite46(todayEnv,todayState,()=>Date.parse(morning));assert.equal(todayMap.size,0);
+           await axisFreezeFavorite46(todayEnv,todayState,()=>noon);
+           const todayView=await axisFavorite46View(todayEnv,todayState,today,null,noon);
+           assert.equal(todayView.status,'saved');assert.equal(todayView.mode,'same_day_catchup');assert.equal(todayView.eligible,19);
+           assert.equal(todayView.groups.four.length,19);assert.equal(todayView.groups.six.length,19);
+           for(const list of Object.values(todayView.groups))assert.ok(list.every(x=>Date.parse(x.deadlineAt)>noon));
+           const once=[...todayMap.values()][0];await axisFreezeFavorite46(todayEnv,todayState,()=>noon+60000);assert.equal([...todayMap.values()][0],once);
+           assert.equal((await axisFavorite46View(todayEnv,todayState,today,null,noon+86400000)).status,'saved');
+           const lateMap=new Map(),lateEnv={...env,MORNING_KV:{get:async k=>lateMap.get(k)||null,put:async(k,v)=>lateMap.set(k,v)}};
+           await axisFreezeFavorite46(lateEnv,todayState,()=>noon+86400000);assert.equal(lateMap.size,0);
+           console.log('FAVORITE46_CATCHUP_PASS closed_excluded=5 eligible=19 immutable=true next_day_write_denied=true');
            console.log('FAVORITE46_PASS parity=5 daily_cap=20 independent_groups=2 result_verified accident_excluded no_late_write preview_only');
           }finally{await unlink(tmp);}
           NODE
