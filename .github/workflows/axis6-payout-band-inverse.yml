@@ -1,0 +1,61 @@
+name: AXIS6 payout band inverse research
+on:
+  push:
+    branches: ['research/axis6-racer-evaluation-20261230']
+    paths: ['.github/workflows/axis6-payout-band-inverse.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: finish-role-evidence
+          run-id: 49812230813
+          github-token: ${{ github.token }}
+          path: evidence
+      - run: pip install numpy scipy
+      - run: |
+          python - <<'PY'
+          import runpy,pathlib,json,numpy as np
+          m=runpy.run_path('scripts/axis6-low-payout-inverse.py')
+          rows=None
+          for p in pathlib.Path('evidence').rglob('*.json'):
+              o=json.loads(p.read_text())
+              if isinstance(o,dict) and isinstance(o.get('data'),list) and len(o['data'])==1652:
+                  rows=o['data'];break
+          assert rows is not None, 'expected evidence schema not found'
+          assert all(m['valid'](r) for r in rows)
+          assert len({m['KEY'](r) for r in rows})==len(rows)
+          bands=[(0,2000),(2000,4000),(4000,6000),(6000,8000),(8000,9999),(9999,float('inf'))]
+          eligible=[r for r in rows if m['complete'](r)]
+          tr=[r for r in eligible if r['date']<='20261210']
+          te=[r for r in eligible if r['date']>'20261210']
+          X,y=m['design'](tr);Z,z=m['design'](te)
+          out={}
+          for name,lo,hi in [('all',0,float('inf'))]+[(str(lo)+'-'+str(hi),lo,hi) for lo,hi in bands]:
+              group=[r for r in rows if lo<r['payout']<=hi]
+              mask=np.array([lo<r['payout']<=hi for r in tr])
+              item={'descriptive':m['rates'](group),'train':int(mask.sum())}
+              if mask.sum()>=30:
+                  w=m['train'](X[mask],y[mask])
+                  item['coefficients']=w.reshape(3,12).round(5).tolist()
+                  item['allHoldout']=m['eval_model'](Z,z,te,w)
+                  order=np.argsort(-(Z@w),axis=1)
+                  item['conditional']={}
+                  for a,b in bands:
+                      ix=np.array([a<r['payout']<=b for r in te])
+                      item['conditional'][str(a)+'-'+str(b)]={'n':int(ix.sum()),'hits':[int((ix & (order[:,:n]==z[:,None]).any(axis=1)).sum()) for n in [6,8,10,12,15,18]]}
+              out[name]=item
+              print('BAND',name,json.dumps(item))
+          pathlib.Path('band-results.json').write_text(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payout-band-inverse-results
+          path: band-results.json
