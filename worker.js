@@ -4098,6 +4098,49 @@ function axisSharedIchigekiDaily(data,names,onSelect){
  return section;
 }
 
+// Read-only morning overlap audit. Do not merge or rewrite frozen selection/tickets.
+function axisMorningUniqueAudit(view,date){
+ const mixed=view?.mixedSelection;
+ if(date<'20261229'||mixed?.version!=='axis6_mixed_selection_shadow_v1'||(mixed.date&&mixed.date!==date)||!mixed.groups)return null;
+ const lists=[],add=(label,rows,n)=>{if(Array.isArray(rows))lists.push({label,rows,n});};
+ const fit=mixed.policy==='axis6_fit_threshold_v4';
+ add('本命',mixed.groups.main,10);
+ if(fit){add('穴',mixed.comparisonGroups?.hole,10);add('荒れ',mixed.comparisonGroups?.rough,10);add('V4穴',mixed.groups.hole,10);add('V4荒れ',mixed.groups.rough,10);}
+ else{add('穴',mixed.groups.hole,10);add('荒れ',mixed.groups.rough,10);}
+ const one=view.ichigekiDaily;
+ if(one?.date===date&&one.version==='axis6_ichigeki_daily_shadow_v1')add('一撃',one.rows,10);
+ const favorite=view.favorite46;
+ if(favorite?.status==='saved'&&(!favorite.date||favorite.date===date)){add('本命4点',favorite.groups?.four,4);add('本命6点',favorite.groups?.six,6);}
+ const validTriple=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6);
+ const races=new Map(),out={groups:lists.map(g=>g.label),entries:0,unique:0,overlap:0,invalidEntries:0,invalidRaces:0,settled:0,excluded:0,pending:0,upcoming:0,conflict:0,hit:0,ticketEntries:0,tickets:0,paid:0};
+ for(const {rows,n} of lists)for(const p of rows){
+  out.entries++;
+  if(!Number.isInteger(p?.venue)||p.venue<1||p.venue>24||!Number.isInteger(p.race)||p.race<1||p.race>12){out.invalidEntries++;continue;}
+  const key=p.venue+':'+p.race,r=races.get(key)||{rows:[],tickets:new Set(),points:0,invalid:false};races.set(key,r);r.rows.push(p);
+  if(!Array.isArray(p.orders)||p.orders.length!==n||!p.orders.every(validTriple)||new Set(p.orders.map(t=>t.join('-'))).size!==n){r.invalid=true;out.invalidEntries++;continue;}
+  r.points+=n;for(const ticket of p.orders)r.tickets.add(ticket.join('-'));
+ }
+ out.unique=races.size;
+ for(const r of races.values()){
+  if(r.rows.length>1)out.overlap++;
+  const statuses=r.rows.map(p=>p.status);
+  if(statuses.every(s=>s==='excluded')){out.excluded++;continue;}
+  if(statuses.includes('excluded')){out.conflict++;continue;}
+  if(r.invalid){out.invalidRaces++;continue;}
+  const results=r.rows.filter(p=>p.status==='settled');
+  if(results.length){
+   if(results.some(p=>!validTriple(p.actual)||!Number.isSafeInteger(p.payout)||p.payout<=0)){out.conflict++;continue;}
+   if(new Set(results.map(p=>p.actual.join('-')+':'+p.payout)).size!==1){out.conflict++;continue;}
+  }
+  if(results.length!==r.rows.length){if(statuses.every(s=>s==='upcoming'))out.upcoming++;else out.pending++;continue;}
+  const result=results[0],actual=result.actual.join('-');
+  // Do not trust precomputed matched flags; recalculate against the original tickets.
+  if(results.some(p=>typeof p.matched==='boolean'&&p.matched!==p.orders.some(t=>t.join('-')===actual))){out.conflict++;continue;}
+  out.settled++;out.ticketEntries+=r.points;out.tickets+=r.tickets.size;
+  if(r.tickets.has(actual)){out.hit++;out.paid+=result.payout;}
+ }
+ return out;
+}
 function axisSharedG2MorningSelection(data,names,onSelect,endpoint='/api/morning/snapshot',previousRoot=null){
  const root=document.createElement('section'),view=data?.g2MorningView||data,head=document.createElement('h3'),note=document.createElement('p');
  const finish=()=>{axisMorningSortFolds(root,previousRoot);axisMorningSortControl(root,head);return root;};
@@ -4143,6 +4186,15 @@ function axisSharedG2MorningSelection(data,names,onSelect,endpoint='/api/morning
   const section=document.createElement('section'),h=document.createElement('h4'),info=document.createElement('p'),nl=String.fromCharCode(10);
   const fit=mixed.policy==='axis6_fit_threshold_v4',integrated=fit||mixed.policy==='axis6_four_category_unified_v3',independent=integrated||mixed.policy==='axis6_legacy_main_hole_new_rough_independent_v2';
   h.textContent=fit?'AXIS6 適合度厳選（朝固定・検証）':integrated?'AXIS6 統合予想（朝固定）':mixed.policy?'AXIS6 本命維持・穴荒れ融合（朝固定・検証）':'AXIS6 統合新方式（朝固定・研究比較）';info.textContent='朝固定 '+axisSharedMorningDeadline(mixed.savedAt)+' ／ '+(fit?'適合度判定対象 ':'一般戦 有効候補 ')+mixed.eligible+'R ／ 各10点・'+(independent?'区分別独立選定（買い目全一致のみ除外）':'区分重複なし')+'。'+(mixed.policy&&!integrated?' 追加候補は別集計。':'')+(independent&&mixed.collectionComplete===false?' 収集不足 '+mixed.collected+'/'+mixed.expected+'R。':'')+(fit?' 穴：上位10%相当、荒れ：上位5%相当。基準未達は選定なし。旧統合方式も同じ適合基準を通過した候補のみ別集計。':independent&&mixed.gradeComplete===false?' 開催グレード未確認場は新方式から除外。':'');legend.textContent='緑＝的中／赤＝不的中／白＝照合前／灰＝集計対象外。区分ごとに10点で照合します。';section.append(h,info);primaryMixed=section;
+  const audit=axisMorningUniqueAudit(view,String(data?.date||view?.date||''));
+  if(audit){
+   const line=document.createElement('p');line.style.whiteSpace='pre-wrap';
+   line.textContent='朝予想・重複除外集計（保存確認済み：'+audit.groups.join('・')+'）'+nl+
+    '延べ選定 '+audit.entries+'件 ／ 実レース '+audit.unique+'R ／ 複数選定 '+audit.overlap+'R'+nl+
+    '照合 '+audit.settled+'R ／ 的中 '+audit.hit+'R'+(audit.settled?' ／ 的中率 '+(100*audit.hit/audit.settled).toFixed(1)+'%':'')+' ／ 除外 '+audit.excluded+'R ／ 未確定 '+(audit.pending+audit.upcoming)+'R ／ 要確認 '+(audit.conflict+audit.invalidRaces)+'R'+(audit.invalidEntries?' ／ 無効明細 '+audit.invalidEntries+'件':'')+nl+
+    '照合済み買い目 '+audit.ticketEntries+'点 → 重複除外 '+audit.tickets+'点'+(audit.tickets?' ／ 仮想回収率 '+(audit.paid/audit.tickets).toFixed(1)+'%':'')+'（同一レース・同一買い目は1点100円、直前追記は含まない）';
+   section.append(line);
+  }
   const scope=JSON.stringify([String(data?.date||view?.date||''),mixed.policy,endpoint,names]),previousGroups=previousRoot?.axisMorningGroupScope===scope?previousRoot.axisMorningGroups:null;
   root.axisMorningGroupScope=scope;root.axisMorningGroups=new Map();
   for(const [cat,label,source] of (fit&&mixed.comparisonGroups?[['main','本命',mixed.groups],['hole','穴',mixed.comparisonGroups],['rough','荒れ',mixed.comparisonGroups],['hole','V4穴',mixed.groups],['rough','V4荒れ',mixed.groups]]:fit?[['main','本命',mixed.groups],['hole','V4穴',mixed.groups],['rough','V4荒れ',mixed.groups]]:[['main','本命',mixed.groups],['hole','穴',mixed.groups],['rough','荒れ',mixed.groups]])){
@@ -4814,6 +4866,7 @@ ${axisSharedMorningCategorySummary.toString()}
 ${axisSharedG2PayoutTrialSection.toString()}
 ${axisSharedIchigekiTrial.toString()}
 ${axisSharedIchigekiDaily.toString()}
+${axisMorningUniqueAudit.toString()}
 ${axisSharedG2MorningSelection.toString()}
 ${axisSharedG2UnifiedSection.toString()}
 ${axisSharedG2CategoryStatus.toString()}
@@ -7886,6 +7939,7 @@ ${axisSharedG2SelectionLabel.toString()}
 ${axisSharedMorningG2Section.toString()}
 ${axisSharedIchigekiTrial.toString()}
 ${axisSharedIchigekiDaily.toString()}
+${axisMorningUniqueAudit.toString()}
 ${axisSharedG2MorningSelection.toString()}
 ${axisSharedG2VenueReference.toString()}
 ${axisSharedG2VenueOutline.toString()}
