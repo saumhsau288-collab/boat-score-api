@@ -103,6 +103,54 @@ for(let d=21;d<=31;d++){
  }
  for(const g of Object.values(groups)){let hit=0,paid=0;const curve=[];for(let n=1;n<=120;n++){hit+=g.bins[n];paid+=g.money[n];curve.push({n,hits:hit,hitRate:g.races?100*hit/g.races:null,roi:g.races?paid/(g.races*n):null});}const {bins,money,...rest}=g;const cuts=[4,6,8,10,12,15,18,20,25,30,35,40,41,45,49,60];console.log('AXIS_PAYOUT_FILTER '+JSON.stringify({...rest,highRate:g.races?100*g.high/g.races:null,highRecall:g.eligibleHigh?100*g.high/g.eligibleHigh:null,meanPayout:g.races?g.totalPayout/g.races:null,above80:curve.find(x=>x.hitRate!==null&&x.hitRate>80)??null,curve:curve.filter(x=>cuts.includes(x.n))}));}
 }
+
+ // Payout-screened finish-order audit; same prior-date selector, matched races, no live writes.
+ {
+ const all=[...records,...today.filter(r=>r.status==='settled'&&valid([r.actual],1))].filter(r=>valid(r.scenario,120));
+ const dates=[...new Set(all.map(r=>r.date))].sort(),orders=[];
+ for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)orders.push([a,b,c]);
+ const band=x=>x<3?'0-3':x<5?'3-5':x<10?'5-10':'10+';
+ const feat=r=>[String(r.rank[0])+':'+band(r.scores[0]-r.scores[1]),String(r.rank.indexOf(1)+1)+':'+band(r.scores[0]-r.scores[1]),r.rank.slice(0,3).sort((a,b)=>a-b).join(''),String(r.venue)];
+ const logit=p=>Math.log(p/(1-p)),sigmoid=x=>1/(1+Math.exp(-x)),cuts=[6,8,10,12,15,18],groups={};
+ const scoreByBoat=(r,b)=>r.scores[r.rank.indexOf(b)];
+ const sign=(x,t)=>x<-t?'weaker':x>t?'stronger':'similar';
+ const neighbor=(r,b,dir)=>{const c=b+dir;if(c<1||c>6)return 'edge';const gap=sign(scoreByBoat(r,b)-scoreByBoat(r,c),5);const st=r.avg?sign(r.avg[c-1]-r.avg[b-1],.019999):'missing';return gap+':'+st;};
+ const get=(m,k)=>{if(!m.has(k))m.set(k,{n:0,p:[0,0,0]});return m.get(k);};
+ const fit=train=>{
+ const rank=Array.from({length:3},()=>Array(6).fill(1)),lane=Array.from({length:3},()=>Array(6).fill(1)),joint=new Map(),adj=new Map(),pair=new Map(),triple=new Map();
+ for(const r of train){for(let b=1;b<=6;b++){const i=r.rank.indexOf(b),p=r.actual.indexOf(b);for(const [m,k] of [[joint,b+':'+i],[adj,b+':'+neighbor(r,b,-1)+':'+neighbor(r,b,1)]]){const g=get(m,k);g.n++;if(p>=0)g.p[p]++;}}
+ r.actual.forEach((b,p)=>{rank[p][r.rank.indexOf(b)]++;lane[p][b-1]++;});const k=r.actual.slice(0,2).join(':');pair.set(k,(pair.get(k)||0)+1);const t=r.actual.join(':');triple.set(t,(triple.get(t)||0)+1);}
+ return {rank,lane,joint,adj,pair,triple,n:train.length};
+ };
+ const make=(r,f,method)=>{
+ const base=[...r.main,...r.scenario.filter(o=>!r.main.some(t=>String(t)===String(o)))];if(method==='current')return base;
+ const pRank=(b,p)=>f.rank[p][r.rank.indexOf(b)]/(f.n+6),pLane=(b,p)=>f.lane[p][b-1]/(f.n+6);
+ const pJoint=(b,p)=>{const prior=Math.sqrt(pRank(b,p)*pLane(b,p)),g=f.joint.get(b+':'+r.rank.indexOf(b));return g?(g.p[p]+30*prior)/(g.n+30):prior;};
+ const pAdj=(b,p)=>{const prior=pJoint(b,p),g=f.adj.get(b+':'+neighbor(r,b,-1)+':'+neighbor(r,b,1));return g&&g.n>=20?prior*Math.sqrt((g.p[p]+30*pLane(b,p))/(g.n+30)/pLane(b,p)):prior;};
+ const top4=[1,2,3,4,5,6].sort((a,b)=>[0,1,2].reduce((v,p)=>v+pJoint(b,p)-pJoint(a,p),0)||a-b).slice(0,4);
+ const score=o=>{
+ if(method==='courseConditional'){const [a,b,c]=o,k=o.slice(0,2).join(':'),ab=f.pair.get(k)||0;return Math.log(pLane(a,0))+Math.log((ab+12*pLane(b,1))/(f.lane[0][a-1]-1+12))+Math.log(((f.triple.get(o.join(':'))||0)+12*pLane(c,2))/(ab+12));}
+ let s=0;for(let p=0;p<3;p++){const b=o[p];s+=Math.log(method==='rankProxy'?pRank(b,p):method==='laneProxy'?pLane(b,p):method==='adjacentProxy'?pAdj(b,p):pJoint(b,p));}
+ if(method==='reverseTop4')s+=o.every(b=>top4.includes(b))?100:0;
+ return s;
+ };
+ return orders.map(o=>({o,s:score(o)})).sort((a,b)=>b.s-a.s||String(a.o).localeCompare(String(b.o))).map(x=>x.o);
+ };
+ for(const date of dates.slice(1)){const train=all.filter(r=>r.date<date),test=all.filter(r=>r.date===date);if(train.length<100)continue;
+ const full=fit(train);
+ for(const threshold of [2000,3000]){const high=r=>Number(r.payout)>=threshold;const prior=(train.filter(high).length+1)/(train.length+2),freq=Array.from({length:4},()=>new Map());for(const r of train)feat(r).forEach((f,i)=>{const g=freq[i].get(f)||{n:0,h:0};g.n++;g.h+=Number(high(r));freq[i].set(f,g);});
+ const prob=r=>sigmoid(logit(prior)+feat(r).reduce((v,f,i)=>{const g=freq[i].get(f);if(!g||g.n<20)return v;return v+(logit((g.h+20*prior)/(g.n+20))-logit(prior))/2;},0));
+ const hiFit=fit(train.filter(high));const period=date<='20261225'?'early':date<='20261230'?'late':'today';
+ for(const r of test){const p=prob(r),rules=['all',...([50,60,70].filter(k=>p>=k/100).map(k=>'predict'+k))];const methods=['current','rankProxy','laneProxy','rankLane','courseConditional','adjacentProxy','reverseTop4','highRankLane','highAdjacent'];
+ const base=make(r,full,'current');for(const method of methods){const picks=method==='highRankLane'?make(r,hiFit,'rankLane'):method==='highAdjacent'?make(r,hiFit,'adjacentProxy'):make(r,full,method);assert(valid(picks,120));const idx=picks.findIndex(o=>String(o)===String(r.actual)),oldIdx=base.findIndex(o=>String(o)===String(r.actual));assert(idx>=0&&oldIdx>=0);
+ for(const rule of rules)for(const scope of ['all',period,date])for(const n of cuts){const key=[threshold,rule,scope,method,n].join(':'),g=groups[key]??={threshold,rule,scope,method,n,races:0,high:0,hits:0,paid:0,maxPaid:0,newOnly:0,oldOnly:0,st:0};g.races++;g.high+=Number(high(r));g.st+=Number(!!r.avg);if(idx<n){g.hits++;g.paid+=Number(r.payout);g.maxPaid=Math.max(g.maxPaid,Number(r.payout));}g.newOnly+=Number(idx<n&&oldIdx>=n);g.oldOnly+=Number(idx>=n&&oldIdx<n);}
+ }
+ }
+ }
+ }
+ for(const g of Object.values(groups))console.log('AXIS_PAYOUT_ORDER '+JSON.stringify({...g,rate:100*g.hits/g.races,roi:g.paid/(g.n*g.races),roiWithoutTop:(g.paid-g.maxPaid)/(g.n*g.races)}));
+ }
+
 const report={version:'axis6_independent_category_export_v1',days,records};
 mkdirSync('results/unselected',{recursive:true});
 writeFileSync('results/unselected/inputs.json',JSON.stringify(report)+'\n');
