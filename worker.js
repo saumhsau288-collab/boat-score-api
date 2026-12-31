@@ -1,4 +1,5 @@
-import {freezeNextMorningCore} from './scripts/axis6-next-morning-live.mjs';
+import {freezeNextMorningCore,normalizeNextMorningRows} from './scripts/axis6-next-morning-live.mjs';
+import {swapCategory,verifiedSwapRates,validatedSwap} from './scripts/axis6-validated-swap.mjs';
 import {NEXT_MORNING_START,nextMorningKey,validateNextMorningSnapshot,settleNextMorningSnapshot} from './scripts/axis6-next-morning-store.mjs';
 import {FAVORITE46_VERSION,FAVORITE46_START,FAVORITE46_THRESHOLDS,favorite46FromRecord,favorite46Select} from './scripts/axis6-favorite-four-six.mjs';
 import {freezeMixedFromMorningState,readMixedSelection,MIXED_VERSION} from './scripts/axis6-mixed-selection.mjs';
@@ -2951,6 +2952,22 @@ async function axisBatchBeforeAppend(env,date,targets,morningByRace,state){
  const keys=new Set(due.map(t=>t.venue+':'+t.race));
  return axisBatchBeforeCall(env,date,'append',{targets,rows:[...morningByRace.entries()].filter(([id])=>keys.has(id)),records:Object.fromEntries(Object.entries(state.records||{}).filter(([id])=>keys.has(id)))});
 }
+// Explicit preview switch: no retroactive rewrite or production activation.
+export function axisValidatedSwapBefore(env,t,row,evidence,now=Date.now()){
+ if(env?.AXIS_DEPLOYMENT_MODE!=='preview'||env.AXIS_PUBLIC_HOST_ONLY==='1'||env.AXIS_VALIDATED_SWAP_BEFORE!=='1'||t.date<'20270101'||!swapCategory(t)||!validSavedMorningRecord(row,t.date))return null;
+ const date=t.date,end=Date.parse(t.deadlineAt),cap=Date.parse(evidence?.capturedAt),m=Date.parse(row.capturedAt);
+ if(![end,cap,m,now].every(Number.isFinite)||cap<=m||cap>=end||cap>now||now>=end||end-cap>900000||row.venue!==t.venue||row.race!==t.race||row.deadlineAt!==t.deadlineAt||row.capturedAt!==t.capturedAt)return null;
+ if(evidence.date!==date||evidence.venue!==t.venue||evidence.race!==t.race||Date.parse(evidence.deadlineAt)!==end)return null;
+ try{const u=new URL(evidence.source);if(u.origin!=='https://www.boatrace.jp'||u.pathname!=='/owpc/pc/race/beforeinfo'||u.searchParams.get('hd')!==date||Number(u.searchParams.get('jcd'))!==t.venue||Number(u.searchParams.get('rno'))!==t.race)return null;}catch{return null;}
+ const six=rs=>Array.isArray(rs)&&rs.length===6&&new Set(rs.map(x=>x.boat)).size===6&&rs.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6);
+ if(evidence.start?.verified!==true||!six(evidence.start.rows)||new Set(evidence.start.rows.map(x=>x.course)).size!==6||!evidence.start.rows.every(x=>Number.isInteger(x.course)&&x.course>=1&&x.course<=6)||evidence.exhibition?.verified!==true||!six(evidence.exhibition.rows)||!evidence.exhibition.rows.every(x=>row.raceCard?.racers?.some(y=>y.boat===x.boat&&last50RacerNamesMatch(y.name,x.name))))return null;
+ const old=row.courseStats;
+ if(!['assumed_frame_not_verified_course','verified_exhibition_course'].includes(old?.courseBasis)||!verifiedSwapRates(old,row,date,old.courseBasis)||old.periodStart!==officialCourseData.periodStart||old.periodEnd!==officialCourseData.periodEnd||old.sourceTextSha256!==officialCourseData.sourceTextSha256)return null;
+ const at=Math.min(Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T09:00:00+09:00'),end-120001,now);
+ const z=normalizeNextMorningRows({records:[row]},date,new Set(),at,null,now,axisNextMorningApi(),false)[0];if(!z)return null;
+ const c=matchOfficialCourseStats(officialCourseData,date,{verified:row.officialVerified,statsVerified:row.statsVerified,racers:row.raceCard.racers,statsByBoat:row.raceCard.statsByBoat},evidence.start),rates=verifiedSwapRates(c,row,date,'verified_exhibition_course');
+ return validatedSwap(t,Object.fromEntries(z.rank.map((b,i)=>[b,z.scores[i]])),rates);
+}
 async function axisBatchBeforeAppendCore(env,date,targets,morningByRace,state,storage){
  if(!targets.length)return {status:'no_selected_races'};
  const durable=await storage.get('batchEntries')||{},indexed=await readBatchBeforeDay(env.MORNING_KV,date,targets),entries={...indexed,...durable},additions={},summary={status:'finished',saved:0,exists:0,unavailable:0,failed:0};
@@ -2962,10 +2979,10 @@ async function axisBatchBeforeAppendCore(env,date,targets,morningByRace,state,st
   const row=morningByRace.get(id),e=state.records[id];if(!row||!validSavedMorningRecord(row,date)||Date.parse(row.deadlineAt)!==Date.parse(e?.deadlineAt)||Date.parse(row.deadlineAt)<=Date.now())continue;
   const evidence={...e,deadlineAt:row.deadlineAt};
   const base=axisNewResearchForecast(row,date),latest=axisNewResearchForecast(row,date,evidence);
-  if(!base||!latest||latest.beforeCapturedAt!==evidence.capturedAt){summary.unavailable+=list.length;continue;}
+  const legacyReady=!!(base&&latest&&latest.beforeCapturedAt===evidence.capturedAt);
   for(const t of list){
    if(t.capturedAt&&t.capturedAt!==row.capturedAt||Date.parse(t.deadlineAt)!==Date.parse(row.deadlineAt))continue;
-   try{const out=await saveBatchBefore(env.MORNING_KV,t,evidence,()=>batchBeforePrediction(t,base,latest));
+   try{const out=await saveBatchBefore(env.MORNING_KV,t,evidence,()=>axisValidatedSwapBefore(env,t,row,evidence)||(legacyReady?batchBeforePrediction(t,base,latest):null));
     if(out.saved){additions[batchBeforeId(t)]=out.saved;summary[out.status]++;}
     else summary.unavailable++;
    }catch(e){summary.failed++;console.warn('batch_before_save_failed',id,t.category,String(e?.name||'Error'));}
