@@ -1858,13 +1858,14 @@ async function axisMixedResultView(env,date,archive,now=Date.now(),includeRefere
  return {version:MIXED_VERSION,date,savedAt:snap.savedAt,eligible:snap.eligible,generalCount:snap.generalCount,policy:snap.policy,...(snap.fitSelection?{fitSelection:snap.fitSelection}:{}),legacySavedAt:snap.legacySavedAt,collectionComplete:snap.collectionComplete,collected:snap.collected,expected:snap.expected,gradeComplete:snap.gradeComplete,groups,...(snap.comparisonGroups?{comparisonGroups:settleGroups(snap.comparisonGroups)}:{}),...(includeReferences&&snap.references?{references:snap.references}: {})};
 }
 // Current authenticated morning view: avoid all retired ranking/pair/TRACE aggregation once the active frozen snapshot validates.
+function axisMorningPruneEnabled(env,date){return date>='20270101'&&env?.AXIS_MORNING_PRUNE!=='0';}
 async function axisCurrentMixedCompactView(env,state,date,archive,completion,now=Date.now()){
  if(date<'20261228'||!Array.isArray(state?.records)||state.date!==date||!(env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1')))return null;
  const mixedSelection=await axisMixedResultView(env,date,archive,now,false,state.records);
  if(!mixedSelection||!['axis6_legacy_main_hole_new_rough_independent_v2','axis6_four_category_unified_v3','axis6_fit_threshold_v4'].includes(mixedSelection.policy))return null;
  const view={date,mixedSelection};
  if(date>='20261230'&&axisFavorite46Enabled(env,date))try{view.favorite46=await axisFavorite46View(env,state,date,archive,now);}catch{view.favorite46={date,status:'unavailable'};}
- if(date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ICHIGEKI_SHADOW!=='0')try{const saved=await readIchigekiSnapshot(env.MORNING_KV,date,now);view.ichigekiDaily=saved?settleIchigekiSnapshot(saved,archive,now):{status:'not_saved',date};}catch{view.ichigekiDaily={status:'unavailable',date};}
+ if(date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ICHIGEKI_SHADOW!=='0'&&!axisMorningPruneEnabled(env,date))try{const saved=await readIchigekiSnapshot(env.MORNING_KV,date,now);view.ichigekiDaily=saved?settleIchigekiSnapshot(saved,archive,now):{status:'not_saved',date};}catch{view.ichigekiDaily={status:'unavailable',date};}
  if(axisBatchBeforeEnabled(env,date))try{view.batchBefore=await axisBatchBeforeResultView(env,date,view,archive,now);}catch{view.batchBefore=null;}
  if(date>='20261229'&&axisHybridPreviewEnabled(env,date))view.earlyCollection={verified:completion.verifiedRecords,expected:(state.venues||[]).length*12,complete:completion.complete};
  return view;
@@ -2133,7 +2134,7 @@ async function axisFreezeHybridOnMorningSaved(env,state,clock=Date.now){
   if(existing)return {status:'saved_or_verified'};
   const pair=await freezeAxisPairBatch(env,date,clock,state);
   if(!pair)return await report({status:'pair_main_unavailable'});
-  const result=await freezeMixedFromMorningState(env.MORNING_KV,state,date,validSavedMorningRecord,clock,undefined,(st,d,t)=>axisIndependentHybridLegacySelection(env,st,d,t,pair),{independent:true,integrated:date>='20261229',allowPartial:axisFinalMorningAttempt(date,now)});
+  const result=await freezeMixedFromMorningState(env.MORNING_KV,state,date,validSavedMorningRecord,clock,undefined,(st,d,t)=>axisIndependentHybridLegacySelection(env,st,d,t,pair),{independent:true,integrated:date>='20261229',allowPartial:axisFinalMorningAttempt(date,now),retireComparisons:axisMorningPruneEnabled(env,date)});
   console.log('mixed_selection_morning_saved',JSON.stringify({date,...result}));
   return await report(result);
  }catch(e){console.warn('mixed_selection_morning_failed',String(e?.name||'Error'));return await report({status:'failed',reason:String(e?.name||'Error')});}
@@ -2912,7 +2913,7 @@ async function axisParallelSnapshotInputs(readBefore,collectTrace,now=()=>Date.n
 function axisBatchBeforeEnabled(env,date){return date>='20261229'&&env?.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_BATCH_BEFORE_SHADOW!=='0';}
 async function axisBatchBeforeTargetRows(env,date){
  if(!axisBatchBeforeEnabled(env,date))return [];
- const [mixed,ichigeki]=await Promise.allSettled([readMixedSelection(env.MORNING_KV,date),env.AXIS_ICHIGEKI_SHADOW==='0'?null:readIchigekiSnapshot(env.MORNING_KV,date)]);
+ const [mixed,ichigeki]=await Promise.allSettled([readMixedSelection(env.MORNING_KV,date),(env.AXIS_ICHIGEKI_SHADOW==='0'||axisMorningPruneEnabled(env,date))?null:readIchigekiSnapshot(env.MORNING_KV,date)]);
  return batchBeforeTargets(mixed.status==='fulfilled'?mixed.value:null,ichigeki.status==='fulfilled'?ichigeki.value:null,date);
 }
 async function axisBatchBeforeCall(env,date,kind,payload){
@@ -5428,7 +5429,7 @@ async function axisIndividualBatchRead(env,date,venue,race,state=null,archive=nu
      mixedSelections.push({version:j.version,policy:j.policy,category,savedAt:j.savedAt,reference:true,morning:{...ref,orders,source:'individual_reference',status:q.status,actual:q.actual,payout:q.payout,matched:q.status==='settled'?orders.some(o=>String(o)===String(q.actual)):null,exclusionReason:q.exclusionReason}});
     }
    }
-   if(date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ICHIGEKI_SHADOW!=='0'){try{const snap=await readIchigekiSnapshot(kv,date,now),s=snap&&settleIchigekiSnapshot(snap,archive,now),p=s?.rows.find(x=>x.venue===venue&&x.race===race&&x.deadlineAt===matched[0].deadlineAt);if(p)mixedSelections.push({version:'axis6_mixed_selection_shadow_v1',policy:'axis6_four_category_unified_v3',category:'ichigeki',savedAt:s.savedAt,morning:p});}catch{}}
+   if(date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ICHIGEKI_SHADOW!=='0'&&!axisMorningPruneEnabled(env,date)){try{const snap=await readIchigekiSnapshot(kv,date,now),s=snap&&settleIchigekiSnapshot(snap,archive,now),p=s?.rows.find(x=>x.venue===venue&&x.race===race&&x.deadlineAt===matched[0].deadlineAt);if(p)mixedSelections.push({version:'axis6_mixed_selection_shadow_v1',policy:'axis6_four_category_unified_v3',category:'ichigeki',savedAt:s.savedAt,morning:p});}catch{}}
    mixed=mixedSelections[0]||null;
    // A validated active snapshot already supplies the selected race's exact tickets. Retired full-cohort reads are unnecessary.
    if(j&&mixed)return pack();
@@ -6247,7 +6248,7 @@ const workerHandler = {
             try{status.g2MorningSelection=await freezeAxisG2MorningSelection(env,date);}catch(e){status.g2MorningSelection='failed';console.warn('early_g2_freeze_failed',String(e?.name||'Error'));}
             try{const pair=await freezeAxisPairBatch(env,date);if(pair)status.g2PayoutTrial=await freezeAxisG2PayoutTrial(env,date,()=>Date.now(),pair);}catch(e){status.g2PayoutTrial='failed';console.warn('early_payout_freeze_failed',String(e?.name||'Error'));}
           }
-          if(tasks[0].status==='fulfilled'&&date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1')try{status.ichigekiDaily=await runIchigekiDaily(env,date,validSavedMorningRecord);}catch(e){status.ichigekiDaily={status:'failed'};console.warn('ichigeki_daily_failed',String(e?.name||'Error'));}
+          if(tasks[0].status==='fulfilled'&&date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&!axisMorningPruneEnabled(env,date))try{status.ichigekiDaily=await runIchigekiDaily(env,date,validSavedMorningRecord);}catch(e){status.ichigekiDaily={status:'failed'};console.warn('ichigeki_daily_failed',String(e?.name||'Error'));}
           const failed=tasks.filter(x=>x.status==='rejected');
           if(failed.length)throw Error(failed.map(x=>String(x.reason?.message||x.reason)).join('; '));
         }
@@ -6267,7 +6268,7 @@ const workerHandler = {
               await axisFreezeFavorite46(env,state);
             }
           }catch(e){console.warn('favorite46_catchup_failed',String(e?.name||'Error'));}
-          if(date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&axisG2MorningFreezeWindow(date,Date.now()))try{status.ichigekiDaily=await runIchigekiDaily(env,date,validSavedMorningRecord);}catch(e){status.ichigekiDaily={status:'failed'};console.warn('ichigeki_daily_retry_failed',String(e?.name||'Error'));}
+          if(date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&axisG2MorningFreezeWindow(date,Date.now())&&!axisMorningPruneEnabled(env,date))try{status.ichigekiDaily=await runIchigekiDaily(env,date,validSavedMorningRecord);}catch(e){status.ichigekiDaily={status:'failed'};console.warn('ichigeki_daily_retry_failed',String(e?.name||'Error'));}
           if(axisG2MorningFreezeWindow(date,Date.now())&&axisHybridPreviewEnabled(env,date))try{
             const state=JSON.parse(await env.MORNING_KV.get('morning:'+date)||'null');
             status.mixedSelection=await axisFreezeHybridOnMorningSaved(env,state);
@@ -7528,7 +7529,7 @@ if (u.pathname === '/api/morning/snapshot') {
   if(g2MorningView&&!compactMemberRead)try{g2MorningView.jointFavorite=await axisJointFavoriteResultView(env,state,resultArchive,date);}catch{g2MorningView.jointFavorite=null;}
   if(g2MorningView&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))&&date>='20261227')try{g2MorningView.positionSelection=await axisPositionSelectionResultView(env,date,resultArchive);}catch{g2MorningView.positionSelection=null;}
    if(g2MorningView&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1'))&&date>='20261228')try{g2MorningView.mixedSelection=await axisMixedResultView(env,date,resultArchive,Date.now(),false,records);}catch{g2MorningView.mixedSelection=null;}
-  if(g2MorningView&&date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ICHIGEKI_SHADOW!=='0'&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1')))try{const saved=await readIchigekiSnapshot(env.MORNING_KV,date);g2MorningView.ichigekiDaily=saved?settleIchigekiSnapshot(saved,resultArchive):{status:'not_saved',date};}catch{g2MorningView.ichigekiDaily={status:'unavailable',date};}
+  if(g2MorningView&&date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ICHIGEKI_SHADOW!=='0'&&!axisMorningPruneEnabled(env,date)&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1')))try{const saved=await readIchigekiSnapshot(env.MORNING_KV,date);g2MorningView.ichigekiDaily=saved?settleIchigekiSnapshot(saved,resultArchive):{status:'not_saved',date};}catch{g2MorningView.ichigekiDaily={status:'unavailable',date};}
   if(g2MorningView&&date>='20261230'&&axisFavorite46Enabled(env,date)&&(!compactMemberRead||env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1')))try{g2MorningView.favorite46=await axisFavorite46View(env,state,date,resultArchive);}catch{g2MorningView.favorite46={date,status:'unavailable'};}
   if(g2MorningView&&(g2MorningView.mixedSelection||g2MorningView.ichigekiDaily)&&axisBatchBeforeEnabled(env,date))try{g2MorningView.batchBefore=await axisBatchBeforeResultView(env,date,g2MorningView,resultArchive);}catch{g2MorningView.batchBefore=null;}
    if(g2MorningView&&date>='20261229'&&axisHybridPreviewEnabled(env,date))g2MorningView.earlyCollection={verified:completion.verifiedRecords,expected:(state.venues||[]).length*12,complete:completion.complete};
