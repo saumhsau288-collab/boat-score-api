@@ -84,6 +84,7 @@ const state={date,status:'completed',venues:[1,2,3],records},env={AXIS_DEPLOYMEN
 const calls=[];let existing=null,mixedStatus='waiting_for_grade_verification';
 const ops=vm.runInNewContext(cut('function axisG2MorningFreezeWindow(','// TRACE is a separate saved cohort')+cut('function axisMorningCaptureWindow(','function savedMorningHit(')+cut('async function axisFreezeHybridOnMorningSaved(','async function persistMorningState(')+'\n({run:axisFreezeHybridOnMorningSaved,allowed:axisLegacyFreezeWriteAllowed,window:axisG2MorningFreezeWindow})',{
  console:{log(){},warn(){}},
+ ...vm.runInNewContext(s.slice(s.indexOf('function axisMorningPruneEnabled('),s.indexOf('function axisNextMorningApi('))+'\n({axisMorningPruneEnabled,axisMorningPruneViewEnabled,axisNextMorningEnabled})',{NEXT_MORNING_START:'20270101'}),
  readMixedSelection:async()=>existing,
  freezeAxisPairBatch:async(e,d,c,st)=>{assert.equal(st,state);assert.equal(c(),early);calls.push('pair');return {date:d}},
  freezeAxisG2PayoutTrial:async()=>{throw Error('legacy payout must not block new policy')},

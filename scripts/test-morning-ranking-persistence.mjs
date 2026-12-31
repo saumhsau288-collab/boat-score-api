@@ -2203,6 +2203,7 @@ await import('./test-axis6-focused-orders.mjs');
    runScheduledBeforeArchive:async()=>{seen.push('before');return {status:'partial'};},
    runScheduledResultArchive:async()=>{seen.push('result');return {status:'finished'};},
    validSavedMorningRecord:()=>true,
+   ...vm.runInNewContext(src.slice(src.indexOf('function axisMorningPruneEnabled('),src.indexOf('function axisNextMorningApi('))+'\n({axisMorningPruneEnabled,axisMorningPruneViewEnabled,axisNextMorningEnabled})',{NEXT_MORNING_START:'20270101'}),
    runIchigekiDaily:async()=>{seen.push('ichigeki');return {status:'waiting_for_complete_collection'};},
    console:{log(){},error(){},warn(){}}
  });
@@ -2255,6 +2256,7 @@ await import('./test-axis6-batch-before-store.mjs');
  const mixed={policy:'axis6_fit_threshold_v4',groups:{main:[],hole:[],rough:[]},comparisonGroups:{hole:[],rough:[]}},ichigeki={rows:[]},batch={groups:{main:{summary:{},rows:[]}}};
  let valid=true;
  const fast=vm.runInNewContext(src.slice(a,b)+'\naxisCurrentMixedCompactView;',{
+  ...vm.runInNewContext(src.slice(src.indexOf('function axisMorningPruneEnabled('),src.indexOf('function axisNextMorningApi('))+'\n({axisMorningPruneEnabled,axisMorningPruneViewEnabled,axisNextMorningEnabled})',{NEXT_MORNING_START:'20270101'}),
   axisMixedResultView:async(env,d,r,now,refs,rows)=>{calls.push('mixed');assert.equal(rows,state.records);assert.equal(r,archive);assert.equal(refs,false);return valid?mixed:null;},
   readIchigekiSnapshot:async()=>{calls.push('ichigeki');return ichigeki;},settleIchigekiSnapshot:x=>x,
   axisBatchBeforeEnabled:()=>true,axisBatchBeforeResultView:async(env,d,view,r)=>{calls.push('before');assert.equal(view.mixedSelection,mixed);assert.equal(view.ichigekiDaily,ichigeki);assert.equal(r,archive);return batch;},
