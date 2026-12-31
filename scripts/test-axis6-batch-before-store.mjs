@@ -44,7 +44,7 @@ console.log('AXIS6_BATCH_BEFORE_TRIAL_AND_INDEX_OK');
 // official inputs and simulated clock, without any external request.
 const {readFileSync}=await import('node:fs');
 const workerText=readFileSync(process.env.AXIS_WORKER_TEST_PATH||new URL('../worker.js',import.meta.url),'utf8');
-const section=workerText.slice(workerText.indexOf('function axisBatchBeforeEnabled('),workerText.indexOf('async function runScheduledBeforeArchive('));
+const section=workerText.slice(workerText.indexOf('function axisMorningPruneEnabled('),workerText.indexOf('function axisMorningPruneViewEnabled('))+workerText.slice(workerText.indexOf('function axisBatchBeforeEnabled('),workerText.indexOf('async function runScheduledBeforeArchive('));
 assert.ok(section.includes('runScheduledBatchBeforeMinuteCore'));
 const RealDate=Date;class ClockDate extends RealDate{constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}}
 const workerMap=new Map(),durableMap=new Map();
