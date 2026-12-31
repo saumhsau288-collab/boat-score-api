@@ -203,17 +203,22 @@ for(const period of ['early','late','today']){const rows=(period==='today'?today
    const tr=cohort.filter(r=>r.date<date),te=cohort.filter(r=>r.date===date);if(tr.length<20||!te.length)continue;
    const freq=Array.from({length:3},()=>Array(6).fill(0)),pair=Array.from({length:6},()=>Array(6).fill(0)),triple=new Map(),feat=new Map();
    for(const r of tr){const l=lane(r),o=r.actual.map(b=>l.indexOf(b));o.forEach((v,i)=>freq[i][v]++);pair[o[0]][o[1]]++;const k=o.join(':');triple.set(k,(triple.get(k)||0)+1);for(const b of l){const i=l.indexOf(b),k=i+':'+features(r,l,b),g=feat.get(k)||{n:0,p:[0,0,0]};g.n++;const p=r.actual.indexOf(b);if(p>=0)g.p[p]++;feat.set(k,g);}}
-   const groups={};for(const r of te){const l=lane(r);for(const method of ['A','B','C','main']){const score=o=>{const ix=o.map(b=>l.indexOf(b));let a=ix.reduce((v,i,p)=>v+Math.log((freq[p][i]+2)/(tr.length+12)),0);if(method==='A')return a;
+   const groups={};for(const r of te){const l=lane(r);for(const method of ['A','B','C','D1','D2','D3','D12','D13','D23','H12','main']){const score=o=>{const ix=o.map(b=>l.indexOf(b));let a=ix.reduce((v,i,p)=>v+Math.log((freq[p][i]+2)/(tr.length+12)),0);if(method==='A')return a;
     const [i,j,k]=ix,first=(freq[0][i]+2)/(tr.length+12),second=(pair[i][j]+12*(freq[1][j]+2)/(tr.length+12))/(freq[0][i]+12),third=((triple.get(ix.join(':'))||0)+12*(freq[2][k]+2)/(tr.length+12))/(pair[i][j]+12);
     a=Math.log(first)+Math.log(second)+Math.log(third);if(method==='B')return a;
-    return a+ix.reduce((v,i,p)=>{const g=feat.get(i+':'+features(r,l,o[p]));if(!g||g.n<20)return v;const prior=(freq[p][i]+2)/(tr.length+12),conditional=(g.p[p]+20*prior)/(g.n+20);return v+Math.log(conditional/prior);},0);
+    const apply=method==='C'?'123':method==='H12'?'12':method.startsWith('D')?method.slice(1):'';
+    const delta=ix.reduce((v,i,p)=>{if(!apply.includes(String(p+1)))return v;const g=feat.get(i+':'+features(r,l,o[p]));if(!g||g.n<20)return v;const prior=(freq[p][i]+2)/(tr.length+12),conditional=(g.p[p]+20*prior)/(g.n+20);return v+Math.log(conditional/prior);},0);
+    // H12 only: blend in the existing third-place candidate frequencies, not the original ability score.
+    const oldThird=method==='H12'?Math.log((r.main.filter(t=>t[2]===o[2]).length+2)/(r.main.length+12)/((freq[2][k]+2)/(tr.length+12))):0;
+    return a+delta+oldThird;
    };
    const ranked=method==='main'?r.main:sixOrders.slice().sort((a,b)=>score(b)-score(a)||String(a).localeCompare(String(b)));
    for(const n of [4,6,8,10,12,15,18]){if(method==='main'&&n>10)continue;const picks=ranked.slice(0,n),hit=picks.some(o=>String(o)===String(r.actual));
-    const g=groups[method+':'+n]??={races:0,hits:0,paid:0,missing:[0,0,0],combination:0,missWinner:Array(6).fill(0),missMethod:{},missLayout:{}};
+    const g=groups[method+':'+n]??={races:0,hits:0,paid:0,missing:[0,0,0],combination:0,missWinner:Array(6).fill(0),missMethod:{},missLayout:{},gained:0,lost:0,both:0,neither:0};
+    if(n<=10){const base=r.main.slice(0,n).some(o=>String(o)===String(r.actual));g.gained+=Number(hit&&!base);g.lost+=Number(!hit&&base);g.both+=Number(hit&&base);g.neither+=Number(!hit&&!base);}
     g.races++;if(hit){g.hits++;g.paid+=Number(r.payout);}else{const absent=r.actual.map((b,p)=>!picks.some(o=>o[p]===b));absent.forEach((v,p)=>g.missing[p]+=Number(v));if(!absent.some(Boolean))g.combination++;g.missWinner[l.indexOf(r.actual[0])]++;const k=r.kimarite||'unknown';g.missMethod[k]=(g.missMethod[k]||0)+1;const f=features(r,l,r.actual[0]);g.missLayout[f]=(g.missLayout[f]||0)+1;}
    }}
-   }console.log('AXIS_ROLE_MODEL '+JSON.stringify({scope,date,train:tr.length,groups}));
+   }console.log('AXIS_ROLE_SPLIT '+JSON.stringify({scope,date,train:tr.length,groups}));
   }
  }
  // Actual course is used only to describe historical results, not to predict them.
