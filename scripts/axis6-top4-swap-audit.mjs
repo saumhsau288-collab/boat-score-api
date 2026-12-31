@@ -26,22 +26,37 @@ const key=t=>t.join('-');
 const unique=a=>[...new Map(a.map(t=>[key(t),t])).values()];
 const transforms=['12','13','23'];
 const pairs={'12':[0,1],'13':[0,2],'23':[1,2]};
-const positions=['any','adjacent','nonadjacent','outer','inner','with1','without1','adjacentOuter','adjacentInner','cross34'];
-const positionOK=(pos,a,b)=>pos==='any'||(pos==='adjacent'&&Math.abs(a-b)===1)||(pos==='nonadjacent'&&Math.abs(a-b)>1)||(pos==='outer'&&b>a)||(pos==='inner'&&b<a)||(pos==='with1'&&(a===1||b===1))||(pos==='without1'&&a!==1&&b!==1)||(pos==='adjacentOuter'&&b===a+1)||(pos==='adjacentInner'&&b===a-1)||(pos==='cross34'&&((a<=3&&b>=4)||(a>=4&&b<=3)));
-const candidates=[{id:'original10',family:'original',keep:10}];
-for(const keep of [8,9])for(const source of [4,10])for(const kind of transforms)for(const gap of [.05,.10,.20])for(const pos of positions)candidates.push({id:[keep,source,kind,gap,pos].join(':'),family:'score',keep,source,kind,gap,pos});
-assert.equal(candidates.length,361);
+const candidates=[{id:'original10',family:'original',keep:10},{id:'score_ref',family:'reference',keep:8,source:4,kind:'12',gap:.10}];
+const gates=[{family:'pair',ratio:1.1},{family:'pair',ratio:1.5},{family:'promoted',diff:.02},{family:'promoted',diff:.05}];
+for(const keep of [8,9])for(const source of [4,10])for(const kind of [...transforms,'all'])for(const gap of [.05,.10,.20,null])for(const gate of gates)candidates.push({id:[keep,source,kind,gap??'none',gate.family,gate.ratio??gate.diff].join(':'),keep,source,kind,gap,...gate});
+assert.equal(candidates.length,258);
 const lookup=new Map(candidates.map(c=>[c.id,c]));
+const courseDiag={};
+function courseEvidence(r,date){
+ const c=r.courseStats,fail=reason=>({courseReason:reason});
+ if(c?.ready!==true)return fail('not_ready:'+String(c?.reason??'missing'));
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(c.periodEnd||'')||c.periodEnd.replaceAll('-','')>=date||!/^\d{4}-\d{2}-\d{2}$/.test(c.periodStart||'')||c.periodStart>c.periodEnd||!/^[a-f0-9]{64}$/i.test(c.sourceTextSha256||''))return fail('provenance_or_period');
+ if(c.courseBasis!=='assumed_frame_not_verified_course'&&c.courseBasis!=='verified_exhibition_course')return fail('course_basis');
+ const roster=r.raceCard?.racers,stats=r.raceCard?.statsByBoat,rows=c.rows;
+ if(!Array.isArray(rows)||rows.length!==6||new Set(rows.map(x=>x.boat)).size!==6||new Set(rows.map(x=>x.course)).size!==6||!rows.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isInteger(x.course)&&x.course>=1&&x.course<=6&&roster?.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId))&&stats?.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId))))return fail('identity_or_course');
+ if(c.courseBasis==='assumed_frame_not_verified_course'&&!rows.every(x=>x.boat===x.course))return fail('frame_mismatch');
+ const valid={};
+ for(const x of rows){const n=x.normalFinishes,p=x.pooledRates,v=x.smoothedRates,counts=x.finishCounts;
+  if(x.status!=='available'||!Number.isInteger(n)||n<10||!Number.isInteger(x.entries)||x.entries<n||x.priorStrength!==20||!Array.isArray(counts)||counts.length!==6||!counts.every(y=>Number.isInteger(y)&&y>=0)||counts.reduce((a,b)=>a+b,0)!==n||!Array.isArray(p)||!Array.isArray(v)||p.length!==3||v.length!==3||![...p,...v].every(y=>Number.isFinite(y)&&y>0&&y<=1)||!v.every((y,i)=>Math.abs(y-(counts[i]+20*p[i])/(n+20))<1e-9))continue;
+  valid[x.boat]={rates:v.slice(),n,course:x.course};
+ }
+ return {courseReason:Object.keys(valid).length>=2?'usable':'insufficient_pairs',courseBasis:c.courseBasis,courseByBoat:valid};
+}
 function make(p,c){
  const o=p.orders,k=o.map(key);if(c.keep===10)return k;
- if((c.gap!==undefined&&!p.scoreByBoat)||(c.st!==undefined&&!p.avg))return k;
+ if((c.gap!=null&&!p.scoreByBoat)||(c.st!==undefined&&!p.avg)||(['pair','promoted'].includes(c.family)&&!p.courseByBoat))return k;
  const extra=[],base=k.slice(0,c.keep);
  for(const t of o.slice(0,c.source)){
   for(const kind of c.kind==='all'?transforms:[c.kind]){
    const [i,j]=pairs[kind],a=t[i],b=t[j];
-   if(c.pos&&!positionOK(c.pos,a,b))continue;
-   if(c.gap!==undefined){const x=p.scoreByBoat[a],y=p.scoreByBoat[b];if(Math.abs(x-y)/Math.max(x,y,1e-9)>c.gap+1e-9)continue;}
+   if(c.gap!=null){const x=p.scoreByBoat[a],y=p.scoreByBoat[b];if(Math.abs(x-y)/Math.max(x,y,1e-9)>c.gap+1e-9)continue;}
    if(c.st!==undefined&&p.avg[a-1]-p.avg[b-1]+1e-9<c.st)continue;
+   if(['pair','promoted'].includes(c.family)){const x=p.courseByBoat[a]?.rates,y=p.courseByBoat[b]?.rates;if(!x||!y)continue;if(c.family==='pair'&&x[j]*y[i]+1e-12<c.ratio*x[i]*y[j])continue;if(c.family==='promoted'&&y[i]-x[i]+1e-12<c.diff)continue;}
    const q=t.slice();[q[i],q[j]]=[q[j],q[i]];const z=key(q);
    if(!k.includes(z)&&!extra.includes(z))extra.push(z);
    if(extra.length===10-c.keep)break;
@@ -60,9 +75,9 @@ function prepare(rows){return rows.filter(p=>validTen(p.orders)&&p.status==='set
  return {...p,hit,changed,added};
 });}
 function evaluate(rows,id){let hits=0,paid=0,gained=0,lost=0,changed=0,added=0;for(const p of rows){const h=p.hit[id],old=p.hit.original10;assert.equal(typeof h,'boolean');if(h){hits++;paid+=p.payout;}if(h&&!old)gained++;if(!h&&old)lost++;if(p.changed[id])changed++;added+=p.added[id];}return {n:rows.length,hits,paid,hitRate:rows.length?100*hits/rows.length:null,roi:rows.length?paid/(10*rows.length):null,gained,lost,changed,added};}
-function pick(rows,pos){const old=evaluate(rows,'original10');if(rows.length<12)return 'original10';
- const best=candidates.filter(c=>c.family!=='original'&&(!pos||c.pos===pos)).map(c=>({id:c.id,...evaluate(rows,c.id)})).filter(x=>x.hits>=old.hits+2&&x.paid>=old.paid&&x.changed>=5).sort((a,b)=>b.hits-a.hits||b.paid-a.paid||a.id.localeCompare(b.id))[0];return best?.id||'original10';}
-function evidence(z){if(!z)return {};const scoreByBoat=Object.fromEntries(z.rank.map((b,i)=>[b,z.scores[i]]));return {scoreByBoat,avg:z.avg};}
+function pick(rows,family){const old=evaluate(rows,'original10');if(rows.length<12)return 'original10';
+ const best=candidates.filter(c=>['pair','promoted'].includes(c.family)&&(!family||c.family===family)).map(c=>({id:c.id,...evaluate(rows,c.id)})).filter(x=>x.hits>=old.hits+2&&x.paid>=old.paid&&x.changed>=5).sort((a,b)=>b.hits-a.hits||b.paid-a.paid||a.id.localeCompare(b.id))[0];return best?.id||'original10';}
+function evidence(z,r,date){if(!z)return {};const scoreByBoat=Object.fromEntries(z.rank.map((b,i)=>[b,z.scores[i]])),c=courseEvidence(r,date);const k=c.courseReason+'|'+(c.courseBasis||'-');courseDiag[k]=(courseDiag[k]||0)+1;return {scoreByBoat,avg:z.avg,...c};}
 const file=new URL('../.axis-swap-audit-'+process.pid+'.mjs',import.meta.url);
 writeFileSync(file,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement,axisMixedResultView,validSavedMorningRecord,axisNextMorningApi};\n',{flag:'wx'});
 try{
@@ -94,7 +109,7 @@ try{
    const cutoff=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T09:00:00+09:00');
    const at=Math.min(cutoff,Date.parse(r.deadlineAt)-120001,now);
    const rows=normalizeNextMorningRows({records:[r]},date,new Set(),at,null,now,api,false);
-   if(rows.length===1){inspect(r);featuresByRace.set(r.venue+':'+r.race,evidence(rows[0]));whole.push(settle({orders:rows[0].main,venue:r.venue,race:r.race},r));}
+   if(rows.length===1){inspect(r);featuresByRace.set(r.venue+':'+r.race,evidence(rows[0],r,date));whole.push(settle({orders:rows[0].main,venue:r.venue,race:r.race},r));}
   }
   groups.all=whole;
   if(date>='20261229'){const x=await readIchigekiSnapshot(kv,date,now);if(x)groups.ichigeki=x.rows.map(p=>settle(p,idx.get(p.venue+':'+p.race)));}
@@ -104,11 +119,11 @@ try{
  }
  for(const [cat,raw] of Object.entries(all)){
   const rows=prepare(raw),train=rows.filter(p=>p.auditDay<'20261224'),test1=rows.filter(p=>p.auditDay>='20261224'&&p.auditDay<'20261229'),test2=rows.filter(p=>p.auditDay>='20261229'&&p.auditDay<'20270101'),fresh=rows.filter(p=>p.auditDay==='20270101');
-  const ids={original10:'original10',selected:pick(train),...Object.fromEntries(positions.map(pos=>['fixed_'+pos,'8:4:12:0.1:'+pos])),...Object.fromEntries(positions.map(pos=>['fit_'+pos,pick(train,pos)]))};
+  const ids={original10:'original10',reference:'score_ref',selected:pick(train),pair:pick(train,'pair'),promoted:pick(train,'promoted'),fixedPair:'8:4:12:0.1:pair:1.5',fixedPromoted:'8:4:12:0.1:promoted:0.02'};
   const periods={};for(const [name,rs] of Object.entries({train,test1,test2,holdout:[...test1,...test2],fresh})){
-   periods[name]={coverage:{n:rs.length,score:rs.filter(p=>p.scoreByBoat).length,st:rs.filter(p=>p.avg).length},methods:Object.fromEntries(Object.entries(ids).map(([k,id])=>[k,evaluate(rs,id)]))};
+   periods[name]={coverage:{n:rs.length,score:rs.filter(p=>p.scoreByBoat).length,st:rs.filter(p=>p.avg).length,course:rs.filter(p=>p.courseReason==='usable').length,allSix:rs.filter(p=>Object.keys(p.courseByBoat||{}).length===6).length,verifiedEntry:rs.filter(p=>p.courseBasis==='verified_exhibition_course'&&p.courseReason==='usable').length},methods:Object.fromEntries(Object.entries(ids).map(([k,id])=>[k,evaluate(rs,id)]))};
   }
-  log('POSITION_TOTAL',{cat,ids,periods});
+  log('COURSE_TOTAL',{cat,ids,periods});
  }
- log('POSITION_SCHEMA',schema);
+ log('COURSE_DIAG',courseDiag);
 }finally{unlinkSync(file);}
