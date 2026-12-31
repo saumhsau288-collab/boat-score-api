@@ -52,7 +52,7 @@ for(let d=21;d<=25;d++){
   const chaos=w.axisPolicyFocus(rule('combined',2,3000),r,policy);
   if(![main,hole,chaos].every(x=>valid(x,10))){count('invalidOrders');continue;}
   count('exported');const wide=!!w.axisFusionWide(r,f);if(wide)count('wideValidated');
-  records.push({date,venue:r.venue,race:r.race,identities:racers.slice().sort((a,b)=>a.boat-b.boat).map(v=>String(v.racerId)),actual:q.actual,payout:q.payout,main,hole,chaos,wide,policy,selected:selected.has(r.venue+':'+r.race)});
+  records.push({date,venue:r.venue,race:r.race,identities:racers.slice().sort((a,b)=>a.boat-b.boat).map(v=>String(v.racerId)),actual:q.actual,payout:q.payout,main,hole,chaos,wide,policy,selected:selected.has(r.venue+':'+r.race),rank,scores:scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.score)});
  }
 }
 const report={version:'axis6_independent_category_export_v1',days,records};
@@ -61,3 +61,5 @@ writeFileSync('results/unselected/inputs.json',JSON.stringify(report)+'\n');
 console.log('INDEPENDENT_EXPORT '+JSON.stringify({days,records:records.length}));
 
 for(const selected of [true,false])for(const method of ['main','hole','chaos'])for(const n of [6,8,10]){const rows=records.filter(r=>r.selected===selected);const hits=rows.filter(r=>r[method].slice(0,n).some(o=>String(o)===String(r.actual)));const paid=hits.reduce((a,r)=>a+Number(r.payout),0);console.log('UNSELECTED_METRIC '+JSON.stringify({selected,method,n,races:rows.length,hits:hits.length,hitRate:rows.length?100*hits.length/rows.length:null,roi:rows.length?paid/(n*rows.length):null}));}
+
+for(const n of [6,10])for(const split of ['train','test'])for(const [name,fn] of Object.entries({gap12:r=>r.scores[0]-r.scores[1],gap34:r=>r.scores[2]-r.scores[3],gap45:r=>r.scores[3]-r.scores[4]}))for(const cut of [0,3,5,10,15]){const rows=records.filter(r=>!r.selected&&(split==='train'?r.date<'20261224':r.date>='20261224')&&fn(r)>=cut);const hits=rows.filter(r=>r.main.slice(0,n).some(o=>String(o)===String(r.actual)));console.log('UNSELECTED_GAP '+JSON.stringify({n,split,name,cut,races:rows.length,hits:hits.length,hitRate:rows.length?100*hits.length/rows.length:null,roi:rows.length?hits.reduce((a,r)=>a+Number(r.payout),0)/(n*rows.length):null}));}
