@@ -88,6 +88,21 @@ for(let d=21;d<=31;d++){
   const firstAbove=target=>curve.find(x=>x.rate!==null&&x.rate>target)??null;console.log('AXIS_COVER80 '+JSON.stringify({scope,method,all:u.length,covered:rows.length,excludedMissingScenario:u.length-rows.length,thresholds:[70,75,80,85,90,95].map(t=>({target:t,...firstAbove(t)})),curve}));
  }}
 }
+// Payout filtering diagnostic: actual payout cutoff is oracle only; selection uses strictly prior days.
+{const all=[...records,...today.filter(r=>r.status==='settled'&&valid([r.actual],1))].filter(r=>valid(r.scenario,120));const dates=[...new Set(all.map(r=>r.date))].sort();const bands=x=>x<3?'0-3':x<5?'3-5':x<10?'5-10':'10+';
+ const features=r=>[String(r.rank[0])+':'+bands(r.scores[0]-r.scores[1]),String(r.rank.indexOf(1)+1)+':'+bands(r.scores[0]-r.scores[1]),r.rank.slice(0,3).sort((a,b)=>a-b).join(''),String(r.venue)];
+ const logit=p=>Math.log(p/(1-p)),sigmoid=x=>1/(1+Math.exp(-x));const groups={};
+ for(const date of dates.slice(1)){const train=all.filter(r=>r.date<date),test=all.filter(r=>r.date===date);if(train.length<100)continue;
+  for(const threshold of [2000,3000]){const high=r=>Number(r.payout)>=threshold;const prior=(train.filter(high).length+1)/(train.length+2);const freq=Array.from({length:4},()=>new Map());for(const r of train)features(r).forEach((f,i)=>{const g=freq[i].get(f)||{n:0,h:0};g.n++;g.h+=Number(high(r));freq[i].set(f,g);});
+   const prob=r=>sigmoid(logit(prior)+features(r).reduce((v,f,i)=>{const g=freq[i].get(f);if(!g||g.n<20)return v;const p=(g.h+20*prior)/(g.n+20);return v+(logit(p)-logit(prior))/2;},0));
+   const ranked=test.map(r=>({r,p:prob(r)})).sort((a,b)=>b.p-a.p||a.r.venue-b.r.venue||a.r.race-b.r.race);
+   const ruleSets=[['all',ranked],['oracleActualHigh',ranked.filter(x=>high(x.r))],...([.5,.6,.7].map(p=>['predict'+Math.round(p*100),ranked.filter(x=>x.p>=p)])),['top10',ranked.slice(0,10)],['top20',ranked.slice(0,20)]];
+   const period=date<='20261225'?'early':date<='20261230'?'late':'today';
+   for(const [rule,rows] of ruleSets)for(const scope of ['all',period,date]){const key=[threshold,rule,scope].join(':');const g=groups[key]??={threshold,rule,scope,eligible:0,eligibleHigh:0,races:0,high:0,totalPayout:0,bins:Array(121).fill(0),money:Array(121).fill(0)};g.eligible+=test.length;g.eligibleHigh+=test.filter(high).length;for(const {r} of rows){g.races++;g.high+=Number(high(r));g.totalPayout+=Number(r.payout);const picks=[...r.main,...r.scenario.filter(o=>!r.main.some(t=>String(t)===String(o)))];assert(valid(picks,120));const i=picks.findIndex(o=>String(o)===String(r.actual))+1;assert(i>0);g.bins[i]++;g.money[i]+=Number(r.payout);}}
+  }
+ }
+ for(const g of Object.values(groups)){let hit=0,paid=0;const curve=[];for(let n=1;n<=120;n++){hit+=g.bins[n];paid+=g.money[n];curve.push({n,hits:hit,hitRate:g.races?100*hit/g.races:null,roi:g.races?paid/(g.races*n):null});}const {bins,money,...rest}=g;const cuts=[4,6,8,10,12,15,18,20,25,30,35,40,41,45,49,60];console.log('AXIS_PAYOUT_FILTER '+JSON.stringify({...rest,highRate:g.races?100*g.high/g.races:null,highRecall:g.eligibleHigh?100*g.high/g.eligibleHigh:null,meanPayout:g.races?g.totalPayout/g.races:null,above80:curve.find(x=>x.hitRate!==null&&x.hitRate>80)??null,curve:curve.filter(x=>cuts.includes(x.n))}));}
+}
 const report={version:'axis6_independent_category_export_v1',days,records};
 mkdirSync('results/unselected',{recursive:true});
 writeFileSync('results/unselected/inputs.json',JSON.stringify(report)+'\n');
