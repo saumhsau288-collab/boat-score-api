@@ -1,0 +1,30 @@
+name: AXIS6 replacement gate test
+on:
+  push:
+    branches: [research-axis6-morning-prune-20261231]
+    paths: [worker.js, .github/workflows/axis6-next-morning-prune-test.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node --check worker.js
+          node --check scripts/axis6-next-morning-live.mjs
+          node --check scripts/axis6-next-morning-store.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const s=readFileSync('worker.js','utf8');
+          const gate=s.match(/^function axisMorningPruneViewEnabled\(.*$/m)[0];
+          const f=new Function('axisNextMorningEnabled',gate+';return axisMorningPruneViewEnabled')((env)=>env.enabled===true);
+          const env={enabled:true,AXIS_MORNING_PRUNE:'1'}, date='20270101';
+          const view={status:'saved',complete:true,groups:{agreement5:[{}],payout6:[{}],payout12:[{}]}};
+          assert.equal(f(env,date,view),true);
+          for(const v of [null,{...view,status:'unverified'},{...view,complete:false},{...view,groups:{...view.groups,payout6:[]}}])assert.equal(f(env,date,v),false);
+          assert.equal(f({...env,enabled:false},date,view),false);
+          assert.equal(f({...env,AXIS_MORNING_PRUNE:'0'},date,view),false);
+          console.log('Replacement gate: 7 assertions passed');
+          JS
