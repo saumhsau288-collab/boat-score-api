@@ -61,7 +61,11 @@ export async function freezeNextMorningCore(env,date,storage,api,clock=Date.now)
  const h=await nextMorningHistory(env,date,now,api);if(!h||h.history.length<100)return {status:'insufficient_verified_history'};
  const at=clock();if(!api.window(date,at))return {status:'outside_window'};
  const current=normalizeNextMorningRows(state,date,membership,Math.min(at,cutoff(date)),null,at,api,false),expected=state.venues.length*12;
- const p=buildNextMorningSnapshot({date,history:h.history,current,selectionAt:at,savedAt:at,complete:current.length===expected,expected});if(p.status!=='ready')return {status:p.status};
+ // Distinguish normal deadline exclusions from missing usable forecast evidence.
+ const eligibleExpected=state.records.filter(r=>state.venues.includes(r.venue)&&Date.parse(r.deadlineAt)>Math.min(at,cutoff(date))+120000).length;
+ if(current.length!==eligibleExpected)return {status:'waiting_for_eligible_evidence',expected,eligibleExpected,collected:current.length};
+ if(!eligibleExpected)return {status:'no_eligible_races'};
+ const p=buildNextMorningSnapshot({date,history:h.history,current,selectionAt:at,savedAt:at,complete:true,expected:eligibleExpected});if(p.status!=='ready')return {status:p.status};
  const end=clock(),snap={...p.snapshot,savedAt:new Date(end).toISOString()};
  if(!api.window(date,end)||!validateNextMorningSnapshot(snap,date,end,state.records))return {status:'deadline_or_validation_failed'};
  if(await kv.get(key))return {status:'already_saved'};
