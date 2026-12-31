@@ -31,3 +31,7 @@ const result=await freezeNextMorningCore(isolated,date,storage,{...api,enabled:(
 console.log('AXIS_NEXT_FREEZE_ISOLATED '+JSON.stringify({result,expected:state.venues?.length*12,eligible:raw.length,kvWrites:local.size,durableWrites:durable.size}));
 if(result.status==='saved'){assert.equal(local.size,1);assert.equal((await freezeNextMorningCore(isolated,date,storage,{...api,enabled:()=>true},()=>at)).status,'already_saved');}
 else assert.equal(local.size,0);
+
+const included=new Set(raw.map(r=>r.venue+':'+r.race));
+const omitted=state.records.filter(r=>!included.has(r.venue+':'+r.race)).map(r=>({venue:r.venue,race:r.race,capturedAt:r.capturedAt,deadlineAt:r.deadlineAt,lateCapture:!(Date.parse(r.capturedAt)<=at),deadlineGuard:!(Date.parse(r.deadlineAt)>at+120000),savedModel:!!api.saved(r.morningNewResearch,r,date,'morning',null,null,at),scoreCount:r.rankedScores?.length,racerCount:r.raceCard?.racers?.length}));
+console.log('AXIS_NEXT_OMITTED '+JSON.stringify({expected:state.venues.length*12,records:state.records.length,omitted}));
