@@ -44,3 +44,25 @@ jobs:
           assert.equal(writes,0);
           console.log('Freeze guard: 4 assertions passed; zero writes');
           JS
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {freezeNextMorningCore} from './scripts/axis6-next-morning-live.mjs';
+          const date='20270101',clock=()=>Date.parse('2027-01-01T06:00:00+09:00'),key='axis6-next-morning:v1:'+date;
+          const snap={version:'axis6_next_morning_research_v1',date,savedAt:new Date(clock()).toISOString(),selectionAt:new Date(clock()).toISOString(),complete:true,expected:12,collected:12,eligible:12,trained:100,trainedHigh:50,trainingThrough:'20261231',groups:{agreement5:[],payout6:[],payout12:[]}};
+          const data=new Map([['morning:'+date,JSON.stringify({date,records:[]})]]);
+          let writes=0;
+          const kv={get:async k=>data.get(k)??null,put:async(k,v)=>{assert.equal(k,key);writes++;data.set(k,v)}};
+          const storage={get:async()=>snap,put:async()=>{throw Error('unexpected durable write')}};
+          const api={enabled:()=>true,window:()=>true,complete:()=>true};
+          const run=()=>freezeNextMorningCore({MORNING_KV:kv},date,storage,api,clock);
+          assert.equal((await run()).status,'mirrored');
+          assert.equal(writes,1);
+          assert.deepEqual(JSON.parse(data.get(key)),snap);
+          assert.equal((await run()).status,'already_saved');
+          assert.equal(writes,1);
+          data.set(key,JSON.stringify({...snap,version:'invalid'}));
+          assert.equal((await run()).status,'invalid_existing');
+          assert.equal(writes,1);
+          console.log('Recovery and overwrite guard: 7 assertions passed');
+          JS
