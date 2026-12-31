@@ -26,7 +26,14 @@ const key=t=>t.join('-');
 const unique=a=>[...new Map(a.map(t=>[key(t),t])).values()];
 function variants(o){
  const first=o.slice(0,4),swap12=first.map(([a,b,c])=>[b,a,c]),swap13=first.map(([a,b,c])=>[c,b,a]),all=[...first,...swap12,...swap13];
- return {original10:o,original8:o.slice(0,8),top4:first,swap12only:unique(swap12),swap13only:unique(swap13),new8:unique(all.slice(0,8)),new10:unique(all.slice(0,10)),new12:unique(all)};
+ const swap23=first.map(([a,b,c])=>[a,c,b]);
+ const fill=(n,extra)=>unique([...o.slice(0,n),...extra,...o]).slice(0,10);
+ return {original10:o,original8:o.slice(0,8),top4:first,swap12only:unique(swap12),swap13only:unique(swap13),new8:unique(all.slice(0,8)),new10:unique(all.slice(0,10)),new12:unique(all),
+ keep6swap12:fill(6,swap12),keep6swap13:fill(6,swap13),keep6swap23:fill(6,swap23),
+ keep6mixed:fill(6,[...swap12.slice(0,2),...swap13.slice(0,2)]),
+ keep8swap12:fill(8,swap12.slice(0,2)),keep8swap13:fill(8,swap13.slice(0,2)),keep8swap23:fill(8,swap23.slice(0,2)),
+ keep4swap12:fill(4,o.slice(0,6).map(([a,b,c])=>[b,a,c])),
+ keep6raw12:unique([...o.slice(0,6),...swap12])};
 }
 assert.deepEqual(variants([[2,1,3],[2,1,4],[4,5,1],[3,1,4],[3,1,2],[4,2,5],[4,1,5],[4,1,2],[4,1,6],[2,3,1]]).new12.map(key),['2-1-3','2-1-4','4-5-1','3-1-4','1-2-3','1-2-4','5-4-1','1-3-4','3-1-2','4-1-2','1-5-4','4-1-3']);
 function summarize(rows){
@@ -34,7 +41,7 @@ function summarize(rows){
  const out={selected:rows.length,settled:valid.length,excluded:rows.filter(p=>p.status==='excluded').length,unusable:rows.length-valid.length-rows.filter(p=>p.status==='excluded').length,methods:{}};
  for(const name of Object.keys(variants([[1,2,3],[1,2,4],[1,2,5],[1,2,6]]))){
   let hits=0,tickets=0,paid=0,gained=0,lost=0;
-  for(const p of valid){const v=variants(p.orders)[name],hit=v.some(t=>key(t)===key(p.actual)),old=p.orders.some(t=>key(t)===key(p.actual));tickets+=v.length;if(hit){hits++;paid+=p.payout;}if(hit&&!old)gained++;if(!hit&&old)lost++;}
+  for(const p of valid){const v=variants(p.orders)[name],hit=v.some(t=>key(t)===key(p.actual)),old=p.orders.some(t=>key(t)===key(p.actual));if(name.startsWith('keep')&&name!=='keep6raw12')assert.equal(v.length,10);tickets+=v.length;if(hit){hits++;paid+=p.payout;}if(hit&&!old)gained++;if(!hit&&old)lost++;}
   out.methods[name]={hits,tickets,paid,hitRate:valid.length?100*hits/valid.length:null,roi:tickets?paid/tickets:null,gained,lost};
  }
  return out;
