@@ -28,3 +28,19 @@ jobs:
           assert.equal(f({...env,AXIS_MORNING_PRUNE:'0'},date,view),false);
           console.log('Replacement gate: 7 assertions passed');
           JS
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {freezeNextMorningCore} from './scripts/axis6-next-morning-live.mjs';
+          const date='20270101',clock=()=>Date.parse('2027-01-01T06:00:00+09:00');
+          let writes=0;
+          const kv={get:async k=>k==='morning:'+date?JSON.stringify({date,records:[]}):null,put:async()=>{writes++}};
+          const storage={get:async()=>null,put:async()=>{writes++}};
+          const api={enabled:()=>true,window:()=>true,complete:()=>true,mixed:async()=>null};
+          const run=(a)=>freezeNextMorningCore({MORNING_KV:kv},date,storage,a,clock);
+          assert.equal((await run({...api,enabled:()=>false})).status,'disabled_or_outside_window');
+          assert.equal((await run({...api,complete:()=>false})).status,'waiting_for_complete_collection');
+          assert.equal((await run(api)).status,'waiting_for_verified_selection');
+          assert.equal(writes,0);
+          console.log('Freeze guard: 4 assertions passed; zero writes');
+          JS
