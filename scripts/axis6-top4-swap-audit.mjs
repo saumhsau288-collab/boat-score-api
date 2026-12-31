@@ -25,30 +25,42 @@ const triple=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(x=>
 const key=t=>t.join('-');
 const unique=a=>[...new Map(a.map(t=>[key(t),t])).values()];
 const transforms=['12','13','23'];
-const specs=Array.from({length:10},(_,i)=>transforms.map(t=>({r:i,s:t,id:(i+1)+'s'+t}))).flat();
-const candidates=[{id:'original10',keep:10,ids:[]}];
-const find=id=>specs.findIndex(s=>s.id===id);
-for(const keep of [6,7,8]){const m=10-keep;for(let start=1;start<=11-m;start++)for(const x of transforms)for(const y of transforms){
- const ids=Array.from({length:m},(_,i)=>find((start+i)+'s'+(i%2?y:x)));
- candidates.push({id:keep+':'+ids.map(i=>specs[i].id).join('+'),keep,ids});
-}}
-assert.equal(candidates.length,217);
-function swapped(o){return specs.map(({r,s})=>{const [a,b,c]=o[r];return key(s==='12'?[b,a,c]:s==='13'?[c,b,a]:[a,c,b]);});}
-function picks(o,ids,keep){const k=o.map(key),q=swapped(o);return [...new Set([...k.slice(0,keep),...ids.map(i=>q[i]),...k])].slice(0,10);}
-const fixture=[[2,1,3],[2,1,4],[4,5,1],[3,1,4],[3,1,2],[4,2,5],[4,1,5],[4,1,2],[4,1,6],[2,3,1]];
-for(const {ids,keep} of candidates)assert.equal(picks(fixture,ids,keep).length,10);
+const pairs={'12':[0,1],'13':[0,2],'23':[1,2]};
+const gates=[... [.05,.10,.20].map(gap=>({family:'score',gap})),... [.01,.02,.03].map(st=>({family:'st',st})),{family:'joint',gap:.10,st:.01},{family:'joint',gap:.20,st:.02}];
+const candidates=[{id:'original10',family:'original',keep:10}];
+for(const keep of [6,7,8,9])for(const source of [4,10])for(const kind of [...transforms,'all'])for(const gate of gates)candidates.push({id:[keep,source,kind,gate.family,gate.gap??'-',gate.st??'-'].join(':'),keep,source,kind,...gate});
+assert.equal(candidates.length,257);
+const lookup=new Map(candidates.map(c=>[c.id,c]));
+function make(p,c){
+ const o=p.orders,k=o.map(key);if(c.keep===10)return k;
+ if((c.gap!==undefined&&!p.scoreByBoat)||(c.st!==undefined&&!p.avg))return k;
+ const extra=[],base=k.slice(0,c.keep);
+ for(const t of o.slice(0,c.source)){
+  for(const kind of c.kind==='all'?transforms:[c.kind]){
+   const [i,j]=pairs[kind],a=t[i],b=t[j];
+   if(c.gap!==undefined){const x=p.scoreByBoat[a],y=p.scoreByBoat[b];if(Math.abs(x-y)/Math.max(x,y,1e-9)>c.gap+1e-9)continue;}
+   if(c.st!==undefined&&p.avg[a-1]-p.avg[b-1]+1e-9<c.st)continue;
+   const q=t.slice();[q[i],q[j]]=[q[j],q[i]];const z=key(q);
+   if(!k.includes(z)&&!extra.includes(z))extra.push(z);
+   if(extra.length===10-c.keep)break;
+  }
+  if(extra.length===10-c.keep)break;
+ }
+ return [...new Set([...base,...extra,...k])].slice(0,10);
+}
+const fixture={orders:[[2,1,3],[2,1,4],[4,5,1],[3,1,4],[3,1,2],[4,2,5],[4,1,5],[4,1,2],[4,1,6],[2,3,1]],scoreByBoat:{1:50,2:51,3:55,4:70,5:65,6:20},avg:[.13,.16,.18,.18,.17,.19]};
+assert.deepEqual(make(fixture,{keep:9,source:4,kind:'12',gap:.10,st:.02}),[...fixture.orders.slice(0,9).map(key),'1-2-3']);
+assert.deepEqual(make({...fixture,avg:null},{keep:9,source:4,kind:'12',gap:.10,st:.02}),fixture.orders.map(key));
+for(const c of candidates)assert.equal(new Set(make(fixture,c)).size,10);
 function prepare(rows){return rows.filter(p=>validTen(p.orders)&&p.status==='settled'&&triple(p.actual)&&Number.isSafeInteger(p.payout)&&p.payout>0).map(p=>{
- const k=p.orders.map(key),q=swapped(p.orders),actual=key(p.actual),hit={};
- for(const c of candidates){const v=[...new Set([...k.slice(0,c.keep),...c.ids.map(i=>q[i]),...k])].slice(0,10);assert.equal(v.length,10);hit[c.id]=v.includes(actual);}
- return {...p,hit,first:p.orders[0][0]===1?'first1':'other',spread:new Set(p.orders.slice(0,4).map(t=>t[0])).size===1?'concentrated':'mixed'};
+ const k=p.orders.map(key),actual=key(p.actual),hit={},changed={},added={};
+ for(const c of candidates){const v=make(p,c);assert.equal(v.length,10);hit[c.id]=v.includes(actual);added[c.id]=v.filter(x=>!k.includes(x)).length;changed[c.id]=added[c.id]>0;}
+ return {...p,hit,changed,added};
 });}
-function evaluate(rows,choose){let hits=0,paid=0,gained=0,lost=0,usage={};for(const p of rows){const id=choose(p),h=p.hit[id],old=p.hit.original10;assert.equal(typeof h,'boolean');usage[id]=(usage[id]||0)+1;if(h){hits++;paid+=p.payout;}if(h&&!old)gained++;if(!h&&old)lost++;}return {n:rows.length,hits,paid,hitRate:rows.length?100*hits/rows.length:null,roi:rows.length?paid/(10*rows.length):null,gained,lost,usage};}
-const fixed=id=>()=>id;
-function pick(rows,base='original10',minN=12){const old=evaluate(rows,fixed(base));if(rows.length<minN)return base;
- const best=candidates.map(c=>({id:c.id,...evaluate(rows,fixed(c.id))})).filter(x=>x.hits>=old.hits+2&&x.paid>=old.paid).sort((a,b)=>b.hits-a.hits||b.paid-a.paid||a.id.localeCompare(b.id))[0];return best?.id||base;}
-const features={first:p=>p.first,spread:p=>p.spread,both:p=>p.first+'|'+p.spread};
-function fit(rows){const base=pick(rows),out={fixed:{base,overrides:{}}};for(const [name,field] of Object.entries(features)){const overrides={};for(const value of new Set(rows.map(field))){const group=rows.filter(p=>field(p)===value),id=pick(group,base);if(id!==base)overrides[value]=id;}out[name]={base,overrides};}return out;}
-function choosePolicy(name,rule){return p=>rule.overrides[features[name]?.(p)]||rule.base;}
+function evaluate(rows,id){let hits=0,paid=0,gained=0,lost=0,changed=0,added=0;for(const p of rows){const h=p.hit[id],old=p.hit.original10;assert.equal(typeof h,'boolean');if(h){hits++;paid+=p.payout;}if(h&&!old)gained++;if(!h&&old)lost++;if(p.changed[id])changed++;added+=p.added[id];}return {n:rows.length,hits,paid,hitRate:rows.length?100*hits/rows.length:null,roi:rows.length?paid/(10*rows.length):null,gained,lost,changed,added};}
+function pick(rows,family){const old=evaluate(rows,'original10');if(rows.length<12)return 'original10';
+ const best=candidates.filter(c=>c.family!=='original'&&(!family||c.family===family)).map(c=>({id:c.id,...evaluate(rows,c.id)})).filter(x=>x.hits>=old.hits+2&&x.paid>=old.paid&&x.changed>=5).sort((a,b)=>b.hits-a.hits||b.paid-a.paid||a.id.localeCompare(b.id))[0];return best?.id||'original10';}
+function evidence(z){if(!z)return {};const scoreByBoat=Object.fromEntries(z.rank.map((b,i)=>[b,z.scores[i]]));return {scoreByBoat,avg:z.avg};}
 const file=new URL('../.axis-swap-audit-'+process.pid+'.mjs',import.meta.url);
 writeFileSync(file,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement,axisMixedResultView,validSavedMorningRecord,axisNextMorningApi};\n',{flag:'wx'});
 try{
@@ -72,24 +84,26 @@ try{
    if(m)for(const cat of ['main','hole','rough'])if(Array.isArray(m.groups?.[cat]))groups[cat]=m.groups[cat];
   }
   // All-race baseline: verified stored morning main orders, with no selection filter.
-  const whole=[];
+  const whole=[],featuresByRace=new Map();
   for(const r of idx.values()){
    if(!r||!w.validSavedMorningRecord(r,date))continue;
    const cutoff=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T09:00:00+09:00');
    const at=Math.min(cutoff,Date.parse(r.deadlineAt)-120001,now);
    const rows=normalizeNextMorningRows({records:[r]},date,new Set(),at,null,now,api,false);
-   if(rows.length===1)whole.push(settle({orders:rows[0].main,venue:r.venue,race:r.race},r));
+   if(rows.length===1){featuresByRace.set(r.venue+':'+r.race,evidence(rows[0]));whole.push(settle({orders:rows[0].main,venue:r.venue,race:r.race},r));}
   }
   groups.all=whole;
   if(date>='20261229'){const x=await readIchigekiSnapshot(kv,date,now);if(x)groups.ichigeki=x.rows.map(p=>settle(p,idx.get(p.venue+':'+p.race)));}
   log('SWAP_STATUS',{date,records:records.length,groups:Object.keys(groups),allValid:whole.length});
-  for(const [cat,rows] of Object.entries(groups)){(all[cat]??=[]).push(...rows.map(p=>({...p,auditDay:date})));}
+  for(const [cat,rows] of Object.entries(groups)){(all[cat]??=[]).push(...rows.map(p=>({...p,...featuresByRace.get(p.venue+':'+p.race),auditDay:date})));}
   cache.clear();
  }
  for(const [cat,raw] of Object.entries(all)){
-  const rows=prepare(raw),oldPeriod=rows.filter(p=>p.auditDay<'20261224'),train=rows.filter(p=>p.auditDay>='20261224'&&p.auditDay<'20261229'),test=rows.filter(p=>p.auditDay>='20261229'&&p.auditDay<'20270101'),fresh=rows.filter(p=>p.auditDay==='20270101');
-  const rules=fit(train),periods={};
-  for(const [name,rs] of Object.entries({oldPeriod,train,test,fresh})){periods[name]={original10:evaluate(rs,fixed('original10'))};for(const [id,rule] of Object.entries(rules))periods[name][id]=evaluate(rs,choosePolicy(id,rule));}
-  log('SWITCH_TOTAL',{cat,rules,periods});
+  const rows=prepare(raw),train=rows.filter(p=>p.auditDay<'20261224'),test1=rows.filter(p=>p.auditDay>='20261224'&&p.auditDay<'20261229'),test2=rows.filter(p=>p.auditDay>='20261229'&&p.auditDay<'20270101'),fresh=rows.filter(p=>p.auditDay==='20270101');
+  const ids={original10:'original10',selected:pick(train),score:pick(train,'score'),st:pick(train,'st'),joint:pick(train,'joint')};
+  const periods={};for(const [name,rs] of Object.entries({train,test1,test2,holdout:[...test1,...test2],fresh})){
+   periods[name]={coverage:{n:rs.length,score:rs.filter(p=>p.scoreByBoat).length,st:rs.filter(p=>p.avg).length},methods:Object.fromEntries(Object.entries(ids).map(([k,id])=>[k,evaluate(rs,id)]))};
+  }
+  log('CONDITION_TOTAL',{cat,ids,periods});
  }
 }finally{unlinkSync(file);}
