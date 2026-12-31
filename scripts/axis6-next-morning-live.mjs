@@ -38,19 +38,20 @@ export async function nextMorningMembership(env,state,date,archive,now,api){
  return lists.every(Array.isArray)?new Set(lists.flat().map(id)):null;
 }
 export async function nextMorningHistory(env,date,now,api){
- const history=[],days=[],read=async k=>JSON.parse(await env.MORNING_KV.get(k)||'null');
+ const history=[],days=[],missingDays=[],read=async k=>JSON.parse(await env.MORNING_KV.get(k)||'null');
  const target=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T00:00:00+09:00');
  if(!Number.isFinite(target)||dateOf(target)!==date)return null;
  const start=Math.max(Date.parse('2026-12-21T00:00:00+09:00'),target-40*86400000);
  for(let t=start;t<target;t+=86400000){
   const d=dateOf(t);
   const [state,archive]=await Promise.all([read('morning:'+d),read('result-archive:v1:'+d)]);
-  if(state?.date!==d||!Array.isArray(state.records)||archive?.date!==d)return null;
-  const membership=await nextMorningMembership(env,state,d,archive,now,api);if(!membership)return null;
-  const rows=normalizeNextMorningRows(state,d,membership,cutoff(d),archive,now,api,true);if(!rows.length)return null;
+  if(!state||!archive){missingDays.push({date:d,reason:!state?'missing_morning':'missing_results'});continue;}
+  if(state.date!==d||!Array.isArray(state.records)||archive.date!==d)return null;
+  const membership=await nextMorningMembership(env,state,d,archive,now,api);if(!membership){missingDays.push({date:d,reason:'missing_verified_selection'});continue;}
+  const rows=normalizeNextMorningRows(state,d,membership,cutoff(d),archive,now,api,true);if(!rows.length){missingDays.push({date:d,reason:'no_verified_rows'});continue;}
   history.push(...rows);days.push({date:d,n:rows.length});
  }
- return {history,days};
+ return {history,days,missingDays,coverage:days.length/(days.length+missingDays.length||1)};
 }
 export async function freezeNextMorningCore(env,date,storage,api,clock=Date.now){
  const now=clock(),kv=env.MORNING_KV,key=nextMorningKey(date);
@@ -61,7 +62,7 @@ export async function freezeNextMorningCore(env,date,storage,api,clock=Date.now)
  if(existing){const snap=validateNextMorningSnapshot(JSON.parse(existing),date,now,state.records);return {status:snap?'already_saved':'invalid_existing'};}
  if(durable){if(!validateNextMorningSnapshot(durable,date,now,state.records))return {status:'invalid_durable_snapshot'};await kv.put(key,JSON.stringify(durable),{expirationTtl:31536000});return {status:'mirrored'};}
  const membership=await nextMorningMembership(env,state,date,null,now,api);if(!membership)return {status:'waiting_for_verified_selection'};
- const h=await nextMorningHistory(env,date,now,api);if(!h||h.history.length<100)return {status:'insufficient_verified_history'};
+ const h=await nextMorningHistory(env,date,now,api);if(!h||h.history.length<100||h.coverage<.8)return {status:'insufficient_verified_history',trained:h?.history.length??0,coverage:h?.coverage??0,missingDays:h?.missingDays??[]};
  const at=clock();if(!api.window(date,at))return {status:'outside_window'};
  const current=normalizeNextMorningRows(state,date,membership,Math.min(at,cutoff(date)),null,at,api,false),expected=state.venues.length*12;
  // Distinguish normal deadline exclusions from missing usable forecast evidence.
@@ -73,5 +74,5 @@ export async function freezeNextMorningCore(env,date,storage,api,clock=Date.now)
  if(!api.window(date,end)||!validateNextMorningSnapshot(snap,date,end,state.records))return {status:'deadline_or_validation_failed'};
  if(await kv.get(key))return {status:'already_saved'};
  await storage.put('nextMorningSnapshot',snap);await kv.put(key,JSON.stringify(snap),{expirationTtl:31536000});
- return {status:'saved',trained:h.history.length,days:h.days,counts:Object.fromEntries(Object.entries(snap.groups).map(([k,v])=>[k,v.length]))};
+ return {status:'saved',trained:h.history.length,days:h.days,missingDays:h.missingDays,coverage:h.coverage,counts:Object.fromEntries(Object.entries(snap.groups).map(([k,v])=>[k,v.length]))};
 }
