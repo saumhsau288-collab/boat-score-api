@@ -14,7 +14,7 @@ async function get(key){
  }
 }
 const temp=new URL('../.axis-grade-compare-'+randomUUID()+'.mjs',import.meta.url);
-writeFileSync(temp,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {axisNewResearchSaved,axisNewResearchSettlement,axisPolicyForDate,axisPolicyMain,axisPolicyFocus,axisFusionWide,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisMixedResultView};',{flag:'wx'});
+writeFileSync(temp,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {axisNewResearchSaved,axisNewResearchSettlement,axisPolicyForDate,axisPolicyMain,axisPolicyFocus,axisFusionWide,axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisMixedResultView,axisCurrentMixedCompactView};',{flag:'wx'});
 let w;try{w=await import(temp);}finally{unlinkSync(temp);}
 const valid=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a.map(String)).size===n&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
 
@@ -22,6 +22,39 @@ const valid=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a.map(String)).size==
 import {readIchigekiSnapshot} from './axis6-ichigeki-store.mjs';
 const kv={get:async key=>{const v=await get(key);return v===null?null:JSON.stringify(v);}};
 const records=[],today=[],days=[],now=Date.now();
+
+ // Audit the exact current morning-display saved categories, including exclusive contribution.
+ {
+ const env={AXIS_DEPLOYMENT_MODE:'preview',AXIS_MEMBER_DATA_APPROVED:'1',MORNING_KV:kv};
+ const totals=new Map();
+ const id=p=>p.venue+':'+p.race;
+ const audit=(label,rows,n,others)=>{
+ const g={label,points:n,selected:rows.length,settled:0,hits:0,paid:0,stake:0,excluded:0,pending:0,invalid:0,highHits:0,maxPaid:0,uniqueHit:0,uniqueTickets:0,uniquePaid:0,extraHits:0};
+ const seen=new Set();
+ for(const p of rows){const k=id(p);if(seen.has(k)||!valid(p.orders,n)){g.invalid++;continue;}seen.add(k);if(p.status==='excluded'){g.excluded++;continue;}if(p.status!=='settled'){g.pending++;continue;}if(!valid([p.actual],1)||!Number.isSafeInteger(p.payout)||p.payout<=0||p.matched!==p.orders.some(o=>String(o)===String(p.actual))){g.invalid++;continue;}
+ g.settled++;g.stake+=100*n;const hit=p.matched;const other=others.flatMap(z=>z.rows.filter(q=>id(q)===k&&q.status==='settled'&&String(q.actual)===String(p.actual)&&q.payout===p.payout&&valid(q.orders,z.n)));const otherTickets=new Set(other.flatMap(q=>q.orders.map(String)));g.uniqueTickets+=p.orders.filter(o=>!otherTickets.has(String(o))).length;if(hit){g.hits++;g.paid+=p.payout;g.maxPaid=Math.max(g.maxPaid,p.payout);g.highHits+=Number(p.payout>=3000);g.extraHits+=Number(p.source==='additional');if(!otherTickets.has(String(p.actual))){g.uniqueHit++;g.uniquePaid+=p.payout;}}
+ }
+ return g;
+ };
+ const fmt=g=>({...g,hitRate:g.settled?100*g.hits/g.settled:null,roi:g.stake?100*g.paid/g.stake:null,roiWithoutTop:g.stake?100*(g.paid-g.maxPaid)/g.stake:null});
+ for(const date of ['20261228','20261229','20261230','20261231']){
+ const [state,archive]=await Promise.all([get('morning:'+date),get('result-archive:v1:'+date)]);if(state?.date!==date||!Array.isArray(state.records)||archive?.date!==date){console.log('AXIS_DISPLAY_COVER '+JSON.stringify({date,status:'missing_archive'}));continue;}
+ const view=await w.axisCurrentMixedCompactView(env,state,date,archive,{verifiedRecords:state.records.length,complete:false},now);
+ if(!view){console.log('AXIS_DISPLAY_COVER '+JSON.stringify({date,status:'unverified_view'}));continue;}
+ const m=view.mixedSelection,fit=m.policy==='axis6_fit_threshold_v4',groups=[];
+ const add=(label,rows,n)=>{if(Array.isArray(rows))groups.push({label,rows,n});};
+ add('main',m.groups.main,10);
+ if(fit&&m.comparisonGroups){add('hole',m.comparisonGroups.hole,10);add('rough',m.comparisonGroups.rough,10);add('v4hole',m.groups.hole,10);add('v4rough',m.groups.rough,10);}
+ else{add(fit?'v4hole':'hole',m.groups.hole,10);add(fit?'v4rough':'rough',m.groups.rough,10);}
+ add('ichigeki',view.ichigekiDaily?.rows,10);
+ if(view.favorite46?.status==='saved'){add('favorite4',view.favorite46.groups.four,4);add('favorite6',view.favorite46.groups.six,6);}
+ console.log('AXIS_DISPLAY_COVER '+JSON.stringify({date,policy:m.policy,complete:m.collectionComplete,groups:groups.map(g=>g.label),favorite46:view.favorite46?.status??null,ichigeki:view.ichigekiDaily?.status??view.ichigekiDaily?.version??null}));
+ for(const q of groups){const g=audit(q.label,q.rows,q.n,groups.filter(x=>x!==q));console.log('AXIS_DISPLAY_DAY '+JSON.stringify({date,policy:m.policy,...fmt(g)}));const k=q.label+':'+m.policy;const a=totals.get(k)||{...g,days:1,policy:m.policy};if(totals.has(k)){for(const f of Object.keys(g))if(typeof g[f]==='number'&&!['points','maxPaid'].includes(f))a[f]+=g[f];a.maxPaid=Math.max(a.maxPaid,g.maxPaid);a.days++;}totals.set(k,a);}
+ for(const [label,x] of Object.entries(view.batchBefore?.groups||{}))console.log('AXIS_DISPLAY_BEFORE '+JSON.stringify({date,label,summary:x.summary}));
+ }
+ for(const g of totals.values())console.log('AXIS_DISPLAY_TOTAL '+JSON.stringify(fmt(g)));
+ }
+
 for(let d=21;d<=31;d++){
  const date='202612'+d,day={date,counts:{}};days.push(day);
  const count=k=>day.counts[k]=(day.counts[k]||0)+1;
