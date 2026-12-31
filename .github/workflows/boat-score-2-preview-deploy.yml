@@ -738,6 +738,7 @@ jobs:
           preview_urls = false
           [vars]
           AXIS_DEPLOYMENT_MODE = "preview"
+          AXIS_NEXT_MORNING_SHADOW = "1"
           AXIS_OFFICIAL_SELECTION_ENABLED = "1"
           AXIS_OFFICIAL_COMPARISON_ENABLED = "1"
           AXIS_JOINT_FAVORITE_FUSION = "1"
@@ -884,6 +885,7 @@ jobs:
           for(const n of ['AXIS_MEMBER_MORNING_APPROVED','AXIS_MEMBER_OFFICIAL_CARD_APPROVED'])assert.ok(b.some(x=>x.name===n&&x.text==='1'),'Missing approved preview data binding '+n);
           const confirm=(await get('/deployments')).deployments[0].versions;
           assert.deepEqual(confirm,active,'Active deployment changed during inspection');
+          assert.ok(b.some(x=>x.name==='AXIS_NEXT_MORNING_SHADOW'&&x.text==='1'),'Missing morning preview flag');
           console.log('AXIS_DEPLOY_BINDINGS verified '+id);
           NODE
       - name: Verify authenticated preview service and administrator isolation
