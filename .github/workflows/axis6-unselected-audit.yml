@@ -2,7 +2,7 @@ name: AXIS6 unselected research audit
 on:
   push:
     branches: [research-axis6-unselected-20261231]
-    paths: [.github/workflows/axis6-unselected-audit.yml]
+    paths: [.github/workflows/axis6-unselected-audit.yml, scripts/axis6-unselected-audit.mjs]
   workflow_dispatch:
 permissions:
   contents: read
