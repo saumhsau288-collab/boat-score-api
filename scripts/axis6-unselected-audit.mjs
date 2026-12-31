@@ -184,6 +184,22 @@ for(let d=21;d<=31;d++){
  for(const g of Object.values(groups))console.log('AXIS_PAYOUT_ORDER '+JSON.stringify({...g,rate:100*g.hits/g.races,roi:g.paid/(g.n*g.races),roiWithoutTop:(g.paid-g.maxPaid)/(g.n*g.races)}));
  }
 
+
+ // Confirm extracted next-morning model returns the same kind of chronological results on actual archives.
+ {
+ const {researchMorningPlan}=await import('./axis6-next-morning-models.mjs');
+ const all=[...records,...today.filter(r=>r.status==='settled'&&valid([r.actual],1))].filter(r=>valid(r.scenario,120));
+ const dates=[...new Set(all.map(r=>r.date))].sort(),totals={};
+ const key=r=>r.venue+':'+r.race;
+ for(const date of dates.slice(1)){
+ const history=all.filter(r=>r.date<date),test=all.filter(r=>r.date===date),result=researchMorningPlan(date,history,test.map(({actual,payout,status,...r})=>r));
+ const index=new Map(test.map(r=>[key(r),r]));
+ for(const [label,rows] of Object.entries(result.groups)){const g={label,date,races:rows.length,hits:0,paid:0,points:0,high:0};for(const p of rows){const r=index.get(key(p));assert(r&&valid(p.orders,label==='agreement5'?5:label==='payout6'?6:12));g.points+=p.orders.length;g.high+=Number(r.payout>=(label==='payout12'?3000:2000));if(p.orders.some(o=>String(o)===String(r.actual))){g.hits++;g.paid+=r.payout;}}
+ console.log('AXIS_NEXT_MODEL_DAY '+JSON.stringify(g));for(const scope of ['all',date<='20261230'?'through30':'today']){const k=label+':'+scope,a=totals[k]??={label,scope,races:0,hits:0,paid:0,points:0,high:0};for(const f of ['races','hits','paid','points','high'])a[f]+=g[f];}}
+ }
+ for(const g of Object.values(totals))console.log('AXIS_NEXT_MODEL_TOTAL '+JSON.stringify({...g,hitRate:g.races?100*g.hits/g.races:null,roi:g.points?g.paid/g.points:null}));
+ }
+
 const report={version:'axis6_independent_category_export_v1',days,records};
 mkdirSync('results/unselected',{recursive:true});
 writeFileSync('results/unselected/inputs.json',JSON.stringify(report)+'\n');
