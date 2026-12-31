@@ -1861,7 +1861,8 @@ async function axisMixedResultView(env,date,archive,now=Date.now(),includeRefere
 }
 // Current authenticated morning view: avoid all retired ranking/pair/TRACE aggregation once the active frozen snapshot validates.
 // Keep legacy generation until replacement persistence and coverage are independently verified.
-function axisMorningPruneEnabled(env,date){return axisNextMorningEnabled(env,date)&&env?.AXIS_MORNING_PRUNE==='1';}
+function axisMorningPruneEnabled(env,date){return false;} // Keep frozen legacy evidence intact during shadow operation.
+function axisMorningPruneViewEnabled(env,date,view){return axisNextMorningEnabled(env,date)&&env?.AXIS_MORNING_PRUNE==='1'&&view?.status==='saved'&&view.complete===true&&['agreement5','payout6','payout12'].every(k=>Array.isArray(view.groups?.[k])&&view.groups[k].length>0);}
 function axisNextMorningEnabled(env,date){return date>=NEXT_MORNING_START&&env?.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_NEXT_MORNING_SHADOW==='1';}
 function axisNextMorningApi(){return {enabled:axisNextMorningEnabled,window:axisG2MorningFreezeWindow,complete:axisCompleteMorningCohort,saved:axisNewResearchSaved,settle:axisNewResearchSettlement,main:axisPolicyMain,policy:axisPolicyForDate,pair:axisPairBatchRead,morning:axisG2MorningRows,focus:axisFocusRead,mixed:axisMixedResultView,ichigeki:readIchigekiSnapshot};}
 async function axisFreezeNextMorning(env,date){
@@ -1882,8 +1883,9 @@ async function axisCurrentMixedCompactView(env,state,date,archive,completion,now
  if(!mixedSelection||!['axis6_legacy_main_hole_new_rough_independent_v2','axis6_four_category_unified_v3','axis6_fit_threshold_v4'].includes(mixedSelection.policy))return null;
  const view={date,mixedSelection};
  if(axisNextMorningEnabled(env,date))try{view.nextMorning=await axisNextMorningView(env,state,date,archive,now);}catch{view.nextMorning={date,status:'unavailable'};}
+ if(axisMorningPruneViewEnabled(env,date,view.nextMorning)){view.mixedSelection={...view.mixedSelection,comparisonGroups:{}};delete view.ichigekiDaily;}
  if(date>='20261230'&&axisFavorite46Enabled(env,date))try{view.favorite46=await axisFavorite46View(env,state,date,archive,now);}catch{view.favorite46={date,status:'unavailable'};}
- if(date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ICHIGEKI_SHADOW!=='0'&&!axisMorningPruneEnabled(env,date))try{const saved=await readIchigekiSnapshot(env.MORNING_KV,date,now);view.ichigekiDaily=saved?settleIchigekiSnapshot(saved,archive,now):{status:'not_saved',date};}catch{view.ichigekiDaily={status:'unavailable',date};}
+ if(date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ICHIGEKI_SHADOW!=='0'&&!axisMorningPruneEnabled(env,date)&&!axisMorningPruneViewEnabled(env,date,view.nextMorning))try{const saved=await readIchigekiSnapshot(env.MORNING_KV,date,now);view.ichigekiDaily=saved?settleIchigekiSnapshot(saved,archive,now):{status:'not_saved',date};}catch{view.ichigekiDaily={status:'unavailable',date};}
  if(axisBatchBeforeEnabled(env,date))try{view.batchBefore=await axisBatchBeforeResultView(env,date,view,archive,now);}catch{view.batchBefore=null;}
  if(date>='20261229'&&axisHybridPreviewEnabled(env,date))view.earlyCollection={verified:completion.verifiedRecords,expected:(state.venues||[]).length*12,complete:completion.complete};
  return view;
