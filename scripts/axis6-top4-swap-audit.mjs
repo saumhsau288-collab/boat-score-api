@@ -29,6 +29,50 @@ const unique=a=>[...new Map(a.map(t=>[key(t),t])).values()];
 const transforms=['12','13','23'];
 const pairs={'12':[0,1],'13':[0,2],'23':[1,2]};
 const candidates=[{id:'original10',family:'original',keep:10},{id:'score_ref',family:'reference',keep:8,source:4,kind:'12',gap:.10},{id:'pair',family:'pair',keep:8,source:10,kind:'13',gap:null,ratio:1.5},{id:'promoted',family:'promoted',keep:9,source:10,kind:'all',gap:null,diff:.05}];
+for(const keep of [8,9])for(const source of [4,10])for(const kind of ['12','13'])for(const rate of [.04,.08])for(const gate of ['attack','defense','adjacent','avgST','exST','course'])candidates.push({id:[keep,source,kind,rate,gate].join(':'),family:'attack',keep,source,kind,rate,gate});
+for(const keep of [8,9])for(const source of [4,10])for(const rate of [.04,.08])candidates.push({id:[keep,source,'23',rate,'follow'].join(':'),family:'follow',keep,source,kind:'23',rate,gate:'follow'});
+assert.equal(candidates.length,108);
+const dayTime=d=>Date.parse(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6)+'T00:00:00+09:00');
+const dayString=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+const validSix=a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
+const history=new Map(),historyDiag={};
+function collectHistory(archive,date){
+ if(archive?.date!==date){historyDiag[date]={status:'missing',accepted:0};return;}
+ const rows=[];for(const [k,r] of Object.entries(archive.records||{})){
+  if(archive.exclusions?.[k]||r?.refundStatus!=='none'||r?.verified!==true||r.date!==date||k!==r.venue+':'+r.race||!Number.isInteger(r.venue)||r.venue<1||r.venue>24||!Number.isInteger(r.race)||r.race<1||r.race>12||!validSix(r.finishOrder))continue;
+  try{const u=new URL(r.source);if(u.origin!=='https://www.boatrace.jp'||u.pathname!=='/owpc/pc/race/raceresult'||u.searchParams.get('hd')!==date||u.searchParams.get('jcd')!==String(r.venue).padStart(2,'0')||u.searchParams.get('rno')!==String(r.race))continue;}catch{continue;}
+  const cap=Date.parse(r.capturedAt),ids=r.racerIdentities,tr=r.raceTraits;if(!Number.isFinite(cap)||cap<dayTime(date)||!Array.isArray(ids)||!validSix(ids.map(x=>x.boat))||new Set(ids.map(x=>x.racerId)).size!==6||!ids.every(x=>typeof x.racerId==='string'&&/^\d{4}$/.test(x.racerId))||tr?.verified!==true||!['逃げ','差し','まくり','まくり差し','抜き','恵まれ'].includes(tr.kimarite)||!Array.isArray(tr.rows)||!validSix(tr.rows.map(x=>x.boat))||!validSix(tr.rows.map(x=>x.course))||!tr.rows.every(x=>typeof x.st==='number'&&x.st>=0&&x.st<=.5))continue;
+  rows.push({cap,attack:['まくり','まくり差し'].includes(tr.kimarite),boats:tr.rows.map(x=>({id:ids.find(v=>v.boat===x.boat).racerId,course:x.course,finish:r.finishOrder.indexOf(x.boat)+1}))});
+ }
+ history.set(date,rows);historyDiag[date]={status:'available',accepted:rows.length};
+}
+const blank=()=>({n:0,attack:0,risk:0,exposure:0,follow:0,followExposure:0});
+function historyModel(date){const target=dayTime(date),profiles=new Map(),pooled=Array.from({length:7},blank);let races=0,days=0;
+ for(const [d,rs] of history){if(d>=date||dayTime(d)<target-45*86400000)continue;let count=0;
+  for(const r of rs){if(r.cap>=target)continue;const winner=r.boats.find(x=>x.finish===1);races++;count++;
+   for(const x of r.boats){const id=x.id+':'+x.course,p=profiles.get(id)||blank();profiles.set(id,p);
+    for(const q of [p,pooled[x.course]]){q.n++;if(r.attack&&x.finish===1)q.attack++;if(r.attack&&winner.course===x.course+1){q.exposure++;if(x.finish>3)q.risk++;}if(r.attack&&winner.course===x.course-1){q.followExposure++;if(x.finish<=3)q.follow++;}}
+   }
+  }if(count)days++;
+ }return {profiles,pooled,races,days};}
+function attackEvidence(r,entry,model){
+ if(entry.entryReason!=='verified')return {};
+ const mapping=entry.entryCourses,by={};for(const x of r.raceCard.racers){const c=mapping[x.boat],p=model.profiles.get(String(x.racerId)+':'+c),g=model.pooled[c];if(!p||p.n<8||!g?.n)continue;
+  by[x.boat]={...p,course:c,attackRate:(p.attack+8*g.attack/g.n)/(p.n+8),riskRate:(p.risk+8*g.risk/g.n)/(p.n+8),poolRisk:g.risk/g.n,followRate:p.followExposure?p.follow/p.followExposure:null};
+ }return {entryCourses:mapping,attackByBoat:by,historyRaces:model.races};
+}
+function attackOK(p,c,t,a,b,i,j){
+ const q=p.attackByBoat,m=p.entryCourses;if(!q||!m)return false;
+ if(c.gate==='follow'){const leader=t[0],z=q[leader],f=q[b];return i===1&&j===2&&z?.attack>0&&z.attackRate>=c.rate&&f?.followExposure>=2&&f.followRate>=.4&&m[b]===m[leader]+1;}
+ const z=q[b];if(i!==0||!z||z.attack<1||z.attackRate<c.rate||m[b]<=1)return false;
+ const ib=Object.keys(m).map(Number).find(k=>m[k]===m[b]-1),inner=q[ib];
+ if(c.gate==='adjacent'&&m[a]!==m[b]-1)return false;
+ if(c.gate==='defense'&&(!inner||inner.risk<1||inner.riskRate+1e-9<inner.poolRisk))return false;
+ if(c.gate==='avgST'&&(!p.avg||p.avg[ib-1]-p.avg[b-1]+1e-9<.02))return false;
+ if(c.gate==='exST'&&(!Number.isFinite(p.exST?.[ib])||!Number.isFinite(p.exST?.[b])||p.exST[ib]-p.exST[b]+1e-9<.02))return false;
+ if(c.gate==='course'){const x=p.verifiedCourseByBoat?.[a]?.rates,y=p.verifiedCourseByBoat?.[b]?.rates;if(!x||!y||x[j]*y[i]+1e-12<1.5*x[i]*y[j])return false;}
+ return true;
+}
 const courseDiag={};
 function courseEvidence(r,date){
  const c=r.courseStats,fail=reason=>({courseReason:reason});
@@ -62,7 +106,7 @@ function exhibitionEvidence(r,date,archive,frame,w){
  const courseStats=matchOfficialCourseStats(officialCourseData,date,{verified:r.officialVerified,statsVerified:r.statsVerified,racers:r.raceCard.racers,statsByBoat:r.raceCard.statsByBoat},x.start);
  const evidence=courseEvidence({...r,courseStats},date);
  if(evidence.courseReason!=='usable'||evidence.courseBasis!=='verified_exhibition_course')return fail('rerank_unavailable');
- return {entryReason:'verified',entryChanged:changed,verifiedCourseByBoat:evidence.courseByBoat};
+ return {entryReason:'verified',entryChanged:changed,verifiedCourseByBoat:evidence.courseByBoat,entryCourses:Object.fromEntries(x.start.rows.map(v=>[v.boat,v.course])),exST:Object.fromEntries(x.start.rows.filter(v=>typeof v.startTiming==='number'&&v.startTiming>=0&&v.startTiming<=.5).map(v=>[v.boat,v.startTiming]))};
 }
 function make(p,c){
  const o=p.orders,k=o.map(key);if(c.keep===10)return k;
@@ -71,6 +115,7 @@ function make(p,c){
  for(const t of o.slice(0,c.source)){
   for(const kind of c.kind==='all'?transforms:[c.kind]){
    const [i,j]=pairs[kind],a=t[i],b=t[j];
+   if(['attack','follow'].includes(c.family)&&!attackOK(p,c,t,a,b,i,j))continue;
    if(c.gap!=null){const x=p.scoreByBoat[a],y=p.scoreByBoat[b];if(Math.abs(x-y)/Math.max(x,y,1e-9)>c.gap+1e-9)continue;}
    if(c.st!==undefined&&p.avg[a-1]-p.avg[b-1]+1e-9<c.st)continue;
    if(['pair','promoted'].includes(c.family)){const x=p.courseByBoat[a]?.rates,y=p.courseByBoat[b]?.rates;if(!x||!y)continue;if(c.family==='pair'&&x[j]*y[i]+1e-12<c.ratio*x[i]*y[j])continue;if(c.family==='promoted'&&y[i]-x[i]+1e-12<c.diff)continue;}
@@ -88,12 +133,12 @@ assert.deepEqual(make({...fixture,avg:null},{keep:9,source:4,kind:'12',gap:.10,s
 for(const c of candidates)assert.equal(new Set(make(fixture,c)).size,10);
 function prepare(rows){return rows.filter(p=>validTen(p.orders)&&p.status==='settled'&&triple(p.actual)&&Number.isSafeInteger(p.payout)&&p.payout>0).map(p=>{
  const k=p.orders.map(key),actual=key(p.actual),hit={},changed={},added={};
- for(const c of candidates){for(const mode of ['frame','entry']){
-  const id=c.id+':'+mode,v=make(mode==='entry'?{...p,courseByBoat:p.verifiedCourseByBoat}:p,c);assert.equal(v.length,10);hit[id]=v.includes(actual);added[id]=v.filter(x=>!k.includes(x)).length;changed[id]=added[id]>0;
+ for(const c of candidates){for(const mode of ['entry']){
+  const id=c.id+':'+mode,v=make({...p,courseByBoat:p.verifiedCourseByBoat},c);assert.equal(v.length,10);hit[id]=v.includes(actual);added[id]=v.filter(x=>!k.includes(x)).length;changed[id]=added[id]>0;
  }}
  return {...p,hit,changed,added};
 });}
-function evaluate(rows,id){let hits=0,paid=0,gained=0,lost=0,changed=0,added=0;for(const p of rows){const h=p.hit[id],old=p.hit['original10:frame'];assert.equal(typeof h,'boolean');if(h){hits++;paid+=p.payout;}if(h&&!old)gained++;if(!h&&old)lost++;if(p.changed[id])changed++;added+=p.added[id];}return {n:rows.length,hits,paid,hitRate:rows.length?100*hits/rows.length:null,roi:rows.length?paid/(10*rows.length):null,gained,lost,changed,added};}
+function evaluate(rows,id){let hits=0,paid=0,gained=0,lost=0,changed=0,added=0;for(const p of rows){const h=p.hit[id],old=p.hit['original10:entry'];assert.equal(typeof h,'boolean');if(h){hits++;paid+=p.payout;}if(h&&!old)gained++;if(!h&&old)lost++;if(p.changed[id])changed++;added+=p.added[id];}return {n:rows.length,hits,paid,hitRate:rows.length?100*hits/rows.length:null,roi:rows.length?paid/(10*rows.length):null,gained,lost,changed,added};}
 function evidence(z,r,date){if(!z)return {};const scoreByBoat=Object.fromEntries(z.rank.map((b,i)=>[b,z.scores[i]])),c=courseEvidence(r,date);const k=c.courseReason+'|'+(c.courseBasis||'-');courseDiag[k]=(courseDiag[k]||0)+1;return {scoreByBoat,avg:z.avg,...c};}
 const file=new URL('../.axis-swap-audit-'+process.pid+'.mjs',import.meta.url);
 writeFileSync(file,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement,axisMixedResultView,validSavedMorningRecord,axisNextMorningApi,last50RacerNamesMatch};\n',{flag:'wx'});
@@ -102,11 +147,12 @@ try{
  const inc=(obj,k)=>obj[k]=(obj[k]||0)+1;
  function inspect(r){for(const k of Object.keys(r.raceCard||{}))inc(schema.card,k);for(const k of Object.keys(r).filter(k=>/course|attack|defen|entry|motor/i.test(k)))inc(schema.recordRelevant,k);for(const p of r.raceCard?.statsByBoat||[]){for(const [k,v] of Object.entries(p||{})){inc(schema.stats,k);if(v&&typeof v==='object'&&!Array.isArray(v))for(const sub of Object.keys(v))inc(schema.statsNested,k+'.'+sub);}}for(const p of r.rankedScores||[])for(const k of Object.keys(p||{}))inc(schema.ranked,k);}
  const env={AXIS_DEPLOYMENT_MODE:'preview',AXIS_MEMBER_DATA_APPROVED:'1',MORNING_KV:kv};
+ const initial=dayTime('20261218');for(let i=45;i>=1;i-=5){const dates=Array.from({length:Math.min(5,i)},(_,j)=>dayString(initial-(i-j)*86400000));const archives=await Promise.all(dates.map(d=>get('result-archive:v1:'+d)));dates.forEach((d,j)=>collectHistory(archives[j],d));cache.clear();}
  for(const date of [...Array.from({length:14},(_,i)=>'202612'+(18+i)),'20270101']){
   if(date>today)break;
   const [state,archive,pairRaw,trialRaw,before]=await Promise.all(['morning:','result-archive:v1:','axis-pair-batch:v1:','g2-payout-trial:v1:','before-archive:v1:'].map(p=>get(p+date)));
   if(state?.date!==date||!Array.isArray(state.records)||archive?.date!==date){log('SWAP_STATUS',{date,status:'missing_archive'});continue;}
-  const records=state.records,idx=new Map();
+  const model=historyModel(date);log('ATTACK_HISTORY',{date,races:model.races,days:model.days,profiles:model.profiles.size});const records=state.records,idx=new Map();
   for(const r of records){const k=r.venue+':'+r.race;idx.set(k,idx.has(k)?null:r);}
   const groups={};
   const settle=(p,row)=>{if(!validTen(p?.orders)||!row)return {...p,status:'invalid'};const q=w.axisNewResearchSettlement({order:p.orders[0]},row,archive,date,now);return {...p,status:q.status,actual:q.actual,payout:q.payout};};
@@ -126,22 +172,20 @@ try{
    const cutoff=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T09:00:00+09:00');
    const at=Math.min(cutoff,Date.parse(r.deadlineAt)-120001,now);
    const rows=normalizeNextMorningRows({records:[r]},date,new Set(),at,null,now,api,false);
-   if(rows.length===1){inspect(r);const ev=evidence(rows[0],r,date),entry=exhibitionEvidence(r,date,before,ev,w);entryDiag[entry.entryReason]=(entryDiag[entry.entryReason]||0)+1;featuresByRace.set(r.venue+':'+r.race,{...ev,...entry});whole.push(settle({orders:rows[0].main,venue:r.venue,race:r.race},r));}
+   if(rows.length===1){inspect(r);const ev=evidence(rows[0],r,date),entry=exhibitionEvidence(r,date,before,ev,w);entryDiag[entry.entryReason]=(entryDiag[entry.entryReason]||0)+1;featuresByRace.set(r.venue+':'+r.race,{...ev,...entry,...attackEvidence(r,entry,model)});whole.push(settle({orders:rows[0].main,venue:r.venue,race:r.race},r));}
   }
   groups.all=whole;
   if(date>='20261229'){const x=await readIchigekiSnapshot(kv,date,now);if(x)groups.ichigeki=x.rows.map(p=>settle(p,idx.get(p.venue+':'+p.race)));}
   log('SWAP_STATUS',{date,records:records.length,groups:Object.keys(groups),allValid:whole.length});
   for(const [cat,rows] of Object.entries(groups)){(all[cat]??=[]).push(...rows.map(p=>({...p,...featuresByRace.get(p.venue+':'+p.race),auditDay:date})));}
-  cache.clear();
+  collectHistory(archive,date);cache.clear();
  }
+ function pick(rows,gate){const old=evaluate(rows,'original10:entry');if(rows.length<12)return 'original10:entry';const best=candidates.filter(c=>['attack','follow'].includes(c.family)&&(!gate||c.gate===gate)).map(c=>({id:c.id+':entry',...evaluate(rows,c.id+':entry')})).filter(x=>x.hits>=old.hits+2&&x.paid>=old.paid&&x.changed>=5).sort((a,b)=>b.hits-a.hits||b.paid-a.paid||a.id.localeCompare(b.id))[0];return best?.id||'original10:entry';}
  for(const [cat,raw] of Object.entries(all)){
-  const rows=prepare(raw),train=rows.filter(p=>p.auditDay<'20261224'),test=rows.filter(p=>p.auditDay>='20261224'&&p.auditDay<'20270101'),fresh=rows.filter(p=>p.auditDay==='20270101');
-  const periods={};for(const [name,rs] of Object.entries({train,test,fresh})){
-   const matched=rs.filter(p=>p.entryReason==='verified'),changed=matched.filter(p=>p.entryChanged),same=matched.filter(p=>!p.entryChanged);
-   periods[name]={coverage:{n:rs.length,verified:matched.length,changed:changed.length,same:same.length,allSix:matched.filter(p=>Object.keys(p.verifiedCourseByBoat||{}).length===6).length,missingReasons:Object.fromEntries([...new Set(rs.map(p=>p.entryReason||'missing_feature'))].map(reason=>[reason,rs.filter(p=>(p.entryReason||'missing_feature')===reason).length]))},subsets:{}};
-   for(const [sub,rr] of Object.entries({matched,changed,same})){const m={};for(const c of candidates)for(const mode of ['frame','entry'])m[c.id+':'+mode]=evaluate(rr,c.id+':'+mode);periods[name].subsets[sub]=m;}
-  }
-  log('ENTRY_TOTAL',{cat,periods});
+  const rows=prepare(raw).filter(p=>p.entryReason==='verified'),train=rows.filter(p=>p.auditDay<'20261224'),test1=rows.filter(p=>p.auditDay>='20261224'&&p.auditDay<'20261229'),test2=rows.filter(p=>p.auditDay>='20261229'&&p.auditDay<'20270101'),fresh=rows.filter(p=>p.auditDay==='20270101');
+  const ids={base:'original10:entry',score:'score_ref:entry',pair:'pair:entry',promoted:'promoted:entry',selected:pick(train),...Object.fromEntries(['attack','defense','adjacent','avgST','exST','course','follow'].map(g=>[g,pick(train,g)])),fixedAttack:'8:10:13:0.04:attack:entry',fixedDefense:'8:10:13:0.04:defense:entry',fixedCourse:'8:10:13:0.04:course:entry'};
+  const periods={};for(const [name,rs] of Object.entries({train,test1,test2,holdout:[...test1,...test2],fresh})){periods[name]={coverage:{n:rs.length,anyProfile:rs.filter(p=>Object.keys(p.attackByBoat||{}).length>0).length,allSix:rs.filter(p=>Object.keys(p.attackByBoat||{}).length===6).length,attackEligible:rs.filter(p=>Object.values(p.attackByBoat||{}).some(v=>v.course>1&&v.attack>0&&v.attackRate>=.04)).length,exSTSix:rs.filter(p=>Object.keys(p.exST||{}).length===6).length},methods:Object.fromEntries(Object.entries(ids).map(([k,id])=>[k,evaluate(rs,id)]))};}
+  log('ATTACK_TOTAL',{cat,ids,periods});
  }
- log('ENTRY_DIAG',{courseDiag,entryDiag});
+ log('ATTACK_DIAG',{historyDiag,entryDiag});
 }finally{unlinkSync(file);}
