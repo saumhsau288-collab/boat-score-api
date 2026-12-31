@@ -441,6 +441,7 @@ jobs:
             npx --yes esbuild@0.25.12 .axis-ui-bundle-entry.js --bundle --format=esm --platform=browser --target=es2022 --keep-names --outfile="$RUNNER_TEMP/axis-ui-bundle.mjs"
             AXIS_UI_BUNDLE="$RUNNER_TEMP/axis-ui-bundle.mjs" node scripts/test-morning-ranking-persistence.mjs
           )
+          node scripts/test-axis6-validated-swap.mjs
           node scripts/test-g2-inverse-integration.mjs
           node scripts/axis6-joint-favorite-integration.test.mjs
           echo 'AXIS_G2_INTEGRATION_GATE passed'
@@ -738,6 +739,7 @@ jobs:
           preview_urls = false
           [vars]
           AXIS_DEPLOYMENT_MODE = "preview"
+          AXIS_VALIDATED_SWAP_BEFORE = "1"
           AXIS_NEXT_MORNING_SHADOW = "1"
           AXIS_OFFICIAL_SELECTION_ENABLED = "1"
           AXIS_OFFICIAL_COMPARISON_ENABLED = "1"
@@ -886,6 +888,7 @@ jobs:
           const confirm=(await get('/deployments')).deployments[0].versions;
           assert.deepEqual(confirm,active,'Active deployment changed during inspection');
           assert.ok(b.some(x=>x.name==='AXIS_NEXT_MORNING_SHADOW'&&x.text==='1'),'Missing morning preview flag');
+          assert.ok(b.some(x=>x.name==='AXIS_VALIDATED_SWAP_BEFORE'&&x.text==='1'),'Missing validated swap preview flag');
           console.log('AXIS_DEPLOY_BINDINGS verified '+id);
           NODE
       - name: Verify authenticated preview service and administrator isolation
