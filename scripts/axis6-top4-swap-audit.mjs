@@ -24,42 +24,37 @@ import {normalizeNextMorningRows} from './axis6-next-morning-live.mjs';
 const triple=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(x=>Number.isInteger(x)&&x>=1&&x<=6);
 const key=t=>t.join('-');
 const unique=a=>[...new Map(a.map(t=>[key(t),t])).values()];
-const specs=Array.from({length:10},(_,i)=>['12','13','23'].map(s=>({r:i,s,id:(i+1)+'s'+s}))).flat();
-const combos=[];for(let i=0;i<specs.length;i++)for(let j=i+1;j<specs.length;j++)for(let h=j+1;h<specs.length;h++)for(let f=h+1;f<specs.length;f++){const ids=[i,j,h,f];combos.push({ids,keep:6,id:ids.map(n=>specs[n].id).join('+')});}
-assert.equal(combos.length,27405);
-const references=['1s12+2s23','7s23+10s13','6s23+7s12','2s12+8s23','2s12+5s23','1s12+2s23+4s23','7s23+9s12+10s13','4s23+6s23+7s12','1s23+2s12+8s23','2s12+5s23+6s12','2s12+2s13+5s23'];
-for(const id of references)combos.push({ids:id.split('+').map(x=>specs.findIndex(y=>y.id===x)),keep:10-id.split('+').length,id:'ref:'+id});
+const transforms=['12','13','23'];
+const specs=Array.from({length:10},(_,i)=>transforms.map(t=>({r:i,s:t,id:(i+1)+'s'+t}))).flat();
+const candidates=[{id:'original10',keep:10,ids:[]}];
+const find=id=>specs.findIndex(s=>s.id===id);
+for(const keep of [6,7,8]){const m=10-keep;for(let start=1;start<=11-m;start++)for(const x of transforms)for(const y of transforms){
+ const ids=Array.from({length:m},(_,i)=>find((start+i)+'s'+(i%2?y:x)));
+ candidates.push({id:keep+':'+ids.map(i=>specs[i].id).join('+'),keep,ids});
+}}
+assert.equal(candidates.length,217);
 function swapped(o){return specs.map(({r,s})=>{const [a,b,c]=o[r];return key(s==='12'?[b,a,c]:s==='13'?[c,b,a]:[a,c,b]);});}
 function picks(o,ids,keep){const k=o.map(key),q=swapped(o);return [...new Set([...k.slice(0,keep),...ids.map(i=>q[i]),...k])].slice(0,10);}
 const fixture=[[2,1,3],[2,1,4],[4,5,1],[3,1,4],[3,1,2],[4,2,5],[4,1,5],[4,1,2],[4,1,6],[2,3,1]];
-assert.deepEqual(picks(fixture,[0,3,6,9],6),['2-1-3','2-1-4','4-5-1','3-1-4','3-1-2','4-2-5','1-2-3','1-2-4','5-4-1','1-3-4']);
-for(const {ids,keep} of combos)assert.equal(picks(fixture,ids,keep).length,10);
-function summarize(rows){
- const valid=rows.filter(p=>validTen(p.orders)&&p.status==='settled'&&triple(p.actual)&&Number.isSafeInteger(p.payout)&&p.payout>0);
- const n=valid.length,methods={};
- for(const id of ['original10',...combos.map(c=>c.id)])methods[id]={hits:0,paid:0,gained:0,lost:0,changedRaces:0,replacedTickets:0};
- const update=(m,hit,old,paid,added)=>{if(hit){m.hits++;m.paid+=paid;}if(hit&&!old)m.gained++;if(!hit&&old)m.lost++;if(added)m.changedRaces++;m.replacedTickets+=added;};
- for(const p of valid){
-  const k=p.orders.map(key),q=swapped(p.orders),actual=key(p.actual),old=k.includes(actual),bases=[k.slice(0,6),k.slice(0,7),k.slice(0,8)],tails=[k.slice(6),k.slice(7),k.slice(8)];
-  update(methods.original10,old,old,p.payout,0);
-  for(const {ids,keep,id} of combos){
-   const base=bases[keep-6],tail=tails[keep-6],extra=[];for(const i of ids){const t=q[i];if(!base.includes(t)&&!extra.includes(t))extra.push(t);}
-   for(let i=0;extra.length<10-keep;i++){const t=tail[i];if(!extra.includes(t))extra.push(t);}
-   let added=0;for(const t of extra)if(!k.includes(t))added++;
-   update(methods[id],base.includes(actual)||extra.includes(actual),old,p.payout,added);
-  }
- }
- for(const m of Object.values(methods)){m.tickets=n*10;m.hitRate=n?100*m.hits/n:null;m.roi=n?m.paid/(10*n):null;assert.equal(m.hits,methods.original10.hits+m.gained-m.lost);}
- return {selected:rows.length,settled:n,excluded:rows.filter(p=>p.status==='excluded').length,unusable:rows.length-n-rows.filter(p=>p.status==='excluded').length,methods};
-}
-function merge(a,b){const out={selected:a.selected+b.selected,settled:a.settled+b.settled,excluded:a.excluded+b.excluded,unusable:a.unusable+b.unusable,methods:{}};for(const [id,x] of Object.entries(a.methods)){const y=b.methods[id],m={};for(const k of ['hits','paid','gained','lost','changedRaces','replacedTickets','tickets'])m[k]=x[k]+y[k];m.hitRate=out.settled?100*m.hits/out.settled:null;m.roi=m.tickets?m.paid/m.tickets:null;out.methods[id]=m;}return out;}
-function top(s,metric){return Object.entries(s.methods).filter(([k])=>k!=='original10'&&!k.startsWith('ref:')).sort((a,b)=>metric==='hit'?(b[1].hits-a[1].hits||b[1].paid-a[1].paid||a[0].localeCompare(b[0])):(b[1].paid-a[1].paid||b[1].hits-a[1].hits||a[0].localeCompare(b[0]))).slice(0,5).map(([k])=>k);}
+for(const {ids,keep} of candidates)assert.equal(picks(fixture,ids,keep).length,10);
+function prepare(rows){return rows.filter(p=>validTen(p.orders)&&p.status==='settled'&&triple(p.actual)&&Number.isSafeInteger(p.payout)&&p.payout>0).map(p=>{
+ const k=p.orders.map(key),q=swapped(p.orders),actual=key(p.actual),hit={};
+ for(const c of candidates){const v=[...new Set([...k.slice(0,c.keep),...c.ids.map(i=>q[i]),...k])].slice(0,10);assert.equal(v.length,10);hit[c.id]=v.includes(actual);}
+ return {...p,hit,first:p.orders[0][0]===1?'first1':'other',spread:new Set(p.orders.slice(0,4).map(t=>t[0])).size===1?'concentrated':'mixed'};
+});}
+function evaluate(rows,choose){let hits=0,paid=0,gained=0,lost=0,usage={};for(const p of rows){const id=choose(p),h=p.hit[id],old=p.hit.original10;assert.equal(typeof h,'boolean');usage[id]=(usage[id]||0)+1;if(h){hits++;paid+=p.payout;}if(h&&!old)gained++;if(!h&&old)lost++;}return {n:rows.length,hits,paid,hitRate:rows.length?100*hits/rows.length:null,roi:rows.length?paid/(10*rows.length):null,gained,lost,usage};}
+const fixed=id=>()=>id;
+function pick(rows,base='original10',minN=12){const old=evaluate(rows,fixed(base));if(rows.length<minN)return base;
+ const best=candidates.map(c=>({id:c.id,...evaluate(rows,fixed(c.id))})).filter(x=>x.hits>=old.hits+2&&x.paid>=old.paid).sort((a,b)=>b.hits-a.hits||b.paid-a.paid||a.id.localeCompare(b.id))[0];return best?.id||base;}
+const features={first:p=>p.first,spread:p=>p.spread,both:p=>p.first+'|'+p.spread};
+function fit(rows){const base=pick(rows),out={fixed:{base,overrides:{}}};for(const [name,field] of Object.entries(features)){const overrides={};for(const value of new Set(rows.map(field))){const group=rows.filter(p=>field(p)===value),id=pick(group,base);if(id!==base)overrides[value]=id;}out[name]={base,overrides};}return out;}
+function choosePolicy(name,rule){return p=>rule.overrides[features[name]?.(p)]||rule.base;}
 const file=new URL('../.axis-swap-audit-'+process.pid+'.mjs',import.meta.url);
 writeFileSync(file,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement,axisMixedResultView,validSavedMorningRecord,axisNextMorningApi};\n',{flag:'wx'});
 try{
  const w=await import(file),api=w.axisNextMorningApi(),all={};
  const env={AXIS_DEPLOYMENT_MODE:'preview',AXIS_MEMBER_DATA_APPROVED:'1',MORNING_KV:kv};
- for(const date of [...Array.from({length:8},(_,i)=>'202612'+(24+i)),'20270101']){
+ for(const date of [...Array.from({length:14},(_,i)=>'202612'+(18+i)),'20270101']){
   if(date>today)break;
   const [state,archive,pairRaw,trialRaw]=await Promise.all(['morning:','result-archive:v1:','axis-pair-batch:v1:','g2-payout-trial:v1:'].map(p=>get(p+date)));
   if(state?.date!==date||!Array.isArray(state.records)||archive?.date!==date){log('SWAP_STATUS',{date,status:'missing_archive'});continue;}
@@ -91,14 +86,10 @@ try{
   for(const [cat,rows] of Object.entries(groups)){(all[cat]??=[]).push(...rows.map(p=>({...p,auditDay:date})));}
   cache.clear();
  }
- const allRows=all.all||[];
- all.allFirst1=allRows.filter(p=>validTen(p.orders)&&p.orders[0][0]===1);
- all.allFirstOther=allRows.filter(p=>validTen(p.orders)&&p.orders[0][0]!==1);
- for(const [cat,rows] of Object.entries(all)){
-  const early=summarize(rows.filter(p=>p.auditDay<'20261229')),late=summarize(rows.filter(p=>p.auditDay>='20261229'&&p.auditDay<'20270101')),total=merge(early,late),fresh=summarize(rows.filter(p=>p.auditDay==='20270101'));
-  const best={totalHit:top(total,'hit'),totalROI:top(total,'roi'),earlyHit:top(early,'hit'),earlyROI:top(early,'roi')};
-  const keys=[...new Set(['original10',...references.map(id=>'ref:'+id),...Object.values(best).flat()])];
-  const periods={};for(const [name,v] of Object.entries({total,early,late,fresh})){const {methods,...counts}=v;periods[name]={...counts,methods:Object.fromEntries(keys.map(k=>[k,methods[k]]))};}
-  log('FOUR_TOTAL',{cat,best,periods});
+ for(const [cat,raw] of Object.entries(all)){
+  const rows=prepare(raw),oldPeriod=rows.filter(p=>p.auditDay<'20261224'),train=rows.filter(p=>p.auditDay>='20261224'&&p.auditDay<'20261229'),test=rows.filter(p=>p.auditDay>='20261229'&&p.auditDay<'20270101'),fresh=rows.filter(p=>p.auditDay==='20270101');
+  const rules=fit(train),periods={};
+  for(const [name,rs] of Object.entries({oldPeriod,train,test,fresh})){periods[name]={original10:evaluate(rs,fixed('original10'))};for(const [id,rule] of Object.entries(rules))periods[name][id]=evaluate(rs,choosePolicy(id,rule));}
+  log('SWITCH_TOTAL',{cat,rules,periods});
  }
 }finally{unlinkSync(file);}
