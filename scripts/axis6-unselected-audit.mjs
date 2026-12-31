@@ -25,7 +25,7 @@ const records=[],today=[],days=[],now=Date.now();
 for(let d=21;d<=31;d++){
  const date='202612'+d,day={date,counts:{}};days.push(day);
  const count=k=>day.counts[k]=(day.counts[k]||0)+1;
- const [state,archive,pairRaw,trialRaw]=await Promise.all(['morning:','result-archive:v1:','axis-pair-batch:v1:','g2-payout-trial:v1:'].map(p=>get(p+date)));
+ const [state,archive,pairRaw,trialRaw,beforeRaw]=await Promise.all(['morning:','result-archive:v1:','axis-pair-batch:v1:','g2-payout-trial:v1:','before-archive:v1:'].map(p=>get(p+date)));
  if(state?.date!==date||!Array.isArray(state.records)||archive?.date!==date){count('missing');continue;}
  let lists;
  if(date<'20261228'){
@@ -62,8 +62,19 @@ for(let d=21;d<=31;d++){
   const hole=w.axisPolicyFocus(rule('single',3,2000),r,policy);
   const chaos=w.axisPolicyFocus(rule('combined',2,3000),r,policy);
   if(![main,hole,chaos].every(x=>valid(x,10))){count('invalidOrders');continue;}
+  // Independent role model: only pre-race lane and ST inputs; official traits are outcomes.
+  const sixBoats=a=>Array.isArray(a)&&a.length===6&&new Set(a.map(x=>x.boat)).size===6&&a.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6);
+  const sixCourses=a=>sixBoats(a)&&new Set(a.map(x=>x.course)).size===6&&a.every(x=>Number.isInteger(x.course)&&x.course>=1&&x.course<=6);
+  const raw=r.raceCard?.statsByBoat, goodST=x=>typeof x==='number'&&Number.isFinite(x)&&x>0&&x<=.5;
+  const avg=sixBoats(raw)&&raw.every(x=>goodST(x.averageST)&&racers.some(y=>y.boat===x.boat&&String(x.racerId)===String(y.racerId)))?raw.slice().sort((a,b)=>a.boat-b.boat).map(x=>x.averageST):null;
+  const before=beforeRaw?.date===date?beforeRaw.records?.[r.venue+':'+r.race]:null,bt=Date.parse(before?.capturedAt||''),deadline=Date.parse(r.deadlineAt);
+  const beforeOK=before?.date===date&&before.venue===r.venue&&before.race===r.race&&Number.isFinite(bt)&&bt<deadline&&deadline-bt<=900000&&before.start?.verified===true&&sixCourses(before.start.rows);
+  const course=beforeOK?before.start.rows.slice().sort((a,b)=>a.course-b.course).map(x=>x.boat):null;
+  const result=archive.records?.[r.venue+':'+r.race],traits=result?.raceTraits;
+  const actualCourse=traits?.verified===true&&sixCourses(traits.rows)?traits.rows.slice().sort((a,b)=>a.course-b.course).map(x=>x.boat):null;
+  const kimarite=typeof traits?.kimarite==='string'?traits.kimarite:null;
   count('exported');const wide=!!w.axisFusionWide(r,f);if(wide)count('wideValidated');
-  (d===31?today:records).push({status:q.status,date,venue:r.venue,race:r.race,identities:racers.slice().sort((a,b)=>a.boat-b.boat).map(v=>String(v.racerId)),actual:q.actual,payout:q.payout,main,hole,chaos,wide,policy,selected:selected.has(r.venue+':'+r.race),rank,scores:scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.score)});
+  (d===31?today:records).push({status:q.status,date,venue:r.venue,race:r.race,avg,course,actualCourse,kimarite,identities:racers.slice().sort((a,b)=>a.boat-b.boat).map(v=>String(v.racerId)),actual:q.actual,payout:q.payout,main,hole,chaos,wide,policy,selected:selected.has(r.venue+':'+r.race),rank,scores:scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.score)});
  }
 }
 const report={version:'axis6_independent_category_export_v1',days,records};
@@ -178,3 +189,33 @@ for(const period of ['early','late','today']){const rows=(period==='today'?today
 for(const period of ['early','late','today']){const rows=(period==='today'?today.filter(r=>r.status==='settled'&&valid([r.actual],1)):records.filter(r=>period==='early'?r.date<='20261225':r.date>='20261226')).filter(r=>!r.selected);for(const b of [1,2,3,4,5,6])for(const i of [3,4,5]){const g=rows.filter(r=>r.rank[i]===b);const pos=[0,0,0],miss=[0,0,0],covered=[0,0,0];let hits=0;for(const r of g){const hit=r.main.some(o=>String(o)===String(r.actual));if(hit)hits++;const p=r.actual.indexOf(b);if(p>=0){pos[p]++;if(!hit){miss[p]++;if(r.main.some(o=>o[p]===b))covered[p]++;}}}console.log('AXIS_LOWER_MISS '+JSON.stringify({period,boat:b,rank:i+1,n:g.length,hits,pos,miss,covered}));}}
 
 {const all=[...records,...today.filter(r=>r.status==='settled'&&valid([r.actual],1))];for(const date of [...new Set(all.map(r=>r.date))].filter(d=>d>'20261221')){const train=all.filter(r=>r.date<date),test=all.filter(r=>r.date===date);const counts=Array.from({length:3},()=>Array.from({length:6},()=>Array(6).fill(1)));for(const r of train)r.actual.forEach((b,p)=>counts[p][b-1][r.rank.indexOf(b)]++);const groups={};for(const r of test){const score=o=>o.reduce((s,b,p)=>s+Math.log(counts[p][b-1][r.rank.indexOf(b)]),0);const orders=sixOrders.slice().sort((a,b)=>score(b)-score(a)||String(a).localeCompare(String(b)));for(const n of [4,6,8,10,12,15,18])for(const method of ['position','main']){if(method==='main'&&n>10)continue;const picks=(method==='main'?r.main:orders).slice(0,n),hit=picks.some(o=>String(o)===String(r.actual));for(const scope of ['all',r.selected?'selected':'unselected']){const k=[scope,method,n].join(':'),g=groups[k]??={n:0,hits:0,paid:0,missing:[0,0,0],combination:0,missRank:Array.from({length:6},()=>[0,0,0]),missBoat:Array.from({length:6},()=>[0,0,0])};g.n++;if(hit){g.hits++;g.paid+=Number(r.payout);}else{const absent=r.actual.map((b,p)=>!picks.some(o=>o[p]===b));absent.forEach((v,p)=>g.missing[p]+=Number(v));if(!absent.some(Boolean))g.combination++;r.actual.forEach((b,p)=>{g.missRank[r.rank.indexOf(b)][p]++;g.missBoat[b-1][p]++;});}}}}console.log('AXIS_ALL_POSITION_MISS '+JSON.stringify({date,train:train.length,groups}));}}
+
+ // Role-only chronological audit, independent of existing ability scores and generated orders.
+ {const all=[...records,...today.filter(r=>r.status==='settled'&&valid([r.actual],1))];
+ const available=all.filter(r=>r.avg);const ordered=a=>a.map((x,i)=>i+1);
+ const bands=x=>x<-.019999?'fast':x>.019999?'slow':'similar';
+ const features=(r,lane,b)=>{const i=lane.indexOf(b),v=r.avg[b-1];return [i>0?bands(v-r.avg[lane[i-1]-1]):'edge',i<5?bands(v-r.avg[lane[i+1]-1]):'edge'].join(':');};
+ for(const date of [...new Set(all.map(r=>r.date))]){const day=all.filter(r=>r.date===date);console.log('AXIS_ROLE_COVERAGE '+JSON.stringify({date,settled:day.length,averageST:day.filter(r=>r.avg).length,exhibitionCourse:day.filter(r=>r.course).length,both:day.filter(r=>r.avg&&r.course).length,actualCourse:day.filter(r=>r.actualCourse).length,kimarite:day.filter(r=>r.kimarite).length}));}
+ for(const scope of ['morningBoatProxy','verifiedExhibitionCourse']){
+  const lane=r=>scope==='morningBoatProxy'?[1,2,3,4,5,6]:r.course;
+  const cohort=available.filter(r=>lane(r));const keys=[...new Set(cohort.map(r=>r.date))].sort();
+  for(const date of keys.slice(1)){
+   const tr=cohort.filter(r=>r.date<date),te=cohort.filter(r=>r.date===date);if(tr.length<20||!te.length)continue;
+   const freq=Array.from({length:3},()=>Array(6).fill(0)),pair=Array.from({length:6},()=>Array(6).fill(0)),triple=new Map(),feat=new Map();
+   for(const r of tr){const l=lane(r),o=r.actual.map(b=>l.indexOf(b));o.forEach((v,i)=>freq[i][v]++);pair[o[0]][o[1]]++;const k=o.join(':');triple.set(k,(triple.get(k)||0)+1);for(const b of l){const i=l.indexOf(b),k=i+':'+features(r,l,b),g=feat.get(k)||{n:0,p:[0,0,0]};g.n++;const p=r.actual.indexOf(b);if(p>=0)g.p[p]++;feat.set(k,g);}}
+   const groups={};for(const r of te){const l=lane(r);for(const method of ['A','B','C','main']){const score=o=>{const ix=o.map(b=>l.indexOf(b));let a=ix.reduce((v,i,p)=>v+Math.log((freq[p][i]+2)/(tr.length+12)),0);if(method==='A')return a;
+    const [i,j,k]=ix,first=(freq[0][i]+2)/(tr.length+12),second=(pair[i][j]+12*(freq[1][j]+2)/(tr.length+12))/(freq[0][i]+12),third=((triple.get(ix.join(':'))||0)+12*(freq[2][k]+2)/(tr.length+12))/(pair[i][j]+12);
+    a=Math.log(first)+Math.log(second)+Math.log(third);if(method==='B')return a;
+    return a+ix.reduce((v,i,p)=>{const g=feat.get(i+':'+features(r,l,o[p]));if(!g||g.n<20)return v;const prior=(freq[p][i]+2)/(tr.length+12),conditional=(g.p[p]+20*prior)/(g.n+20);return v+Math.log(conditional/prior);},0);
+   };
+   const ranked=method==='main'?r.main:sixOrders.slice().sort((a,b)=>score(b)-score(a)||String(a).localeCompare(String(b)));
+   for(const n of [4,6,8,10,12,15,18]){if(method==='main'&&n>10)continue;const picks=ranked.slice(0,n),hit=picks.some(o=>String(o)===String(r.actual));
+    const g=groups[method+':'+n]??={races:0,hits:0,paid:0,missing:[0,0,0],combination:0,missWinner:Array(6).fill(0),missMethod:{},missLayout:{}};
+    g.races++;if(hit){g.hits++;g.paid+=Number(r.payout);}else{const absent=r.actual.map((b,p)=>!picks.some(o=>o[p]===b));absent.forEach((v,p)=>g.missing[p]+=Number(v));if(!absent.some(Boolean))g.combination++;g.missWinner[l.indexOf(r.actual[0])]++;const k=r.kimarite||'unknown';g.missMethod[k]=(g.missMethod[k]||0)+1;const f=features(r,l,r.actual[0]);g.missLayout[f]=(g.missLayout[f]||0)+1;}
+   }}
+   }console.log('AXIS_ROLE_MODEL '+JSON.stringify({scope,date,train:tr.length,groups}));
+  }
+ }
+ // Actual course is used only to describe historical results, not to predict them.
+ for(const period of ['early','late','today']){const rows=all.filter(r=>r.actualCourse&&(period==='early'?r.date<='20261225':period==='late'?r.date>='20261226'&&r.date<='20261230':r.date==='20261231'));const m=Array.from({length:6},()=>[0,0,0]);const k={};for(const r of rows){r.actual.forEach((b,p)=>m[r.actualCourse.indexOf(b)][p]++);const name=r.kimarite||'unknown';const z=k[name]??={n:0,positions:Array.from({length:6},()=>[0,0,0])};z.n++;r.actual.forEach((b,p)=>z.positions[r.actualCourse.indexOf(b)][p]++);}console.log('AXIS_ROLE_ACTUAL_COURSE '+JSON.stringify({period,n:rows.length,matrix:m,kimarite:k}));}
+ }
