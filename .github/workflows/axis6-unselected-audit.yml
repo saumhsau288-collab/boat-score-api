@@ -1,0 +1,32 @@
+name: AXIS6 unselected research audit
+on:
+  push:
+    branches: [research-axis6-unselected-20261231]
+    paths: [.github/workflows/axis6-unselected-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit actual saved predictions (read only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          set -o pipefail
+          node --check scripts/axis6-unselected-audit.mjs
+          node scripts/axis6-unselected-audit.mjs | tee unselected-audit.log
+          grep '^UNSELECTED_METRIC ' unselected-audit.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unselected-audit
+          path: unselected-audit.log
