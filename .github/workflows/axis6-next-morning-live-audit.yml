@@ -1,0 +1,26 @@
+name: AXIS6 next morning adapter audit (read only)
+on:
+  push:
+    branches: [research-axis6-morning-prune-20261231]
+    paths: [.github/workflows/axis6-next-morning-live-audit.yml, scripts/axis6-next-morning-live-audit.mjs, scripts/axis6-next-morning-live.mjs]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate syntax and actual archive adapter (no writes)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --check worker.js
+          node --check scripts/axis6-next-morning-live.mjs
+          node scripts/axis6-next-morning-live-audit.mjs
