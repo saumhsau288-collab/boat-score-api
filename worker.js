@@ -1860,7 +1860,8 @@ async function axisMixedResultView(env,date,archive,now=Date.now(),includeRefere
  return {version:MIXED_VERSION,date,savedAt:snap.savedAt,eligible:snap.eligible,generalCount:snap.generalCount,policy:snap.policy,...(snap.fitSelection?{fitSelection:snap.fitSelection}:{}),legacySavedAt:snap.legacySavedAt,collectionComplete:snap.collectionComplete,collected:snap.collected,expected:snap.expected,gradeComplete:snap.gradeComplete,groups,...(snap.comparisonGroups?{comparisonGroups:settleGroups(snap.comparisonGroups)}:{}),...(includeReferences&&snap.references?{references:snap.references}: {})};
 }
 // Current authenticated morning view: avoid all retired ranking/pair/TRACE aggregation once the active frozen snapshot validates.
-function axisMorningPruneEnabled(env,date){return date>='20270101'&&env?.AXIS_MORNING_PRUNE!=='0';}
+// Keep legacy generation until replacement persistence and coverage are independently verified.
+function axisMorningPruneEnabled(env,date){return axisNextMorningEnabled(env,date)&&env?.AXIS_MORNING_PRUNE==='1';}
 function axisNextMorningEnabled(env,date){return date>=NEXT_MORNING_START&&env?.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_NEXT_MORNING_SHADOW==='1';}
 function axisNextMorningApi(){return {enabled:axisNextMorningEnabled,window:axisG2MorningFreezeWindow,complete:axisCompleteMorningCohort,saved:axisNewResearchSaved,settle:axisNewResearchSettlement,main:axisPolicyMain,policy:axisPolicyForDate,pair:axisPairBatchRead,morning:axisG2MorningRows,focus:axisFocusRead,mixed:axisMixedResultView,ichigeki:readIchigekiSnapshot};}
 async function axisFreezeNextMorning(env,date){
