@@ -21,8 +21,8 @@ const valid=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a.map(String)).size==
 
 import {readIchigekiSnapshot} from './axis6-ichigeki-store.mjs';
 const kv={get:async key=>{const v=await get(key);return v===null?null:JSON.stringify(v);}};
-const records=[],days=[],now=Date.now();
-for(let d=21;d<=30;d++){
+const records=[],today=[],days=[],now=Date.now();
+for(let d=21;d<=31;d++){
  const date='202612'+d,day={date,counts:{}};days.push(day);
  const count=k=>day.counts[k]=(day.counts[k]||0)+1;
  const [state,archive,pairRaw,trialRaw]=await Promise.all(['morning:','result-archive:v1:','axis-pair-batch:v1:','g2-payout-trial:v1:'].map(p=>get(p+date)));
@@ -50,7 +50,7 @@ for(let d=21;d<=30;d++){
   const f=w.axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at);
   if(!f||!valid(f.favorite?.orders,10)){count('noSavedForecast');continue;}
   const q=w.axisNewResearchSettlement({order:f.favorite.orders[0]},r,archive,date,now);
-  if(q.status!=='settled'||!valid([q.actual],1)){count('result:'+q.status);continue;}
+  if(q.status!=='settled'||!valid([q.actual],1)){count('result:'+q.status);if(d!==31)continue;}
   const racers=r.raceCard?.racers,scores=r.rankedScores;
   if(!Array.isArray(racers)||racers.length!==6||new Set(racers.map(v=>v.boat)).size!==6||new Set(racers.map(v=>String(v.racerId))).size!==6||!racers.every(v=>Number.isInteger(v.boat)&&v.boat>=1&&v.boat<=6&&/^\d{4}$/.test(String(v.racerId)))){count('identity');continue;}
   if(!Array.isArray(scores)||scores.length!==6||scores.map(x=>x.boat).sort().join('')!=='123456'||!scores.every(x=>Number.isFinite(x.score)&&x.score>=0)){count('scores');continue;}
@@ -63,7 +63,7 @@ for(let d=21;d<=30;d++){
   const chaos=w.axisPolicyFocus(rule('combined',2,3000),r,policy);
   if(![main,hole,chaos].every(x=>valid(x,10))){count('invalidOrders');continue;}
   count('exported');const wide=!!w.axisFusionWide(r,f);if(wide)count('wideValidated');
-  records.push({date,venue:r.venue,race:r.race,identities:racers.slice().sort((a,b)=>a.boat-b.boat).map(v=>String(v.racerId)),actual:q.actual,payout:q.payout,main,hole,chaos,wide,policy,selected:selected.has(r.venue+':'+r.race),rank,scores:scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.score)});
+  (d===31?today:records).push({status:q.status,date,venue:r.venue,race:r.race,identities:racers.slice().sort((a,b)=>a.boat-b.boat).map(v=>String(v.racerId)),actual:q.actual,payout:q.payout,main,hole,chaos,wide,policy,selected:selected.has(r.venue+':'+r.race),rank,scores:scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.score)});
  }
 }
 const report={version:'axis6_independent_category_export_v1',days,records};
@@ -166,3 +166,6 @@ for(const scope of ['all','unselected']){const tr=records.filter(r=>r.date<='202
 
 // All six leader boats: fixed gap bands, chronological comparison.
 {const te=records.filter(r=>!r.selected&&r.date>='20261222');const mask=(r,o)=>r.rank.slice(0,3).reduce((s,b,i)=>s+(o.includes(b)?1<<i:0),0),gap=r=>[r.scores[0]-r.scores[1]>=5,r.scores[1]-r.scores[2]>=5,r.scores[2]-r.scores[3]>=5].join(':'),layout=r=>r.rank.slice(0,3).sort((a,b)=>a-b).join('');for(const cap of [800,900,1000,1100,1200,Infinity]){const rows=te.filter(r=>records.filter(t=>!t.selected&&t.date<r.date).length>=1200).map(r=>{const tr=records.filter(t=>!t.selected&&t.date<r.date).sort((a,b)=>a.date.localeCompare(b.date)||String(a.venue).localeCompare(String(b.venue))||Number(a.race)-Number(b.race)).slice(-cap);const leader=tr.filter(t=>t.rank[0]===r.rank[0]);const model=(m,sizes,pair,local,w)=>{const dist=g=>{const c=sizes.map(()=>1);for(const t of g)c[m(t,t.actual)]++;return c.map(x=>x/(g.length+sizes.length));};const a=dist(leader),b=dist(pair),c=dist(local),p=a.map((v,i)=>(w*v+pair.length*b[i]+local.length*c[i])/(w+pair.length+local.length));const score=o=>{const i=r.main.findIndex(v=>String(v)===String(o));return Math.log(p[m(r,o)]/sizes[m(r,o)])+(i>=0?2-.08*i:0);};return sixOrders.slice().sort((a,b)=>score(b)-score(a)||String(a).localeCompare(String(b)));};const pair=leader.filter(t=>t.rank[1]===r.rank[1]),g=t=>t.scores[0]-t.scores[1]<5?0:t.scores[0]-t.scores[1]<10?1:2,lp=leader.filter(t=>layout(t)===layout(r));return {r,K:model(placementType,[24,36,36,24],pair,pair.filter(t=>g(t)===g(r)),20),M:model(mask,[6,18,18,18,18,18,18,6],lp,lp.filter(t=>gap(t)===gap(r)),30)};});const g={eligible:rows.length,races:0,hits:0,paid:0,keys:[],baseHits:0,basePaid:0};for(const v of rows){const r=v.r,d=r.scores[0]-r.scores[1],o=r.main.slice(0,6).filter(o=>v.K.slice(0,6).some(x=>String(x)===String(o))&&v.M.slice(0,6).some(x=>String(x)===String(o)));if(d<3||d>=5||o.length!==5||[3,4].includes(r.rank[0]))continue;g.races++;g.keys.push([r.date,r.venue,r.race].join(':'));if(o.some(x=>String(x)===String(r.actual))){g.hits++;g.paid+=Number(r.payout);}if(r.main.slice(0,5).some(x=>String(x)===String(r.actual))){g.baseHits++;g.basePaid+=Number(r.payout);}}console.log('AXIS_B_FINE '+JSON.stringify({cap:String(cap),...g,roi:g.races?g.paid/(5*g.races):null}));}}
+
+// All six leader boats: fixed gap bands, chronological comparison.
+{const te=today.filter(r=>!r.selected);const mask=(r,o)=>r.rank.slice(0,3).reduce((s,b,i)=>s+(o.includes(b)?1<<i:0),0),gap=r=>[r.scores[0]-r.scores[1]>=5,r.scores[1]-r.scores[2]>=5,r.scores[2]-r.scores[3]>=5].join(':'),layout=r=>r.rank.slice(0,3).sort((a,b)=>a-b).join('');for(const cap of [1000]){const rows=te.filter(r=>records.filter(t=>!t.selected&&t.date<r.date).length>=1000).map(r=>{const tr=records.filter(t=>!t.selected&&t.date<r.date).sort((a,b)=>a.date.localeCompare(b.date)||String(a.venue).localeCompare(String(b.venue))||Number(a.race)-Number(b.race)).slice(-cap);const leader=tr.filter(t=>t.rank[0]===r.rank[0]);const model=(m,sizes,pair,local,w)=>{const dist=g=>{const c=sizes.map(()=>1);for(const t of g)c[m(t,t.actual)]++;return c.map(x=>x/(g.length+sizes.length));};const a=dist(leader),b=dist(pair),c=dist(local),p=a.map((v,i)=>(w*v+pair.length*b[i]+local.length*c[i])/(w+pair.length+local.length));const score=o=>{const i=r.main.findIndex(v=>String(v)===String(o));return Math.log(p[m(r,o)]/sizes[m(r,o)])+(i>=0?2-.08*i:0);};return sixOrders.slice().sort((a,b)=>score(b)-score(a)||String(a).localeCompare(String(b)));};const pair=leader.filter(t=>t.rank[1]===r.rank[1]),g=t=>t.scores[0]-t.scores[1]<5?0:t.scores[0]-t.scores[1]<10?1:2,lp=leader.filter(t=>layout(t)===layout(r));return {r,K:model(placementType,[24,36,36,24],pair,pair.filter(t=>g(t)===g(r)),20),M:model(mask,[6,18,18,18,18,18,18,6],lp,lp.filter(t=>gap(t)===gap(r)),30)};});const g={eligible:rows.length,selected:0,settled:0,hits:0,paid:0};for(const v of rows){const r=v.r,d=r.scores[0]-r.scores[1],o=r.main.slice(0,6).filter(o=>v.K.slice(0,6).some(x=>String(x)===String(o))&&v.M.slice(0,6).some(x=>String(x)===String(o)));if(d<3||d>=5||o.length!==5||[3,4].includes(r.rank[0]))continue;g.selected++;if(r.status==='settled'&&valid([r.actual],1)){g.settled++;if(o.some(x=>String(x)===String(r.actual))){g.hits++;g.paid+=Number(r.payout);}}}console.log('AXIS_TODAY_HOLDOUT '+JSON.stringify({...g,roi:g.settled?g.paid/(5*g.settled):null}));}}
