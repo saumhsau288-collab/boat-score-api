@@ -26,10 +26,11 @@ const key=t=>t.join('-');
 const unique=a=>[...new Map(a.map(t=>[key(t),t])).values()];
 const transforms=['12','13','23'];
 const pairs={'12':[0,1],'13':[0,2],'23':[1,2]};
-const gates=[... [.05,.10,.20].map(gap=>({family:'score',gap})),... [.01,.02,.03].map(st=>({family:'st',st})),{family:'joint',gap:.10,st:.01},{family:'joint',gap:.20,st:.02}];
+const positions=['any','adjacent','nonadjacent','outer','inner','with1','without1','adjacentOuter','adjacentInner','cross34'];
+const positionOK=(pos,a,b)=>pos==='any'||(pos==='adjacent'&&Math.abs(a-b)===1)||(pos==='nonadjacent'&&Math.abs(a-b)>1)||(pos==='outer'&&b>a)||(pos==='inner'&&b<a)||(pos==='with1'&&(a===1||b===1))||(pos==='without1'&&a!==1&&b!==1)||(pos==='adjacentOuter'&&b===a+1)||(pos==='adjacentInner'&&b===a-1)||(pos==='cross34'&&((a<=3&&b>=4)||(a>=4&&b<=3)));
 const candidates=[{id:'original10',family:'original',keep:10}];
-for(const keep of [6,7,8,9])for(const source of [4,10])for(const kind of [...transforms,'all'])for(const gate of gates)candidates.push({id:[keep,source,kind,gate.family,gate.gap??'-',gate.st??'-'].join(':'),keep,source,kind,...gate});
-assert.equal(candidates.length,257);
+for(const keep of [8,9])for(const source of [4,10])for(const kind of transforms)for(const gap of [.05,.10,.20])for(const pos of positions)candidates.push({id:[keep,source,kind,gap,pos].join(':'),family:'score',keep,source,kind,gap,pos});
+assert.equal(candidates.length,361);
 const lookup=new Map(candidates.map(c=>[c.id,c]));
 function make(p,c){
  const o=p.orders,k=o.map(key);if(c.keep===10)return k;
@@ -38,6 +39,7 @@ function make(p,c){
  for(const t of o.slice(0,c.source)){
   for(const kind of c.kind==='all'?transforms:[c.kind]){
    const [i,j]=pairs[kind],a=t[i],b=t[j];
+   if(c.pos&&!positionOK(c.pos,a,b))continue;
    if(c.gap!==undefined){const x=p.scoreByBoat[a],y=p.scoreByBoat[b];if(Math.abs(x-y)/Math.max(x,y,1e-9)>c.gap+1e-9)continue;}
    if(c.st!==undefined&&p.avg[a-1]-p.avg[b-1]+1e-9<c.st)continue;
    const q=t.slice();[q[i],q[j]]=[q[j],q[i]];const z=key(q);
@@ -58,13 +60,15 @@ function prepare(rows){return rows.filter(p=>validTen(p.orders)&&p.status==='set
  return {...p,hit,changed,added};
 });}
 function evaluate(rows,id){let hits=0,paid=0,gained=0,lost=0,changed=0,added=0;for(const p of rows){const h=p.hit[id],old=p.hit.original10;assert.equal(typeof h,'boolean');if(h){hits++;paid+=p.payout;}if(h&&!old)gained++;if(!h&&old)lost++;if(p.changed[id])changed++;added+=p.added[id];}return {n:rows.length,hits,paid,hitRate:rows.length?100*hits/rows.length:null,roi:rows.length?paid/(10*rows.length):null,gained,lost,changed,added};}
-function pick(rows,family){const old=evaluate(rows,'original10');if(rows.length<12)return 'original10';
- const best=candidates.filter(c=>c.family!=='original'&&(!family||c.family===family)).map(c=>({id:c.id,...evaluate(rows,c.id)})).filter(x=>x.hits>=old.hits+2&&x.paid>=old.paid&&x.changed>=5).sort((a,b)=>b.hits-a.hits||b.paid-a.paid||a.id.localeCompare(b.id))[0];return best?.id||'original10';}
+function pick(rows,pos){const old=evaluate(rows,'original10');if(rows.length<12)return 'original10';
+ const best=candidates.filter(c=>c.family!=='original'&&(!pos||c.pos===pos)).map(c=>({id:c.id,...evaluate(rows,c.id)})).filter(x=>x.hits>=old.hits+2&&x.paid>=old.paid&&x.changed>=5).sort((a,b)=>b.hits-a.hits||b.paid-a.paid||a.id.localeCompare(b.id))[0];return best?.id||'original10';}
 function evidence(z){if(!z)return {};const scoreByBoat=Object.fromEntries(z.rank.map((b,i)=>[b,z.scores[i]]));return {scoreByBoat,avg:z.avg};}
 const file=new URL('../.axis-swap-audit-'+process.pid+'.mjs',import.meta.url);
 writeFileSync(file,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement,axisMixedResultView,validSavedMorningRecord,axisNextMorningApi};\n',{flag:'wx'});
 try{
- const w=await import(file),api=w.axisNextMorningApi(),all={};
+ const w=await import(file),api=w.axisNextMorningApi(),all={},schema={card:{},stats:{},statsNested:{},ranked:{},recordRelevant:{}};
+ const inc=(obj,k)=>obj[k]=(obj[k]||0)+1;
+ function inspect(r){for(const k of Object.keys(r.raceCard||{}))inc(schema.card,k);for(const k of Object.keys(r).filter(k=>/course|attack|defen|entry|motor/i.test(k)))inc(schema.recordRelevant,k);for(const p of r.raceCard?.statsByBoat||[]){for(const [k,v] of Object.entries(p||{})){inc(schema.stats,k);if(v&&typeof v==='object'&&!Array.isArray(v))for(const sub of Object.keys(v))inc(schema.statsNested,k+'.'+sub);}}for(const p of r.rankedScores||[])for(const k of Object.keys(p||{}))inc(schema.ranked,k);}
  const env={AXIS_DEPLOYMENT_MODE:'preview',AXIS_MEMBER_DATA_APPROVED:'1',MORNING_KV:kv};
  for(const date of [...Array.from({length:14},(_,i)=>'202612'+(18+i)),'20270101']){
   if(date>today)break;
@@ -90,7 +94,7 @@ try{
    const cutoff=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T09:00:00+09:00');
    const at=Math.min(cutoff,Date.parse(r.deadlineAt)-120001,now);
    const rows=normalizeNextMorningRows({records:[r]},date,new Set(),at,null,now,api,false);
-   if(rows.length===1){featuresByRace.set(r.venue+':'+r.race,evidence(rows[0]));whole.push(settle({orders:rows[0].main,venue:r.venue,race:r.race},r));}
+   if(rows.length===1){inspect(r);featuresByRace.set(r.venue+':'+r.race,evidence(rows[0]));whole.push(settle({orders:rows[0].main,venue:r.venue,race:r.race},r));}
   }
   groups.all=whole;
   if(date>='20261229'){const x=await readIchigekiSnapshot(kv,date,now);if(x)groups.ichigeki=x.rows.map(p=>settle(p,idx.get(p.venue+':'+p.race)));}
@@ -100,10 +104,11 @@ try{
  }
  for(const [cat,raw] of Object.entries(all)){
   const rows=prepare(raw),train=rows.filter(p=>p.auditDay<'20261224'),test1=rows.filter(p=>p.auditDay>='20261224'&&p.auditDay<'20261229'),test2=rows.filter(p=>p.auditDay>='20261229'&&p.auditDay<'20270101'),fresh=rows.filter(p=>p.auditDay==='20270101');
-  const ids={original10:'original10',selected:pick(train),score:pick(train,'score'),st:pick(train,'st'),joint:pick(train,'joint')};
+  const ids={original10:'original10',selected:pick(train),...Object.fromEntries(positions.map(pos=>['fixed_'+pos,'8:4:12:0.1:'+pos])),...Object.fromEntries(positions.map(pos=>['fit_'+pos,pick(train,pos)]))};
   const periods={};for(const [name,rs] of Object.entries({train,test1,test2,holdout:[...test1,...test2],fresh})){
    periods[name]={coverage:{n:rs.length,score:rs.filter(p=>p.scoreByBoat).length,st:rs.filter(p=>p.avg).length},methods:Object.fromEntries(Object.entries(ids).map(([k,id])=>[k,evaluate(rs,id)]))};
   }
-  log('CONDITION_TOTAL',{cat,ids,periods});
+  log('POSITION_TOTAL',{cat,ids,periods});
  }
+ log('POSITION_SCHEMA',schema);
 }finally{unlinkSync(file);}
