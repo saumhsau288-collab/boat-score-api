@@ -1,5 +1,6 @@
 import {freezeNextMorningCore,normalizeNextMorningRows} from './scripts/axis6-next-morning-live.mjs';
 import {swapCategory,verifiedSwapRates,validatedSwap} from './scripts/axis6-validated-swap.mjs';
+export {axisValidatedSwapBefore};
 import {NEXT_MORNING_START,nextMorningKey,validateNextMorningSnapshot,settleNextMorningSnapshot} from './scripts/axis6-next-morning-store.mjs';
 import {FAVORITE46_VERSION,FAVORITE46_START,FAVORITE46_THRESHOLDS,favorite46FromRecord,favorite46Select} from './scripts/axis6-favorite-four-six.mjs';
 import {freezeMixedFromMorningState,readMixedSelection,MIXED_VERSION} from './scripts/axis6-mixed-selection.mjs';
@@ -2953,7 +2954,7 @@ async function axisBatchBeforeAppend(env,date,targets,morningByRace,state){
  return axisBatchBeforeCall(env,date,'append',{targets,rows:[...morningByRace.entries()].filter(([id])=>keys.has(id)),records:Object.fromEntries(Object.entries(state.records||{}).filter(([id])=>keys.has(id)))});
 }
 // Explicit preview switch: no retroactive rewrite or production activation.
-export function axisValidatedSwapBefore(env,t,row,evidence,now=Date.now()){
+function axisValidatedSwapBefore(env,t,row,evidence,now=Date.now()){
  if(env?.AXIS_DEPLOYMENT_MODE!=='preview'||env.AXIS_PUBLIC_HOST_ONLY==='1'||env.AXIS_VALIDATED_SWAP_BEFORE!=='1'||t.date<'20270101'||!swapCategory(t)||!validSavedMorningRecord(row,t.date))return null;
  const date=t.date,end=Date.parse(t.deadlineAt),cap=Date.parse(evidence?.capturedAt),m=Date.parse(row.capturedAt);
  if(![end,cap,m,now].every(Number.isFinite)||cap<=m||cap>=end||cap>now||now>=end||end-cap>900000||row.venue!==t.venue||row.race!==t.race||row.deadlineAt!==t.deadlineAt||row.capturedAt!==t.capturedAt)return null;
