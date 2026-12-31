@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
+// Historical replay only: import a temporary copy with the start date shifted, never modify live modules.
 import {nextMorningHistory,nextMorningMembership,normalizeNextMorningRows} from './axis6-next-morning-live.mjs';
 import {researchMorningPlan} from './axis6-next-morning-models.mjs';
 const {ACCOUNT,TOKEN,KV}=process.env;assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN);
@@ -19,7 +20,10 @@ const results={};
 for(const [k,list] of Object.entries(plan.groups)){const g={selected:list.length,settled:0,hits:0,paid:0,tickets:0};for(const p of list){const r=idx.get(p.venue+':'+p.race);if(!r)continue;g.settled++;g.tickets+=p.orders.length;if(p.orders.some(o=>String(o)===String(r.actual))){g.hits++;g.paid+=r.payout;}}results[k]={...g,hitRate:g.settled?100*g.hits/g.settled:null,roi:g.tickets?g.paid/g.tickets:null};}
 console.log('AXIS_NEXT_LIVE_ADAPTER '+JSON.stringify({date,trained:h.history.length,days:h.days,eligible:raw.length,settled:rows.length,results}));
 
-const {freezeNextMorningCore}=await import('./axis6-next-morning-live.mjs');
+const suffix=randomUUID(),storeTmp=new URL('./.replay-store-'+suffix+'.mjs',import.meta.url),liveTmp=new URL('./.replay-live-'+suffix+'.mjs',import.meta.url);
+writeFileSync(storeTmp,readFileSync(new URL('./axis6-next-morning-store.mjs',import.meta.url),'utf8').replace("NEXT_MORNING_START='20270101'","NEXT_MORNING_START='20261231'"),{flag:'wx'});
+writeFileSync(liveTmp,readFileSync(new URL('./axis6-next-morning-live.mjs',import.meta.url),'utf8').replace('./axis6-next-morning-store.mjs','./.replay-store-'+suffix+'.mjs'),{flag:'wx'});
+let freezeNextMorningCore;try{({freezeNextMorningCore}=await import(liveTmp));}finally{unlinkSync(liveTmp);unlinkSync(storeTmp);}
 const local=new Map(),durable=new Map();
 const isolated={...env,AXIS_NEXT_MORNING_SHADOW:'1',MORNING_KV:{get:async k=>local.has(k)?local.get(k):k.startsWith('axis6-next-morning:v1:')?null:kv.get(k),put:async(k,v)=>{assert.equal(k,'axis6-next-morning:v1:'+date);local.set(k,v)}}};
 const storage={get:async k=>durable.get(k),put:async(k,v)=>durable.set(k,v)};
