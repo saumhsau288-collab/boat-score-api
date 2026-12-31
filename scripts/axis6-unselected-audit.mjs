@@ -74,8 +74,19 @@ for(let d=21;d<=31;d++){
   const actualCourse=traits?.verified===true&&sixCourses(traits.rows)?traits.rows.slice().sort((a,b)=>a.course-b.course).map(x=>x.boat):null;
   const kimarite=typeof traits?.kimarite==='string'?traits.kimarite:null;
   count('exported');const wide=!!w.axisFusionWide(r,f);if(wide)count('wideValidated');
-  (d===31?today:records).push({status:q.status,date,venue:r.venue,race:r.race,avg,course,actualCourse,kimarite,identities:racers.slice().sort((a,b)=>a.boat-b.boat).map(v=>String(v.racerId)),actual:q.actual,payout:q.payout,main,hole,chaos,wide,policy,selected:selected.has(r.venue+':'+r.race),rank,scores:scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.score)});
+  (d===31?today:records).push({status:q.status,date,venue:r.venue,race:r.race,avg,course,actualCourse,kimarite,identities:racers.slice().sort((a,b)=>a.boat-b.boat).map(v=>String(v.racerId)),actual:q.actual,payout:q.payout,main,scenario:valid(f.scenarioOrders,120)?f.scenarioOrders:null,hole,chaos,wide,policy,selected:selected.has(r.venue+':'+r.race),rank,scores:scores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.score)});
  }
+}
+// Coverage curve: frozen scenario rank vs existing policy 10 followed by unused frozen scenario ranks.
+{const all=[...records,...today.filter(r=>r.status==='settled'&&valid([r.actual],1))];const eligible=all.filter(r=>valid(r.scenario,120));
+ const models={scenario:r=>r.scenario,extendedMain:r=>[...r.main,...r.scenario.filter(o=>!r.main.some(t=>String(t)===String(o)))]};
+ const partitions=[['all',all],['early',all.filter(r=>r.date<='20261225')],['late',all.filter(r=>r.date>='20261226'&&r.date<='20261230')],['today',all.filter(r=>r.date==='20261231')],...Array.from(new Set(all.map(r=>r.date))).map(d=>[d,all.filter(r=>r.date===d)])];
+ for(const [scope,u] of partitions){const rows=u.filter(r=>valid(r.scenario,120));for(const [method,fn] of Object.entries(models)){
+  const bins=Array(121).fill(0),pay=Array(121).fill(0);
+  for(const r of rows){const picks=fn(r);assert(valid(picks,120));const index=picks.findIndex(o=>String(o)===String(r.actual))+1;assert(index>=1&&index<=120);bins[index]++;pay[index]+=Number(r.payout);}
+  const curve=[];let hits=0,paid=0;for(let n=1;n<=120;n++){hits+=bins[n];paid+=pay[n];curve.push({n,hits,rate:rows.length?100*hits/rows.length:null,roi:rows.length?paid/(n*rows.length):null});}
+  const firstAbove=target=>curve.find(x=>x.rate!==null&&x.rate>target)??null;console.log('AXIS_COVER80 '+JSON.stringify({scope,method,all:u.length,covered:rows.length,excludedMissingScenario:u.length-rows.length,thresholds:[70,75,80,85,90,95].map(t=>({target:t,...firstAbove(t)})),curve}));
+ }}
 }
 const report={version:'axis6_independent_category_export_v1',days,records};
 mkdirSync('results/unselected',{recursive:true});
