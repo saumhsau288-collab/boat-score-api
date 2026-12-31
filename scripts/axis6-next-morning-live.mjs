@@ -39,8 +39,11 @@ export async function nextMorningMembership(env,state,date,archive,now,api){
 }
 export async function nextMorningHistory(env,date,now,api){
  const history=[],days=[],read=async k=>JSON.parse(await env.MORNING_KV.get(k)||'null');
- for(let t=Date.parse('2026-12-21T00:00:00+09:00'),i=0;;t+=86400000,i++){
-  const d=dateOf(t);if(d>=date)break;if(i>=40)return null;
+ const target=Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T00:00:00+09:00');
+ if(!Number.isFinite(target)||dateOf(target)!==date)return null;
+ const start=Math.max(Date.parse('2026-12-21T00:00:00+09:00'),target-40*86400000);
+ for(let t=start;t<target;t+=86400000){
+  const d=dateOf(t);
   const [state,archive]=await Promise.all([read('morning:'+d),read('result-archive:v1:'+d)]);
   if(state?.date!==d||!Array.isArray(state.records)||archive?.date!==d)return null;
   const membership=await nextMorningMembership(env,state,d,archive,now,api);if(!membership)return null;
