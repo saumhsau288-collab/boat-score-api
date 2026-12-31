@@ -39,6 +39,9 @@ function variants(o){
   for(const [id,transform] of Object.entries({s12:([a,b,c])=>[b,a,c],s13:([a,b,c])=>[c,b,a],s23:([a,b,c])=>[a,c,b]}))result['grid'+n+id]=fill(n,source.map(transform));
   const k=Math.ceil(m/2);result['grid'+n+'mix']=fill(n,[...o.slice(0,k).map(([a,b,c])=>[b,a,c]),...o.slice(0,m-k).map(([a,b,c])=>[c,b,a])]);
  }
+ for(let r=0;r<10;r++){
+  const [a,b,c]=o[r];for(const [id,t] of Object.entries({s12:[b,a,c],s13:[c,b,a],s23:[a,c,b]}))result['rank'+(r+1)+id]=fill(9,[t]);
+ }
  return result;
 }
 assert.deepEqual(variants([[2,1,3],[2,1,4],[4,5,1],[3,1,4],[3,1,2],[4,2,5],[4,1,5],[4,1,2],[4,1,6],[2,3,1]]).new12.map(key),['2-1-3','2-1-4','4-5-1','3-1-4','1-2-3','1-2-4','5-4-1','1-3-4','3-1-2','4-1-2','1-5-4','4-1-3']);
@@ -46,9 +49,10 @@ function summarize(rows){
  const valid=rows.filter(p=>validTen(p.orders)&&p.status==='settled'&&triple(p.actual)&&Number.isSafeInteger(p.payout)&&p.payout>0);
  const out={selected:rows.length,settled:valid.length,excluded:rows.filter(p=>p.status==='excluded').length,unusable:rows.length-valid.length-rows.filter(p=>p.status==='excluded').length,methods:{}};
  const compiled=valid.map(p=>({p,v:variants(p.orders),actual:key(p.actual),oldKeys:new Set(p.orders.map(key))}));
- for(const name of Object.keys(variants([[1,2,3],[1,2,4],[1,2,5],[1,2,6]]))){
+ const fixture=[[2,1,3],[2,1,4],[4,5,1],[3,1,4],[3,1,2],[4,2,5],[4,1,5],[4,1,2],[4,1,6],[2,3,1]];
+ for(const name of Object.keys(variants(fixture)).filter(n=>n==='original10'||n.startsWith('rank')||['grid8s12','grid5s23','grid5mix'].includes(n))){
   let hits=0,tickets=0,paid=0,gained=0,lost=0,changedRaces=0,replacedTickets=0;
-  for(const {p,v:map,actual,oldKeys} of compiled){const v=map[name],hit=v.some(t=>key(t)===actual),old=oldKeys.has(actual);if(name.startsWith('grid')||(name.startsWith('keep')&&name!=='keep6raw12'))assert(validTen(v));const added=v.filter(t=>!oldKeys.has(key(t))).length;if(added)changedRaces++;replacedTickets+=added;tickets+=v.length;if(hit){hits++;paid+=p.payout;}if(hit&&!old)gained++;if(!hit&&old)lost++;}
+  for(const {p,v:map,actual,oldKeys} of compiled){const v=map[name],hit=v.some(t=>key(t)===actual),old=oldKeys.has(actual);if(name.startsWith('rank')||name.startsWith('grid')||(name.startsWith('keep')&&name!=='keep6raw12'))assert(validTen(v));const added=v.filter(t=>!oldKeys.has(key(t))).length;if(added)changedRaces++;replacedTickets+=added;tickets+=v.length;if(hit){hits++;paid+=p.payout;}if(hit&&!old)gained++;if(!hit&&old)lost++;}
   out.methods[name]={hits,tickets,paid,hitRate:valid.length?100*hits/valid.length:null,roi:tickets?paid/tickets:null,gained,lost,changedRaces,replacedTickets};
  }
  return out;
