@@ -57,9 +57,14 @@ function historyModel(date){const target=dayTime(date),profiles=new Map(),pooled
  }return {profiles,pooled,races,days};}
 function attackEvidence(r,entry,model){
  if(entry.entryReason!=='verified')return {};
- const mapping=entry.entryCourses,by={};for(const x of r.raceCard.racers){const c=mapping[x.boat],p=model.profiles.get(String(x.racerId)+':'+c),g=model.pooled[c];if(!p||p.n<8||!g?.n)continue;
-  by[x.boat]={...p,course:c,attackRate:(p.attack+8*g.attack/g.n)/(p.n+8),riskRate:(p.risk+8*g.risk/g.n)/(p.n+8),poolRisk:g.risk/g.n,followRate:p.followExposure?p.follow/p.followExposure:null};
- }return {entryCourses:mapping,attackByBoat:by,historyRaces:model.races};
+ const mapping=entry.entryCourses,by={},exact={};for(const x of r.raceCard.racers){
+  const c=mapping[x.boat],id=String(x.racerId),cs=Array.from({length:6},(_,j)=>model.profiles.get(id+':'+(j+1))||blank()),p=cs[c-1],g=model.pooled[c],n=cs.reduce((a,v)=>a+v.n,0);
+  if(p.n>=8&&g?.n)exact[x.boat]=true;
+  if(n<20||!g?.n)continue;
+  const estimate=k=>{const base=g[k]/g.n;let observed=0,expected=0;for(let j=0;j<6;j++)if(j!==c-1){const gp=model.pooled[j+1];observed+=cs[j][k];if(gp.n)expected+=cs[j].n*gp[k]/gp.n;}
+   const ratio=Math.max(.35,Math.min(2.5,(observed+4)/(expected+4)));return (p[k]+8*Math.min(1,base*ratio))/(p.n+8);};
+  by[x.boat]={...p,course:c,allStarts:n,attack:cs.slice(1).reduce((a,v)=>a+v.attack,0),risk:cs.slice(0,5).reduce((a,v)=>a+v.risk,0),attackRate:estimate('attack'),riskRate:estimate('risk'),poolRisk:g.risk/g.n,followRate:p.followExposure?p.follow/p.followExposure:null};
+ }return {entryCourses:mapping,attackByBoat:by,exactProfile:exact,historyRaces:model.races};
 }
 function attackOK(p,c,t,a,b,i,j){
  const q=p.attackByBoat,m=p.entryCourses;if(!q||!m)return false;
@@ -184,8 +189,8 @@ try{
  for(const [cat,raw] of Object.entries(all)){
   const rows=prepare(raw).filter(p=>p.entryReason==='verified'),train=rows.filter(p=>p.auditDay<'20261224'),test1=rows.filter(p=>p.auditDay>='20261224'&&p.auditDay<'20261229'),test2=rows.filter(p=>p.auditDay>='20261229'&&p.auditDay<'20270101'),fresh=rows.filter(p=>p.auditDay==='20270101');
   const ids={base:'original10:entry',score:'score_ref:entry',pair:'pair:entry',promoted:'promoted:entry',selected:pick(train),...Object.fromEntries(['attack','defense','adjacent','avgST','exST','course','follow'].map(g=>[g,pick(train,g)])),fixedAttack:'8:10:13:0.04:attack:entry',fixedDefense:'8:10:13:0.04:defense:entry',fixedCourse:'8:10:13:0.04:course:entry'};
-  const periods={};for(const [name,rs] of Object.entries({train,test1,test2,holdout:[...test1,...test2],fresh})){periods[name]={coverage:{n:rs.length,anyProfile:rs.filter(p=>Object.keys(p.attackByBoat||{}).length>0).length,allSix:rs.filter(p=>Object.keys(p.attackByBoat||{}).length===6).length,attackEligible:rs.filter(p=>Object.values(p.attackByBoat||{}).some(v=>v.course>1&&v.attack>0&&v.attackRate>=.04)).length,exSTSix:rs.filter(p=>Object.keys(p.exST||{}).length===6).length},methods:Object.fromEntries(Object.entries(ids).map(([k,id])=>[k,evaluate(rs,id)]))};}
-  log('ATTACK_TOTAL',{cat,ids,periods});
+  const periods={};for(const [name,rs] of Object.entries({train,test1,test2,holdout:[...test1,...test2],fresh})){periods[name]={coverage:{n:rs.length,anyProfile:rs.filter(p=>Object.keys(p.attackByBoat||{}).length>0).length,allSix:rs.filter(p=>Object.keys(p.attackByBoat||{}).length===6).length,exactAny:rs.filter(p=>Object.keys(p.exactProfile||{}).length>0).length,attackEligible:rs.filter(p=>Object.values(p.attackByBoat||{}).some(v=>v.course>1&&v.attack>0&&v.attackRate>=.04)).length,exSTSix:rs.filter(p=>Object.keys(p.exST||{}).length===6).length},methods:Object.fromEntries(Object.entries(ids).map(([k,id])=>[k,evaluate(rs,id)]))};}
+  log('POOLED_TOTAL',{cat,ids,periods});
  }
- log('ATTACK_DIAG',{historyDiag,entryDiag});
+ log('POOLED_DIAG',{historyDiag,entryDiag});
 }finally{unlinkSync(file);}
