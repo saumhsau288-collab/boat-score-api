@@ -1,0 +1,26 @@
+name: AXIS6 validated swap integration tests
+on:
+  push:
+    branches:
+      - integrate-axis6-validated-swaps-20270101
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check worker and swap rules
+        run: |
+          node --check worker.js
+          node scripts/test-axis6-validated-swap.mjs
+      - name: Existing morning and beforeinfo regression tests
+        run: |
+          node scripts/test-morning-ranking-persistence.mjs
+          node scripts/test-axis6-hybrid-member-route.mjs
+          node scripts/test-partial-beforeinfo-chain.mjs
+          node scripts/axis6-next-morning-gap-audit.test.mjs
