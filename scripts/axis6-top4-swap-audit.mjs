@@ -25,14 +25,14 @@ const triple=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(x=>
 const key=t=>t.join('-');
 const unique=a=>[...new Map(a.map(t=>[key(t),t])).values()];
 const specs=Array.from({length:10},(_,i)=>['12','13','23'].map(s=>({r:i,s,id:(i+1)+'s'+s}))).flat();
-const combos=[];for(let i=0;i<specs.length;i++)for(let j=i+1;j<specs.length;j++)for(let h=j+1;h<specs.length;h++){const ids=[i,j,h];combos.push({ids,keep:7,id:ids.map(n=>specs[n].id).join('+')});}
-assert.equal(combos.length,4060);
-const references=['1s12+2s23','3s13+7s12','7s23+10s13','9s12+10s13','6s23+7s12','2s12+8s23','2s12+5s23','1s12+2s12'];
-for(const id of references)combos.push({ids:id.split('+').map(x=>specs.findIndex(y=>y.id===x)),keep:8,id:'ref:'+id});
+const combos=[];for(let i=0;i<specs.length;i++)for(let j=i+1;j<specs.length;j++)for(let h=j+1;h<specs.length;h++)for(let f=h+1;f<specs.length;f++){const ids=[i,j,h,f];combos.push({ids,keep:6,id:ids.map(n=>specs[n].id).join('+')});}
+assert.equal(combos.length,27405);
+const references=['1s12+2s23','7s23+10s13','6s23+7s12','2s12+8s23','2s12+5s23','1s12+2s23+4s23','7s23+9s12+10s13','4s23+6s23+7s12','1s23+2s12+8s23','2s12+5s23+6s12','2s12+2s13+5s23'];
+for(const id of references)combos.push({ids:id.split('+').map(x=>specs.findIndex(y=>y.id===x)),keep:10-id.split('+').length,id:'ref:'+id});
 function swapped(o){return specs.map(({r,s})=>{const [a,b,c]=o[r];return key(s==='12'?[b,a,c]:s==='13'?[c,b,a]:[a,c,b]);});}
 function picks(o,ids,keep){const k=o.map(key),q=swapped(o);return [...new Set([...k.slice(0,keep),...ids.map(i=>q[i]),...k])].slice(0,10);}
 const fixture=[[2,1,3],[2,1,4],[4,5,1],[3,1,4],[3,1,2],[4,2,5],[4,1,5],[4,1,2],[4,1,6],[2,3,1]];
-assert.deepEqual(picks(fixture,[0,3,6],7),['2-1-3','2-1-4','4-5-1','3-1-4','3-1-2','4-2-5','4-1-5','1-2-3','1-2-4','5-4-1']);
+assert.deepEqual(picks(fixture,[0,3,6,9],6),['2-1-3','2-1-4','4-5-1','3-1-4','3-1-2','4-2-5','1-2-3','1-2-4','5-4-1','1-3-4']);
 for(const {ids,keep} of combos)assert.equal(picks(fixture,ids,keep).length,10);
 function summarize(rows){
  const valid=rows.filter(p=>validTen(p.orders)&&p.status==='settled'&&triple(p.actual)&&Number.isSafeInteger(p.payout)&&p.payout>0);
@@ -40,17 +40,19 @@ function summarize(rows){
  for(const id of ['original10',...combos.map(c=>c.id)])methods[id]={hits:0,paid:0,gained:0,lost:0,changedRaces:0,replacedTickets:0};
  const update=(m,hit,old,paid,added)=>{if(hit){m.hits++;m.paid+=paid;}if(hit&&!old)m.gained++;if(!hit&&old)m.lost++;if(added)m.changedRaces++;m.replacedTickets+=added;};
  for(const p of valid){
-  const k=p.orders.map(key),q=swapped(p.orders),actual=key(p.actual),old=k.includes(actual),base7=k.slice(0,7),base8=k.slice(0,8);
+  const k=p.orders.map(key),q=swapped(p.orders),actual=key(p.actual),old=k.includes(actual),bases=[k.slice(0,6),k.slice(0,7),k.slice(0,8)],tails=[k.slice(6),k.slice(7),k.slice(8)];
   update(methods.original10,old,old,p.payout,0);
   for(const {ids,keep,id} of combos){
-   const base=keep===7?base7:base8,extra=[];for(const t of [...ids.map(i=>q[i]),...k.slice(keep)]){if(!base.includes(t)&&!extra.includes(t))extra.push(t);if(extra.length===10-keep)break;}
-   assert.equal(extra.length,10-keep);
-   update(methods[id],base.includes(actual)||extra.includes(actual),old,p.payout,extra.filter(t=>!k.includes(t)).length);
+   const base=bases[keep-6],tail=tails[keep-6],extra=[];for(const i of ids){const t=q[i];if(!base.includes(t)&&!extra.includes(t))extra.push(t);}
+   for(let i=0;extra.length<10-keep;i++){const t=tail[i];if(!extra.includes(t))extra.push(t);}
+   let added=0;for(const t of extra)if(!k.includes(t))added++;
+   update(methods[id],base.includes(actual)||extra.includes(actual),old,p.payout,added);
   }
  }
  for(const m of Object.values(methods)){m.tickets=n*10;m.hitRate=n?100*m.hits/n:null;m.roi=n?m.paid/(10*n):null;assert.equal(m.hits,methods.original10.hits+m.gained-m.lost);}
  return {selected:rows.length,settled:n,excluded:rows.filter(p=>p.status==='excluded').length,unusable:rows.length-n-rows.filter(p=>p.status==='excluded').length,methods};
 }
+function merge(a,b){const out={selected:a.selected+b.selected,settled:a.settled+b.settled,excluded:a.excluded+b.excluded,unusable:a.unusable+b.unusable,methods:{}};for(const [id,x] of Object.entries(a.methods)){const y=b.methods[id],m={};for(const k of ['hits','paid','gained','lost','changedRaces','replacedTickets','tickets'])m[k]=x[k]+y[k];m.hitRate=out.settled?100*m.hits/out.settled:null;m.roi=m.tickets?m.paid/m.tickets:null;out.methods[id]=m;}return out;}
 function top(s,metric){return Object.entries(s.methods).filter(([k])=>k!=='original10'&&!k.startsWith('ref:')).sort((a,b)=>metric==='hit'?(b[1].hits-a[1].hits||b[1].paid-a[1].paid||a[0].localeCompare(b[0])):(b[1].paid-a[1].paid||b[1].hits-a[1].hits||a[0].localeCompare(b[0]))).slice(0,5).map(([k])=>k);}
 const file=new URL('../.axis-swap-audit-'+process.pid+'.mjs',import.meta.url);
 writeFileSync(file,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {axisPairBatchRead,axisFocusRead,axisG2MorningRows,axisNewResearchSettlement,axisMixedResultView,validSavedMorningRecord,axisNextMorningApi};\n',{flag:'wx'});
@@ -93,10 +95,10 @@ try{
  all.allFirst1=allRows.filter(p=>validTen(p.orders)&&p.orders[0][0]===1);
  all.allFirstOther=allRows.filter(p=>validTen(p.orders)&&p.orders[0][0]!==1);
  for(const [cat,rows] of Object.entries(all)){
-  const early=summarize(rows.filter(p=>p.auditDay<'20261229')),late=summarize(rows.filter(p=>p.auditDay>='20261229'&&p.auditDay<'20270101')),total=summarize(rows.filter(p=>p.auditDay<'20270101')),fresh=summarize(rows.filter(p=>p.auditDay==='20270101'));
+  const early=summarize(rows.filter(p=>p.auditDay<'20261229')),late=summarize(rows.filter(p=>p.auditDay>='20261229'&&p.auditDay<'20270101')),total=merge(early,late),fresh=summarize(rows.filter(p=>p.auditDay==='20270101'));
   const best={totalHit:top(total,'hit'),totalROI:top(total,'roi'),earlyHit:top(early,'hit'),earlyROI:top(early,'roi')};
   const keys=[...new Set(['original10',...references.map(id=>'ref:'+id),...Object.values(best).flat()])];
   const periods={};for(const [name,v] of Object.entries({total,early,late,fresh})){const {methods,...counts}=v;periods[name]={...counts,methods:Object.fromEntries(keys.map(k=>[k,methods[k]]))};}
-  log('TRIPLE_TOTAL',{cat,best,periods});
+  log('FOUR_TOTAL',{cat,best,periods});
  }
 }finally{unlinkSync(file);}
