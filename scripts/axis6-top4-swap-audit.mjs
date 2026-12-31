@@ -232,6 +232,16 @@ try{
    const saved=selected.get(k)||{},post=archive.records?.[k]?.raceTraits,features0=features(row,z,entry,pre);
    const actualRank=result.actual.map(b=>z.rank.indexOf(b)+1),course=post?.verified===true&&Array.isArray(post.rows)&&validSix(post.rows.map(x=>x.boat))&&validSix(post.rows.map(x=>x.course))?post.rows.find(x=>x.boat===result.actual[0])?.course:null;
    const all={...mt,...bt,...sw,...one,...saved};
+   // Agreement signals use only ticket lists that existed before the deadline;
+   // near-identical lists and hundreds of swap variants do not get extra votes.
+   function agreement(o,tag){
+    const lists=[...new Map(Object.values(o).filter(t=>t.length===10).map(t=>[t.slice().sort().join('|'),t])).values()];if(lists.length<5)return;
+    const unique=new Set(lists.flat()),headVotes=Array(7).fill(0),vote=new Map();for(const list of lists){for(const k of list){headVotes[+k[0]]++;vote.set(k,(vote.get(k)||0)+1);}}
+    const n=lists.length,headTop=Math.max(...headVotes)/(10*n),voteTop=Math.max(...vote.values())/n;
+    features0[tag+'_union_ge45']=unique.size>=45;features0[tag+'_union_ge50']=unique.size>=50;features0[tag+'_head_top_share_lt40']=headTop<.4;features0[tag+'_head_top_share_lt50']=headTop<.5;features0[tag+'_max_ticket_vote_lt30']=voteTop<.3;features0[tag+'_max_ticket_vote_lt50']=voteTop<.5;features0[tag+'_boat1_head_share_lt30']=headVotes[1]/(10*n)<.3;features0[tag+'_outer_head_share_ge25']=(headVotes[4]+headVotes[5]+headVotes[6])/(10*n)>=.25;
+   }
+   agreement(mt,'morning_agree');if(pre)agreement({...mt,...bt},'before_agree');
+
    const summarize=(o)=>{const values=Object.values(o),union=new Set(values.flat()),hits=values.filter(x=>x.includes(actual)).length;return {methods:values.length,uniqueLists:new Set(values.map(x=>x.slice().sort().join('|'))).size,union:union.size,hit:hits>0,hits,head:[...union].some(x=>x.split('-')[0]===String(result.actual[0])),podium:[...union].some(x=>setkey(x.split('-').map(Number))===setkey(result.actual))};};
    const morning=summarize(mt),beforeAll=summarize({...mt,...bt}),portfolio=summarize(all),ten=summarize(Object.fromEntries(Object.entries(all).filter(([id,t])=>t.length===10)));
    const votes=Object.fromEntries(Object.entries(all).map(([id,orders])=>[id,{hit:orders.includes(actual),n:orders.length}]));
@@ -258,6 +268,17 @@ try{
   log('MISS_TOTAL',{mode,train:totals(tr,mode),test:totals(te,mode),fresh:totals(fresh.filter(x=>mode==='morning'||x.entry),mode)});
   log('MISS_LAWS',{mode,...study(tr,te,mode)});
  }
+ // Discover on early days only, then measure both later windows independently.
+ const tr=train.filter(x=>x.entry),te=test.filter(x=>x.entry),a1=te.filter(x=>x.date<'20261228'),a2=te.filter(x=>x.date>='20261228'),mode='portfolio';
+ const pool=[...new Set(tr.flatMap(x=>Object.keys(x.features)))].filter(k=>!k.startsWith('venue_')&&!k.startsWith('race_'));
+ const metrics=(rs,rule)=>{const vals=rs.filter(x=>rule.every(([k,v])=>typeof x.features[k]==='boolean')),yes=vals.filter(x=>rule.every(([k,v])=>x.features[k]===v)),miss=vals.filter(x=>!x[mode].hit).length,m=yes.filter(x=>!x[mode].hit).length;return {available:vals.length,n:yes.length,miss:m,rate:pct(m,yes.length),base:pct(miss,vals.length),recall:pct(m,miss),nonFlagRate:pct(miss-m,vals.length-yes.length)};};
+ const atoms=pool.flatMap(k=>[true,false].map(v=>[[k,v]])).map(rule=>({rule,train:metrics(tr,rule)})).filter(x=>x.train.n>=25&&x.train.miss>=8&&x.train.rate>x.train.base).sort((a,b)=>b.train.rate-a.train.rate||b.train.n-a.train.n).slice(0,20);
+ const combos=[...atoms];for(let i=0;i<atoms.length;i++)for(let j=i+1;j<atoms.length;j++){const r=[...atoms[i].rule,...atoms[j].rule];if(r[0][0]===r[1][0])continue;const t=metrics(tr,r);if(t.n>=25&&t.miss>=8&&t.rate>t.base)combos.push({rule:r,train:t});}
+ const selectedRules=combos.sort((a,b)=>b.train.rate-a.train.rate||b.train.miss-a.train.miss).slice(0,12);
+ // Fixed interpretable alternatives; do not pick them on the test period.
+ const fixed=[[['top_score_not_boat1',true]],[['top_score_not_boat1',true],['course1_exhibition_slow_01',true]],[['national_boat1_below_mean',true],['course1_exhibition_slow_01',true]],[['national_outer_ge_inner',true],['course1_exhibition_slow_01',true]],[['top_score_not_boat1',true],['national_outer_ge_inner',true]],[['top_score_not_boat1',true],['exhibition_entry_changed',true]],[['top_score_not_boat1',true],['outer_avgST_fast_02',true]],[['course1_exhibition_slow_01',true],['before_agree_boat1_head_share_lt30',true]]].map(rule=>({rule,train:metrics(tr,rule)}));
+ const detail=x=>({...x,test:metrics(te,x.rule),early:metrics(a1,x.rule),late:metrics(a2,x.rule)});
+ log('MISS_RULE_SEARCH',{atoms:atoms.map(detail),chosen:selectedRules.map(detail),fixed:fixed.map(detail),rules:combos.length,train:tr.length,test:te.length});
  const methods={};for(const x of test)for(const [id,v] of Object.entries(x.votes)){const m=methods[id]??={family:methodFamily[id],n:0,hit:0,paid:0,stake:0};m.n++;m.hit+=+v.hit;m.paid+=v.hit?x.payout:0;m.stake+=v.n*100;}
  log('MISS_METHODS',{count:Object.keys(methods).length,methods:Object.entries(methods).filter(([id,m])=>!id.startsWith('swap_')).map(([id,m])=>({id,...m,rate:pct(m.hit,m.n),roi:pct(m.paid,m.stake)})),swapCount:Object.keys(methods).filter(x=>x.startsWith('swap_')).length});
  log('MISS_END',{rows:R.length,days:Object.keys(days),entry:test.filter(x=>x.entry).length});
