@@ -1,3 +1,4 @@
+import {freezeNextMorningCore} from './scripts/axis6-next-morning-live.mjs';
 import {NEXT_MORNING_START,nextMorningKey,validateNextMorningSnapshot,settleNextMorningSnapshot} from './scripts/axis6-next-morning-store.mjs';
 import {FAVORITE46_VERSION,FAVORITE46_START,FAVORITE46_THRESHOLDS,favorite46FromRecord,favorite46Select} from './scripts/axis6-favorite-four-six.mjs';
 import {freezeMixedFromMorningState,readMixedSelection,MIXED_VERSION} from './scripts/axis6-mixed-selection.mjs';
@@ -1861,6 +1862,12 @@ async function axisMixedResultView(env,date,archive,now=Date.now(),includeRefere
 // Current authenticated morning view: avoid all retired ranking/pair/TRACE aggregation once the active frozen snapshot validates.
 function axisMorningPruneEnabled(env,date){return date>='20270101'&&env?.AXIS_MORNING_PRUNE!=='0';}
 function axisNextMorningEnabled(env,date){return date>=NEXT_MORNING_START&&env?.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_NEXT_MORNING_SHADOW==='1';}
+function axisNextMorningApi(){return {enabled:axisNextMorningEnabled,window:axisG2MorningFreezeWindow,complete:axisCompleteMorningCohort,saved:axisNewResearchSaved,settle:axisNewResearchSettlement,main:axisPolicyMain,policy:axisPolicyForDate,pair:axisPairBatchRead,morning:axisG2MorningRows,focus:axisFocusRead,mixed:axisMixedResultView,ichigeki:readIchigekiSnapshot};}
+async function axisFreezeNextMorning(env,date){
+ if(!axisNextMorningEnabled(env,date)||!axisG2MorningFreezeWindow(date,Date.now())||!env.YELLOW_RACE_LOCK)return {status:'disabled_or_outside_window'};
+ const stub=env.YELLOW_RACE_LOCK.get(env.YELLOW_RACE_LOCK.idFromName('axis6-next-morning:'+date));
+ const r=await stub.fetch(new Request('https://yellow.internal/internal/next-morning?date='+date,{method:'POST'}));if(!r.ok)throw Error('next morning lock failed');return r.json();
+}
 async function axisNextMorningView(env,state,date,archive,now=Date.now()){
  if(!axisNextMorningEnabled(env,date)||state?.date!==date||!Array.isArray(state.records))return null;
  const raw=await env.MORNING_KV.get(nextMorningKey(date));if(!raw)return {date,status:'not_saved'};
@@ -2141,11 +2148,12 @@ async function axisFreezeHybridOnMorningSaved(env,state,clock=Date.now){
  const report=async result=>{try{await env.MORNING_KV.put('axis6-mixed-selection:health:v1:'+date,JSON.stringify({date,at:new Date(clock()).toISOString(),...result}),{expirationTtl:2592000});}catch(e){console.warn('mixed_selection_health_failed',String(e?.name||'Error'));}return result;};
  try{
   const existing=await readMixedSelection(env.MORNING_KV,date,now);
-  if(existing)return {status:'saved_or_verified'};
+  if(existing){if(axisNextMorningEnabled(env,date))try{await axisFreezeNextMorning(env,date);}catch(e){console.warn('next_morning_freeze_failed',String(e?.name||'Error'));}return {status:'saved_or_verified'};}
   const pair=await freezeAxisPairBatch(env,date,clock,state);
   if(!pair)return await report({status:'pair_main_unavailable'});
   const result=await freezeMixedFromMorningState(env.MORNING_KV,state,date,validSavedMorningRecord,clock,undefined,(st,d,t)=>axisIndependentHybridLegacySelection(env,st,d,t,pair),{independent:true,integrated:date>='20261229',allowPartial:axisFinalMorningAttempt(date,now),retireComparisons:axisMorningPruneEnabled(env,date)});
   console.log('mixed_selection_morning_saved',JSON.stringify({date,...result}));
+   if(axisNextMorningEnabled(env,date)&&['saved_or_verified','already_saved'].includes(result.status))try{await axisFreezeNextMorning(env,date);}catch(e){console.warn('next_morning_freeze_failed',String(e?.name||'Error'));}
   return await report(result);
  }catch(e){console.warn('mixed_selection_morning_failed',String(e?.name||'Error'));return await report({status:'failed',reason:String(e?.name||'Error')});}
 }
@@ -10825,6 +10833,10 @@ export class YellowRaceLock {
     const body=await request.json(),scheduledTime=body?.scheduledTime,daysAgo=body?.daysAgo,today=body?.today;
     if(!Number.isFinite(scheduledTime)||!Number.isInteger(daysAgo)||daysAgo<0||daysAgo>7||typeof today!=='boolean'||today!==(daysAgo===0)||jstDateFromUtc(new Date(scheduledTime-daysAgo*86400000))!==date)return reply(request,{status:'invalid_request'},400);
     return reply(request,await runScheduledResultArchiveCore(this.env,scheduledTime,today,body.shared,daysAgo,this.state.storage));
+   }
+   if(u.pathname==='/internal/next-morning'){
+    if(request.method!=='POST'||!axisNextMorningEnabled(this.env,date)||date!==jstDateFromUtc(new Date()))return reply(request,{status:'forbidden'},403);
+    return reply(request,await freezeNextMorningCore(this.env,date,this.state.storage,axisNextMorningApi()));
    }
    if(u.pathname==='/internal/batch-before'){
    if(request.method!=='POST'||!axisBatchBeforeEnabled(this.env,date)||date!==jstDateFromUtc(new Date()))return reply(request,{status:'forbidden'},403);
