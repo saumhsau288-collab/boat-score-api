@@ -18,3 +18,12 @@ const rows=normalizeNextMorningRows(state,date,membership,at,archive,now,api,tru
 const results={};
 for(const [k,list] of Object.entries(plan.groups)){const g={selected:list.length,settled:0,hits:0,paid:0,tickets:0};for(const p of list){const r=idx.get(p.venue+':'+p.race);if(!r)continue;g.settled++;g.tickets+=p.orders.length;if(p.orders.some(o=>String(o)===String(r.actual))){g.hits++;g.paid+=r.payout;}}results[k]={...g,hitRate:g.settled?100*g.hits/g.settled:null,roi:g.tickets?g.paid/g.tickets:null};}
 console.log('AXIS_NEXT_LIVE_ADAPTER '+JSON.stringify({date,trained:h.history.length,days:h.days,eligible:raw.length,settled:rows.length,results}));
+
+const {freezeNextMorningCore}=await import('./axis6-next-morning-live.mjs');
+const local=new Map(),durable=new Map();
+const isolated={...env,AXIS_NEXT_MORNING_SHADOW:'1',MORNING_KV:{get:async k=>local.has(k)?local.get(k):k.startsWith('axis6-next-morning:v1:')?null:kv.get(k),put:async(k,v)=>{assert.equal(k,'axis6-next-morning:v1:'+date);local.set(k,v)}}};
+const storage={get:async k=>durable.get(k),put:async(k,v)=>durable.set(k,v)};
+const result=await freezeNextMorningCore(isolated,date,storage,{...api,enabled:()=>true},()=>at);
+console.log('AXIS_NEXT_FREEZE_ISOLATED '+JSON.stringify({result,expected:state.venues?.length*12,eligible:raw.length,kvWrites:local.size,durableWrites:durable.size}));
+if(result.status==='saved'){assert.equal(local.size,1);assert.equal((await freezeNextMorningCore(isolated,date,storage,{...api,enabled:()=>true},()=>at)).status,'already_saved');}
+else assert.equal(local.size,0);
