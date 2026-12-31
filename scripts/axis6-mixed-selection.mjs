@@ -239,14 +239,14 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
   let profile=null;try{profile=await loadFitIndex(kv,date);}catch(e){console.warn('axis6_fit_profile_unavailable',String(e?.name||'Error'));}
   const at=clock(),fit=profile&&windowOK(date,at)?rankFit(rows,legacy,date,at,profile):null;
   if(fit){
-   const comparisonGroups=qualifiedIntegratedComparison(fit,legacy,at);
+   const comparisonGroups=options.retireComparisons===true&&date>='20270101'?null:qualifiedIntegratedComparison(fit,legacy,at);
    const end=clock();
    for(const cat of cats)fit.groups[cat]=fit.groups[cat].filter(p=>Date.parse(p.deadlineAt)>end+480000);
-   for(const cat of ['hole','rough'])comparisonGroups[cat]=comparisonGroups[cat].filter(p=>Date.parse(p.deadlineAt)>end+480000);
-   const snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:complete,eligible:fit.eligible,generalCount:0,groups:fit.groups,policy:FIT_POLICY,legacySavedAt:legacy.savedAt,collected:rows.length,expected:venues.length*12,gradeComplete:false,references:fit.references,fitSelection:fit.fitSelection,comparisonGroups};
+   if(comparisonGroups)for(const cat of ['hole','rough'])comparisonGroups[cat]=comparisonGroups[cat].filter(p=>Date.parse(p.deadlineAt)>end+480000);
+   const snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:complete,eligible:fit.eligible,generalCount:0,groups:fit.groups,policy:FIT_POLICY,legacySavedAt:legacy.savedAt,collected:rows.length,expected:venues.length*12,gradeComplete:false,references:fit.references,fitSelection:fit.fitSelection,...(comparisonGroups?{comparisonGroups}:{})};
    if(!validateMixedSnapshot(snap,date,end))return {status:'fit_deadline_or_validation_failed'};
    if(await kv.get(storageKey(date)))return {status:'already_saved'};
-   const writeAt=clock();if(!windowOK(date,writeAt)||[...Object.values(snap.groups).flat(),...Object.values(comparisonGroups).flat()].some(p=>Date.parse(p.deadlineAt)<=writeAt+480000))return {status:'fit_deadline_or_validation_failed'};
+   const writeAt=clock();if(!windowOK(date,writeAt)||[...Object.values(snap.groups).flat(),...Object.values(comparisonGroups||{}).flat()].some(p=>Date.parse(p.deadlineAt)<=writeAt+480000))return {status:'fit_deadline_or_validation_failed'};
    await kv.put(storageKey(date),JSON.stringify(snap),{expirationTtl:31536000});
    return {status:'saved_or_verified',policy:FIT_POLICY,eligible:fit.eligible,selected:Object.values(snap.groups).reduce((n,v)=>n+v.length,0),collectionComplete:complete,gradeComplete:false,categoryCounts:Object.fromEntries(cats.map(cat=>[cat,snap.groups[cat].length])),fitSelection:snap.fitSelection};
   }
