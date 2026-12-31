@@ -21,7 +21,7 @@ export function batchBeforeTargets(mixed,ichigeki,date){
   if(!Array.isArray(rows)||dateAt(stamp(snapshot?.savedAt))!==date)return [];
   const counts=new Map();for(const p of rows)if(slot(p))counts.set(identity(p),(counts.get(identity(p))||0)+1);
   return rows.filter(p=>slot(p)&&counts.get(identity(p))===1&&validTen(p.orders)&&dateAt(stamp(p.deadlineAt))===date&&stamp(snapshot.savedAt)<stamp(p.deadlineAt))
-    .map(p=>({...p,date,category,morningSavedAt:snapshot.savedAt}));
+    .map(p=>({...p,date,category,morningSavedAt:snapshot.savedAt,...(snapshot.policy?{selectionPolicy:snapshot.policy}:{})}));
  });
 }
 export function verifiedBatchBefore(target,evidence,now){
