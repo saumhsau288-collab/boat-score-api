@@ -3872,6 +3872,7 @@ function axisCopyControls(host,groups,race=null,names=null){
  const list=groups.map(([label,items])=>[label,typeof items==='string'?items:race&&names?axisCopyRaceText(race,names,items):axisCopyOrderText(items)]).filter(x=>x[1]);
  if(!list.length)return;
  const row=document.createElement('div');row.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin:5px 0;align-items:center;white-space:normal';
+ const lineButtons=[];
  for(const [label,value] of list){
   const b=document.createElement('button');b.type='button';b.textContent=label+'コピー';b.style.cssText='font-size:12px;min-height:36px;flex:1 1 auto;padding:5px 7px';b.onclick=async e=>{
    e?.stopPropagation?.();if(b.isConnected===false)return;
@@ -3885,9 +3886,10 @@ function axisCopyControls(host,groups,race=null,names=null){
     const nl=String.fromCharCode(10),message='🔥広夢の競艇予想部屋🔥'+nl+nl+'【'+label+'】'+nl+value;
     try{if(navigator.share){await navigator.share({text:message});return;}}catch(err){if(err?.name==='AbortError')return;}
     try{await navigator.clipboard.writeText(message);line.textContent='LINE投稿文 ✓ コピー済み';}catch{const area=document.createElement('textarea');area.value=message;area.readOnly=true;area.setAttribute('aria-label','LINE投稿文');area.style.cssText='width:100%;min-height:100px;font:inherit';row.append(area);area.focus();area.select();}
-   };row.append(line);
+   };lineButtons.push(line);
   }
  }
+ for(const line of lineButtons)row.append(line);
  host.append(row);
 }
 function axisCopyMorningGroups(host,rows,names,groups){
