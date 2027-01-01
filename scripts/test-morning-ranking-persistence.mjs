@@ -1543,7 +1543,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.ok(!compact.includes(tickets.join('\n')));
   const nodes=n=>[n,...n.children.flatMap(nodes)];
   await nodes(batch).find(n=>n.textContent==='本命 朝コピー').onclick();
-  assert.deepEqual(copied,[tickets.join('\n')],'clipboard keeps plain hyphens and one ticket per line');
+  assert.deepEqual(copied,['24場 1R 締切 10:00\n'+tickets.join('\n')],'clipboard keeps plain hyphens and one ticket per line');
   const focusedPanel=node(),identity={date:'20261221',venue:24,race:1};
   const frozen={...finish,matched:true,actual:base.order,status:'excluded',payout:3600};
   cards(focusedPanel,{...identity,newResearch:{morning:{...finish,orders:trial.baseline}},
