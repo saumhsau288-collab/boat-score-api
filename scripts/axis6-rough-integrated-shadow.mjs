@@ -18,3 +18,21 @@ export function buildRoughIntegratedShadow(base,rank){
  const indexes=group==='A'?[0,1,2,3,6,7]:group==='B'?[0,1,2,3]:[2,3,6,7];
  return {version:ROUGH_INTEGRATED_VERSION,group,gap12,gap45,orders:orders.concat(indexes.filter(i=>i<extra.length).map(i=>extra[i]))};
 }
+
+
+ // Build an independent morning cohort from verified, pre-deadline records.
+ // Caller supplies the same verified forecast accessor used in the read-only audit.
+export function buildRoughMorningShadow(records,date,now,verify,forecast){
+ if(!Array.isArray(records)||!/^\d{8}$/.test(date)||!Number.isFinite(now))return null;
+ const counts=new Map(),rows=[];
+ for(const r of records){const k=r.venue+':'+r.race;counts.set(k,(counts.get(k)||0)+1);}
+ for(const r of records){
+  if(counts.get(r.venue+':'+r.race)!==1||r.collectionPhase!=='morning_08'||!verify(r,date))continue;
+  const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt);
+  if(!Number.isFinite(c)||!Number.isFinite(d)||c>now||d<=now+480000)continue;
+  const f=forecast(r,date,now),p=buildRoughIntegratedShadow(f?.scenarioOrders,r.rankedScores);
+  if(p)rows.push({venue:r.venue,race:r.race,capturedAt:r.capturedAt,deadlineAt:r.deadlineAt,...p});
+ }
+ rows.sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race);
+ return {version:ROUGH_INTEGRATED_VERSION,date,savedAt:new Date(now).toISOString(),rows};
+}
