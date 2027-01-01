@@ -2140,7 +2140,7 @@ async function axisFavorite46View(env,state,date,archive,now=Date.now()){
   for(const p of list){
    const id=p.venue+':'+p.race,r=index.get(id);
    if(!r||seen.has(id)||!axisFavorite46Verified(r,date,at)||p.capturedAt!==r.capturedAt||p.deadlineAt!==r.deadlineAt||!(Date.parse(r.capturedAt)<=at&&saved<Date.parse(r.deadlineAt)))return {date,status:'unverified'};
-   const check=favorite46FromRecord(r);if(!check||p.score!==check[field]||p.score<FAVORITE46_THRESHOLDS[k]||JSON.stringify(p.orders)!==JSON.stringify(check.orders.slice(0,n)))return {date,status:'unverified'};
+   const check=favorite46FromRecord(r);if(!check||(!Number.isFinite(p.score)||!Number.isFinite(check[field])||Math.abs(p.score-check[field])>1e-12)||p.score<FAVORITE46_THRESHOLDS[k]||JSON.stringify(p.orders)!==JSON.stringify(check.orders.slice(0,n)))return {date,status:'unverified'};
    seen.add(id);
    let q=axisNewResearchSettlement({order:p.orders[0]},r,archive,date,now);
    // The same official-result evidence requirements as the research audit.
