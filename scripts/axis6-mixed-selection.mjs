@@ -185,6 +185,32 @@ export function qualifiedIntegratedComparison(fit,legacy,at){
  return Object.fromEntries(['hole','rough'].map(cat=>{const gate=new Map(fit.qualifiers[cat].map(p=>[p.raceId,p]));return [cat,prior[cat].filter(p=>gate.has(p.raceId)).map(p=>({...p,fitScore:gate.get(p.raceId).score,fitThreshold:gate.get(p.raceId).fitThreshold}))];}));
 }
 function validOrders(o){return Array.isArray(o)&&o.length===10&&new Set(o.map(key)).size===10&&o.every(x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(v=>Number.isInteger(v)&&v>=1&&v<=6))}
+// Morning-only swap; preserve frozen historical snapshots and original selection.
+export function applyMorningSwapTop3(orders){
+ if(!validOrders(orders))return orders;
+ const out=orders.slice(0,7),seen=new Set(out.map(key));
+ for(const o of [...orders.slice(0,3).map(([a,b,c])=>[b,a,c]),...orders.slice(7)]){
+  if(out.length===10)break;
+  if(!seen.has(key(o))){out.push(o);seen.add(key(o));}
+ }
+ return out;
+}
+function applyMorningSwapGroups(groups){
+ const seen=new Map();
+ for(const rows of Object.values(groups))for(const p of rows){
+  if(!seen.has(p.raceId))seen.set(p.raceId,new Set());
+  seen.get(p.raceId).add(ticketSetKey(p.orders));
+ }
+ for(const rows of Object.values(groups))for(const p of rows){
+  const original=p.orders,orders=applyMorningSwapTop3(original),old=ticketSetKey(original),next=ticketSetKey(orders),used=seen.get(p.raceId);
+  if(key(original)===key(orders)||next!==old&&used.has(next))continue;
+  used.delete(old);used.add(next);
+  p.morningOriginalOrders=original;p.morningSwapVersion='axis6_morning_swap_top3_v1';p.orders=orders;
+ }
+}
+function validMorningSwap(p){
+ return p.morningSwapVersion==='axis6_morning_swap_top3_v1'&&validOrders(p.morningOriginalOrders)&&key(applyMorningSwapTop3(p.morningOriginalOrders))===key(p.orders);
+}
 export function validateMixedSnapshot(s,date,now=Date.now()){
  const at=Date.parse(s?.savedAt),fit=s?.policy===FIT_POLICY,integrated=fit||s?.policy===UNIFIED_POLICY,independent=integrated||s?.policy===INDEPENDENT_HYBRID_POLICY,hybrid=independent||s?.policy===HYBRID_POLICY;
  // Explicit historical version allow-list: new models must not invalidate old frozen tickets.
@@ -200,7 +226,7 @@ export function validateMixedSnapshot(s,date,now=Date.now()){
   const rows=s.groups[cat],local=new Set();if(!Array.isArray(rows)||rows.length<(hybrid?0:10)||rows.length>20)return null;let prior=null;
   for(const r of rows){
    if(fit&&cat!=='main'&&(r.fitThreshold!==s.fitSelection[cat+'Threshold']||r.score<r.fitThreshold))return null;
-   if(!identity(r)||local.has(r.raceId)||!validOrders(r.orders)||!validOrders(r.base)||!Number.isFinite(r.score)||!Number.isFinite(r.risk)||typeof r.switched!=='boolean'||r.switched!==(key(r.base)!==key(r.orders))||r.orders.filter(o=>!r.base.some(b=>key(b)===key(o))).length>1||(prior&&(prior.score<r.score||(prior.score===r.score&&prior.raceId>r.raceId))))return null;
+   if(!identity(r)||local.has(r.raceId)||!validOrders(r.orders)||!validOrders(r.base)||!Number.isFinite(r.score)||!Number.isFinite(r.risk)||typeof r.switched!=='boolean'||r.switched!==(key(r.base)!==key(r.morningOriginalOrders??r.orders))||(r.morningSwapVersion!==undefined||r.morningOriginalOrders!==undefined?(!fit||date<'20270102'||!validMorningSwap(r)):false)||(r.morningOriginalOrders??r.orders).filter(o=>!r.base.some(b=>key(b)===key(o))).length>1||(prior&&(prior.score<r.score||(prior.score===r.score&&prior.raceId>r.raceId))))return null;
    const sig=ticketSetKey(r.orders),prev=seen.get(r.raceId);
    if(prev&&(!independent||prev.has(sig)))return null;
    if(!prev)seen.set(r.raceId,new Set([sig]));else prev.add(sig);
@@ -244,6 +270,7 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
    for(const cat of cats)fit.groups[cat]=fit.groups[cat].filter(p=>Date.parse(p.deadlineAt)>end+480000);
    if(comparisonGroups)for(const cat of ['hole','rough'])comparisonGroups[cat]=comparisonGroups[cat].filter(p=>Date.parse(p.deadlineAt)>end+480000);
    const snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:complete,eligible:fit.eligible,generalCount:0,groups:fit.groups,policy:FIT_POLICY,legacySavedAt:legacy.savedAt,collected:rows.length,expected:venues.length*12,gradeComplete:false,references:fit.references,fitSelection:fit.fitSelection,...(comparisonGroups?{comparisonGroups}:{})};
+   if(options.morningSwap===true&&date>='20270102')applyMorningSwapGroups(snap.groups);
    if(!validateMixedSnapshot(snap,date,end))return {status:'fit_deadline_or_validation_failed'};
    if(await kv.get(storageKey(date)))return {status:'already_saved'};
    const writeAt=clock();if(!windowOK(date,writeAt)||[...Object.values(snap.groups).flat(),...Object.values(comparisonGroups||{}).flat()].some(p=>Date.parse(p.deadlineAt)<=writeAt+480000))return {status:'fit_deadline_or_validation_failed'};
