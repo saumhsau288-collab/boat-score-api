@@ -57,10 +57,10 @@ assert(groups(root).every(g=>String(getRanks(g))==='2,3,1,4'));assert.equal(JSON
 assert.equal(storage.get('axis6_morning_display_order_v1'),'deadline');
 const main=root.axisMorningGroups.get('main').group;
 const card=main.children.find(c=>c.tagName==='ARTICLE');
-await getButton(card,'本命 朝10点コピー').onclick();assert.equal(clipboard,ctx.axisCopyOrderText(data.mixedSelection.groups.main[1].orders));
+await getButton(card,'本命 朝10点コピー').onclick();assert.equal(clipboard,'場2 2R 締切 10:00\n'+ctx.axisCopyOrderText(data.mixedSelection.groups.main[1].orders));
 card.children[0].onclick();assert.deepEqual(selected,[2,2]);
 const first=main.children.find(c=>c.tagName==='ARTICLE'&&c.children[0].axisMorningSortMeta.rank===0);
-await getButton(first,'本命 直前10点コピー').onclick();assert.equal(clipboard,ctx.axisCopyOrderText(data.batchBefore.groups.main.rows[0].orders));
+await getButton(first,'本命 直前10点コピー').onclick();assert.equal(clipboard,'場1 1R 締切 18:00\n'+ctx.axisCopyOrderText(data.batchBefore.groups.main.rows[0].orders));
 const additional=root.axisMorningGroups.get('main').supplemental;additional.open=true;additional.emit('toggle');assert.deepEqual(getRanks(additional),[6,5]);
 fold(root,'favorite46-four').open=false;fold(root,'ichigeki').open=false;root.axisMorningGroups.get('v4hole').group.open=false;
 getButton(root,'上位順位順').onclick();assert.deepEqual(getRanks(main),[1,2,3,4]);assert.deepEqual(getRanks(additional),[5,6]);assert.equal(fold(root,'favorite46-four').open,false);
