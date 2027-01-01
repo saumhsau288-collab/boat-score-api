@@ -1,4 +1,4 @@
-import {freezeRoughMorningShadow} from './scripts/axis6-rough-integrated-shadow.mjs';
+import {freezeRoughMorningShadow,roughMorningShadowKey,buildRoughIntegratedShadow,ROUGH_INTEGRATED_VERSION} from './scripts/axis6-rough-integrated-shadow.mjs';
 import {freezeNextMorningCore,normalizeNextMorningRows} from './scripts/axis6-next-morning-live.mjs';
 import {swapCategory,verifiedSwapRates,validatedSwap} from './scripts/axis6-validated-swap.mjs';
 export {axisValidatedSwapBefore};
@@ -1896,6 +1896,28 @@ function axisRoughStrictResultView(snap,sourceRecords,archive,date,now){
  return {status:'saved',version:ROUGH_STRICT_VERSION,counts,rows:selected};
 }
 
+async function axisRoughIntegratedResultView(env,date,sourceRecords,archive,now){
+ const raw=await env.MORNING_KV.get(roughMorningShadowKey(date));if(!raw)return null;
+ const snap=JSON.parse(raw),at=Date.parse(snap.savedAt);
+ const invalid={status:'unverified',version:ROUGH_INTEGRATED_VERSION};
+ if(snap.version!==ROUGH_INTEGRATED_VERSION||snap.date!==date||!Number.isFinite(at)||at>now||!Array.isArray(snap.rows)||!Array.isArray(sourceRecords))return invalid;
+ const rows=[],seen=new Set();
+ for(const p of snap.rows){
+  const k=p.venue+':'+p.race,rs=sourceRecords.filter(r=>r.venue===p.venue&&r.race===p.race),r=rs[0];
+  if(seen.has(k)||rs.length!==1||!validSavedMorningRecord(r,date)||r.capturedAt!==p.capturedAt||r.deadlineAt!==p.deadlineAt)return invalid;
+  seen.add(k);
+  const f=axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at),x=buildRoughIntegratedShadow(f?.scenarioOrders,r.rankedScores);
+  if(!x||JSON.stringify(x.orders)!==JSON.stringify(p.orders)||x.group!==p.group)return invalid;
+  let q=axisNewResearchSettlement({order:p.orders[0]},r,archive,date,now);
+  if(q.status==='settled'){
+   const a=archive.records?.[k],ids=a?.racerIdentities,roster=r.raceCard?.racers;let ok=false;
+   try{const u=new URL(a.source);ok=u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(p.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(p.race);}catch{}
+   if(!ok||!Array.isArray(ids)||ids.length!==6||new Set(ids.map(v=>v.boat)).size!==6||!Array.isArray(roster)||roster.length!==6||!roster.every(v=>ids.some(y=>y.boat===v.boat&&String(y.racerId)===String(v.racerId)))||!(Date.parse(a.capturedAt)>=Date.parse(p.deadlineAt)&&Date.parse(a.capturedAt)<=now))q={status:'pending',actual:null,payout:null,exclusionReason:null};
+  }
+  rows.push({...p,status:q.status,actual:q.actual,payout:q.payout,matched:q.status==='settled'?p.orders.some(o=>String(o)===String(q.actual)):null,exclusionReason:q.exclusionReason});
+ }
+ return {status:'saved',version:ROUGH_INTEGRATED_VERSION,rows};
+}
 async function axisMixedResultView(env,date,archive,now=Date.now(),includeReferences=false,sourceRecords=null){
  if(env?.AXIS_DEPLOYMENT_MODE!=='preview'||env.AXIS_PUBLIC_HOST_ONLY==='1'||env.AXIS_MIXED_SELECTION_SHADOW==='0'||!env.MORNING_KV)return null;
  const snap=await readMixedSelection(env.MORNING_KV,date,now);if(!snap)return null;
@@ -1909,7 +1931,8 @@ async function axisMixedResultView(env,date,archive,now=Date.now(),includeRefere
  })]));const groups=settleGroups(snap.groups);let roughStrictView=null,holeStrictView=null;
  try{roughStrictView=axisRoughStrictResultView(snap,sourceRecords,archive,date,now);}catch{if(snap.roughStrictVersion===ROUGH_STRICT_VERSION)roughStrictView={status:'unverified',version:ROUGH_STRICT_VERSION};}
  try{holeStrictView=axisHoleStrictResultView(snap,sourceRecords,archive,date,now);}catch{if(snap.holeStrictVersion===HOLE_STRICT_VERSION)holeStrictView={status:'unverified',version:HOLE_STRICT_VERSION};}
- return {version:MIXED_VERSION,date,savedAt:snap.savedAt,eligible:snap.eligible,generalCount:snap.generalCount,policy:snap.policy,...(snap.fitSelection?{fitSelection:snap.fitSelection}:{}),legacySavedAt:snap.legacySavedAt,collectionComplete:snap.collectionComplete,collected:snap.collected,expected:snap.expected,gradeComplete:snap.gradeComplete,groups,...(holeStrictView?{holeStrictView}:{}),...(roughStrictView?{roughStrictView}:{}),...(snap.suppressComparisonVersion?{suppressComparisonVersion:snap.suppressComparisonVersion}:{}),...(snap.comparisonGroups?{comparisonGroups:settleGroups(snap.comparisonGroups)}:{}),...(includeReferences&&snap.references?{references:snap.references}: {})};
+ let roughIntegratedView=null;try{roughIntegratedView=await axisRoughIntegratedResultView(env,date,sourceRecords,archive,now);}catch{};
+ return {version:MIXED_VERSION,date,savedAt:snap.savedAt,eligible:snap.eligible,generalCount:snap.generalCount,policy:snap.policy,...(roughIntegratedView?{roughIntegratedView}:{}),...(snap.fitSelection?{fitSelection:snap.fitSelection}:{}),legacySavedAt:snap.legacySavedAt,collectionComplete:snap.collectionComplete,collected:snap.collected,expected:snap.expected,gradeComplete:snap.gradeComplete,groups,...(holeStrictView?{holeStrictView}:{}),...(roughStrictView?{roughStrictView}:{}),...(snap.suppressComparisonVersion?{suppressComparisonVersion:snap.suppressComparisonVersion}:{}),...(snap.comparisonGroups?{comparisonGroups:settleGroups(snap.comparisonGroups)}:{}),...(includeReferences&&snap.references?{references:snap.references}: {})};
 }
 // Current authenticated morning view: avoid all retired ranking/pair/TRACE aggregation once the active frozen snapshot validates.
 // Keep legacy generation until replacement persistence and coverage are independently verified.
