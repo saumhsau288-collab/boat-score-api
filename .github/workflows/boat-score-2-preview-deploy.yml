@@ -740,6 +740,7 @@ jobs:
           [vars]
           AXIS_DEPLOYMENT_MODE = "preview"
           AXIS_VALIDATED_SWAP_BEFORE = "1"
+          AXIS_MORNING_SWAP_TOP3 = "1"
           AXIS_NEXT_MORNING_SHADOW = "1"
           AXIS_OFFICIAL_SELECTION_ENABLED = "1"
           AXIS_OFFICIAL_COMPARISON_ENABLED = "1"
@@ -889,6 +890,7 @@ jobs:
           assert.deepEqual(confirm,active,'Active deployment changed during inspection');
           assert.ok(b.some(x=>x.name==='AXIS_NEXT_MORNING_SHADOW'&&x.text==='1'),'Missing morning preview flag');
           assert.ok(b.some(x=>x.name==='AXIS_VALIDATED_SWAP_BEFORE'&&x.text==='1'),'Missing validated swap preview flag');
+          assert.ok(b.some(x=>x.name==='AXIS_MORNING_SWAP_TOP3'&&x.text==='1'),'Missing morning swap preview flag');
           console.log('AXIS_DEPLOY_BINDINGS verified '+id);
           NODE
       - name: Verify authenticated preview service and administrator isolation
