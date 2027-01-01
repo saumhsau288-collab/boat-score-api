@@ -4338,17 +4338,18 @@ function axisSharedG2MorningSelection(data,names,onSelect,endpoint='/api/morning
   }root.append(section);
   if(mixed.suppressComparisonVersion==='axis6_suppress_12_14_shadow_v1'){
    const suppress=document.createElement('details'),st=document.createElement('summary'),description=document.createElement('p');
-   st.textContent='抑え付き12・14点（朝固定・比較研究）';description.textContent='基本10点と別集計。固定12点＝基本8＋抑え4、固定14点＝基本10＋抑え4、切替14点＝基本8＋6または10＋4。区分別集計・重複あり。候補不足時は確認できた点数のみ。';suppress.append(st,description);
+   st.textContent='抑え付き統合・12／14点比較（朝固定・研究）';description.textContent='統合候補：本命は固定14点（基本10＋抑え4）、V4穴は切替14点（基本8＋6または10＋4）。荒れは現行10点を維持し抑え方式は比較のみ。既存の朝固定保存・集計とは別扱い。';suppress.append(st,description);
    const specs=[['fixed12','固定12点'],['fixed14','固定14点'],['adaptive14','切替14点']];
    const hit=(p,orders)=>p.status==='settled'&&Array.isArray(p.actual)&&orders.some(t=>String(t)===String(p.actual));
    const stat=(rows,mode)=>{const done=rows.filter(p=>p.status==='settled'),points=done.reduce((n,p)=>n+p.suppressComparison[mode].length,0),hits=done.filter(p=>hit(p,p.suppressComparison[mode])),paid=hits.reduce((n,p)=>n+p.payout,0);return hits.length+'/'+done.length+'R'+(done.length?' ／ 的中率 '+(100*hits.length/done.length).toFixed(1)+'% ／ 回収率 '+(paid/points).toFixed(1)+'%':' ／ 照合待ち');};
    for(const [cat,label] of [['main','本命'],['hole','V4穴'],['rough','V4荒れ']]){
     const rows=(mixed.groups[cat]||[]).filter(p=>p.suppressComparison&&specs.every(([mode])=>Array.isArray(p.suppressComparison[mode])&&p.suppressComparison[mode].length>0)),fold=document.createElement('details'),sum=document.createElement('summary'),metrics=document.createElement('p');
-    sum.textContent=label+' 抑え比較 '+rows.length+'R';metrics.style.whiteSpace='pre-wrap';metrics.textContent=specs.map(([mode,name])=>name+'：'+stat(rows,mode)).join(nl);fold.append(sum,metrics);
+    const chosen=cat==='main'?'fixed14':cat==='hole'?'adaptive14':null,shown=chosen?[[chosen,'統合候補・'+(cat==='main'?'固定14点':'切替14点')],...specs.filter(([mode])=>mode!==chosen)]:specs;
+    sum.textContent=label+(chosen?' 統合候補・比較 ':' 抑え比較（現行維持） ')+rows.length+'R';metrics.style.whiteSpace='pre-wrap';metrics.textContent=shown.map(([mode,name])=>name+'：'+stat(rows,mode)).join(nl);fold.append(sum,metrics);
     for(const [i,p] of rows.entries()){
-     const status=p.status==='settled'?(hit(p,p.suppressComparison.adaptive14)?'hit':'miss'):p.status,frame=axisSharedMorningRaceFrame(status),b=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race,p),d=document.createElement('p');b.onclick=()=>onSelect(p,b);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
-     d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+specs.map(([mode,name])=>name+'（'+p.suppressComparison[mode].length+'点'+(mode==='adaptive14'?'・基本'+p.suppressComparison.adaptiveBase+'点':'')+'）：'+axisCompactBatchTickets(p.suppressComparison[mode])+(p.status==='settled'?(hit(p,p.suppressComparison[mode])?' 🎯':' 不的中'):'')).join(nl)+nl+'公式着順：'+(p.actual?.join('-')||'未確定')+' ／ 払戻：'+axisSharedMorningPayout(p.payout);
-     frame.append(b,d);axisCopyControls(frame,specs.map(([mode,name])=>[name,p.suppressComparison[mode]]),p,names);fold.append(frame);
+     const status=p.status==='settled'?(hit(p,chosen?p.suppressComparison[chosen]:p.suppressComparison.adaptive14)?'hit':'miss'):p.status,frame=axisSharedMorningRaceFrame(status),b=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race,p),d=document.createElement('p');b.onclick=()=>onSelect(p,b);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
+     d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+shown.map(([mode,name])=>name+'（'+p.suppressComparison[mode].length+'点'+(mode==='adaptive14'?'・基本'+p.suppressComparison.adaptiveBase+'点':'')+'）：'+axisCompactBatchTickets(p.suppressComparison[mode])+(p.status==='settled'?(hit(p,p.suppressComparison[mode])?' 🎯':' 不的中'):'')).join(nl)+nl+'公式着順：'+(p.actual?.join('-')||'未確定')+' ／ 払戻：'+axisSharedMorningPayout(p.payout);
+     frame.append(b,d);axisCopyControls(frame,shown.map(([mode,name])=>[name,p.suppressComparison[mode]]),p,names);fold.append(frame);
     }suppress.append(fold);
    }root.append(suppress);
   }
