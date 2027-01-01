@@ -3880,11 +3880,14 @@ function axisSocialImageKind(label,platform){
 function axisSocialImageFile(kind){
  try{const data=localStorage.getItem('axis_social_image_'+kind)||localStorage.getItem('axis_social_image_'+(['4','6'].includes(kind)?'honmei':kind));if(!data)return null;const bytes=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0));return new File([bytes],'boat-score-'+kind+'.jpg',{type:'image/jpeg'});}catch{return null;}
 }
+function axisSocialStorageAvailable(){
+ try{return typeof window!=='undefined'&&!!window.localStorage;}catch{return false;}
+}
 function axisSocialImageRegister(host){
  const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='SNS投稿画像登録（端末保存）';details.append(summary);
  const kinds=[['honmei','本命'],['ana','穴'],['are','荒れ'],['hit','的中'],['morning','朝イチ'],['analysis','データ解析'],['4','4点'],['6','6点'],['instagram','Instagram無料予想'],['threads','Threads無料予想']];
  for(const [kind,label] of kinds){
- const wrap=document.createElement('div'),input=document.createElement('input'),status=document.createElement('span');input.type='file';input.accept='image/png,image/jpeg,image/webp';input.setAttribute('aria-label',label+'画像');status.textContent=label+(axisSocialImageFile(kind)?'：利用可能':'：未登録');wrap.append(status,input);details.append(wrap);
+ const wrap=document.createElement('div'),input=document.createElement('input'),status=document.createElement('span');input.type='file';input.accept='image/png,image/jpeg,image/webp';input.setAttribute('aria-label',label+'画像');status.textContent=label+(localStorage.getItem('axis_social_image_'+kind)?'：登録済み':'：未登録');wrap.append(status,input);details.append(wrap);
  input.onchange=async()=>{const f=input.files?.[0];if(!f)return;let url;try{if(f.size>15000000)throw Error('size');url=URL.createObjectURL(f);const im=new Image();im.src=url;await im.decode();const canvas=document.createElement('canvas'),scale=Math.min(1,720/Math.max(im.width,im.height));canvas.width=Math.max(1,Math.round(im.width*scale));canvas.height=Math.max(1,Math.round(im.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(im,0,0,canvas.width,canvas.height);localStorage.setItem('axis_social_image_'+kind,canvas.toDataURL('image/jpeg',0.85));status.textContent=label+'：登録済み';}catch{status.textContent=label+'：登録失敗';}finally{if(url)URL.revokeObjectURL(url);input.value='';}};
  }
  host.append(details);
@@ -3923,7 +3926,7 @@ function axisCopyControls(host,groups,race=null,names=null){
    }
   }
  }
- if(lineButtons.length&&typeof window!=='undefined'&&typeof window.localStorage!=='undefined'){
+ if(lineButtons.length&&typeof axisSocialStorageAvailable==='function'&&axisSocialStorageAvailable()){
   const fold=document.createElement('details'),heading=document.createElement('summary');heading.textContent='SNS投稿';fold.append(heading);for(const line of lineButtons)fold.append(line);row.append(fold);
  }
  host.append(row);
@@ -3931,7 +3934,7 @@ function axisCopyControls(host,groups,race=null,names=null){
 function axisCopyMorningGroups(host,rows,names,groups){
  const values=groups.map(([label,get])=>[label+' 一覧',rows.map(p=>axisCopyRaceText(p,names,get(p))).filter(Boolean).join(String.fromCharCode(10,10))]);
  axisCopyControls(host,values);
- if(typeof axisSocialImageRegister==='function'&&typeof window!=='undefined'&&typeof window.localStorage!=='undefined')axisSocialImageRegister(host);
+ if(typeof axisSocialImageRegister==='function'&&typeof axisSocialStorageAvailable==='function'&&axisSocialStorageAvailable()){try{axisSocialImageRegister(host);}catch{}}
 }
 function axisCopyTextLists(value){
  const result=[],lines=String(value||'').split(/\r?\n/);let active=null,items=[];
