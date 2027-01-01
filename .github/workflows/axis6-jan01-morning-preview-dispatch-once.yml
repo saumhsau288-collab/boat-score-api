@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dispatch:
-    if: github.run_attempt == 1 && github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request validated rough stability preview rollout'
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request validated SNS preview rollout'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -25,10 +25,11 @@ jobs:
       - name: Verify exact preview-only follow-up and suppress snapshot regressions
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = '2bf5883507b307a8a5d36d84c17b9dddd99f7d9e'
+          test "$(git rev-parse HEAD^)" = '3badddfa8ab7cd1b31c909eb773f8fb47409852e'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/axis6-jan01-morning-preview-dispatch-once.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --check worker.js
+          node scripts/test-social-share.mjs
           node scripts/test-axis6-hole-strict-research.mjs
           node scripts/test-axis6-favorite46-role-research.mjs
           node scripts/test-axis6-rough-strict-research.mjs
@@ -44,8 +45,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for id in 53156550760 53156550775 53156550751 53156550737 53156550835 53156550683 53156550723 53156550732; do
-            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = '2bf5883507b307a8a5d36d84c17b9dddd99f7d9e'
+          for id in 53161898868 53161898937 53161898940 53161898859 53161899025 53161898900 53161898949 53161898993 53161898899; do
+            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = '3badddfa8ab7cd1b31c909eb773f8fb47409852e'
             gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
             test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
           done
