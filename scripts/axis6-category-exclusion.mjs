@@ -7,7 +7,7 @@ const fields=['nationalWin','nationalTwo','nationalThree','localWin','localTwo',
 const validNum=(x,lo,hi)=>typeof x==='number'&&Number.isFinite(x)&&x>=lo&&x<=hi?x:null;
 const key=t=>t.slice().sort((a,b)=>a-b).join(',');
 const id=r=>r.venue+':'+r.race;
-const validOrders=o=>Array.isArray(o)&&o.length===10&&new Set(o.map(t=>String(t))).size===10&&o.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(v=>B.includes(v)));
+const validOrders=(o,n=10)=>Array.isArray(o)&&o.length===n&&new Set(o.map(t=>String(t))).size===n&&o.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(v=>B.includes(v)));
 export function categoryExclusionProbabilities(venue,race,raw){
  if(!Number.isInteger(venue)||venue<1||venue>24||!Number.isInteger(race)||race<1||race>12||!raw||!fields.every(k=>Array.isArray(raw[k])&&raw[k].length===6&&raw[k].every(v=>v===null||typeof v==='number'&&Number.isFinite(v))))return null;
  // Stat source must contain all national win rates and average ST; missing secondary fields are imputed exactly as in training.
@@ -52,4 +52,37 @@ export function buildCategoryExclusionAudit(groups,rows){
   });
  }
  return {version:CATEGORY_EXCLUSION_VERSION,mode:'shadow',groups:decisions,counts:Object.fromEntries(categories.map(k=>[k,{evaluated:decisions[k].filter(v=>v.status!=='unavailable').length,wouldExclude:decisions[k].filter(v=>v.status==='would_exclude').length,unavailable:decisions[k].filter(v=>v.status==='unavailable').length}]))};
+}
+
+// Additional methods have not met the exclusion acceptance gate. All statuses here
+// are diagnostic; callers must never use them to alter membership or orders.
+export const ADDITIONAL_EXCLUSION_POLICIES=Object.freeze({
+ four:Object.freeze({points:4,threshold:.39188977560092286,reason:'calibration_below_target'}),
+ six:Object.freeze({points:6,reason:'insufficient_calibration'}),
+ comparisonHole:Object.freeze({points:10,reason:'not_validated_for_method'}),
+ comparisonRough:Object.freeze({points:10,reason:'not_validated_for_method'}),
+ agreement5:Object.freeze({points:5,reason:'not_validated_for_method'}),
+ payout6:Object.freeze({points:6,reason:'not_validated_for_method'}),
+ payout12:Object.freeze({points:12,reason:'not_validated_for_method'}),
+ ichigeki:Object.freeze({points:10,reason:'not_validated_for_method'})
+});
+export function buildAdditionalExclusionAudit(groups,rows){
+ const source=new Map(),counts=new Map(),decisions={};
+ for(const r of Array.isArray(rows)?rows:[]){if(!r||typeof r!=='object')continue;const k=id(r);counts.set(k,(counts.get(k)||0)+1);source.set(k,r);}
+ for(const [cat,group] of Object.entries(groups||{})){
+  const policy=ADDITIONAL_EXCLUSION_POLICIES[cat];if(!policy||!Array.isArray(group))continue;
+  decisions[cat]=group.map(r=>{
+   const k=id(r),v=counts.get(k)===1?source.get(k):null,raw=v&&rawFromRecord(v);
+   // Ichigeki selects directly from the same verified state but its saved rows
+   // do not carry capturedAt. Require the matching unique source and deadline.
+   const sameCapture=v&&(v.capturedAt===r.capturedAt||(cat==='ichigeki'&&r.capturedAt===undefined&&Number.isFinite(Date.parse(v.capturedAt))));
+   const p=raw&&sameCapture&&v.deadlineAt===r.deadlineAt&&validOrders(r.orders,policy.points)?categoryExclusionProbabilities(r.venue,r.race,raw):null;
+   const base={venue:r.venue,race:r.race,raceId:r.raceId??k,points:policy.points,reason:policy.reason};
+   if(!p)return {...base,status:'unavailable'};
+   const present=new Set(r.orders.map(key)),score=p.reduce((sum,v,i)=>sum+(!present.has(key(model.trios[i]))?v:0),0);
+   // The four-point threshold is only a rejected research candidate, not an exclusion decision.
+   return {...base,status:'unvalidated',score,...(policy.threshold!==undefined?{candidateThreshold:policy.threshold,candidateFlag:score>policy.threshold}:{})};
+  });
+ }
+ return {version:CATEGORY_EXCLUSION_VERSION,mode:'shadow_only_unvalidated',groups:decisions,counts:Object.fromEntries(Object.entries(decisions).map(([k,v])=>[k,{evaluated:v.filter(x=>x.status==='unvalidated').length,unavailable:v.filter(x=>x.status==='unavailable').length,candidateFlags:v.filter(x=>x.candidateFlag===true).length}]))};
 }
