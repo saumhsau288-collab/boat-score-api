@@ -237,6 +237,35 @@ export function buildSuppressComparison(orders,cat){
 }
 function validSuppressComparison(p,cat){const original=p.morningOriginalOrders??p.orders,expected=buildSuppressComparison(original,cat);return !!expected&&key(p.suppressComparison)===key(expected);}
 
+
+// Prospective shadow only: exact two-condition rule from the read-only rough replay.
+// The frozen baseline and score evidence are sufficient to reproduce every ticket.
+export const ROUGH_STRICT_VERSION='axis6_rough_strict_10_12_v1';
+export function buildRoughStrictResearch(base,rank){
+ if(!validOrders(base))return null;
+ if(!Array.isArray(rank)||rank.length!==6||new Set(rank.map(x=>x?.boat)).size!==6||!rank.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score)))return {status:'missing_scores',rankedScores:null,gap12:null,gap45:null,orders10:null,orders12:null};
+ const rankedScores=rank.map(x=>({boat:x.boat,score:x.score})).sort((a,b)=>b.score-a.score||a.boat-b.boat);
+ const gap12=rankedScores[0].score-rankedScores[1].score,gap45=rankedScores[3].score-rankedScores[4].score;
+ if(gap12>5||gap45<5)return {status:'not_selected',rankedScores,gap12,gap45,orders10:null,orders12:null};
+ const ability=rankedScores.map(x=>x.boat),score=new Map(rankedScores.map(x=>[x.boat,x.score]));
+ const role=Array.from({length:3},(_,i)=>new Map(ability.map(b=>[b,base.reduce((s,t,j)=>s+(t[i]===b?10-j:0),0)])));
+ const total=b=>role.reduce((s,m)=>s+m.get(b),0);
+ const byRole=ability.slice().sort((a,b)=>total(b)-total(a)||score.get(b)-score.get(a)||a-b);
+ const pool=ranked=>{
+  const bs=ranked.slice(0,4),perms=bs.flatMap(a=>bs.filter(b=>b!==a).flatMap(b=>bs.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
+  const merit=t=>[3,2,1].reduce((s,w,i)=>s+w*(6-ranked.indexOf(t[i])),0),position=t=>t.reduce((s,b,i)=>s+role[i].get(b),0);
+  return perms.sort((a,b)=>position(b)-position(a)||merit(b)-merit(a)||lex(a.join('-'),b.join('-')));
+ };
+ const orders10=pool(byRole).slice(0,10),orders12=base.slice(0,8).map(t=>t.slice()),seen=new Set(orders12.map(key));
+ for(const t of pool(ability)){if(orders12.length>=12)break;if(!seen.has(key(t))){orders12.push(t);seen.add(key(t));}}
+ if(!validOrders(orders10)||orders12.length!==12||new Set(orders12.map(key)).size!==12)return null;
+ return {status:'selected',rankedScores,gap12,gap45,orders10,orders12};
+}
+function validRoughStrictResearch(p){
+ const r=p.roughStrictResearch,expected=buildRoughStrictResearch(p.morningOriginalOrders??p.orders,r?.rankedScores);
+ return !!expected&&key(r)===key(expected);
+}
+
 function validMorningSwap(p){
  const rule=p.morningSwapVersion==='axis6_morning_swap_top3_v1'?applyMorningSwapTop3:p.morningSwapVersion==='axis6_morning_swap_next_v2'?applyMorningSwapNext:null;
  return !!rule&&validOrders(p.morningOriginalOrders)&&key(rule(p.morningOriginalOrders))===key(p.orders);
@@ -246,6 +275,7 @@ export function validateMixedSnapshot(s,date,now=Date.now()){
  // Explicit historical version allow-list: new models must not invalidate old frozen tickets.
  if(s?.version!==MIXED_VERSION||![m.version,'mixed_20261227_v1'].includes(s.modelVersion)||s.date!==date||date<'20261228'||!windowOK(date,at)||at>now||(!independent&&s.collectionComplete!==true)||(independent&&typeof s.collectionComplete!=='boolean')||!Number.isInteger(s.eligible)||s.eligible<(independent?0:30)||s.eligible>288||!s.groups)return null;
  if(s.policy!==undefined&&!hybrid)return null;
+ const roughStrict=s.roughStrictVersion!==undefined;if(roughStrict&&(!fit||date<'20270102'||s.roughStrictVersion!==ROUGH_STRICT_VERSION))return null;
  const suppress=s.suppressComparisonVersion!==undefined;if(suppress&&(!fit||date<'20270102'||s.suppressComparisonVersion!==SUPPRESS_VERSION))return null;
  if(independent&&(!s.collectionComplete||!fit&&s.gradeComplete!==true)&&!(new Date(at+32400000).getUTCHours()===9&&new Date(at+32400000).getUTCMinutes()>=10))return null;
  if(independent&&(!Number.isInteger(s.collected)||!Number.isInteger(s.expected)||s.expected<1||s.expected>288||s.collected<1||s.collected>s.expected||s.collectionComplete!==(s.collected===s.expected)||typeof s.gradeComplete!=='boolean'||!Number.isInteger(s.generalCount)||(!fit&&s.generalCount<s.eligible)||s.generalCount>s.collected||s.eligible>s.collected))return null;
@@ -257,6 +287,7 @@ export function validateMixedSnapshot(s,date,now=Date.now()){
   const rows=s.groups[cat],local=new Set();if(!Array.isArray(rows)||rows.length<(hybrid?0:10)||rows.length>20)return null;let prior=null;
   for(const r of rows){
    if(suppress?!validSuppressComparison(r,cat):r.suppressComparison!==undefined)return null;
+   if(roughStrict&&cat==='rough'?!validRoughStrictResearch(r):r.roughStrictResearch!==undefined)return null;
    if(fit&&cat!=='main'&&(r.fitThreshold!==s.fitSelection[cat+'Threshold']||r.score<r.fitThreshold))return null;
    if(!identity(r)||local.has(r.raceId)||!validOrders(r.orders)||!validOrders(r.base)||!Number.isFinite(r.score)||!Number.isFinite(r.risk)||typeof r.switched!=='boolean'||r.switched!==(key(r.base)!==key(r.morningOriginalOrders??r.orders))||(r.morningSwapVersion!==undefined||r.morningOriginalOrders!==undefined?(!fit||date<'20270102'||!validMorningSwap(r)):false)||(r.morningOriginalOrders??r.orders).filter(o=>!r.base.some(b=>key(b)===key(o))).length>1||(prior&&(prior.score<r.score||(prior.score===r.score&&prior.raceId>r.raceId))))return null;
    const sig=ticketSetKey(r.orders),prev=seen.get(r.raceId);
@@ -304,6 +335,10 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
    const snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:complete,eligible:fit.eligible,generalCount:0,groups:fit.groups,policy:FIT_POLICY,legacySavedAt:legacy.savedAt,collected:rows.length,expected:venues.length*12,gradeComplete:false,references:fit.references,fitSelection:fit.fitSelection,...(comparisonGroups?{comparisonGroups}:{})};
    if(options.morningSwap===true&&date>='20270102')applyMorningSwapGroups(snap.groups);
    if(options.suppressComparison===true&&date>='20270102'){snap.suppressComparisonVersion=SUPPRESS_VERSION;for(const cat of cats)for(const p of snap.groups[cat])p.suppressComparison=buildSuppressComparison(p.morningOriginalOrders??p.orders,cat);}
+   if(options.roughStrictResearch===true&&date>='20270102'){
+    const bySlot=new Map(rows.map(r=>[sid(r),r])),entries=snap.groups.rough.map(p=>buildRoughStrictResearch(p.morningOriginalOrders??p.orders,bySlot.get(sid(p))?.rankedScores));
+    if(entries.every(Boolean)){snap.roughStrictVersion=ROUGH_STRICT_VERSION;snap.groups.rough.forEach((p,i)=>{p.roughStrictResearch=entries[i];});}
+   }
    if(!validateMixedSnapshot(snap,date,end))return {status:'fit_deadline_or_validation_failed'};
    if(await kv.get(storageKey(date)))return {status:'already_saved'};
    const writeAt=clock();if(!windowOK(date,writeAt)||[...Object.values(snap.groups).flat(),...Object.values(comparisonGroups||{}).flat()].some(p=>Date.parse(p.deadlineAt)<=writeAt+480000))return {status:'fit_deadline_or_validation_failed'};
