@@ -2248,7 +2248,11 @@ async function axisFreezeHybridOnMorningSaved(env,state,clock=Date.now){
  const date=state?.date,now=clock();
  if(date>='20261231')try{await axisFreezeFavorite46(env,state,clock);}catch(e){console.warn('favorite46_freeze_failed',String(e?.name||'Error'));}
  if(date>='20270102'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ROUGH_INTEGRATED_SHADOW==='1'&&Array.isArray(state.venues)&&state.venues.length&&Array.isArray(state.records)&&(axisCompleteMorningCohort(state,date,now)||(axisFinalMorningAttempt(date,now)&&axisPartialMorningCohort(state,date,now))))try{
-  const result=await freezeRoughMorningShadow(env.MORNING_KV,state.records.filter(r=>state.venues.includes(r.venue)),date,now,validSavedMorningRecord,(r,d,t)=>axisNewResearchSaved(r.morningNewResearch,r,d,'morning',null,null,t));
+  if(!env.YELLOW_RACE_LOCK)throw Error('rough lock unavailable');
+  const stub=env.YELLOW_RACE_LOCK.get(env.YELLOW_RACE_LOCK.idFromName('axis6-rough-integrated:'+date));
+  const response=await stub.fetch(new Request('https://yellow.internal/internal/rough-integrated?date='+date,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(state)}));
+  if(!response.ok)throw Error('rough lock failed');
+  const result=await response.json();
   console.log('rough_integrated_shadow_freeze',JSON.stringify({date,...result}));
  }catch(e){console.warn('rough_integrated_shadow_failed',String(e?.name||'Error'));}
  if(!(date>='20261228')||!axisHybridPreviewEnabled(env,date)||!axisLegacyFreezeWriteAllowed(env,state,date,now))return {status:'waiting_for_complete_collection'};
@@ -11107,6 +11111,16 @@ export class YellowRaceLock {
     const body=await request.json(),scheduledTime=body?.scheduledTime,daysAgo=body?.daysAgo,today=body?.today;
     if(!Number.isFinite(scheduledTime)||!Number.isInteger(daysAgo)||daysAgo<0||daysAgo>7||typeof today!=='boolean'||today!==(daysAgo===0)||jstDateFromUtc(new Date(scheduledTime-daysAgo*86400000))!==date)return reply(request,{status:'invalid_request'},400);
     return reply(request,await runScheduledResultArchiveCore(this.env,scheduledTime,today,body.shared,daysAgo,this.state.storage));
+   }
+   if(u.pathname==='/internal/rough-integrated'){
+    const now=Date.now(),env=this.env;
+    if(request.method!=='POST'||date<'20270102'||date!==jstDateFromUtc(new Date(now))||env.AXIS_DEPLOYMENT_MODE!=='preview'||env.AXIS_PUBLIC_HOST_ONLY==='1'||env.AXIS_ROUGH_INTEGRATED_SHADOW!=='1')return reply(request,{status:'forbidden'},403);
+    const state=await request.json();
+    if(!axisG2MorningFreezeWindow(date,now)||!(axisCompleteMorningCohort(state,date,now)||(axisFinalMorningAttempt(date,now)&&axisPartialMorningCohort(state,date,now))))return reply(request,{status:'waiting_for_complete_collection'});
+    if(await this.state.storage.get('roughSaved'))return reply(request,{status:'already_saved'});
+    const result=await freezeRoughMorningShadow(env.MORNING_KV,state.records.filter(r=>state.venues.includes(r.venue)),date,now,validSavedMorningRecord,(r,d,t)=>axisNewResearchSaved(r.morningNewResearch,r,d,'morning',null,null,t));
+    if(result.status==='saved'||result.status==='already_saved')await this.state.storage.put('roughSaved',true);
+    return reply(request,result);
    }
    if(u.pathname==='/internal/next-morning'){
     if(request.method!=='POST'||!axisNextMorningEnabled(this.env,date)||date!==jstDateFromUtc(new Date()))return reply(request,{status:'forbidden'},403);
