@@ -22,3 +22,16 @@ assert.equal(buildRoughMorningShadow([...rows,rows[0]],date,now,verify,forecast)
 assert.equal(buildRoughMorningShadow(rows,date,now,()=>false,forecast).rows.length,0);
 assert.equal(buildRoughMorningShadow(rows,date,Date.parse('2027-01-02T11:55:00+09:00'),verify,forecast).rows.length,0);
 console.log('ROUGH_MORNING_SHADOW_TEST_OK');
+
+
+const {freezeRoughMorningShadow,roughMorningShadowKey}=await import('./axis6-rough-integrated-shadow.mjs');
+const store=new Map([['legacy','unchanged']]);let writes=0;
+const kv={get:async k=>store.get(k),put:async(k,v)=>{writes++;store.set(k,v)}};
+assert.deepEqual(await freezeRoughMorningShadow(kv,rows,date,now,verify,forecast),{status:'saved',selected:24});
+const saved=store.get(roughMorningShadowKey(date));
+assert.deepEqual(JSON.parse(saved),buildRoughMorningShadow(rows,date,now,verify,forecast));
+assert.equal((await freezeRoughMorningShadow(kv,[],date,now,verify,forecast)).status,'already_saved');
+assert.equal(store.get(roughMorningShadowKey(date)),saved);
+assert.equal(store.get('legacy'),'unchanged');assert.equal(writes,1);
+assert.equal((await freezeRoughMorningShadow(kv,rows,'20270101',now,verify,forecast)).status,'invalid_input');
+console.log('ROUGH_MORNING_KV_TEST_OK');
