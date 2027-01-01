@@ -52,6 +52,11 @@ export function analyzeDay({date,state,archive,snapshot,now},w,aggregate={}){
   const x=rankedPool(f.scenarioOrders.slice(0,10),r.rankedScores);if(!x){coverage.missingForecast++;continue;}
   coverage.eligible++;
   const q=settle(r,archive,date,now,w),methods={};
+  if(q.status==='settled'&&x.gap12<=5&&x.gap45>=5){
+   const base=f.scenarioOrders.slice(0,10),pool4=[...new Set(x.reverse.flat())],pool5=[...pool4,...x.ranked.map(y=>y.boat).filter(b=>!pool4.includes(b))].slice(0,5);
+   const actual=key(q.actual);
+   console.log('ROUGH_DIAG '+JSON.stringify({date,venue:r.venue,race:r.race,pool4:q.actual.every(b=>pool4.includes(b)),pool5:q.actual.every(b=>pool5.includes(b)),reverseHit:x.reverse.slice(0,10).some(t=>key(t)===actual),baseHit:base.some(t=>key(t)===actual),swap12:base.some(([a,b,c])=>key([b,a,c])===actual),swap13:base.some(([a,b,c])=>key([c,b,a])===actual),swap23:base.some(([a,b,c])=>key([a,c,b])===actual)}));
+  }
   for(const m of ['reverse','abilityPool'])for(const k of counts)methods[m+k]=x[m].slice(0,k);
   for(const k of counts)methods['base'+k]=f.scenarioOrders.slice(0,k);
   for(const [g,{a,b}] of Object.entries(gates))if(x.gap12<=a&&x.gap45>=b)add('gate_'+g,{reverse10:methods.reverse10},q);
