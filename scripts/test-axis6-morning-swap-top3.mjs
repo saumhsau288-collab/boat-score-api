@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {applyMorningSwapTop3} from './axis6-mixed-selection.mjs';
+const parse=s=>s.split(' ').map(t=>t.split('-').map(Number));
+const original=parse('2-1-3 2-1-4 4-5-1 3-1-4 3-1-2 4-2-5 4-1-5 4-1-2 4-1-6 2-3-1');
+const expected=parse('2-1-3 2-1-4 4-5-1 3-1-4 3-1-2 4-2-5 4-1-5 1-2-3 1-2-4 5-4-1');
+assert.deepEqual(applyMorningSwapTop3(original),expected);
+assert.deepEqual(original.slice(7),parse('4-1-2 4-1-6 2-3-1'));
+const collision=original.map(x=>x.slice());collision[3]=[1,2,3];
+const out=applyMorningSwapTop3(collision);
+assert.deepEqual(out.slice(0,7),collision.slice(0,7));
+assert.equal(out.length,10);assert.equal(new Set(out.map(x=>x.join('-'))).size,10);
+assert.deepEqual(out.slice(7),parse('1-2-4 5-4-1 4-1-2'));
+for(const n of [4,6])assert.deepEqual(applyMorningSwapTop3(original.slice(0,n)),original.slice(0,n));
+console.log('Morning swap tests passed');
