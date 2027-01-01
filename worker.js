@@ -2767,10 +2767,10 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
      };
      if(before?.date===date){for(const row of Object.values(before.deadlines||{}))consider(row);for(const row of Object.values(before.records||{}))consider(row);}
      for(const row of (Array.isArray(morning?.records)?morning.records:[]))if(validSavedMorningRecord(row,date))consider(row);
-     for(let race=1;race<=12;race++){const id=venue+':'+race;if(!retryAllowed(id))continue;const t=deadlines.get(race);if(t===undefined)unknownDeadlines.push(id);else if(t+7*60000<=scheduledTime)due.add(id);}
+     for(let race=1;race<=12;race++){const id=venue+':'+race;if(!retryAllowed(id))continue;const live=before?.date===date?before.deadlines?.[id]:null;const t=live?.date===date&&live.venue===venue&&live.race===race&&Number.isFinite(Date.parse(live.deadlineAt))&&jstDateFromUtc(new Date(live.deadlineAt))===date?Date.parse(live.deadlineAt):deadlines.get(race);if(t===undefined)unknownDeadlines.push(id);else if(t+7*60000<=scheduledTime)due.add(id);}
     continue;
    }
-   table.times.forEach((t,i)=>{if(Date.parse(t)+7*60000<=scheduledTime)due.add(venue+':'+(i+1));});
+   table.times.forEach((t,i)=>{const id=venue+':'+(i+1),live=before?.date===date?before.deadlines?.[id]:null;const effective=live?.date===date&&live.venue===venue&&live.race===i+1&&Number.isFinite(Date.parse(live.deadlineAt))&&jstDateFromUtc(new Date(live.deadlineAt))===date?live.deadlineAt:t;if(Date.parse(effective)+7*60000<=scheduledTime)due.add(id);});
   }
  }
  const pendingCandidates=targets.filter(({venue,race})=>{const id=venue+':'+race;return retryAllowed(id)&&(!today||due.has(id));}).sort((a,b)=>(state.attempts[a.venue+':'+a.race]||0)-(state.attempts[b.venue+':'+b.race]||0));
