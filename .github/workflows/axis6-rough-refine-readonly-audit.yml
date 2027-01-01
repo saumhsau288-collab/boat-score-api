@@ -40,3 +40,5 @@ jobs:
           let w;try{w=await import('./'+tmp);}finally{await unlink(tmp);}
           await run(w,kv,['20261220','20261221','20261222','20261223','20261224','20261225','20261226','20261227','20261228','20261229','20261230','20261231','20270101']);
           NODE
+
+# Run pool coverage and position swap diagnostics.
