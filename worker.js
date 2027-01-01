@@ -2930,6 +2930,33 @@ function discoverVenueDeadlines(html,date,venue,known,now=Date.now()){
  // Seed only verified individual slots; missing times remain eligible for discovery.
  return times.map((deadlineAt,i)=>({date,venue,race:i+1,deadlineAt})).filter(row=>row.deadlineAt!==null&&!known.has(venue+':'+row.race)&&Date.parse(row.deadlineAt)>now+1000);
 }
+// Refresh known timetable slots only from a verified race card. Never change frozen morning data.
+function refreshKnownVenueDeadlines(html,date,venue,candidates,state){
+ if(extractOfficialBoatRows(html).verified!==true)return 0;
+ let changed=0;
+ for(const row of candidates.values()){
+  if(row.venue!==venue||row.date!==date)continue;
+  const deadlineAt=extractOfficialRaceDeadline(html,date,row.race);
+  if(!deadlineAt||Date.parse(deadlineAt)===Date.parse(row.deadlineAt))continue;
+  const id=venue+':'+row.race;
+  const next={date,venue,race:row.race,deadlineAt};
+  state.deadlines[id]=next;candidates.set(id,next);
+  state.attempts[id]=0;delete state.failures[id];delete state.discoveryFailures[id];
+  changed++;
+ }
+ return changed;
+}
+// Keep known races in a bounded rotating recheck, including recently expired or archived races.
+function selectVenueDeadlineRefresh(candidates,refreshAt,now,budget){
+ const byVenue=new Map();
+ for(const row of candidates.values()){
+  const t=Date.parse(row.deadlineAt);
+  if(!Number.isFinite(t)||t<now-60*60000||t>now+45*60000||now-(refreshAt[row.venue]||0)<5*60000)continue;
+  const prior=byVenue.get(row.venue);
+  if(!prior||Math.abs(t-now)<Math.abs(Date.parse(prior.deadlineAt)-now))byVenue.set(row.venue,row);
+ }
+ return [...byVenue.values()].sort((a,b)=>(refreshAt[a.venue]||0)-(refreshAt[b.venue]||0)||Math.abs(Date.parse(a.deadlineAt)-now)-Math.abs(Date.parse(b.deadlineAt)-now)).slice(0,budget).map(row=>({venue:row.venue,race:row.race,refresh:true}));
+}
 // Research-only time-stamped pre-deadline observations; never replace morning records.
 // Both operations belong to this request; never share in-flight I/O across isolates.
 async function axisParallelSnapshotInputs(readBefore,collectTrace,now=()=>Date.now()){
@@ -3088,20 +3115,24 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  state.partialRecords=state.partialRecords||{};
  state.failures=state.failures||{};
  state.attemptHistory=state.attemptHistory||{};
+ state.deadlineRefreshAt??={};
  if(Date.parse(state.cooldownUntil||'')>now){return {date,status:'cooldown',cooldownUntil:state.cooldownUntil,cooldownReason:state.cooldownReason};}
  const venues=Array.isArray(morning?.venues)&&morning.date===date&&morning.venues.length?morning.venues:(state.venues?.length?state.venues:await officialScheduleVenueCandidates(date)||[]);
  state.venues=venues;
  for(const row of Object.values(state.deadlines))if(validIdentity(row))candidates.set(row.venue+':'+row.race,row);
  for(const row of Object.values(state.records))if(validIdentity(row)&&!candidates.has(row.venue+':'+row.race))candidates.set(row.venue+':'+row.race,row);
  const missing=venues.filter(v=>Number.isInteger(v)&&v>=1&&v<=24).flatMap(venue=>Array.from({length:12},(_,i)=>({venue,race:i+1}))).filter(({venue,race})=>!candidates.has(venue+':'+race)&&(state.discoveryAttempts[venue+':'+race]||0)<8).sort((a,b)=>(state.discoveryAttempts[a.venue+':'+a.race]||0)-(state.discoveryAttempts[b.venue+':'+b.race]||0)||a.race-b.race).slice(0,6);
+ const refresh=selectVenueDeadlineRefresh(candidates,state.deadlineRefreshAt,now,missing.length?3:6);
+ const discoveryQueue=[...refresh,...missing.filter(r=>!refresh.some(q=>q.venue===r.venue&&q.race===r.race)).slice(0,6-refresh.length)];
  let accessDenied=false;
  const noteDenied=res=>{if(res.status!==403&&res.status!==429)return;accessDenied=true;const raw=res.headers?.get?.('Retry-After');const seconds=raw&&/^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw||'')-Date.now();const delay=Math.max(res.status===403?1800000:900000,Number.isFinite(seconds)?seconds:0);const until=Date.now()+delay;if(!Number.isFinite(Date.parse(state.cooldownUntil||''))||until>Date.parse(state.cooldownUntil)){state.cooldownUntil=new Date(until).toISOString();state.cooldownReason='http_'+res.status;}};
- const discovered=await mapOfficialLimited(missing,1,async ({venue,race})=>{
+ const discovered=await mapOfficialLimited(discoveryQueue,1,async ({venue,race,refresh:recheck})=>{
   const id=venue+':'+race;
-  if(accessDenied||candidates.has(id))return {id,deferred:true};
+  if(accessDenied||(!recheck&&candidates.has(id)))return {id,deferred:true};
+  if(recheck)state.deadlineRefreshAt[venue]=Date.now();
   try{
    const url='https://www.boatrace.jp/owpc/pc/race/racelist?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
-   const res=await fetch(url,{headers:{Accept:'text/html'},signal:AbortSignal.timeout(15000)});
+   const res=await fetch(url,{headers:{Accept:'text/html','Cache-Control':'no-cache, no-store'},cache:'no-store',signal:AbortSignal.timeout(15000)});
    if(!res.ok){noteDenied(res);return {id,reason:'http_'+res.status};}
    const html=await res.text();
    if(html.length>1000000)return {id,reason:'response_too_large'};
@@ -3109,19 +3140,21 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
    if(!deadlineAt)return {id,reason:'deadline_unverified'};
    if(extractOfficialBoatRows(html).verified!==true)return {id,reason:'six_boat_rows_unverified'};
    const row={date,venue,race,deadlineAt};
+   const changed=refreshKnownVenueDeadlines(html,date,venue,candidates,state);
+   state.deadlineRefreshAt[venue]=Date.now();
    const seeded=discoverVenueDeadlines(html,date,venue,candidates);
    for(const item of seeded){const k=venue+':'+item.race;state.deadlines[k]=item;candidates.set(k,item);delete state.discoveryFailures[k];}
-   return {id,row,confirmedThisScan:true,seeded:seeded.length};
+   return {id,row,confirmedThisScan:true,seeded:seeded.length,changed};
   }catch(e){return {id,reason:'fetch_or_parse_'+String(e?.name||'error')};}
  });
- for(const item of discovered){if(item.deferred)continue;state.discoveryAttempts[item.id]=(state.discoveryAttempts[item.id]||0)+1;if(item.row){state.deadlines[item.id]=item.row;candidates.set(item.id,item.row);delete state.discoveryFailures[item.id];}else state.discoveryFailures[item.id]={reason:item.reason||'unknown',at:new Date().toISOString()};}
+ for(const item of discovered){if(item.deferred)continue;if(!refresh.some(r=>r.venue+':'+r.race===item.id))state.discoveryAttempts[item.id]=(state.discoveryAttempts[item.id]||0)+1;if(item.row){state.deadlines[item.id]=item.row;candidates.set(item.id,item.row);delete state.discoveryFailures[item.id];}else state.discoveryFailures[item.id]={reason:item.reason||'unknown',at:new Date().toISOString()};}
  const eligible=[...candidates.values()].filter(row=>{
   const id=row.venue+':'+row.race,deadline=Date.parse(row.deadlineAt||'');
   return row.date===date&&Number.isInteger(row.venue)&&row.venue>=1&&row.venue<=24&&Number.isInteger(row.race)&&row.race>=1&&row.race<=12&&Number.isFinite(deadline)&&deadline-Date.now()<=900000&&deadline-Date.now()>=15000&&(!state.records[id]||Date.parse(state.records[id].deadlineAt)!==deadline)&&(state.attempts[id]||0)<6;
  }).sort((a,b)=>Number(batchRaceIds.has(b.venue+':'+b.race))-Number(batchRaceIds.has(a.venue+':'+a.race))||Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt));
  const pending=eligible.slice(0,18);
  const confirmedThisScan=new Set(discovered.filter(x=>x.confirmedThisScan).map(x=>x.id));
- state.lastScan={at:new Date().toISOString(),targetCount:venues.length*12,knownDeadlineCount:candidates.size,discoveryBatch:missing.length,discoveryFetched:discovered.filter(x=>!x.deferred).length,discoverySeeded:discovered.reduce((n,x)=>n+(x.seeded||0),0),eligibleCount:eligible.length,selectedCount:pending.length,expiredUnverified:[...candidates.values()].filter(row=>Date.parse(row.deadlineAt)<=now&&!state.records[row.venue+':'+row.race]).length,futureCount:[...candidates.values()].filter(row=>Date.parse(row.deadlineAt)>now+900000).length};
+ state.lastScan={at:new Date().toISOString(),targetCount:venues.length*12,knownDeadlineCount:candidates.size,discoveryBatch:discoveryQueue.length,deadlineRefreshBatch:refresh.length,deadlineChanges:discovered.reduce((n,x)=>n+(x.changed||0),0),discoveryFetched:discovered.filter(x=>!x.deferred).length,discoverySeeded:discovered.reduce((n,x)=>n+(x.seeded||0),0),eligibleCount:eligible.length,selectedCount:pending.length,expiredUnverified:[...candidates.values()].filter(row=>Date.parse(row.deadlineAt)<=now&&!state.records[row.venue+':'+row.race]).length,futureCount:[...candidates.values()].filter(row=>Date.parse(row.deadlineAt)>now+900000).length};
  const rows=await mapOfficialLimited(pending,1,async row=>{
   const id=row.venue+':'+row.race;let deadline=Date.parse(row.deadlineAt),stage='deadline_recheck';
   if(accessDenied)return {id,deferred:true};
