@@ -2279,12 +2279,20 @@ await import('./test-axis6-batch-before-store.mjs');
   axisMixedResultView:async(env,d,r,now,refs,rows)=>{calls.push('mixed');assert.equal(rows,state.records);assert.equal(r,archive);assert.equal(refs,false);return valid?mixed:null;},
   readIchigekiSnapshot:async()=>{calls.push('ichigeki');return ichigeki;},settleIchigekiSnapshot:x=>x,
   axisBatchBeforeEnabled:()=>true,axisBatchBeforeResultView:async(env,d,view,r)=>{calls.push('before');assert.equal(view.mixedSelection,mixed);assert.equal(view.ichigekiDaily,ichigeki);assert.equal(r,archive);return batch;},
-  axisHybridPreviewEnabled:()=>true
+  axisHybridPreviewEnabled:()=>true,jstDateFromUtc:d=>new Date(d.getTime()+32400000).toISOString().slice(0,10).replaceAll('-','')
  });
  const env={AXIS_MEMBER_DATA_APPROVED:'1',AXIS_DEPLOYMENT_MODE:'preview',MORNING_KV:{}};
  const view=await fast(env,state,date,archive,completion,1);
  assert.equal(view.mixedSelection,mixed);assert.equal(view.ichigekiDaily,ichigeki);assert.equal(view.batchBefore,batch);assert.equal(view.earlyCollection.verified,1);
  assert.deepEqual(calls,['mixed','ichigeki','before']);
+ // Same-day presentation receives the official live deadline without mutating the frozen projection.
+ const originalDeadline='2026-12-29T03:00:00Z',revisedDeadline='2026-12-29T03:30:00Z';
+ mixed.groups.main.push({venue:1,race:2,deadlineAt:originalDeadline});
+ env.MORNING_KV.get=async k=>k==='before-archive:v1:'+date?JSON.stringify({date,deadlines:{'1:2':{date,venue:1,race:2,deadlineAt:revisedDeadline}}}):null;
+ const live=await fast(env,state,date,archive,completion,Date.parse('2026-12-29T02:30:00Z'));
+ assert.equal(live.mixedSelection.groups.main[0].deadlineAt,revisedDeadline);
+ assert.equal(live.mixedSelection.groups.main[0].originalDeadlineAt,originalDeadline);
+ assert.equal(mixed.groups.main[0].deadlineAt,originalDeadline);
  calls.length=0;valid=false;assert.equal(await fast(env,state,date,archive,completion,1),null);assert.deepEqual(calls,['mixed']);
  calls.length=0;assert.equal(await fast({...env,AXIS_MEMBER_DATA_APPROVED:'0'},state,date,archive,completion,1),null);assert.equal(calls.length,0);
  console.log('AXIS6 fast current compact view: active data, before, collection, missing snapshot and approval gates PASS');
