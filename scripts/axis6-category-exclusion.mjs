@@ -35,14 +35,14 @@ export function categoryExclusionDecision(category,venue,race,raw,orders){
 }
 function rawFromRecord(r){
  const stats=r?.raceCard?.statsByBoat,roster=r?.raceCard?.racers;
- if(!Array.isArray(stats)||!Array.isArray(roster)||stats.length!==6||roster.length!==6||new Set(stats.map(v=>v.boat)).size!==6||new Set(roster.map(v=>v.boat)).size!==6||new Set(roster.map(v=>String(v.racerId))).size!==6)return null;
+ if(!Array.isArray(stats)||!Array.isArray(roster)||stats.length!==6||roster.length!==6||stats.some(v=>!v||typeof v!=='object')||roster.some(v=>!v||typeof v!=='object')||new Set(stats.map(v=>v.boat)).size!==6||new Set(roster.map(v=>v.boat)).size!==6||new Set(roster.map(v=>String(v.racerId))).size!==6)return null;
  const s=B.map(b=>stats.find(v=>v.boat===b));if(s.some((v,i)=>!v||!/^\d{4}$/.test(String(v.racerId))||!roster.some(z=>z.boat===i+1&&String(z.racerId)===String(v.racerId))))return null;
  const get=(obj,k,lo=0,hi=100)=>s.map(v=>validNum(obj?v[obj]?.[k]:v[k],lo,hi));
  return {nationalWin:get('nationwide','winRate',0,10),nationalTwo:get('nationwide','secondPlaceRate'),nationalThree:get('nationwide','thirdPlaceRate'),localWin:get('local','winRate',0,10),localTwo:get('local','secondPlaceRate'),localThree:get('local','thirdPlaceRate'),motorTwo:get('motor','secondPlaceRate'),motorThree:get('motor','thirdPlaceRate'),ST:get(null,'averageST',.01,.5)};
 }
 export function buildCategoryExclusionAudit(groups,rows){
  const source=new Map(),counts=new Map(),decisions={};
- for(const r of rows||[]){const k=id(r);counts.set(k,(counts.get(k)||0)+1);source.set(k,r);}
+ for(const r of Array.isArray(rows)?rows:[]){if(!r||typeof r!=='object')continue;const k=id(r);counts.set(k,(counts.get(k)||0)+1);source.set(k,r);}
  for(const cat of categories){
   decisions[cat]=(groups[cat]||[]).map(r=>{
    const k=id(r),v=counts.get(k)===1?source.get(k):null,raw=v&&rawFromRecord(v);
