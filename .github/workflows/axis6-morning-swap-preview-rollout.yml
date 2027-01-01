@@ -16,6 +16,8 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/test-axis6-morning-swap-top3.mjs
+      - run: node scripts/test-axis6-morning-sort.mjs
+      - run: node scripts/test-morning-ranking-persistence.mjs
       - name: Dispatch authenticated preview only
         env:
           GH_TOKEN: ${{ github.token }}
