@@ -1889,6 +1889,14 @@ async function axisCurrentMixedCompactView(env,state,date,archive,completion,now
  if(date>='20261230'&&axisFavorite46Enabled(env,date))try{view.favorite46=await axisFavorite46View(env,state,date,archive,now);}catch{view.favorite46={date,status:'unavailable'};}
  if(date>='20261229'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ICHIGEKI_SHADOW!=='0'&&!axisMorningPruneEnabled(env,date)&&!axisMorningPruneViewEnabled(env,date,view.nextMorning))try{const saved=await readIchigekiSnapshot(env.MORNING_KV,date,now);view.ichigekiDaily=saved?settleIchigekiSnapshot(saved,archive,now):{status:'not_saved',date};}catch{view.ichigekiDaily={status:'unavailable',date};}
  if(axisBatchBeforeEnabled(env,date))try{view.batchBefore=await axisBatchBeforeResultView(env,date,view,archive,now);}catch{view.batchBefore=null;}
+ // Display-only deadline overlay: never mutate frozen snapshots or settlement identities.
+ if(env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&date===jstDateFromUtc(new Date(now)))try{
+  const live=JSON.parse(await env.MORNING_KV.get('before-archive:v1:'+date)||'null');
+  if(live?.date===date){
+   const overlay=node=>{if(Array.isArray(node))return node.map(overlay);if(!node||typeof node!=='object')return node;const out=Object.fromEntries(Object.entries(node).map(([k,v])=>[k,overlay(v)]));const d=live.deadlines?.[node.venue+':'+node.race];if(d?.date===date&&d.venue===node.venue&&d.race===node.race&&Number.isFinite(Date.parse(d.deadlineAt))&&Number.isFinite(Date.parse(node.deadlineAt))&&Date.parse(d.deadlineAt)!==Date.parse(node.deadlineAt)){out.originalDeadlineAt=node.deadlineAt;out.deadlineAt=d.deadlineAt;}return out;};
+   for(const k of ['mixedSelection','nextMorning','favorite46','ichigekiDaily'])if(view[k])view[k]=overlay(view[k]);
+  }
+ }catch(e){console.warn('morning_deadline_overlay_failed',String(e?.name||'Error'));}
  if(date>='20261229'&&axisHybridPreviewEnabled(env,date))view.earlyCollection={verified:completion.verifiedRecords,expected:(state.venues||[]).length*12,complete:completion.complete};
  return view;
 }
