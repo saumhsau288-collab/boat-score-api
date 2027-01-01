@@ -1,6 +1,6 @@
 import m from './axis6-mixed-model-data.mjs';
 import {FIT_POLICY,CALIBRATION,loadFitIndex,rankFit} from './axis6-fit-live.mjs';
-import {buildCategoryExclusionAudit} from './axis6-category-exclusion.mjs';
+import {buildCategoryExclusionAudit,buildAdditionalExclusionAudit} from './axis6-category-exclusion.mjs';
 const cats=['main','hole','rough'],slots=[0,1,2],boats=[0,1,2,3,4,5];
 const key=JSON.stringify, sum=x=>x.reduce((a,b)=>a+b,0), pattern=o=>o.map(k=>k>=3), lex=(a,b)=>a<b?-1:a>b?1:0;
 const orders=boats.flatMap(a=>boats.filter(b=>b!==a).flatMap(b=>boats.filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
@@ -245,7 +245,7 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
    for(const cat of cats)fit.groups[cat]=fit.groups[cat].filter(p=>Date.parse(p.deadlineAt)>end+480000);
    if(comparisonGroups)for(const cat of ['hole','rough'])comparisonGroups[cat]=comparisonGroups[cat].filter(p=>Date.parse(p.deadlineAt)>end+480000);
    const categoryExclusionAudit=buildCategoryExclusionAudit(fit.groups,rows);
-   const snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:complete,eligible:fit.eligible,generalCount:0,groups:fit.groups,categoryExclusionAudit,policy:FIT_POLICY,legacySavedAt:legacy.savedAt,collected:rows.length,expected:venues.length*12,gradeComplete:false,references:fit.references,fitSelection:fit.fitSelection,...(comparisonGroups?{comparisonGroups}:{})};
+   const snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:complete,eligible:fit.eligible,generalCount:0,groups:fit.groups,categoryExclusionAudit,policy:FIT_POLICY,legacySavedAt:legacy.savedAt,collected:rows.length,expected:venues.length*12,gradeComplete:false,references:fit.references,fitSelection:fit.fitSelection,...(comparisonGroups?{comparisonGroups,comparisonExclusionAudit:buildAdditionalExclusionAudit({comparisonHole:comparisonGroups.hole,comparisonRough:comparisonGroups.rough},rows)}:{})};
    if(!validateMixedSnapshot(snap,date,end))return {status:'fit_deadline_or_validation_failed'};
    if(await kv.get(storageKey(date)))return {status:'already_saved'};
    const writeAt=clock();if(!windowOK(date,writeAt)||[...Object.values(snap.groups).flat(),...Object.values(comparisonGroups||{}).flat()].some(p=>Date.parse(p.deadlineAt)<=writeAt+480000))return {status:'fit_deadline_or_validation_failed'};
