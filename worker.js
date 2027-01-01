@@ -4468,6 +4468,21 @@ function axisSharedG2MorningSelection(data,names,onSelect,endpoint='/api/morning
    }root.append(fold);
   }
 
+  if(mixed.roughIntegratedView?.version==='axis6_rough_integrated_shadow_v1'){
+   const v=mixed.roughIntegratedView,fold=document.createElement('details'),st=document.createElement('summary'),info=document.createElement('p');
+   st.textContent='荒れ統合A・B・C（朝固定・研究）';fold.open=true;fold.append(st,info);
+   if(v.status!=='saved'||!Array.isArray(v.rows)){info.textContent='保存根拠を確認できません。';}
+   else{
+    const rows=v.rows,done=rows.filter(p=>p.status==='settled'),hits=done.filter(p=>p.matched),points=done.reduce((n,p)=>n+p.orders.length,0),paid=hits.reduce((n,p)=>n+Number(p.payout||0),0),excluded=rows.filter(p=>p.status==='excluded').length;
+    info.style.whiteSpace='pre-wrap';info.textContent='選定 '+rows.length+'R ／ 除外 '+excluded+'R ／ 照合待ち '+(rows.length-done.length-excluded)+'R'+nl+'的中 '+hits.length+'/'+done.length+'R'+(points?' ／ 的中率 '+(100*hits.length/done.length).toFixed(1)+'% ／ 回収率 '+(paid/points).toFixed(1)+'%':' ／ 集計待ち')+nl+'過去検証に基づく研究比較。';
+    for(const [i,p] of rows.entries()){
+     const frame=axisSharedMorningRaceFrame(p.status==='settled'?(p.matched?'hit':'miss'):p.status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race,p),d=document.createElement('p');
+     button.onclick=()=>onSelect(p,button);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
+     d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ 条件 '+p.group+' ／ '+p.orders.length+'点'+nl+axisCompactBatchTickets(p.orders)+(p.status==='settled'?(p.matched?' 🎯':' 不的中'):'')+nl+'公式着順：'+(p.actual?.join('-')||'未確定')+' ／ 払戻：'+axisSharedMorningPayout(p.payout);
+     frame.append(button,d);axisCopyControls(frame,[['荒れ統合',p.orders]],p,names);fold.append(frame);
+    }
+   }root.append(fold);
+  }
   if(mixed.roughStrictView?.version==='axis6_rough_strict_10_12_v1'){
    const strict=mixed.roughStrictView,fold=document.createElement('details'),st=document.createElement('summary'),info=document.createElement('p');
    st.textContent='荒れ厳選10点・12点（朝固定・独立研究）';fold.append(st,info);
