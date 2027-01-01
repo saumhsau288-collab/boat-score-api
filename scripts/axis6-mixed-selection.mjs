@@ -195,6 +195,19 @@ export function applyMorningSwapTop3(orders){
  }
  return out;
 }
+// V2: retain top seven, seek up to three genuinely new 1st/2nd swaps in rank order.
+// Skip any existing ticket (including the original bottom three) and duplicate candidates.
+export function applyMorningSwapNext(orders){
+ if(!validOrders(orders))return orders;
+ const out=orders.slice(0,7),seen=new Set(orders.map(key));
+ for(const [a,b,c] of orders){
+  if(out.length===10)break;
+  const o=[b,a,c],k=key(o);
+  if(!seen.has(k)){out.push(o);seen.add(k);}
+ }
+ // If fewer than three genuinely new candidates exist, retain original tickets.
+ return [...out,...orders.slice(7)].slice(0,10);
+}
 function applyMorningSwapGroups(groups){
  const seen=new Map();
  for(const rows of Object.values(groups))for(const p of rows){
@@ -202,14 +215,15 @@ function applyMorningSwapGroups(groups){
   seen.get(p.raceId).add(ticketSetKey(p.orders));
  }
  for(const rows of Object.values(groups))for(const p of rows){
-  const original=p.orders,orders=applyMorningSwapTop3(original),old=ticketSetKey(original),next=ticketSetKey(orders),used=seen.get(p.raceId);
+  const original=p.orders,orders=applyMorningSwapNext(original),old=ticketSetKey(original),next=ticketSetKey(orders),used=seen.get(p.raceId);
   if(key(original)===key(orders)||next!==old&&used.has(next))continue;
   used.delete(old);used.add(next);
-  p.morningOriginalOrders=original;p.morningSwapVersion='axis6_morning_swap_top3_v1';p.orders=orders;
+  p.morningOriginalOrders=original;p.morningSwapVersion='axis6_morning_swap_next_v2';p.orders=orders;
  }
 }
 function validMorningSwap(p){
- return p.morningSwapVersion==='axis6_morning_swap_top3_v1'&&validOrders(p.morningOriginalOrders)&&key(applyMorningSwapTop3(p.morningOriginalOrders))===key(p.orders);
+ const rule=p.morningSwapVersion==='axis6_morning_swap_top3_v1'?applyMorningSwapTop3:p.morningSwapVersion==='axis6_morning_swap_next_v2'?applyMorningSwapNext:null;
+ return !!rule&&validOrders(p.morningOriginalOrders)&&key(rule(p.morningOriginalOrders))===key(p.orders);
 }
 export function validateMixedSnapshot(s,date,now=Date.now()){
  const at=Date.parse(s?.savedAt),fit=s?.policy===FIT_POLICY,integrated=fit||s?.policy===UNIFIED_POLICY,independent=integrated||s?.policy===INDEPENDENT_HYBRID_POLICY,hybrid=independent||s?.policy===HYBRID_POLICY;
