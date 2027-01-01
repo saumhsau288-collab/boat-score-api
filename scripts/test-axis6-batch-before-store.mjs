@@ -24,7 +24,7 @@ const settled={...p,status:'settled',actual:orders[0],payout:3000,before:{orders
 const t=batchBeforeTotals([settled,{...settled,before:null},{...settled,status:'excluded'},{...settled,status:'pending'}]);
 assert.equal(t.morning.payout,6000);assert.equal(t.before.payout,3000);assert.equal(t.combined.payout,6000);assert.equal(t.combined.stake,2000);assert.equal(t.combined.roi,300);assert.equal(t.combined.hit,1);assert.equal(t.missing,1);assert.equal(t.excluded,1);assert.equal(t.pending,1);
 console.log('AXIS6_BATCH_BEFORE_STORE_OK');
-const {batchBeforePrediction,readBatchBeforeDay,publishBatchBeforeDay,batchBeforeComparison,batchBeforeId}=await import('./axis6-batch-before-store.mjs');
+const {applyBatchBeforeDeadlines,batchBeforePrediction,readBatchBeforeDay,publishBatchBeforeDay,batchBeforeComparison,batchBeforeId}=await import('./axis6-batch-before-store.mjs');
 const all=Array.from({length:6},(_,i)=>i+1).flatMap(a=>Array.from({length:6},(_,i)=>i+1).filter(b=>b!==a).flatMap(b=>Array.from({length:6},(_,i)=>i+1).filter(c=>c!==a&&c!==b).map(c=>[a,b,c])));
 const morning={scenarioOrders:all},revised={scenarioOrders:[...all].reverse(),phase:'before',coverage:{exhibition:true,course:true}};
 const incoming={};for(const target of targets){
@@ -53,7 +53,7 @@ const storage={get:async k=>durableMap.get(k),put:async o=>{for(const [k,v] of O
 const baseRow={...p,date,capturedAt:morningSavedAt};
 workerMap.set('morning:'+date,JSON.stringify({date,records:[baseRow]}));
 let calls=0;
-const deps={Date:ClockDate,jstDateFromUtc:d=>new Date(d.getTime()+32400000).toISOString().slice(0,10).replaceAll('-',''),readMixedSelection:async()=>snap,readIchigekiSnapshot:async()=>({date,savedAt:morningSavedAt,rows:[{...p,orders:ichigeki.orders}]}),batchBeforeTargets,batchBeforeId,readBatchBeforeDay:(kv,d,t)=>readBatchBeforeDay(kv,d,t,now),readBatchBefore:(kv,t)=>readBatchBefore(kv,t,now),saveBatchBefore:(kv,t,e,g)=>saveBatchBefore(kv,t,e,g,()=>now),publishBatchBeforeDay:(kv,d,t,a)=>publishBatchBeforeDay(kv,d,t,a,now),batchBeforePrediction,batchBeforeComparison,validSavedMorningRecord:()=>true,axisNewResearchForecast:(row,d,e)=>e?{...revised,beforeCapturedAt:e.capturedAt}:morning,axisNewResearchSettlement:()=>({status:'settled',actual:orders[0],payout:3000}),fetch:async u=>{calls++;assert.ok(u.includes('jcd=01'));return {ok:true,text:async()=>'<html>fixture</html>'};},extractOfficialBoatRows:()=>({verified:true}),extractOfficialRaceDeadline:()=>deadlineAt,extractOfficialExhibition:()=>evidence.exhibition,extractOfficialStartExhibition:()=>evidence.start,enrichGamagoriStart:async(d,v,r,x)=>x,extractOfficialWeather:()=>({verified:false})};
+const deps={Date:ClockDate,jstDateFromUtc:d=>new Date(d.getTime()+32400000).toISOString().slice(0,10).replaceAll('-',''),readMixedSelection:async()=>snap,readIchigekiSnapshot:async()=>({date,savedAt:morningSavedAt,rows:[{...p,orders:ichigeki.orders}]}),batchBeforeTargets,applyBatchBeforeDeadlines,batchBeforeId,readBatchBeforeDay:(kv,d,t)=>readBatchBeforeDay(kv,d,t,now),readBatchBefore:(kv,t)=>readBatchBefore(kv,t,now),saveBatchBefore:(kv,t,e,g)=>saveBatchBefore(kv,t,e,g,()=>now),publishBatchBeforeDay:(kv,d,t,a)=>publishBatchBeforeDay(kv,d,t,a,now),batchBeforePrediction,batchBeforeComparison,validSavedMorningRecord:()=>true,axisNewResearchForecast:(row,d,e)=>e?{...revised,beforeCapturedAt:e.capturedAt}:morning,axisNewResearchSettlement:()=>({status:'settled',actual:orders[0],payout:3000}),fetch:async u=>{calls++;assert.ok(u.includes('jcd=01'));return {ok:true,text:async()=>'<html>fixture</html>'};},extractOfficialBoatRows:()=>({verified:true}),extractOfficialRaceDeadline:()=>deadlineAt,extractOfficialExhibition:()=>evidence.exhibition,extractOfficialStartExhibition:()=>evidence.start,enrichGamagoriStart:async(d,v,r,x)=>x,extractOfficialWeather:()=>({verified:false})};
 const cooldownA=workerText.indexOf("const AXIS_RESULT_COOLDOWN_KEY="),cooldownB=workerText.indexOf('async function axisResultDurableLoad(',cooldownA);
 assert.ok(cooldownA>=0&&cooldownB>cooldownA);
 const workerFn=new Function(...Object.keys(deps),workerText.slice(cooldownA,cooldownB)+section+';return {runScheduledBatchBeforeMinuteCore,axisBatchBeforeResultView,axisBatchBeforeEnabled};')(...Object.values(deps));
@@ -69,3 +69,5 @@ const view=await workerFn.axisBatchBeforeResultView(env,date,{mixedSelection:sna
 assert.equal(Object.keys(view.groups).length,6);assert.equal(view.groups.main.rows[0].orders.length,10);assert.equal(view.groups.ichigeki.summary.added,1);
 assert.equal((await workerFn.runScheduledBatchBeforeMinuteCore({...env,AXIS_PUBLIC_HOST_ONLY:'1'},now,storage)).status,'deferred');
 console.log('AXIS6_BATCH_BEFORE_WORKER_MINUTE_OK');
+
+await import('./axis6-batch-before-deadline-regression.test.mjs');
