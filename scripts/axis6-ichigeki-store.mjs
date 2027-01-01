@@ -1,3 +1,4 @@
+import {buildAdditionalExclusionAudit} from './axis6-category-exclusion.mjs';
 // AXIS6 daily ichigeki shadow storage. Only a single authorized scheduler may write.
 // KV is eventually consistent: callers must serialize writes; this module does not provide a lock.
 import {selectIchigeki,VERSION as MODEL_VERSION} from './axis6-ichigeki-selection.mjs';
@@ -40,6 +41,7 @@ export async function freezeIchigekiSnapshot(kv,state,model,{verify,clock=Date.n
  if(!r.collectionComplete||r.expired||r.verified!==state.records.length)return {status:'waiting_for_complete_collection'};
  if(!r.profileComplete)return {status:'insufficient_profiles',verified:r.verified,insufficient:r.insufficient};
  const snapshot={version:SNAPSHOT_VERSION,modelVersion:MODEL_VERSION,date,savedAt:new Date(at).toISOString(),modelAsOf:model.asOf,trainingRaces:model.coverage.accepted,earliestDeadlineAt:new Date(earliest).toISOString(),venues:[...state.venues],...policy,report:r,rows:selected.rows.map((p,i)=>({...p,rank:i+1}))};
+ snapshot.categoryExclusionAudit=buildAdditionalExclusionAudit({ichigeki:snapshot.rows},state.records);
  if(!validate(snapshot,date,at))return {status:'invalid_selection'};
  const check=await kv.get(key(date));
  if(check!==null&&check!==undefined)return {status:validate(readJSON(check),date,clock())?'saved_or_verified':'invalid_existing'};
