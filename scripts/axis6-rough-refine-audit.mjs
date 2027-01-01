@@ -69,6 +69,12 @@ export function analyzeDay({date,state,archive,snapshot,now},w,aggregate={}){
  for(const k of [2,4,6,8])methods['base'+n+'_'+mode+'_'+k]=base.concat(extra.slice(0,k));
  }
  }
+ if(q.status==='settled'){
+ const base=f.scenarioOrders.slice(0,10),actual=key(q.actual);
+ const features=[...strata(r,x),'venue_'+r.venue,'leaderBoat_'+x.ranked[0].boat,'leaderPair_'+(Math.abs(x.ranked[0].boat-x.ranked[1].boat)===1?'adjacent':'separated')];
+ const variants=Object.fromEntries(Object.entries(methods).filter(([m])=>/^base(8|10)(_|$)/.test(m)));
+ console.log('ROUGH_SWAP_STRATA '+JSON.stringify({date,features,payout:q.payout,methods:Object.fromEntries(Object.entries(variants).map(([m,t])=>[m,[t.length,+t.some(z=>key(z)===actual)]]))}));
+ }
  add('original',methods,q);for(const s of strata(r,x))add(s,{reverse10:methods.reverse10,base10:methods.base10},q);}
  }
  return {status:'ok',coverage,groups:fmt(day)};
