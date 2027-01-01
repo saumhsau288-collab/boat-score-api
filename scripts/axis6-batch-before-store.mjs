@@ -9,7 +9,8 @@ const ticket=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(n=>
 export const validTen=t=>Array.isArray(t)&&t.length===10&&t.every(ticket)&&new Set(t.map(String)).size===10;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const identity=p=>p.venue+':'+p.race;
-const key=(date,category,p)=>'axis6-batch-before:v1:'+date+':'+category+':'+identity(p);
+const revision=p=>p.morningDeadlineAt&&stamp(p.morningDeadlineAt)!==stamp(p.deadlineAt)?':deadline:'+stamp(p.deadlineAt):'';
+const key=(date,category,p)=>'axis6-batch-before:v1:'+date+':'+category+':'+identity(p)+revision(p);
 const validDate=d=>typeof d==='string'&&/^\d{8}$/.test(d)&&d>='20261229';
 const sourceOK=(s,date,p)=>{try{const u=new URL(s);return u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/beforeinfo'&&u.searchParams.get('hd')===date&&Number(u.searchParams.get('jcd'))===p.venue&&Number(u.searchParams.get('rno'))===p.race;}catch{return false;}};
 function six(rows,check){return Array.isArray(rows)&&rows.length===6&&new Set(rows.map(r=>r.boat)).size===6&&rows.every(r=>Number.isInteger(r.boat)&&r.boat>=1&&r.boat<=6&&check(r));}
@@ -24,6 +25,15 @@ export function batchBeforeTargets(mixed,ichigeki,date){
     .map(p=>({...p,date,category,morningSavedAt:snapshot.savedAt,...(snapshot.policy?{selectionPolicy:snapshot.policy}:{})}));
  });
 }
+// A verified official timetable is a separate input, not a change to the morning snapshot.
+export function applyBatchBeforeDeadlines(targets,archive,date){
+ if(archive?.date!==date||date<'20270101')return targets;
+ return targets.map(t=>{
+  const d=archive.deadlines?.[identity(t)],end=stamp(d?.deadlineAt),original=stamp(t.deadlineAt);
+  if(d?.date!==date||d.venue!==t.venue||d.race!==t.race||dateAt(end)!==date||end===original)return t;
+  return {...t,morningDeadlineAt:t.deadlineAt,deadlineAt:new Date(end).toISOString()};
+ });
+}
 export function verifiedBatchBefore(target,evidence,now){
  const end=stamp(target?.deadlineAt),b=stamp(evidence?.capturedAt),m=stamp(target?.morningSavedAt);
  if(!slot(target)||!validDate(target.date)||!CATEGORIES.includes(target.category)||!validTen(target.orders)||![m,b,end,now].every(Number.isFinite)||dateAt(now)!==target.date||!(m<=b&&end-b<=900000&&b<=now&&now<end)||evidence?.date!==target.date||evidence.venue!==target.venue||evidence.race!==target.race||stamp(evidence.deadlineAt)!==end||!sourceOK(evidence.source,target.date,target))return false;
@@ -31,7 +41,7 @@ export function verifiedBatchBefore(target,evidence,now){
  return ex?.verified===true&&six(ex.rows,r=>Number.isFinite(r.exhibitionTime)&&r.exhibitionTime>=5&&r.exhibitionTime<=9)&&st?.verified===true&&six(st.rows,r=>Number.isInteger(r.course)&&r.course>=1&&r.course<=6)&&new Set(st.rows.map(r=>r.course)).size===6;
 }
 export function validateBatchBefore(saved,target,now=Date.now()){
- if(!saved||saved.version!==VERSION||!target||!slot(target)||!CATEGORIES.includes(target.category)||saved.category!==target.category||saved.date!==target.date||saved.venue!==target.venue||saved.race!==target.race||saved.deadlineAt!==target.deadlineAt||saved.morningSavedAt!==target.morningSavedAt||!validTen(saved.orders)||!validTen(target.orders)||!same(saved.morningOrders,target.orders)||typeof saved.model!=='string'||!saved.model||!sourceOK(saved.source,target.date,target))return null;
+ if(!saved||saved.version!==VERSION||!target||!slot(target)||!CATEGORIES.includes(target.category)||saved.category!==target.category||saved.date!==target.date||saved.venue!==target.venue||saved.race!==target.race||saved.deadlineAt!==target.deadlineAt||saved.morningDeadlineAt!==target.morningDeadlineAt||saved.morningSavedAt!==target.morningSavedAt||!validTen(saved.orders)||!validTen(target.orders)||!same(saved.morningOrders,target.orders)||typeof saved.model!=='string'||!saved.model||!sourceOK(saved.source,target.date,target))return null;
  const m=stamp(saved.morningSavedAt),b=stamp(saved.beforeCapturedAt),s=stamp(saved.savedAt),d=stamp(saved.deadlineAt);
  return [m,b,s,d,now].every(Number.isFinite)&&m<=b&&d-b<=900000&&b<=s&&s<d&&s<=now&&dateAt(d)===target.date?saved:null;
 }
@@ -50,7 +60,7 @@ export async function saveBatchBefore(kv,target,evidence,generate,clock=Date.now
  if(!validTen(result?.orders)||typeof result.model!=='string'||!result.model)return {status:'prediction_unavailable'};
  // Do not deduplicate against morning tickets, even if all ten are identical.
  const at=clock();if(!verifiedBatchBefore(target,evidence,at))return {status:'deadline_passed'};
- const saved={version:VERSION,date:target.date,category:target.category,venue:target.venue,race:target.race,deadlineAt:target.deadlineAt,morningSavedAt:target.morningSavedAt,morningOrders:target.orders,beforeCapturedAt:evidence.capturedAt,source:evidence.source,savedAt:new Date(at).toISOString(),orders:result.orders,model:result.model};
+ const saved={version:VERSION,date:target.date,category:target.category,venue:target.venue,race:target.race,deadlineAt:target.deadlineAt,...(target.morningDeadlineAt?{morningDeadlineAt:target.morningDeadlineAt}:{}),morningSavedAt:target.morningSavedAt,morningOrders:target.orders,beforeCapturedAt:evidence.capturedAt,source:evidence.source,savedAt:new Date(at).toISOString(),orders:result.orders,model:result.model};
  if(!validateBatchBefore(saved,target,at))return {status:'invalid_prediction'};
  const check=await kv.get(k);if(check!=null){const saved=validateBatchBefore(parse(check),target,clock());return saved?{status:'exists',saved}:{status:'invalid_existing'};}
  if(!verifiedBatchBefore(target,evidence,clock()))return {status:'deadline_passed'};
@@ -95,7 +105,7 @@ export function batchBeforePrediction(target,morning,revised){
  const orders=scored.sort((x,y)=>x.s-y.s||b.get(String(x.t))-b.get(String(y.t))).slice(0,10).map(x=>x.t.slice());
  return validTen(orders)?{model:'axis6_category_rank_movement_before_trial_v1:'+target.category,orders}:null;
 }
-export const batchBeforeId=target=>target.category+':'+identity(target);
+export const batchBeforeId=target=>target.category+':'+identity(target)+revision(target);
 const dayKey=date=>'axis6-batch-before:day-index:v1:'+date;
 export async function readBatchBeforeDay(kv,date,targets,now=Date.now()){
  const raw=parse(await kv.get(dayKey(date))),result={};
@@ -107,8 +117,8 @@ export async function readBatchBeforeDay(kv,date,targets,now=Date.now()){
 // Only scheduler writes this derived index; authoritative per-category save stays immutable.
 export async function publishBatchBeforeDay(kv,date,targets,additions,now=Date.now()){
  if(!Object.keys(additions).length)return;
- const entries=await readBatchBeforeDay(kv,date,targets,now);
- for(const t of targets){const id=batchBeforeId(t),v=validateBatchBefore(additions[id],t,now);if(v&&!entries[id])entries[id]=v;}
+ const old=parse(await kv.get(dayKey(date))),entries=old?.date===date&&old.version===VERSION&&old.entries?{...old.entries}:{};
+ for(const t of targets){const id=batchBeforeId(t),v=validateBatchBefore(additions[id],t,now);if(v&&!validateBatchBefore(entries[id],t,now))entries[id]=v;}
  await kv.put(dayKey(date),JSON.stringify({date,version:VERSION,entries}),{expirationTtl:31536000});
 }
 // Equal-cohort comparison in addition to all-morning totals.
