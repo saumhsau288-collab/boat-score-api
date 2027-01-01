@@ -44,3 +44,5 @@ jobs:
 # Run pool coverage and position swap diagnostics.
 
 # Compare deduplicated additions to base eight and ten.
+
+# Run paired swap strata diagnostics.
