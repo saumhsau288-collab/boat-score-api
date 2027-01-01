@@ -1,6 +1,7 @@
 // Preview-only, single-day frozen calibration. Numerical kernel matches fit-threshold replay.
 // No result of the predicted date and no final odds are inputs.
 import {buildProfiles} from './axis6-ichigeki-selection.mjs';
+import officialAbility from './axis6-position-model-data.mjs';
 const boats=[1,2,3,4,5,6],idOK=x=>typeof x==='string'&&/^\d{4}$/.test(x);
 const fields=['n','w','second','third','m','ms','stSum'];
 const blank=()=>Object.fromEntries(fields.map(k=>[k,0]));
@@ -110,18 +111,26 @@ export async function loadFitIndex(kv,date){
  return {index:pooledIndex(profiles),accepted};
 }
 
-// Shadow-only common exclusion audit. All three candidate sets must exist.
-// Use the frozen morning evaluation points, never official ability as a substitute.
+// Shadow-only; official ability snapshot is the same source used in the historical replay.
+// No surrogate scores or missing inputs are accepted.
 export function commonExclusionAudit(row, candidateSets){
- const scores=row?.rankedScores, stats=row?.raceCard?.statsByBoat;
- if(!Array.isArray(scores)||scores.length!==6||!Array.isArray(stats)||stats.length!==6||
-    new Set(scores.map(x=>x.boat)).size!==6||new Set(stats.map(x=>x.boat)).size!==6||
-    !B.every(b=>scores.some(x=>x.boat===b&&Number.isFinite(x.score))&&stats.some(x=>x.boat===b&&num(x.averageST,.01,.5)!==null))||
+ const stats=row?.raceCard?.statsByBoat,roster=row?.raceCard?.racers;
+ if(!Array.isArray(stats)||stats.length!==6||!Array.isArray(roster)||roster.length!==6||
+    new Set(stats.map(x=>x?.boat)).size!==6||new Set(roster.map(x=>x?.boat)).size!==6||
     !Array.isArray(candidateSets)||candidateSets.length!==3||!candidateSets.every(valid))return {status:'unknown',boats:[]};
- const score=b=>scores.find(x=>x.boat===b).score,st=b=>num(stats.find(x=>x.boat===b).averageST,.01,.5);
- const heads=new Set(candidateSets.flat().map(o=>o[0]));
- const boats=B.filter(b=>b!==1&&score(b)-score(1)>=5-1e-9&&st(1)-st(b)>=.02-1e-9&&!heads.has(b));
- return {status:boats.length>=2?'candidate':'pass',boats,heads:[...heads].sort((a,b)=>a-b)};
+ const players=B.map(b=>{const s=stats.find(x=>x?.boat===b),r=roster.find(x=>x?.boat===b),id=String(s?.racerId??'');
+  if(!/^\d{4}$/.test(id)||String(r?.racerId)!==id||!Object.hasOwn(officialAbility.abilities,id))return null;
+  const a=officialAbility.abilities[id],st=num(s.averageST,.01,.5);return Number.isFinite(a)&&st!==null?{b,id,a,st}:null;
+ });
+ if(players.some(x=>!x)||new Set(players.map(x=>x.id)).size!==6)return {status:'unknown',boats:[]};
+ const one=players[0],heads=new Set(candidateSets.flat().map(o=>o[0]));
+ const omitted=(gap,stGap)=>players.slice(1).filter(p=>p.a-one.a>=gap-1e-9&&one.st-p.st>=stGap-1e-9&&!heads.has(p.b)).map(p=>p.b);
+ const rank=players.slice().sort((a,b)=>b.a-a.a||a.b-b.b);
+ const inner=players.slice(0,3),outer=players.slice(3);
+ const flags=[rank.slice(3).some(p=>p.b===1),Math.max(...outer.map(p=>p.a))-Math.max(...inner.map(p=>p.a))>=5,Math.min(...inner.map(p=>p.st))-Math.min(...outer.map(p=>p.st))>=.02-1e-9];
+ const risk=flags.filter(Boolean).length,base=omitted(5,.02),aBoats=omitted(5,0),bBoats=omitted(3,.02);
+ const A=aBoats.length>=2||(risk>=2&&base.includes(4)),Bmatch=bBoats.length>=2||risk===3;
+ return {status:A&&Bmatch?'candidate':'pass',boats:[...new Set([...aBoats,...bBoats])].sort((a,b)=>a-b),heads:[...heads].sort((a,b)=>a-b),A,B:Bmatch,risk,flags,base:base.length>=2,baseBoats:base};
 }
 
 export function rankFit(rows,legacy,date,at,profile,cal=CALIBRATION){
@@ -143,7 +152,7 @@ export function rankFit(rows,legacy,date,at,profile,cal=CALIBRATION){
   const verdict=commonExclusionAudit(r,[legacyMain.get(sid(r))||r.morningG2?.main,p?.hole.methods.exact,p?.rough.methods.adaptive]);
   audit.push({raceId:date+':'+String(r.venue).padStart(2,'0')+':'+r.race,...verdict});
  }
- const commonExclusion={version:'axis6_common_exclusion_shadow_v1',mode:'shadow',scoreSource:'rankedScores',candidateSource:'legacy_or_morning_main_fit_exact_fit_adaptive',evaluated:audit.length,flagged:audit.filter(r=>r.status==='candidate').length,unknown:audit.filter(r=>r.status==='unknown').length,rows:audit};
+ const commonExclusion={version:'axis6_common_exclusion_shadow_v2',mode:'shadow',scoreSource:officialAbility.version,rule:'A_and_B',candidateSource:'legacy_or_morning_main_fit_exact_fit_adaptive',evaluated:audit.length,flagged:audit.filter(r=>r.status==='candidate').length,unknown:audit.filter(r=>r.status==='unknown').length,rows:audit};
  for(const r of rows){
   if(!good(r)||main.has(sid(r))||counts.get(sid(r))!==1||r.collectionPhase!=='morning_08'||!valid(r.morningG2?.main))continue;
   const f=features(r,profile.index);if(!f)continue;
