@@ -13,7 +13,7 @@ const render=r=>{const root=node();api.axisCopyControls(root,[['本命4点',[[1,
 const hit=r=>render(r).filter(b=>b.textContent.includes('的中報告'));
 assert.equal(hit(base).length,1);
 await hit(base)[0].onclick();
-assert.equal(shared.at(-1).text,'的中🎯 1-2-3\n払い戻し金 11111');
+assert.equal(shared.at(-1).text,'桐生 2R\n的中🎯 1-2-3\n払い戻し金 11111');
 for(const r of [{...base,status:'excluded'},{...base,status:'pending'},{...base,exclusionReason:'返還'},{...base,payout:0},{...base,actual:[3,2,1]}])assert.equal(hit(r).length,0);
 assert.equal(api.axisSocialImageKind('本命4点','LINE'),'4');
 assert.equal(api.axisSocialImageKind('本命6点','LINE'),'6');
