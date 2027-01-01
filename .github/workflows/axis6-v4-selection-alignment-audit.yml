@@ -1,0 +1,28 @@
+name: AXIS6 V4 selection alignment audit (read only)
+on:
+  push:
+    branches: [audit-axis6-v4-selection-alignment-20270101]
+    paths: ['.github/workflows/axis6-v4-selection-alignment-audit.yml','scripts/axis6-v4-selection-alignment-audit.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare verified V4 selection and tickets without writes
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --check scripts/axis6-v4-selection-alignment-audit.mjs
+          node scripts/axis6-v4-selection-alignment-audit.mjs
