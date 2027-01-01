@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dispatch:
-    if: github.run_attempt == 1 && github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request one hole strict research preview rollout'
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request one integrated rough preview rollout'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -25,7 +25,7 @@ jobs:
       - name: Verify exact preview-only follow-up and suppress snapshot regressions
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = '4a935b4db202b8e160f7428e6457592eecdcc717'
+          test "$(git rev-parse HEAD^)" = '870a14773b71ba0b510118617ef1b0993d476139'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/axis6-jan01-morning-preview-dispatch-once.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --check worker.js
@@ -44,8 +44,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for id in 53142805153 53142805115; do
-            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = '4a935b4db202b8e160f7428e6457592eecdcc717'
+          for id in 53154016204 53154016272; do
+            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = 'ff251639258685d3bb2738026964055c564f8795'
             gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
             test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
           done
