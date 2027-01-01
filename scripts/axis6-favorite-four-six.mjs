@@ -1,3 +1,4 @@
+import {buildAdditionalExclusionAudit} from './axis6-category-exclusion.mjs';
 // Fixed all_train coefficients: 541 complete pre-20261211 races, run 52658907686.
 // No live retraining, odds or race results are used for selection.
 export const FAVORITE46_VERSION='axis6_favorite_4_6_frozen_v1';
@@ -36,5 +37,6 @@ export function favorite46Select(records,date,now,verified){
   candidates.push({venue:r.venue,race:r.race,capturedAt:r.capturedAt,deadlineAt:r.deadlineAt,...p});
  }
  const group=(n,key,min)=>candidates.filter(p=>p[key]>=min).sort((a,b)=>b[key]-a[key]||a.venue-b.venue||a.race-b.race).slice(0,20).map(({orders,fit4,mass6,...p})=>({...p,score:key==='fit4'?fit4:mass6,orders:orders.slice(0,n)}));
- return {eligible:candidates.length,groups:{four:group(4,'fit4',FAVORITE46_THRESHOLDS.four),six:group(6,'mass6',FAVORITE46_THRESHOLDS.six)}};
+ const groups={four:group(4,'fit4',FAVORITE46_THRESHOLDS.four),six:group(6,'mass6',FAVORITE46_THRESHOLDS.six)};
+ return {eligible:candidates.length,groups,categoryExclusionAudit:buildAdditionalExclusionAudit(groups,records)};
 }

@@ -1,0 +1,1007 @@
+{
+  "note": "Calibrate 70/75/80% exclusion precision, retain 90/95% of hits. Pre-selected 4/6 exact frozen forecast; main/hole/rough 10 are research all-race variants, not exact live archived picks. Same retrospectively reused test period, not a new independent forward holdout.",
+  "periods": {
+    "training": "20251201-20260331",
+    "calibration": "20260401-20260531",
+    "test": "20260601-20261130"
+  },
+  "groups": {
+    "main10": {
+      "baseline": {
+        "races": 22945,
+        "hits": 10157,
+        "beforeHitRate": 44.27,
+        "excluded": 0,
+        "excludedMiss": 0,
+        "excludedHit": 0,
+        "precision": null,
+        "hitRetention": 100.0,
+        "missRecall": 0.0,
+        "kept": 22945,
+        "afterHitRate": 44.27,
+        "beforeReturn": 76.72,
+        "afterReturn": 76.72
+      },
+      "grid": {
+        "70/90": {
+          "status": "calibration_pass",
+          "score": "oneAbsent",
+          "threshold": 0.2798330078166426,
+          "calibration": {
+            "races": 7297,
+            "hits": 3282,
+            "beforeHitRate": 44.98,
+            "excluded": 1315,
+            "excludedMiss": 987,
+            "excludedHit": 328,
+            "precision": 75.06,
+            "hitRetention": 90.01,
+            "missRecall": 24.58,
+            "kept": 5982,
+            "afterHitRate": 49.38,
+            "beforeReturn": 75.6,
+            "afterReturn": 76.3
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10157,
+            "beforeHitRate": 44.27,
+            "excluded": 4247,
+            "excludedMiss": 3109,
+            "excludedHit": 1138,
+            "precision": 73.2,
+            "hitRetention": 88.8,
+            "missRecall": 24.31,
+            "kept": 18698,
+            "afterHitRate": 48.24,
+            "beforeReturn": 76.72,
+            "afterReturn": 76.36
+          },
+          "testPass": false
+        },
+        "70/95": {
+          "status": "calibration_pass",
+          "score": "oneAbsent",
+          "threshold": 0.35378432042374564,
+          "calibration": {
+            "races": 7297,
+            "hits": 3282,
+            "beforeHitRate": 44.98,
+            "excluded": 745,
+            "excludedMiss": 581,
+            "excludedHit": 164,
+            "precision": 77.99,
+            "hitRetention": 95.0,
+            "missRecall": 14.47,
+            "kept": 6552,
+            "afterHitRate": 47.59,
+            "beforeReturn": 75.6,
+            "afterReturn": 76.46
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10157,
+            "beforeHitRate": 44.27,
+            "excluded": 2440,
+            "excludedMiss": 1873,
+            "excludedHit": 567,
+            "precision": 76.76,
+            "hitRetention": 94.42,
+            "missRecall": 14.65,
+            "kept": 20505,
+            "afterHitRate": 46.77,
+            "beforeReturn": 76.72,
+            "afterReturn": 76.98
+          },
+          "testPass": false
+        },
+        "75/90": {
+          "status": "calibration_pass",
+          "score": "oneAbsent",
+          "threshold": 0.2798330078166426,
+          "calibration": {
+            "races": 7297,
+            "hits": 3282,
+            "beforeHitRate": 44.98,
+            "excluded": 1315,
+            "excludedMiss": 987,
+            "excludedHit": 328,
+            "precision": 75.06,
+            "hitRetention": 90.01,
+            "missRecall": 24.58,
+            "kept": 5982,
+            "afterHitRate": 49.38,
+            "beforeReturn": 75.6,
+            "afterReturn": 76.3
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10157,
+            "beforeHitRate": 44.27,
+            "excluded": 4247,
+            "excludedMiss": 3109,
+            "excludedHit": 1138,
+            "precision": 73.2,
+            "hitRetention": 88.8,
+            "missRecall": 24.31,
+            "kept": 18698,
+            "afterHitRate": 48.24,
+            "beforeReturn": 76.72,
+            "afterReturn": 76.36
+          },
+          "testPass": false
+        },
+        "75/95": {
+          "status": "calibration_pass",
+          "score": "oneAbsent",
+          "threshold": 0.35378432042374564,
+          "calibration": {
+            "races": 7297,
+            "hits": 3282,
+            "beforeHitRate": 44.98,
+            "excluded": 745,
+            "excludedMiss": 581,
+            "excludedHit": 164,
+            "precision": 77.99,
+            "hitRetention": 95.0,
+            "missRecall": 14.47,
+            "kept": 6552,
+            "afterHitRate": 47.59,
+            "beforeReturn": 75.6,
+            "afterReturn": 76.46
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10157,
+            "beforeHitRate": 44.27,
+            "excluded": 2440,
+            "excludedMiss": 1873,
+            "excludedHit": 567,
+            "precision": 76.76,
+            "hitRetention": 94.42,
+            "missRecall": 14.65,
+            "kept": 20505,
+            "afterHitRate": 46.77,
+            "beforeReturn": 76.72,
+            "afterReturn": 76.98
+          },
+          "testPass": false
+        },
+        "80/90": {
+          "status": "calibration_pass",
+          "score": "oneAbsent",
+          "threshold": 0.3795000344954209,
+          "calibration": {
+            "races": 7297,
+            "hits": 3282,
+            "beforeHitRate": 44.98,
+            "excluded": 606,
+            "excludedMiss": 485,
+            "excludedHit": 121,
+            "precision": 80.03,
+            "hitRetention": 96.31,
+            "missRecall": 12.08,
+            "kept": 6691,
+            "afterHitRate": 47.24,
+            "beforeReturn": 75.6,
+            "afterReturn": 76.79
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10157,
+            "beforeHitRate": 44.27,
+            "excluded": 1980,
+            "excludedMiss": 1529,
+            "excludedHit": 451,
+            "precision": 77.22,
+            "hitRetention": 95.56,
+            "missRecall": 11.96,
+            "kept": 20965,
+            "afterHitRate": 46.3,
+            "beforeReturn": 76.72,
+            "afterReturn": 76.81
+          },
+          "testPass": false
+        },
+        "80/95": {
+          "status": "calibration_pass",
+          "score": "oneAbsent",
+          "threshold": 0.3795000344954209,
+          "calibration": {
+            "races": 7297,
+            "hits": 3282,
+            "beforeHitRate": 44.98,
+            "excluded": 606,
+            "excludedMiss": 485,
+            "excludedHit": 121,
+            "precision": 80.03,
+            "hitRetention": 96.31,
+            "missRecall": 12.08,
+            "kept": 6691,
+            "afterHitRate": 47.24,
+            "beforeReturn": 75.6,
+            "afterReturn": 76.79
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10157,
+            "beforeHitRate": 44.27,
+            "excluded": 1980,
+            "excludedMiss": 1529,
+            "excludedHit": 451,
+            "precision": 77.22,
+            "hitRetention": 95.56,
+            "missRecall": 11.96,
+            "kept": 20965,
+            "afterHitRate": 46.3,
+            "beforeReturn": 76.72,
+            "afterReturn": 76.81
+          },
+          "testPass": false
+        }
+      }
+    },
+    "hole10": {
+      "baseline": {
+        "races": 22945,
+        "hits": 10354,
+        "beforeHitRate": 45.13,
+        "excluded": 0,
+        "excludedMiss": 0,
+        "excludedHit": 0,
+        "precision": null,
+        "hitRetention": 100.0,
+        "missRecall": 0.0,
+        "kept": 22945,
+        "afterHitRate": 45.13,
+        "beforeReturn": 77.86,
+        "afterReturn": 77.86
+      },
+      "grid": {
+        "70/90": {
+          "status": "calibration_pass",
+          "score": "oneAbsent",
+          "threshold": 0.2994822706745695,
+          "calibration": {
+            "races": 7297,
+            "hits": 3265,
+            "beforeHitRate": 44.74,
+            "excluded": 1155,
+            "excludedMiss": 829,
+            "excludedHit": 326,
+            "precision": 71.77,
+            "hitRetention": 90.02,
+            "missRecall": 20.56,
+            "kept": 6142,
+            "afterHitRate": 47.85,
+            "beforeReturn": 74.46,
+            "afterReturn": 75.03
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10354,
+            "beforeHitRate": 45.13,
+            "excluded": 3707,
+            "excludedMiss": 2598,
+            "excludedHit": 1109,
+            "precision": 70.08,
+            "hitRetention": 89.29,
+            "missRecall": 20.63,
+            "kept": 19238,
+            "afterHitRate": 48.06,
+            "beforeReturn": 77.86,
+            "afterReturn": 78.18
+          },
+          "testPass": false
+        },
+        "70/95": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.48922696489617595,
+          "calibration": {
+            "races": 7297,
+            "hits": 3265,
+            "beforeHitRate": 44.74,
+            "excluded": 636,
+            "excludedMiss": 473,
+            "excludedHit": 163,
+            "precision": 74.37,
+            "hitRetention": 95.01,
+            "missRecall": 11.73,
+            "kept": 6661,
+            "afterHitRate": 46.57,
+            "beforeReturn": 74.46,
+            "afterReturn": 75.71
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10354,
+            "beforeHitRate": 45.13,
+            "excluded": 1693,
+            "excludedMiss": 1239,
+            "excludedHit": 454,
+            "precision": 73.18,
+            "hitRetention": 95.62,
+            "missRecall": 9.84,
+            "kept": 21252,
+            "afterHitRate": 46.58,
+            "beforeReturn": 77.86,
+            "afterReturn": 77.95
+          },
+          "testPass": true
+        },
+        "75/90": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.5086370991808205,
+          "calibration": {
+            "races": 7297,
+            "hits": 3265,
+            "beforeHitRate": 44.74,
+            "excluded": 484,
+            "excludedMiss": 363,
+            "excludedHit": 121,
+            "precision": 75.0,
+            "hitRetention": 96.29,
+            "missRecall": 9.0,
+            "kept": 6813,
+            "afterHitRate": 46.15,
+            "beforeReturn": 74.46,
+            "afterReturn": 75.35
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10354,
+            "beforeHitRate": 45.13,
+            "excluded": 1241,
+            "excludedMiss": 934,
+            "excludedHit": 307,
+            "precision": 75.26,
+            "hitRetention": 97.03,
+            "missRecall": 7.42,
+            "kept": 21704,
+            "afterHitRate": 46.29,
+            "beforeReturn": 77.86,
+            "afterReturn": 78.2
+          },
+          "testPass": true
+        },
+        "75/95": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.5086370991808205,
+          "calibration": {
+            "races": 7297,
+            "hits": 3265,
+            "beforeHitRate": 44.74,
+            "excluded": 484,
+            "excludedMiss": 363,
+            "excludedHit": 121,
+            "precision": 75.0,
+            "hitRetention": 96.29,
+            "missRecall": 9.0,
+            "kept": 6813,
+            "afterHitRate": 46.15,
+            "beforeReturn": 74.46,
+            "afterReturn": 75.35
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10354,
+            "beforeHitRate": 45.13,
+            "excluded": 1241,
+            "excludedMiss": 934,
+            "excludedHit": 307,
+            "precision": 75.26,
+            "hitRetention": 97.03,
+            "missRecall": 7.42,
+            "kept": 21704,
+            "afterHitRate": 46.29,
+            "beforeReturn": 77.86,
+            "afterReturn": 78.2
+          },
+          "testPass": true
+        },
+        "80/90": {
+          "status": "calibration_pass",
+          "score": "trioOmitWithWeak1",
+          "threshold": 0.524422323247603,
+          "calibration": {
+            "races": 7297,
+            "hits": 3265,
+            "beforeHitRate": 44.74,
+            "excluded": 132,
+            "excludedMiss": 106,
+            "excludedHit": 26,
+            "precision": 80.3,
+            "hitRetention": 99.2,
+            "missRecall": 2.63,
+            "kept": 7165,
+            "afterHitRate": 45.21,
+            "beforeReturn": 74.46,
+            "afterReturn": 74.83
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10354,
+            "beforeHitRate": 45.13,
+            "excluded": 368,
+            "excludedMiss": 287,
+            "excludedHit": 81,
+            "precision": 77.99,
+            "hitRetention": 99.22,
+            "missRecall": 2.28,
+            "kept": 22577,
+            "afterHitRate": 45.5,
+            "beforeReturn": 77.86,
+            "afterReturn": 77.95
+          },
+          "testPass": false
+        },
+        "80/95": {
+          "status": "calibration_pass",
+          "score": "trioOmitWithWeak1",
+          "threshold": 0.524422323247603,
+          "calibration": {
+            "races": 7297,
+            "hits": 3265,
+            "beforeHitRate": 44.74,
+            "excluded": 132,
+            "excludedMiss": 106,
+            "excludedHit": 26,
+            "precision": 80.3,
+            "hitRetention": 99.2,
+            "missRecall": 2.63,
+            "kept": 7165,
+            "afterHitRate": 45.21,
+            "beforeReturn": 74.46,
+            "afterReturn": 74.83
+          },
+          "test": {
+            "races": 22945,
+            "hits": 10354,
+            "beforeHitRate": 45.13,
+            "excluded": 368,
+            "excludedMiss": 287,
+            "excludedHit": 81,
+            "precision": 77.99,
+            "hitRetention": 99.22,
+            "missRecall": 2.28,
+            "kept": 22577,
+            "afterHitRate": 45.5,
+            "beforeReturn": 77.86,
+            "afterReturn": 77.95
+          },
+          "testPass": false
+        }
+      }
+    },
+    "rough10": {
+      "baseline": {
+        "races": 22945,
+        "hits": 7318,
+        "beforeHitRate": 31.89,
+        "excluded": 0,
+        "excludedMiss": 0,
+        "excludedHit": 0,
+        "precision": null,
+        "hitRetention": 100.0,
+        "missRecall": 0.0,
+        "kept": 22945,
+        "afterHitRate": 31.89,
+        "beforeReturn": 75.93,
+        "afterReturn": 75.93
+      },
+      "grid": {
+        "70/90": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.5010066328183179,
+          "calibration": {
+            "races": 7297,
+            "hits": 2328,
+            "beforeHitRate": 31.9,
+            "excluded": 1046,
+            "excludedMiss": 814,
+            "excludedHit": 232,
+            "precision": 77.82,
+            "hitRetention": 90.03,
+            "missRecall": 16.38,
+            "kept": 6251,
+            "afterHitRate": 33.53,
+            "beforeReturn": 70.73,
+            "afterReturn": 71.72
+          },
+          "test": {
+            "races": 22945,
+            "hits": 7318,
+            "beforeHitRate": 31.89,
+            "excluded": 2787,
+            "excludedMiss": 2136,
+            "excludedHit": 651,
+            "precision": 76.64,
+            "hitRetention": 91.1,
+            "missRecall": 13.67,
+            "kept": 20158,
+            "afterHitRate": 33.07,
+            "beforeReturn": 75.93,
+            "afterReturn": 74.65
+          },
+          "testPass": false
+        },
+        "70/95": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.5466194800114024,
+          "calibration": {
+            "races": 7297,
+            "hits": 2328,
+            "beforeHitRate": 31.9,
+            "excluded": 620,
+            "excludedMiss": 504,
+            "excludedHit": 116,
+            "precision": 81.29,
+            "hitRetention": 95.02,
+            "missRecall": 10.14,
+            "kept": 6677,
+            "afterHitRate": 33.13,
+            "beforeReturn": 70.73,
+            "afterReturn": 71.42
+          },
+          "test": {
+            "races": 22945,
+            "hits": 7318,
+            "beforeHitRate": 31.89,
+            "excluded": 1581,
+            "excludedMiss": 1243,
+            "excludedHit": 338,
+            "precision": 78.62,
+            "hitRetention": 95.38,
+            "missRecall": 7.95,
+            "kept": 21364,
+            "afterHitRate": 32.67,
+            "beforeReturn": 75.93,
+            "afterReturn": 75.05
+          },
+          "testPass": false
+        },
+        "75/90": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.5010066328183179,
+          "calibration": {
+            "races": 7297,
+            "hits": 2328,
+            "beforeHitRate": 31.9,
+            "excluded": 1046,
+            "excludedMiss": 814,
+            "excludedHit": 232,
+            "precision": 77.82,
+            "hitRetention": 90.03,
+            "missRecall": 16.38,
+            "kept": 6251,
+            "afterHitRate": 33.53,
+            "beforeReturn": 70.73,
+            "afterReturn": 71.72
+          },
+          "test": {
+            "races": 22945,
+            "hits": 7318,
+            "beforeHitRate": 31.89,
+            "excluded": 2787,
+            "excludedMiss": 2136,
+            "excludedHit": 651,
+            "precision": 76.64,
+            "hitRetention": 91.1,
+            "missRecall": 13.67,
+            "kept": 20158,
+            "afterHitRate": 33.07,
+            "beforeReturn": 75.93,
+            "afterReturn": 74.65
+          },
+          "testPass": false
+        },
+        "75/95": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.5466194800114024,
+          "calibration": {
+            "races": 7297,
+            "hits": 2328,
+            "beforeHitRate": 31.9,
+            "excluded": 620,
+            "excludedMiss": 504,
+            "excludedHit": 116,
+            "precision": 81.29,
+            "hitRetention": 95.02,
+            "missRecall": 10.14,
+            "kept": 6677,
+            "afterHitRate": 33.13,
+            "beforeReturn": 70.73,
+            "afterReturn": 71.42
+          },
+          "test": {
+            "races": 22945,
+            "hits": 7318,
+            "beforeHitRate": 31.89,
+            "excluded": 1581,
+            "excludedMiss": 1243,
+            "excludedHit": 338,
+            "precision": 78.62,
+            "hitRetention": 95.38,
+            "missRecall": 7.95,
+            "kept": 21364,
+            "afterHitRate": 32.67,
+            "beforeReturn": 75.93,
+            "afterReturn": 75.05
+          },
+          "testPass": false
+        },
+        "80/90": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.5242432293414268,
+          "calibration": {
+            "races": 7297,
+            "hits": 2328,
+            "beforeHitRate": 31.9,
+            "excluded": 796,
+            "excludedMiss": 637,
+            "excludedHit": 159,
+            "precision": 80.03,
+            "hitRetention": 93.17,
+            "missRecall": 12.82,
+            "kept": 6501,
+            "afterHitRate": 33.36,
+            "beforeReturn": 70.73,
+            "afterReturn": 71.71
+          },
+          "test": {
+            "races": 22945,
+            "hits": 7318,
+            "beforeHitRate": 31.89,
+            "excluded": 2108,
+            "excludedMiss": 1635,
+            "excludedHit": 473,
+            "precision": 77.56,
+            "hitRetention": 93.54,
+            "missRecall": 10.46,
+            "kept": 20837,
+            "afterHitRate": 32.85,
+            "beforeReturn": 75.93,
+            "afterReturn": 74.88
+          },
+          "testPass": false
+        },
+        "80/95": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.5466194800114024,
+          "calibration": {
+            "races": 7297,
+            "hits": 2328,
+            "beforeHitRate": 31.9,
+            "excluded": 620,
+            "excludedMiss": 504,
+            "excludedHit": 116,
+            "precision": 81.29,
+            "hitRetention": 95.02,
+            "missRecall": 10.14,
+            "kept": 6677,
+            "afterHitRate": 33.13,
+            "beforeReturn": 70.73,
+            "afterReturn": 71.42
+          },
+          "test": {
+            "races": 22945,
+            "hits": 7318,
+            "beforeHitRate": 31.89,
+            "excluded": 1581,
+            "excludedMiss": 1243,
+            "excludedHit": 338,
+            "precision": 78.62,
+            "hitRetention": 95.38,
+            "missRecall": 7.95,
+            "kept": 21364,
+            "afterHitRate": 32.67,
+            "beforeReturn": 75.93,
+            "afterReturn": 75.05
+          },
+          "testPass": false
+        }
+      }
+    },
+    "4": {
+      "baseline": {
+        "races": 517,
+        "hits": 200,
+        "beforeHitRate": 38.68,
+        "excluded": 0,
+        "excludedMiss": 0,
+        "excludedHit": 0,
+        "precision": null,
+        "hitRetention": 100.0,
+        "missRecall": 0.0,
+        "kept": 517,
+        "afterHitRate": 38.68,
+        "beforeReturn": 82.2,
+        "afterReturn": 82.2
+      },
+      "grid": {
+        "70/90": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.46564394029797845,
+          "calibration": {
+            "races": 121,
+            "hits": 47,
+            "beforeHitRate": 38.84,
+            "excluded": 17,
+            "excludedMiss": 13,
+            "excludedHit": 4,
+            "precision": 76.47,
+            "hitRetention": 91.49,
+            "missRecall": 17.57,
+            "kept": 104,
+            "afterHitRate": 41.35,
+            "beforeReturn": 100.66,
+            "afterReturn": 89.54
+          },
+          "test": {
+            "races": 517,
+            "hits": 200,
+            "beforeHitRate": 38.68,
+            "excluded": 84,
+            "excludedMiss": 64,
+            "excludedHit": 20,
+            "precision": 76.19,
+            "hitRetention": 90.0,
+            "missRecall": 20.19,
+            "kept": 433,
+            "afterHitRate": 41.57,
+            "beforeReturn": 82.2,
+            "afterReturn": 86.87
+          },
+          "testPass": true
+        },
+        "70/95": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.4813443464031506,
+          "calibration": {
+            "races": 121,
+            "hits": 47,
+            "beforeHitRate": 38.84,
+            "excluded": 13,
+            "excludedMiss": 11,
+            "excludedHit": 2,
+            "precision": 84.62,
+            "hitRetention": 95.74,
+            "missRecall": 14.86,
+            "kept": 108,
+            "afterHitRate": 41.67,
+            "beforeReturn": 100.66,
+            "afterReturn": 101.88
+          },
+          "test": {
+            "races": 517,
+            "hits": 200,
+            "beforeHitRate": 38.68,
+            "excluded": 68,
+            "excludedMiss": 53,
+            "excludedHit": 15,
+            "precision": 77.94,
+            "hitRetention": 92.5,
+            "missRecall": 16.72,
+            "kept": 449,
+            "afterHitRate": 41.2,
+            "beforeReturn": 82.2,
+            "afterReturn": 86.72
+          },
+          "testPass": false
+        },
+        "75/90": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.46564394029797845,
+          "calibration": {
+            "races": 121,
+            "hits": 47,
+            "beforeHitRate": 38.84,
+            "excluded": 17,
+            "excludedMiss": 13,
+            "excludedHit": 4,
+            "precision": 76.47,
+            "hitRetention": 91.49,
+            "missRecall": 17.57,
+            "kept": 104,
+            "afterHitRate": 41.35,
+            "beforeReturn": 100.66,
+            "afterReturn": 89.54
+          },
+          "test": {
+            "races": 517,
+            "hits": 200,
+            "beforeHitRate": 38.68,
+            "excluded": 84,
+            "excludedMiss": 64,
+            "excludedHit": 20,
+            "precision": 76.19,
+            "hitRetention": 90.0,
+            "missRecall": 20.19,
+            "kept": 433,
+            "afterHitRate": 41.57,
+            "beforeReturn": 82.2,
+            "afterReturn": 86.87
+          },
+          "testPass": true
+        },
+        "75/95": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.4813443464031506,
+          "calibration": {
+            "races": 121,
+            "hits": 47,
+            "beforeHitRate": 38.84,
+            "excluded": 13,
+            "excludedMiss": 11,
+            "excludedHit": 2,
+            "precision": 84.62,
+            "hitRetention": 95.74,
+            "missRecall": 14.86,
+            "kept": 108,
+            "afterHitRate": 41.67,
+            "beforeReturn": 100.66,
+            "afterReturn": 101.88
+          },
+          "test": {
+            "races": 517,
+            "hits": 200,
+            "beforeHitRate": 38.68,
+            "excluded": 68,
+            "excludedMiss": 53,
+            "excludedHit": 15,
+            "precision": 77.94,
+            "hitRetention": 92.5,
+            "missRecall": 16.72,
+            "kept": 449,
+            "afterHitRate": 41.2,
+            "beforeReturn": 82.2,
+            "afterReturn": 86.72
+          },
+          "testPass": false
+        },
+        "80/90": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.4813443464031506,
+          "calibration": {
+            "races": 121,
+            "hits": 47,
+            "beforeHitRate": 38.84,
+            "excluded": 13,
+            "excludedMiss": 11,
+            "excludedHit": 2,
+            "precision": 84.62,
+            "hitRetention": 95.74,
+            "missRecall": 14.86,
+            "kept": 108,
+            "afterHitRate": 41.67,
+            "beforeReturn": 100.66,
+            "afterReturn": 101.88
+          },
+          "test": {
+            "races": 517,
+            "hits": 200,
+            "beforeHitRate": 38.68,
+            "excluded": 68,
+            "excludedMiss": 53,
+            "excludedHit": 15,
+            "precision": 77.94,
+            "hitRetention": 92.5,
+            "missRecall": 16.72,
+            "kept": 449,
+            "afterHitRate": 41.2,
+            "beforeReturn": 82.2,
+            "afterReturn": 86.72
+          },
+          "testPass": false
+        },
+        "80/95": {
+          "status": "calibration_pass",
+          "score": "trioOmit",
+          "threshold": 0.4813443464031506,
+          "calibration": {
+            "races": 121,
+            "hits": 47,
+            "beforeHitRate": 38.84,
+            "excluded": 13,
+            "excludedMiss": 11,
+            "excludedHit": 2,
+            "precision": 84.62,
+            "hitRetention": 95.74,
+            "missRecall": 14.86,
+            "kept": 108,
+            "afterHitRate": 41.67,
+            "beforeReturn": 100.66,
+            "afterReturn": 101.88
+          },
+          "test": {
+            "races": 517,
+            "hits": 200,
+            "beforeHitRate": 38.68,
+            "excluded": 68,
+            "excludedMiss": 53,
+            "excludedHit": 15,
+            "precision": 77.94,
+            "hitRetention": 92.5,
+            "missRecall": 16.72,
+            "kept": 449,
+            "afterHitRate": 41.2,
+            "beforeReturn": 82.2,
+            "afterReturn": 86.72
+          },
+          "testPass": false
+        }
+      }
+    },
+    "6": {
+      "baseline": {
+        "races": 164,
+        "hits": 85,
+        "beforeHitRate": 51.83,
+        "excluded": 0,
+        "excludedMiss": 0,
+        "excludedHit": 0,
+        "precision": null,
+        "hitRetention": 100.0,
+        "missRecall": 0.0,
+        "kept": 164,
+        "afterHitRate": 51.83,
+        "beforeReturn": 74.58,
+        "afterReturn": 74.58
+      },
+      "grid": {
+        "70/90": {
+          "status": "no_candidate"
+        },
+        "70/95": {
+          "status": "no_candidate"
+        },
+        "75/90": {
+          "status": "no_candidate"
+        },
+        "75/95": {
+          "status": "no_candidate"
+        },
+        "80/90": {
+          "status": "no_candidate"
+        },
+        "80/95": {
+          "status": "no_candidate"
+        }
+      },
+      "smallSampleExploration": {
+        "70/90": {
+          "status": "no_candidate"
+        },
+        "70/95": {
+          "status": "no_candidate"
+        },
+        "75/90": {
+          "status": "no_candidate"
+        },
+        "75/95": {
+          "status": "no_candidate"
+        },
+        "80/90": {
+          "status": "no_candidate"
+        },
+        "80/95": {
+          "status": "no_candidate"
+        }
+      }
+    }
+  }
+}

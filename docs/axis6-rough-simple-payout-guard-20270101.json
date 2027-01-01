@@ -1,0 +1,147 @@
+{
+  "note": "Transparent pre-race card-only guards, calibration choices before repeated test period. Not actual archived live selections.",
+  "guardThresholds": {
+    "trioOmit_oneAbsent_le_0.3": {
+      "guard": "oneAbsent",
+      "operator": "le",
+      "threshold": 0.09750866179437818
+    },
+    "trioOmit_oneAbsent_le_0.5": {
+      "guard": "oneAbsent",
+      "operator": "le",
+      "threshold": 0.14199631200790175
+    },
+    "trioOmit_oneAbsent_le_0.7": {
+      "guard": "oneAbsent",
+      "operator": "le",
+      "threshold": 0.2105015008844484
+    },
+    "trioOmit_nationalGap_ge_0.3": {
+      "guard": "nationalGap",
+      "operator": "ge",
+      "threshold": -1.4499999999999993
+    },
+    "trioOmit_nationalGap_ge_0.5": {
+      "guard": "nationalGap",
+      "operator": "ge",
+      "threshold": -0.7800000000000002
+    },
+    "trioOmit_nationalGap_ge_0.7": {
+      "guard": "nationalGap",
+      "operator": "ge",
+      "threshold": -0.20000000000000018
+    },
+    "trioOmit_localGap_ge_0.3": {
+      "guard": "localGap",
+      "operator": "ge",
+      "threshold": -2.0699999999999994
+    },
+    "trioOmit_localGap_ge_0.5": {
+      "guard": "localGap",
+      "operator": "ge",
+      "threshold": -1.1400000000000006
+    },
+    "trioOmit_localGap_ge_0.7": {
+      "guard": "localGap",
+      "operator": "ge",
+      "threshold": -0.34999999999999964
+    },
+    "trioOmit_head1Count_ge_0.3": {
+      "guard": "head1Count",
+      "operator": "ge",
+      "threshold": 5.0
+    },
+    "trioOmit_head1Count_ge_0.5": {
+      "guard": "head1Count",
+      "operator": "ge",
+      "threshold": 5.0
+    },
+    "trioOmit_head1Count_ge_0.7": {
+      "guard": "head1Count",
+      "operator": "ge",
+      "threshold": 5.0
+    }
+  },
+  "rough70_90": {
+    "status": "calibration_pass",
+    "score": "trioOmit_oneAbsent_le_0.3",
+    "threshold": 0.3952005440075675,
+    "calibration": {
+      "races": 7297,
+      "hits": 2328,
+      "beforeHitRate": 31.9,
+      "excluded": 707,
+      "excludedMiss": 510,
+      "excludedHit": 197,
+      "precision": 72.14,
+      "hitRetention": 91.54,
+      "kept": 6590,
+      "afterHitRate": 32.34,
+      "beforeReturn": 70.73,
+      "afterReturn": 72.46,
+      "paidRetention": 92.52,
+      "highHitRetention": 95.17,
+      "excludedHighHits": 18,
+      "excludedPaid": 385800
+    },
+    "test": {
+      "races": 22945,
+      "hits": 7318,
+      "beforeHitRate": 31.89,
+      "excluded": 2055,
+      "excludedMiss": 1465,
+      "excludedHit": 590,
+      "precision": 71.29,
+      "hitRetention": 91.94,
+      "kept": 20890,
+      "afterHitRate": 32.21,
+      "beforeReturn": 75.93,
+      "afterReturn": 77.0,
+      "paidRetention": 92.33,
+      "highHitRetention": 94.56,
+      "excludedHighHits": 69,
+      "excludedPaid": 1336800
+    }
+  },
+  "rough70_95": {
+    "status": "calibration_pass",
+    "score": "trioOmit_nationalGap_ge_0.3",
+    "threshold": 0.5205848070860752,
+    "calibration": {
+      "races": 7297,
+      "hits": 2328,
+      "beforeHitRate": 31.9,
+      "excluded": 589,
+      "excludedMiss": 473,
+      "excludedHit": 116,
+      "precision": 80.31,
+      "hitRetention": 95.02,
+      "kept": 6708,
+      "afterHitRate": 32.98,
+      "beforeReturn": 70.73,
+      "afterReturn": 73.35,
+      "paidRetention": 95.33,
+      "highHitRetention": 95.44,
+      "excludedHighHits": 17,
+      "excludedPaid": 240900
+    },
+    "test": {
+      "races": 22945,
+      "hits": 7318,
+      "beforeHitRate": 31.89,
+      "excluded": 1520,
+      "excludedMiss": 1172,
+      "excludedHit": 348,
+      "precision": 77.11,
+      "hitRetention": 95.24,
+      "kept": 21425,
+      "afterHitRate": 32.53,
+      "beforeReturn": 75.93,
+      "afterReturn": 74.71,
+      "paidRetention": 91.87,
+      "highHitRetention": 93.53,
+      "excludedHighHits": 82,
+      "excludedPaid": 1416280
+    }
+  }
+}

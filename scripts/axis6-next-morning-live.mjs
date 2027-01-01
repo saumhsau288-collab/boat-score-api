@@ -1,3 +1,4 @@
+import {buildAdditionalExclusionAudit} from './axis6-category-exclusion.mjs';
 // Reads existing archives; only the new independent key may be written.
 import {buildNextMorningSnapshot,validateNextMorningSnapshot,nextMorningKey} from './axis6-next-morning-store.mjs';
 const dateOf=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
@@ -70,7 +71,8 @@ export async function freezeNextMorningCore(env,date,storage,api,clock=Date.now)
  if(current.length!==eligibleExpected)return {status:'waiting_for_eligible_evidence',expected,eligibleExpected,collected:current.length};
  if(!eligibleExpected)return {status:'no_eligible_races'};
  const p=buildNextMorningSnapshot({date,history:h.history,current,selectionAt:at,savedAt:at,complete:true,expected:eligibleExpected});if(p.status!=='ready')return {status:p.status};
- const end=clock(),snap={...p.snapshot,savedAt:new Date(end).toISOString()};
+ const categoryExclusionAudit=buildAdditionalExclusionAudit(p.snapshot.groups,state.records);
+ const end=clock(),snap={...p.snapshot,savedAt:new Date(end).toISOString(),categoryExclusionAudit};
  if(!api.window(date,end)||!validateNextMorningSnapshot(snap,date,end,state.records))return {status:'deadline_or_validation_failed'};
  if(await kv.get(key))return {status:'already_saved'};
  await storage.put('nextMorningSnapshot',snap);await kv.put(key,JSON.stringify(snap),{expirationTtl:31536000});

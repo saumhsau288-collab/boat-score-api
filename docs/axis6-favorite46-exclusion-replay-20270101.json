@@ -1,0 +1,138 @@
+{
+  "valid": 25051,
+  "total": 44973,
+  "groups": {
+    "4": {
+      "threshold": 0.608,
+      "eligible": 910,
+      "selected": 910,
+      "split": {
+        "training": 272,
+        "calibration": 121,
+        "test": 517
+      },
+      "baselineTest": {
+        "selected": 517,
+        "beforeHit": 200,
+        "beforeRate": 38.68,
+        "flag": 0,
+        "flagMiss": 0,
+        "flagHit": 0,
+        "precision": null,
+        "kept": 517,
+        "afterHit": 200,
+        "afterRate": 38.68,
+        "beforeReturn": 82.2,
+        "afterReturn": 82.2,
+        "missRecall": 0.0
+      },
+      "trioOmit": {
+        "cutoff": 0.39188977560092286,
+        "qualified80": false,
+        "calibration": {
+          "selected": 121,
+          "beforeHit": 47,
+          "beforeRate": 38.84,
+          "flag": 52,
+          "flagMiss": 30,
+          "flagHit": 22,
+          "precision": 57.69,
+          "kept": 69,
+          "afterHit": 25,
+          "afterRate": 36.23,
+          "beforeReturn": 100.66,
+          "afterReturn": 75.76,
+          "missRecall": 40.54
+        },
+        "test": {
+          "selected": 517,
+          "beforeHit": 200,
+          "beforeRate": 38.68,
+          "flag": 192,
+          "flagMiss": 133,
+          "flagHit": 59,
+          "precision": 69.27,
+          "kept": 325,
+          "afterHit": 141,
+          "afterRate": 43.38,
+          "beforeReturn": 82.2,
+          "afterReturn": 88.97,
+          "missRecall": 41.96
+        },
+        "auc": 0.6103
+      },
+      "oneAbsent": {
+        "cutoff": 0.1213655908468814,
+        "qualified80": false,
+        "calibration": {
+          "selected": 121,
+          "beforeHit": 47,
+          "beforeRate": 38.84,
+          "flag": 54,
+          "flagMiss": 32,
+          "flagHit": 22,
+          "precision": 59.26,
+          "kept": 67,
+          "afterHit": 25,
+          "afterRate": 37.31,
+          "beforeReturn": 100.66,
+          "afterReturn": 92.31,
+          "missRecall": 43.24
+        },
+        "test": {
+          "selected": 517,
+          "beforeHit": 200,
+          "beforeRate": 38.68,
+          "flag": 187,
+          "flagMiss": 129,
+          "flagHit": 58,
+          "precision": 68.98,
+          "kept": 330,
+          "afterHit": 142,
+          "afterRate": 43.03,
+          "beforeReturn": 82.2,
+          "afterReturn": 84.0,
+          "missRecall": 40.69
+        },
+        "auc": 0.6081
+      },
+      "direct": null
+    },
+    "6": {
+      "threshold": 0.43,
+      "eligible": 277,
+      "selected": 277,
+      "split": {
+        "training": 87,
+        "calibration": 26,
+        "test": 164
+      },
+      "baselineTest": {
+        "selected": 164,
+        "beforeHit": 85,
+        "beforeRate": 51.83,
+        "flag": 0,
+        "flagMiss": 0,
+        "flagHit": 0,
+        "precision": null,
+        "kept": 164,
+        "afterHit": 85,
+        "afterRate": 51.83,
+        "beforeReturn": 74.58,
+        "afterReturn": 74.58,
+        "missRecall": 0.0
+      },
+      "trioOmit": {
+        "status": "insufficient_calibration_support",
+        "calibrationSelected": 26,
+        "auc": 0.5687
+      },
+      "oneAbsent": {
+        "status": "insufficient_calibration_support",
+        "calibrationSelected": 26,
+        "auc": 0.5614
+      },
+      "direct": null
+    }
+  }
+}
