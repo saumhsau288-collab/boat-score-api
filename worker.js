@@ -1883,7 +1883,8 @@ async function axisMixedResultView(env,date,archive,now=Date.now(),includeRefere
  const settleGroups=source=>Object.fromEntries(Object.entries(source).map(([cat,rows])=>[cat,rows.map(p=>{
  const q=axisNewResearchSettlement({order:p.orders[0]},p,archive,date,now);
  return {...p,status:q.status,actual:q.actual,payout:q.payout,matched:q.status==='settled'?p.orders.some(o=>String(o)===String(q.actual)):null,exclusionReason:q.exclusionReason};
- })]));const groups=settleGroups(snap.groups),roughStrictView=axisRoughStrictResultView(snap,sourceRecords,archive,date,now);
+ })]));const groups=settleGroups(snap.groups);let roughStrictView=null;
+ try{roughStrictView=axisRoughStrictResultView(snap,sourceRecords,archive,date,now);}catch{if(snap.roughStrictVersion===ROUGH_STRICT_VERSION)roughStrictView={status:'unverified',version:ROUGH_STRICT_VERSION};}
  return {version:MIXED_VERSION,date,savedAt:snap.savedAt,eligible:snap.eligible,generalCount:snap.generalCount,policy:snap.policy,...(snap.fitSelection?{fitSelection:snap.fitSelection}:{}),legacySavedAt:snap.legacySavedAt,collectionComplete:snap.collectionComplete,collected:snap.collected,expected:snap.expected,gradeComplete:snap.gradeComplete,groups,...(roughStrictView?{roughStrictView}:{}),...(snap.suppressComparisonVersion?{suppressComparisonVersion:snap.suppressComparisonVersion}:{}),...(snap.comparisonGroups?{comparisonGroups:settleGroups(snap.comparisonGroups)}:{}),...(includeReferences&&snap.references?{references:snap.references}: {})};
 }
 // Current authenticated morning view: avoid all retired ranking/pair/TRACE aggregation once the active frozen snapshot validates.
