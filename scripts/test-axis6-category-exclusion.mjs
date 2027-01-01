@@ -14,6 +14,7 @@ const groups={main:[{...r,raceId:'test',orders:f.orders.main}],hole:[],rough:[]}
 assert.equal(buildCategoryExclusionAudit(groups,[r]).groups.main[0].status,f.flags[0]?'would_exclude':'retain');
 assert.equal(buildCategoryExclusionAudit(groups,[r,r]).groups.main[0].status,'unavailable');
 assert.equal(buildCategoryExclusionAudit(groups,[]).groups.main[0].status,'unavailable');
+assert.equal(buildCategoryExclusionAudit(groups,[{...r,raceCard:{...r.raceCard,statsByBoat:[null,...r.raceCard.statsByBoat.slice(1)]}}]).groups.main[0].status,'unavailable');
 assert.equal(JSON.stringify(groups),before);
 assert.equal(categoryExclusionDecision('main',f.venue,f.race,{...raw,ST:[null,...raw.ST.slice(1)]},f.orders.main),null);
 console.log(JSON.stringify({checks:n,maxScoreDiff:max,missingDuplicateNoMutation:'PASS'}));
