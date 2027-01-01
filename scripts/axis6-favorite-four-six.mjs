@@ -38,3 +38,32 @@ export function favorite46Select(records,date,now,verified){
  const group=(n,key,min)=>candidates.filter(p=>p[key]>=min).sort((a,b)=>b[key]-a[key]||a.venue-b.venue||a.race-b.race).slice(0,20).map(({orders,fit4,mass6,...p})=>({...p,score:key==='fit4'?fit4:mass6,orders:orders.slice(0,n)}));
  return {eligible:candidates.length,groups:{four:group(4,'fit4',FAVORITE46_THRESHOLDS.four),six:group(6,'mass6',FAVORITE46_THRESHOLDS.six)}};
 }
+
+// Independent prospective study; existing 4/6 selection and orders remain unchanged.
+export const FAVORITE46_RESEARCH_VERSION='axis6_favorite_4_6_role_shadow_v1';
+export function buildFavorite46Research(plan,records){
+ const groups={four02:[],four01:[],sixRank1:[]},counts={four:0,six:0,missingFour:0,missingSix:0};
+ const index=new Map();for(const r of records){const k=r.venue+':'+r.race;index.set(k,index.has(k)?null:r);}
+ for(const cat of ['four','six']){
+  const n=cat==='four'?4:6;const list=plan?.groups?.[cat];if(!Array.isArray(list))return null;
+  counts[cat]=list.length;
+  for(const p of list){
+   const r=index.get(p.venue+':'+p.race),rank=r?.rankedScores,stats=r?.raceCard?.statsByBoat,full=r&&favorite46FromRecord(r);
+   if(!r||r.capturedAt!==p.capturedAt||r.deadlineAt!==p.deadlineAt||!full||JSON.stringify(full.orders.slice(0,n))!==JSON.stringify(p.orders))return null;
+   const validRank=Array.isArray(rank)&&six(rank.map(x=>x?.boat))&&rank.every(x=>Number.isFinite(x.score));
+   if(!validRank||!Array.isArray(stats)||!six(stats.map(x=>x?.boat))){counts[cat==='four'?'missingFour':'missingSix']++;continue;}
+   const oneRank=rank.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).findIndex(x=>x.boat===1)+1;
+   const item={venue:p.venue,race:p.race,capturedAt:p.capturedAt,deadlineAt:p.deadlineAt,score:p.score};
+   if(cat==='six'){if(oneRank===1)groups.sixRank1.push({...item,oneRank,orders:p.orders.map(t=>t.slice())});continue;}
+   if(!stats.every(x=>Number.isFinite(x.averageST)&&x.averageST>0)){counts.missingFour++;continue;}
+   const gap=stats.find(x=>x.boat===1).averageST-Math.min(...stats.filter(x=>x.boat!==1).map(x=>x.averageST));
+   if(gap>.02)continue;
+   const st=stats.slice().sort((a,b)=>a.averageST-b.averageST||a.boat-b.boat).map(x=>x.boat),base=p.orders,heads=new Set(base.map(t=>t[0])),seen=new Set(base.map(t=>t.join('-')));
+   const pool=[...full.orders.slice(4),...base.map(([a,b,c])=>[b,a,c]),...base.map(([a,b,c])=>[c,b,a])].filter(t=>!heads.has(t[0])).sort((a,b)=>st.indexOf(a[0])-st.indexOf(b[0]));
+   const next=pool.find(t=>!seen.has(t.join('-'))),orders=next?[...base.slice(0,3),next].map(t=>t.slice()):base.map(t=>t.slice());
+   const entry={...item,oneSTGap:gap,orders};
+   groups.four02.push(entry);if(gap<=.01)groups.four01.push({...entry,orders:orders.map(t=>t.slice())});
+  }
+ }
+ return {version:FAVORITE46_RESEARCH_VERSION,counts,groups};
+}
