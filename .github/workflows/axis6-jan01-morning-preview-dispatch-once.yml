@@ -1,4 +1,4 @@
-name: AXIS6 one-time validated swap preview request
+name: AXIS6 one-time verified deadline preview request
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
@@ -11,31 +11,39 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dispatch:
-    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request one validated swap preview rollout'
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request one verified deadline preview rollout'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
           persist-credentials: false
-      - name: Verify preview changes and run morning tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact preview-only follow-up and deadline regressions
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 'fb32398c502da565e576ade944dbabcd9819e44b'
+          test "$(git rev-parse HEAD^)" = '68da7d593081ebee0e041e790112377ebf151654'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/axis6-jan01-morning-preview-dispatch-once.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --check worker.js
-          node scripts/test-axis6-validated-swap.mjs
+          node scripts/test-axis6-result-archive-serialization.mjs
+          node scripts/test-axis6-batch-before-store.mjs
+          node scripts/test-axis6-morning-sort.mjs
           node scripts/test-morning-ranking-persistence.mjs
-          node scripts/test-axis6-hybrid-member-route.mjs
           node scripts/test-partial-beforeinfo-chain.mjs
-          node scripts/axis6-next-morning-gap-audit.test.mjs
-      - name: Dispatch existing authenticated preview workflow only
+      - name: Require isolated validation of exact parent before requesting authenticated preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          for id in 53099724130 53099724120 53099724146; do
+            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = '68da7d593081ebee0e041e790112377ebf151654'
+            gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          done
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fix-boat-score-2-syntax-20261115" --jq .object.sha)" = "$GITHUB_SHA"
           gh workflow run boat-score-2-preview-deploy.yml --repo "$GITHUB_REPOSITORY" --ref 'fix-boat-score-2-syntax-20261115' -f authenticated_deploy_enable=true -f authenticated_deploy_prepare_only=true -f access_idp_audit_only=false -f payout_research_mode=none
           echo 'Requested authenticated preview only; deployment result is a separate run.'
