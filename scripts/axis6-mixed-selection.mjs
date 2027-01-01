@@ -221,6 +221,22 @@ function applyMorningSwapGroups(groups){
   p.morningOriginalOrders=original;p.morningSwapVersion='axis6_morning_swap_next_v2';p.orders=orders;
  }
 }
+// Separate pre-deadline suppress comparison; primary ten tickets and selection remain intact.
+export const SUPPRESS_VERSION='axis6_suppress_12_14_shadow_v1';
+export function buildSuppressComparison(orders,cat){
+ if(!validOrders(orders)||!cats.includes(cat))return null;
+ const group=(a,b)=>{const [x,y]=[a,b].sort((a,b)=>a-b);return x===1?(y<=3?'A':'B'):y<=3?'C':x<=3?'D':'E';};
+ const plan=(base,total)=>{const head=orders.slice(0,base),seen=new Set(head.map(key)),pool=[],out=[];
+  for(const [a,b,c] of head)for(const [kind,t,g] of [['12',[b,a,c],group(a,b)],['13',[c,b,a],group(a,c)],['23',[a,c,b],group(b,c)]])if(!seen.has(key(t)))pool.push({kind,t,g});
+  const match=z=>cat==='main'?z.kind==='13':cat==='hole'?z.kind==='12'&&z.g==='B':z.kind==='23'&&z.g==='D';
+  for(const z of [...pool.filter(match),...pool.filter(z=>!match(z))]){if(out.length>=total-base)break;const k=key(z.t);if(!seen.has(k)){out.push(z.t);seen.add(k);}}
+  return [...head,...out];
+ };
+ const top=orders.slice(0,8),bottom=orders.slice(8),adaptiveBase=bottom.every(t=>top.some(z=>z[0]===t[0]&&z[1]===t[1]))?8:10;
+ return {fixed12:plan(8,12),fixed14:plan(10,14),adaptive14:plan(adaptiveBase,14),adaptiveBase};
+}
+function validSuppressComparison(p,cat){const original=p.morningOriginalOrders??p.orders,expected=buildSuppressComparison(original,cat);return !!expected&&key(p.suppressComparison)===key(expected);}
+
 function validMorningSwap(p){
  const rule=p.morningSwapVersion==='axis6_morning_swap_top3_v1'?applyMorningSwapTop3:p.morningSwapVersion==='axis6_morning_swap_next_v2'?applyMorningSwapNext:null;
  return !!rule&&validOrders(p.morningOriginalOrders)&&key(rule(p.morningOriginalOrders))===key(p.orders);
@@ -230,6 +246,7 @@ export function validateMixedSnapshot(s,date,now=Date.now()){
  // Explicit historical version allow-list: new models must not invalidate old frozen tickets.
  if(s?.version!==MIXED_VERSION||![m.version,'mixed_20261227_v1'].includes(s.modelVersion)||s.date!==date||date<'20261228'||!windowOK(date,at)||at>now||(!independent&&s.collectionComplete!==true)||(independent&&typeof s.collectionComplete!=='boolean')||!Number.isInteger(s.eligible)||s.eligible<(independent?0:30)||s.eligible>288||!s.groups)return null;
  if(s.policy!==undefined&&!hybrid)return null;
+ const suppress=s.suppressComparisonVersion!==undefined;if(suppress&&(!fit||date<'20270102'||s.suppressComparisonVersion!==SUPPRESS_VERSION))return null;
  if(independent&&(!s.collectionComplete||!fit&&s.gradeComplete!==true)&&!(new Date(at+32400000).getUTCHours()===9&&new Date(at+32400000).getUTCMinutes()>=10))return null;
  if(independent&&(!Number.isInteger(s.collected)||!Number.isInteger(s.expected)||s.expected<1||s.expected>288||s.collected<1||s.collected>s.expected||s.collectionComplete!==(s.collected===s.expected)||typeof s.gradeComplete!=='boolean'||!Number.isInteger(s.generalCount)||(!fit&&s.generalCount<s.eligible)||s.generalCount>s.collected||s.eligible>s.collected))return null;
  if(fit&&(date<CALIBRATION.date||s.fitSelection?.version!==CALIBRATION.version||s.fitSelection.date!==date||s.fitSelection.trainingN!==CALIBRATION.trainingN||s.fitSelection.trainingThrough!==CALIBRATION.trainingThrough||s.fitSelection.holeThreshold!==CALIBRATION.holeThreshold||s.fitSelection.roughThreshold!==CALIBRATION.roughThreshold||s.fitSelection.eligible!==s.eligible||!Number.isInteger(s.fitSelection.profileRaces)||s.fitSelection.profileRaces<3000||!Number.isInteger(s.fitSelection.profileComplete)||s.fitSelection.profileComplete<0||s.fitSelection.profileComplete>s.eligible||!['hole','rough'].every(k=>Number.isInteger(s.fitSelection.qualifying?.[k])&&s.fitSelection.qualifying[k]>=s.groups?.[k]?.length)))return null;
@@ -239,6 +256,7 @@ export function validateMixedSnapshot(s,date,now=Date.now()){
  for(const cat of cats){
   const rows=s.groups[cat],local=new Set();if(!Array.isArray(rows)||rows.length<(hybrid?0:10)||rows.length>20)return null;let prior=null;
   for(const r of rows){
+   if(suppress?!validSuppressComparison(r,cat):r.suppressComparison!==undefined)return null;
    if(fit&&cat!=='main'&&(r.fitThreshold!==s.fitSelection[cat+'Threshold']||r.score<r.fitThreshold))return null;
    if(!identity(r)||local.has(r.raceId)||!validOrders(r.orders)||!validOrders(r.base)||!Number.isFinite(r.score)||!Number.isFinite(r.risk)||typeof r.switched!=='boolean'||r.switched!==(key(r.base)!==key(r.morningOriginalOrders??r.orders))||(r.morningSwapVersion!==undefined||r.morningOriginalOrders!==undefined?(!fit||date<'20270102'||!validMorningSwap(r)):false)||(r.morningOriginalOrders??r.orders).filter(o=>!r.base.some(b=>key(b)===key(o))).length>1||(prior&&(prior.score<r.score||(prior.score===r.score&&prior.raceId>r.raceId))))return null;
    const sig=ticketSetKey(r.orders),prev=seen.get(r.raceId);
@@ -285,6 +303,7 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
    if(comparisonGroups)for(const cat of ['hole','rough'])comparisonGroups[cat]=comparisonGroups[cat].filter(p=>Date.parse(p.deadlineAt)>end+480000);
    const snap={version:MIXED_VERSION,modelVersion:m.version,date,savedAt:new Date(end).toISOString(),collectionComplete:complete,eligible:fit.eligible,generalCount:0,groups:fit.groups,policy:FIT_POLICY,legacySavedAt:legacy.savedAt,collected:rows.length,expected:venues.length*12,gradeComplete:false,references:fit.references,fitSelection:fit.fitSelection,...(comparisonGroups?{comparisonGroups}:{})};
    if(options.morningSwap===true&&date>='20270102')applyMorningSwapGroups(snap.groups);
+   if(options.suppressComparison===true&&date>='20270102'){snap.suppressComparisonVersion=SUPPRESS_VERSION;for(const cat of cats)for(const p of snap.groups[cat])p.suppressComparison=buildSuppressComparison(p.morningOriginalOrders??p.orders,cat);}
    if(!validateMixedSnapshot(snap,date,end))return {status:'fit_deadline_or_validation_failed'};
    if(await kv.get(storageKey(date)))return {status:'already_saved'};
    const writeAt=clock();if(!windowOK(date,writeAt)||[...Object.values(snap.groups).flat(),...Object.values(comparisonGroups||{}).flat()].some(p=>Date.parse(p.deadlineAt)<=writeAt+480000))return {status:'fit_deadline_or_validation_failed'};
