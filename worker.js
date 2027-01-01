@@ -3117,7 +3117,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  for(const item of discovered){if(item.deferred)continue;state.discoveryAttempts[item.id]=(state.discoveryAttempts[item.id]||0)+1;if(item.row){state.deadlines[item.id]=item.row;candidates.set(item.id,item.row);delete state.discoveryFailures[item.id];}else state.discoveryFailures[item.id]={reason:item.reason||'unknown',at:new Date().toISOString()};}
  const eligible=[...candidates.values()].filter(row=>{
   const id=row.venue+':'+row.race,deadline=Date.parse(row.deadlineAt||'');
-  return row.date===date&&Number.isInteger(row.venue)&&row.venue>=1&&row.venue<=24&&Number.isInteger(row.race)&&row.race>=1&&row.race<=12&&Number.isFinite(deadline)&&deadline-Date.now()<=900000&&deadline-Date.now()>=15000&&!state.records[id]&&(state.attempts[id]||0)<6;
+  return row.date===date&&Number.isInteger(row.venue)&&row.venue>=1&&row.venue<=24&&Number.isInteger(row.race)&&row.race>=1&&row.race<=12&&Number.isFinite(deadline)&&deadline-Date.now()<=900000&&deadline-Date.now()>=15000&&(!state.records[id]||Date.parse(state.records[id].deadlineAt)!==deadline)&&(state.attempts[id]||0)<6;
  }).sort((a,b)=>Number(batchRaceIds.has(b.venue+':'+b.race))-Number(batchRaceIds.has(a.venue+':'+a.race))||Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt));
  const pending=eligible.slice(0,18);
  const confirmedThisScan=new Set(discovered.filter(x=>x.confirmedThisScan).map(x=>x.id));
@@ -3166,7 +3166,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
    return {id,record:observation};
   }catch(e){return {id,reason:stage+'_'+String(e?.name||'error')};}
  });
- for(const row of rows){if(row.deferred)continue;state.attempts[row.id]=(state.attempts[row.id]||0)+1;state.attemptHistory[row.id]=[...(state.attemptHistory[row.id]||[]),{at:new Date().toISOString(),outcome:row.record?'saved':row.reason||'unknown',details:row.details||null}].slice(-6);if(row.record&&!state.records[row.id]){state.records[row.id]=row.record;delete state.failures[row.id];}else if(!row.record){state.failures[row.id]={reason:row.reason||'unknown',details:row.details||null,at:new Date().toISOString()};if(row.partial){const p=mergeArchivedPartialBeforeinfo(state.partialRecords[row.id],row.partial);if(Object.keys(p).length)state.partialRecords[row.id]=p;}}}
+ for(const row of rows){if(row.deferred)continue;state.attempts[row.id]=(state.attempts[row.id]||0)+1;state.attemptHistory[row.id]=[...(state.attemptHistory[row.id]||[]),{at:new Date().toISOString(),outcome:row.record?'saved':row.reason||'unknown',details:row.details||null}].slice(-6);if(row.record&&(!state.records[row.id]||Date.parse(state.records[row.id].deadlineAt)!==Date.parse(row.record.deadlineAt))){if(state.records[row.id]){state.previousDeadlineRecords??={};state.previousDeadlineRecords[row.id]=state.records[row.id];}state.records[row.id]=row.record;delete state.failures[row.id];}else if(!row.record){state.failures[row.id]={reason:row.reason||'unknown',details:row.details||null,at:new Date().toISOString()};if(row.partial){const p=mergeArchivedPartialBeforeinfo(state.partialRecords[row.id],row.partial);if(Object.keys(p).length)state.partialRecords[row.id]=p;}}}
  state.lastScan.accessDenied=accessDenied;
  state.lastScan.cooldownUntil=state.cooldownUntil||null;
  state.lastScan.cooldownReason=state.cooldownReason||null;
