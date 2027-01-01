@@ -14,7 +14,7 @@ assert.equal(a.categoryExclusionAudit.groups.four[0].status,'unvalidated');
 assert.equal(a.categoryExclusionAudit.groups.six[0].status,'unvalidated');
 assert.equal(a.categoryExclusionAudit.groups.four[0].candidateThreshold,.46564394029797845);
 assert.equal(a.categoryExclusionAudit.groups.four[0].candidateFlag,a.categoryExclusionAudit.groups.four[0].score>=.46564394029797845);
-assert.equal(a.categoryExclusionAudit.policyVersion,'axis6_exclusion_shadow_70_v2');
+assert.equal(a.categoryExclusionAudit.policyVersion,'axis6_exclusion_shadow_70_v3');
 assert.ok(!('candidateThreshold' in a.categoryExclusionAudit.groups.six[0]));
 const groups=Object.fromEntries(Object.entries(ADDITIONAL_EXCLUSION_POLICIES).map(([k,p])=>[k,[{venue:r.venue,race:r.race,capturedAt:k==='ichigeki'?undefined:capturedAt,deadlineAt,orders:expected.slice(0,p.points)}]]));
 const before=JSON.stringify(groups),out=buildAdditionalExclusionAudit(groups,[r]);
