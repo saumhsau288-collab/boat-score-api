@@ -1754,7 +1754,8 @@ function axisNewResearchSettlement(p,row,archive,date,now=Date.now()){
  const key=row.venue+':'+row.race,f=archive?.date===date?archive.records?.[key]:null,e=archive?.date===date?archive.exclusions?.[key]:null,same=x=>x?.date===date&&x.venue===row.venue&&x.race===row.race;
  const validOrder=x=>Array.isArray(x)&&x.length===6&&new Set(x).size===6&&x.every(v=>Number.isInteger(v)&&v>=1&&v<=6);
  let status='pending',actual=null,payout=null,exclusionReason=null;
- if(now<Date.parse(row.deadlineAt))status='upcoming';
+ if(e?.cancelled===true&&!f&&same(e)){status='excluded';exclusionReason='中止';}
+ else if(now<Date.parse(row.deadlineAt))status='upcoming';
  else if(e&&f||e&&!same(e)||f&&!same(f))status='pending';
  else if(e||f?.refundStatus==='yes'||f?.excluded===true||f?.excludedBoats?.length||
    f?.boats?.some(b=>/転覆|フライング|返還|^F$/.test(String(b?.status)))){status='excluded';const q=e||f,display=excludedDisplayOrder(q,date,row.venue,row.race);actual=display?display.split('-').map(Number):null;const pay=q.payouts?.length===1?q.payouts[0]:null;if(actual&&pay?.combination===display&&Number.isSafeInteger(pay.yen)&&pay.yen>0)payout=pay.yen;exclusionReason=q.refundStatus==='yes'?'返還':(q.boats||q.excludedBoats||[]).map(x=>x.status).filter(Boolean).join('、')||'事故等';}
@@ -2775,7 +2776,7 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
  }
  const pendingCandidates=targets.filter(({venue,race})=>{const id=venue+':'+race;return retryAllowed(id)&&(!today||due.has(id));}).sort((a,b)=>(state.attempts[a.venue+':'+a.race]||0)-(state.attempts[b.venue+':'+b.race]||0));
  // Bounded settlement enrichment for already archived results. Never replace verified finish evidence.
- const settlementProblem=r=>r?(axisResultPayoutProblem(r)||(!['yes','none'].includes(r.refundStatus)?'refund_unverified':null)):null;
+ const settlementProblem=r=>r&&!r.cancelled?(axisResultPayoutProblem(r)||(!['yes','none'].includes(r.refundStatus)?'refund_unverified':null)):null;
  const settlementMissing=r=>!!settlementProblem(r);
  // Separate bounded current and historical recovery budgets, with paced retries.
  state.settlementRecoveryV4??={};
@@ -2811,6 +2812,10 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
    }
    const html=await response.text();if(html.length>1000000)return {id,reason:'response_too_large'};
    const result=parseOfficialFinishOrder(html),settlement=axisOfficialSettlement(html);
+   if(result.verified!==true&&officialResultCancelled(html,response.url,date,venue,race)){
+    if(state.records[id])return {id,reason:'cancellation_conflicts_with_verified_result'};
+    return {id,reason:'official_cancelled',exclusion:{date,venue,race,cancelled:true,boats:[],finishOrder:null,displayPodium:null,refundStatus:'unknown',payouts:[],source,capturedAt:new Date().toISOString()}};
+   }
    const settlementShape=axisSettlementShape(html);
    if(result.reason==='official_nonfinish_excluded'&&result.excludedBoats?.length||settlement.refundStatus==='yes')return {id,reason:'official_excluded',exclusion:{date,venue,race,boats:result.excludedBoats||[],finishOrder:result.verified?result.finishOrder:null,displayPodium:result.displayPodium||null,...settlement,settlementShape,source,capturedAt:new Date().toISOString()}};
    if(result.verified!==true)return {id,reason:result.reason||'unverified'};
@@ -3049,14 +3054,16 @@ async function runScheduledBatchBeforeMinuteCore(env,scheduledTime,storage){
   const kv=env.MORNING_KV,entries={...await readBatchBeforeDay(kv,date,targets),...await storage.get('batchEntries')||{}};
   const missing=due.filter(t=>!entries[batchBeforeId(t)]);if(!missing.length){if(await storage.get('batchIndexDirty')){await publishBatchBeforeDay(kv,date,targets,entries);await storage.delete('batchIndexDirty');}return {status:'already_saved'};}
   const attemptKey='axis6-batch-before:minute-attempts:v1:'+date;
-  const [morning,archive,attempts]=await Promise.all([kv.get('morning:'+date),kv.get('before-archive:v1:'+date),kv.get(attemptKey)]).then(a=>a.map(v=>JSON.parse(v||'null')));
+  const [morning,archive,attempts,resultArchive]=await Promise.all([kv.get('morning:'+date),kv.get('before-archive:v1:'+date),kv.get(attemptKey),kv.get('result-archive:v1:'+date)]).then(a=>a.map(v=>JSON.parse(v||'null')));
+  const cancelled=id=>{const x=resultArchive?.date===date?resultArchive.exclusions?.[id]:null;return x?.cancelled===true&&x.date===date&&id===x.venue+':'+x.race&&!resultArchive.records?.[id];};
   const state=archive?.date===date?{records:{...archive.records}}:{records:{}};
+  for(const id of Object.keys(state.records))if(cancelled(id))delete state.records[id];
   const morningByRace=new Map(),counts=new Map();
   for(const r of morning?.date===date?morning.records||[]:[])if(validSavedMorningRecord(r,date)){const k=r.venue+':'+r.race;counts.set(k,(counts.get(k)||0)+1);morningByRace.set(k,r);}
   for(const [k,n] of counts)if(n!==1)morningByRace.delete(k);
   const tracker=attempts?.date===date?attempts:{date,attempts:{},cooldownUntil:0};
   const cooling=Date.parse(archive?.cooldownUntil||'')>now||tracker.cooldownUntil>now||!!await axisResultReadCooldown(kv,now);
-  const byRace=new Map();for(const t of missing){const k=t.venue+':'+t.race;if(!byRace.has(k))byRace.set(k,t);}
+  const byRace=new Map();for(const t of missing){const k=t.venue+':'+t.race;if(!cancelled(k)&&!byRace.has(k))byRace.set(k,t);}
   let changed=false,requested=0,denied=false;
   const noteDenied=res=>{if(res.status!==403&&res.status!==429)return;denied=true;const r=res.headers?.get('Retry-After'),d=r&&/^\d+$/.test(r)?Number(r)*1000:Date.parse(r||'')-Date.now();tracker.cooldownUntil=Date.now()+Math.max(res.status===403?1800000:900000,Number.isFinite(d)?d:0);changed=true;};
   if(!cooling)for(const [id,t] of [...byRace].sort((a,b)=>Date.parse(a[1].deadlineAt)-Date.parse(b[1].deadlineAt))){
@@ -3098,7 +3105,8 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  const date=jstDateFromUtc(new Date(scheduledTime)),now=Date.now();
  const key='before-archive:v1:'+date;
  const resultCooldown=await axisResultReadCooldown(env.MORNING_KV,now);if(resultCooldown)return {date,status:'cooldown',cooldownUntil:new Date(resultCooldown.until).toISOString(),cooldownReason:'result_upstream'};
- const [morning,storedState]=await Promise.all([env.MORNING_KV.get('morning:'+date).then(v=>JSON.parse(v||'null')),env.MORNING_KV.get(key).then(v=>JSON.parse(v||'null'))]);
+ const [morning,storedState,resultArchive]=await Promise.all([env.MORNING_KV.get('morning:'+date).then(v=>JSON.parse(v||'null')),env.MORNING_KV.get(key).then(v=>JSON.parse(v||'null')),env.MORNING_KV.get('result-archive:v1:'+date).then(v=>JSON.parse(v||'null'))]);
+ const cancelled=id=>{const x=resultArchive?.date===date?resultArchive.exclusions?.[id]:null;return x?.cancelled===true&&x.date===date&&id===x.venue+':'+x.race&&!resultArchive.records?.[id];};
  const state=storedState||{date,version:1,records:{},attempts:{}};
  const previousFingerprint=beforeArchiveFingerprint(state);
  const batchTargets=await axisBatchBeforeTargetRows(env,date).catch(()=>[]),batchRaceIds=new Set(batchTargets.map(p=>p.venue+':'+p.race));
@@ -3121,8 +3129,8 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  state.venues=venues;
  for(const row of Object.values(state.deadlines))if(validIdentity(row))candidates.set(row.venue+':'+row.race,row);
  for(const row of Object.values(state.records))if(validIdentity(row)&&!candidates.has(row.venue+':'+row.race))candidates.set(row.venue+':'+row.race,row);
- const missing=venues.filter(v=>Number.isInteger(v)&&v>=1&&v<=24).flatMap(venue=>Array.from({length:12},(_,i)=>({venue,race:i+1}))).filter(({venue,race})=>!candidates.has(venue+':'+race)&&(state.discoveryAttempts[venue+':'+race]||0)<8).sort((a,b)=>(state.discoveryAttempts[a.venue+':'+a.race]||0)-(state.discoveryAttempts[b.venue+':'+b.race]||0)||a.race-b.race).slice(0,6);
- const refresh=selectVenueDeadlineRefresh(candidates,state.deadlineRefreshAt,now,missing.length?3:6);
+ const missing=venues.filter(v=>Number.isInteger(v)&&v>=1&&v<=24).flatMap(venue=>Array.from({length:12},(_,i)=>({venue,race:i+1}))).filter(({venue,race})=>!cancelled(venue+':'+race)&&!candidates.has(venue+':'+race)&&(state.discoveryAttempts[venue+':'+race]||0)<8).sort((a,b)=>(state.discoveryAttempts[a.venue+':'+a.race]||0)-(state.discoveryAttempts[b.venue+':'+b.race]||0)||a.race-b.race).slice(0,6);
+ const refresh=selectVenueDeadlineRefresh(new Map([...candidates].filter(([id])=>!cancelled(id))),state.deadlineRefreshAt,now,missing.length?3:6);
  const discoveryQueue=[...refresh,...missing.filter(r=>!refresh.some(q=>q.venue===r.venue&&q.race===r.race)).slice(0,6-refresh.length)];
  let accessDenied=false;
  const noteDenied=res=>{if(res.status!==403&&res.status!==429)return;accessDenied=true;const raw=res.headers?.get?.('Retry-After');const seconds=raw&&/^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw||'')-Date.now();const delay=Math.max(res.status===403?1800000:900000,Number.isFinite(seconds)?seconds:0);const until=Date.now()+delay;if(!Number.isFinite(Date.parse(state.cooldownUntil||''))||until>Date.parse(state.cooldownUntil)){state.cooldownUntil=new Date(until).toISOString();state.cooldownReason='http_'+res.status;}};
@@ -3150,7 +3158,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  for(const item of discovered){if(item.deferred)continue;if(!refresh.some(r=>r.venue+':'+r.race===item.id))state.discoveryAttempts[item.id]=(state.discoveryAttempts[item.id]||0)+1;if(item.row){state.deadlines[item.id]=item.row;candidates.set(item.id,item.row);delete state.discoveryFailures[item.id];}else state.discoveryFailures[item.id]={reason:item.reason||'unknown',at:new Date().toISOString()};}
  const eligible=[...candidates.values()].filter(row=>{
   const id=row.venue+':'+row.race,deadline=Date.parse(row.deadlineAt||'');
-  return row.date===date&&Number.isInteger(row.venue)&&row.venue>=1&&row.venue<=24&&Number.isInteger(row.race)&&row.race>=1&&row.race<=12&&Number.isFinite(deadline)&&deadline-Date.now()<=900000&&deadline-Date.now()>=15000&&(!state.records[id]||Date.parse(state.records[id].deadlineAt)!==deadline)&&(state.attempts[id]||0)<6;
+  return !cancelled(id)&&row.date===date&&Number.isInteger(row.venue)&&row.venue>=1&&row.venue<=24&&Number.isInteger(row.race)&&row.race>=1&&row.race<=12&&Number.isFinite(deadline)&&deadline-Date.now()<=900000&&deadline-Date.now()>=15000&&(!state.records[id]||Date.parse(state.records[id].deadlineAt)!==deadline)&&(state.attempts[id]||0)<6;
  }).sort((a,b)=>Number(batchRaceIds.has(b.venue+':'+b.race))-Number(batchRaceIds.has(a.venue+':'+a.race))||Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt));
  const pending=eligible.slice(0,18);
  const confirmedThisScan=new Set(discovered.filter(x=>x.confirmedThisScan).map(x=>x.id));
@@ -3213,7 +3221,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
  for(const item of rows)if(!item.record&&!item.deferred){const reason=item.reason||'unknown';state.lastScan.failureReasons[reason]=(state.lastScan.failureReasons[reason]||0)+1;}
  const archiveWritten=await persistBeforeArchiveIfChanged(env.MORNING_KV,key,state,previousFingerprint);
  console.log('before_archive_scan',JSON.stringify({date,...state.lastScan,archiveWritten}));
- let batchBefore=null;try{if(batchTargets.length)batchBefore=await axisBatchBeforeAppend(env,date,batchTargets,morningByRace,state);}catch(e){batchBefore={status:'failed'};console.warn('batch_before_append_failed',String(e?.name||'Error'));}
+ let batchBefore=null;try{if(batchTargets.length)batchBefore=await axisBatchBeforeAppend(env,date,batchTargets,morningByRace,{...state,records:Object.fromEntries(Object.entries(state.records).filter(([id])=>!cancelled(id)))});}catch(e){batchBefore={status:'failed'};console.warn('batch_before_append_failed',String(e?.name||'Error'));}
  // G2 revised snapshots are separate from historical reference recalculations.
  const g2Counts=new Map();
  for(const row of (morning?.date===date&&Array.isArray(morning.records)?morning.records:[])){const id=row.venue+':'+row.race;g2Counts.set(id,(g2Counts.get(id)||0)+1);}
@@ -4311,6 +4319,7 @@ function axisSharedG2MorningSelection(data,names,onSelect,endpoint='/api/morning
    const supplemental=document.createElement('details'),suppTitle=document.createElement('summary');suppTitle.textContent='追加候補（別集計） '+extra.length+'R ／ '+stats(extra);supplemental.append(suppTitle);const renderRace=(i,p)=>{const status=p.status==='settled'?(p.matched?'hit':'miss'):p.status,frame=axisSharedMorningRaceFrame(status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race,p),detail=document.createElement('p');
     button.onclick=()=>entry.select(p,button);detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
     detail.textContent=({legacy_main:'旧本命・固定10点 ／ ',legacy_hole_new_orders:'旧穴選定＋新着順 ／ ',legacy_hole_fallback:'旧穴着順（新方式の入力不足） ／ ',new_rough:'新荒れ ／ ',additional:'追加候補 ／ '}[p.source]||'')+'締切 '+axisSharedMorningDeadline(p.deadlineAt)+(p.switched?' ／ 着順1点補正':'')+nl+'予想10点：'+axisCompactBatchTickets(p.orders)+nl+'公式着順：'+(p.actual?.join('-')||'未確定')+' ／ 払戻：'+axisSharedMorningPayout(p.payout)+nl+axisSharedMorningVerdict(status)+(p.status==='excluded'?' ／ '+(p.exclusionReason||'事故等'):'');
+    if(p.status==='excluded'&&p.exclusionReason==='中止'){button.textContent+=' ／ 中止';button.style.color='#f87171';frame.style.borderColor='#f87171';}
     const add=batch?.rows?.find(x=>x.venue===p.venue&&x.race===p.race);if(batch){const swapLabel=add?.model?.startsWith('axis6_validated_swap_before_trial_v1:')?(add.model.endsWith(':unchanged')?'・入替条件なし':'・入替方式') : '';detail.textContent+=nl+(add?'直前追加10点（'+axisSharedMorningDeadline(add.savedAt)+swapLabel+'）：'+axisCompactBatchTickets(add.orders)+(add.matched===true?' 🎯':add.matched===false?' 不的中':''):(Date.now()<Date.parse(p.deadlineAt)?'直前追加：情報取得・保存待ち':'直前追加：未保存'));}
     frame.append(button,detail);axisCopyControls(frame,[[label+' 朝10点',p.orders],[label+' 直前10点',add?.orders]],p,names);(p.source==='additional'?supplemental:group).append(frame);
    };for(const [i,p] of all.entries())if(p.source!=='additional')renderRace(i,p);if(extra.length){entry.supplemental=supplemental;let rendered=false;const expand=()=>{if(!supplemental.open||rendered)return;rendered=true;for(const [i,p] of all.entries())if(p.source==='additional')renderRace(i,p);axisMorningSortApply(supplemental);};supplemental.addEventListener('toggle',expand);group.append(supplemental);if(prior?.supplemental?.open){supplemental.open=true;expand();}}section.append(group);
@@ -11685,6 +11694,18 @@ function rankTrifectaCandidates(rankedScores, bonus=18) {
 }
 
 
+// Only a race-specific official result heading is cancellation evidence. A missing
+// timetable, inaccessible page, other day in a meeting, or empty result is not.
+function officialResultCancelled(html,source,date,venue,race){
+ if(typeof html!=='string'||html.length>1000000)return false;
+ try{
+  const u=new URL(source);
+  if(u.origin!=='https://www.boatrace.jp'||u.pathname!=='/owpc/pc/race/raceresult'||u.searchParams.get('hd')!==date||Number(u.searchParams.get('jcd'))!==venue||Number(u.searchParams.get('rno'))!==race)return false;
+ }catch{return false;}
+ const clean=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<!--[\s\S]*?-->/g,' ');
+ const headers=[...clean.matchAll(/<h3\b[^>]*>([\s\S]*?)<\/h3>/gi)].map(m=>m[1].replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').normalize('NFKC').replace(/\s+/g,''));
+ return headers.includes('レース中止');
+}
 function parseOfficialResultIdentities(html,order){
  const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').normalize('NFKC').replace(/\s+/g,' ').trim();
  const candidates=[];
