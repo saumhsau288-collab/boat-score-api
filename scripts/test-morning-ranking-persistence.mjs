@@ -2326,3 +2326,35 @@ await import('./test-axis6-batch-before-store.mjs');
  assert.equal(legacyCalls,0);assert.equal(JSON.stringify(result.mixedSelections[0].morning.orders),JSON.stringify(orders));assert.equal(result.groups.length,0);
  console.log('AXIS6 current individual shortcut: exact saved tickets, zero retired cohort calls PASS');
 }
+
+
+// A saved, valid four/six-point snapshot must survive only insignificant runtime
+// rounding drift. Source identity, thresholds and exact orders still fail closed.
+{
+ const start=src.indexOf('async function axisFavorite46View('),end=src.indexOf('\n// Called immediately after successful morning persistence',start);
+ assert.ok(start>=0&&end>start);
+ const date='20270101',selectionAt='2026-12-31T20:35:13.731Z',savedAt='2026-12-31T20:35:13.834Z',deadlineAt='2027-01-01T03:00:00Z',now=Date.parse('2027-01-01T04:00:00Z');
+ const rows=[{venue:23,race:8,capturedAt:'2026-12-31T20:30:00Z',deadlineAt},{venue:15,race:10,capturedAt:'2026-12-31T20:31:00Z',deadlineAt}];
+ const orders=[2,3,4,5,6].flatMap(b=>[2,3,4,5,6].filter(c=>c!==b).map(c=>[1,b,c])).slice(0,10);
+ const expected={23:{fit4:0.6229735724184883,mass6:0.44,orders},15:{fit4:0.62,mass6:0.45268589760553274,orders}};
+ const version='axis6_favorite_4_6_frozen_v1',thresholds={four:.608,six:.43};
+ const fixture={version,date,selectionAt,savedAt,eligible:2,groups:{four:[{...rows[0],score:0.6229735724184882,orders:orders.slice(0,4)}],six:[{...rows[1],score:0.4526858976055328,orders:orders.slice(0,6)}]}};
+ let snapshot=structuredClone(fixture);
+ const run=vm.runInNewContext(src.slice(start,end)+'\naxisFavorite46View;',{
+  axisFavorite46Enabled:()=>true,axisFavorite46Key:d=>'axis6-favorite46:v1:'+d,axisFavorite46Window:()=>true,axisFavorite46Verified:()=>true,
+  FAVORITE46_VERSION:version,FAVORITE46_THRESHOLDS:thresholds,favorite46FromRecord:r=>expected[r.venue],
+  axisNewResearchSettlement:()=>({status:'pending',actual:null,payout:null})
+ });
+ const env={MORNING_KV:{async get(){return JSON.stringify(snapshot)},async put(){throw Error('read path must never write')}}},state={date,records:rows};
+ const view=()=>run(env,state,date,null,now);
+ const restored=await view();assert.equal(restored.status,'saved');assert.equal(restored.groups.four.length,1);assert.equal(restored.groups.six.length,1);
+ assert.equal(JSON.stringify(restored.groups.four[0].orders),JSON.stringify(fixture.groups.four[0].orders));
+ assert.equal(restored.groups.four[0].score,fixture.groups.four[0].score);assert.equal(restored.savedAt,savedAt);
+ for(const bad of [expected[23].fit4+1e-8,0.60,null,'0.6229735724184883']){
+  snapshot=structuredClone(fixture);snapshot.groups.four[0].score=bad;assert.equal((await view()).status,'unverified');
+ }
+ snapshot=structuredClone(fixture);snapshot.groups.four[0].orders[0]=[6,2,1];assert.equal((await view()).status,'unverified');
+ snapshot=structuredClone(fixture);snapshot.groups.six[0].deadlineAt='2027-01-01T03:01:00Z';assert.equal((await view()).status,'unverified');
+ snapshot=structuredClone(fixture);expected[23].fit4=.608; snapshot.groups.four[0].score=.608-1e-13;assert.equal((await view()).status,'unverified');
+ console.log('AXIS6 favorite46: machine precision drift accepted; malformed scores, below-threshold, changed tickets and deadlines rejected PASS');
+}
