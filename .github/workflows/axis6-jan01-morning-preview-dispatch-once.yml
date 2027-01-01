@@ -1,4 +1,4 @@
-name: AXIS6 one-time suppress comparison preview request
+name: AXIS6 one-time integrated morning comparison preview request
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
@@ -7,11 +7,11 @@ permissions:
   contents: read
   actions: write
 concurrency:
-  group: axis6-validated-suppress-preview-request
+  group: axis6-validated-integrated-morning-preview-request
   cancel-in-progress: false
 jobs:
   dispatch:
-    if: github.run_attempt == 1 && github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request one suppress comparison preview rollout'
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request one integrated morning comparison preview rollout'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -25,10 +25,11 @@ jobs:
       - name: Verify exact preview-only follow-up and suppress snapshot regressions
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = '4532a8250b54d0900ae4ffb2f403b491691bbce2'
+          test "$(git rev-parse HEAD^)" = '9f675755eddb7e78bcf0da362891a4423abfa24b'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/axis6-jan01-morning-preview-dispatch-once.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --check worker.js
+          node scripts/test-axis6-suppress-integrated-view.mjs
           node scripts/test-axis6-morning-swap-top3.mjs
           node scripts/test-axis6-result-archive-serialization.mjs
           node scripts/test-axis6-batch-before-store.mjs
@@ -40,8 +41,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for id in 53135707814 53135707725; do
-            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = '4532a8250b54d0900ae4ffb2f403b491691bbce2'
+          for id in 53137976902 53137976893; do
+            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = '9f675755eddb7e78bcf0da362891a4423abfa24b'
             gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
             test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
           done
