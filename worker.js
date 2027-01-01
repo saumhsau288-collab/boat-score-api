@@ -3887,6 +3887,17 @@ function axisCopyControls(host,groups,race=null,names=null){
     try{if(navigator.share){await navigator.share({text:message});return;}}catch(err){if(err?.name==='AbortError')return;}
     try{await navigator.clipboard.writeText(message);line.textContent='LINE投稿文 ✓ コピー済み';}catch{const area=document.createElement('textarea');area.value=message;area.readOnly=true;area.setAttribute('aria-label','LINE投稿文');area.style.cssText='width:100%;min-height:100px;font:inherit';row.append(area);area.focus();area.select();}
    };lineButtons.push(line);
+   if(race&&names){
+    for(const platform of ['Instagram','Threads']){
+     const social=document.createElement('button');social.type='button';social.textContent=label+' '+platform+'無料予想';social.style.cssText=b.style.cssText;
+     social.onclick=async e=>{
+      e?.stopPropagation?.();if(social.isConnected===false)return;
+      const nl=String.fromCharCode(10);
+      const message=['🚤 無料競艇予想','【'+label+'】',value,'','🔥広夢の競艇予想部屋🔥','参加無料・初心者歓迎',platform==='Instagram'?'LINEオープンチャットはプロフィールのリンクから。':'LINEオープンチャットはこちら：'+nl+'https://line.me/ti/g2/vmVoOtpPElJh9BAMXnHA9MZYKr-R5txRtmiPpA','予想は参考情報です。','#競艇予想 #競艇 #ボートレース #無料予想'].join(nl);
+      try{await navigator.clipboard.writeText(message);social.textContent=platform+'投稿文 ✓ コピー済み';}catch{const area=document.createElement('textarea');area.value=message;area.readOnly=true;area.setAttribute('aria-label',platform+'投稿文');area.style.cssText='width:100%;min-height:120px;font:inherit';row.append(area);area.focus();area.select();}
+     };lineButtons.push(social);
+    }
+   }
   }
  }
  for(const line of lineButtons)row.append(line);
