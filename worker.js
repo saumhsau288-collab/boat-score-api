@@ -2156,7 +2156,7 @@ async function axisFreezeHybridOnMorningSaved(env,state,clock=Date.now){
   if(existing){if(axisNextMorningEnabled(env,date))try{await axisFreezeNextMorning(env,date);}catch(e){console.warn('next_morning_freeze_failed',String(e?.name||'Error'));}return {status:'saved_or_verified'};}
   const pair=await freezeAxisPairBatch(env,date,clock,state);
   if(!pair)return await report({status:'pair_main_unavailable'});
-  const result=await freezeMixedFromMorningState(env.MORNING_KV,state,date,validSavedMorningRecord,clock,undefined,(st,d,t)=>axisIndependentHybridLegacySelection(env,st,d,t,pair),{independent:true,integrated:date>='20261229',allowPartial:axisFinalMorningAttempt(date,now),retireComparisons:axisMorningPruneEnabled(env,date)});
+  const result=await freezeMixedFromMorningState(env.MORNING_KV,state,date,validSavedMorningRecord,clock,undefined,(st,d,t)=>axisIndependentHybridLegacySelection(env,st,d,t,pair),{independent:true,integrated:date>='20261229',allowPartial:axisFinalMorningAttempt(date,now),retireComparisons:axisMorningPruneEnabled(env,date),morningSwap:env.AXIS_MORNING_SWAP_TOP3==='1'});
   console.log('mixed_selection_morning_saved',JSON.stringify({date,...result}));
    if(axisNextMorningEnabled(env,date)&&['saved_or_verified','already_saved'].includes(result.status))try{await axisFreezeNextMorning(env,date);}catch(e){console.warn('next_morning_freeze_failed',String(e?.name||'Error'));}
   return await report(result);
