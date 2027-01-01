@@ -61,7 +61,15 @@ export function analyzeDay({date,state,archive,snapshot,now},w,aggregate={}){
   for(const k of counts)methods['base'+k]=f.scenarioOrders.slice(0,k);
   for(const [g,{a,b}] of Object.entries(gates))if(x.gap12<=a&&x.gap45>=b)add('gate_'+g,{reverse10:methods.reverse10},q);
   add('all',{reverse10:methods.reverse10,base10:methods.base10},q);
-  if(x.gap12<=5&&x.gap45>=5){add('original',methods,q);for(const s of strata(r,x))add(s,{reverse10:methods.reverse10,base10:methods.base10},q);}
+  if(x.gap12<=5&&x.gap45>=5){for(const n of [8,10]){
+ const base=f.scenarioOrders.slice(0,n);
+ for(const mode of ['swap12','swap13','swap23','mixed']){
+ const candidates=base.flatMap(([a,b,c])=>mode==='swap12'?[[b,a,c]]:mode==='swap13'?[[c,b,a]]:mode==='swap23'?[[a,c,b]]:[[b,a,c],[c,b,a],[a,c,b]]);
+ const seen=new Set(base.map(key)),extra=candidates.filter(t=>{const k=key(t);if(seen.has(k))return false;seen.add(k);return true;});
+ for(const k of [2,4,6,8])methods['base'+n+'_'+mode+'_'+k]=base.concat(extra.slice(0,k));
+ }
+ }
+ add('original',methods,q);for(const s of strata(r,x))add(s,{reverse10:methods.reverse10,base10:methods.base10},q);}
  }
  return {status:'ok',coverage,groups:fmt(day)};
 }
