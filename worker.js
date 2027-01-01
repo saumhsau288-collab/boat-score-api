@@ -1860,7 +1860,7 @@ async function axisMixedResultView(env,date,archive,now=Date.now(),includeRefere
  const q=axisNewResearchSettlement({order:p.orders[0]},p,archive,date,now);
  return {...p,status:q.status,actual:q.actual,payout:q.payout,matched:q.status==='settled'?p.orders.some(o=>String(o)===String(q.actual)):null,exclusionReason:q.exclusionReason};
  })]));const groups=settleGroups(snap.groups);
- return {version:MIXED_VERSION,date,savedAt:snap.savedAt,eligible:snap.eligible,generalCount:snap.generalCount,policy:snap.policy,...(snap.fitSelection?{fitSelection:snap.fitSelection}:{}),legacySavedAt:snap.legacySavedAt,collectionComplete:snap.collectionComplete,collected:snap.collected,expected:snap.expected,gradeComplete:snap.gradeComplete,groups,...(snap.comparisonGroups?{comparisonGroups:settleGroups(snap.comparisonGroups)}:{}),...(includeReferences&&snap.references?{references:snap.references}: {})};
+ return {version:MIXED_VERSION,date,savedAt:snap.savedAt,eligible:snap.eligible,generalCount:snap.generalCount,policy:snap.policy,...(snap.fitSelection?{fitSelection:snap.fitSelection}:{}),legacySavedAt:snap.legacySavedAt,collectionComplete:snap.collectionComplete,collected:snap.collected,expected:snap.expected,gradeComplete:snap.gradeComplete,groups,...(snap.suppressComparisonVersion?{suppressComparisonVersion:snap.suppressComparisonVersion}:{}),...(snap.comparisonGroups?{comparisonGroups:settleGroups(snap.comparisonGroups)}:{}),...(includeReferences&&snap.references?{references:snap.references}: {})};
 }
 // Current authenticated morning view: avoid all retired ranking/pair/TRACE aggregation once the active frozen snapshot validates.
 // Keep legacy generation until replacement persistence and coverage are independently verified.
@@ -2165,7 +2165,7 @@ async function axisFreezeHybridOnMorningSaved(env,state,clock=Date.now){
   if(existing){if(axisNextMorningEnabled(env,date))try{await axisFreezeNextMorning(env,date);}catch(e){console.warn('next_morning_freeze_failed',String(e?.name||'Error'));}return {status:'saved_or_verified'};}
   const pair=await freezeAxisPairBatch(env,date,clock,state);
   if(!pair)return await report({status:'pair_main_unavailable'});
-  const result=await freezeMixedFromMorningState(env.MORNING_KV,state,date,validSavedMorningRecord,clock,undefined,(st,d,t)=>axisIndependentHybridLegacySelection(env,st,d,t,pair),{independent:true,integrated:date>='20261229',allowPartial:axisFinalMorningAttempt(date,now),retireComparisons:axisMorningPruneEnabled(env,date),morningSwap:env.AXIS_MORNING_SWAP_TOP3==='1'});
+  const result=await freezeMixedFromMorningState(env.MORNING_KV,state,date,validSavedMorningRecord,clock,undefined,(st,d,t)=>axisIndependentHybridLegacySelection(env,st,d,t,pair),{independent:true,integrated:date>='20261229',allowPartial:axisFinalMorningAttempt(date,now),retireComparisons:axisMorningPruneEnabled(env,date),morningSwap:env.AXIS_MORNING_SWAP_TOP3==='1',suppressComparison:env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_SUPPRESS_COMPARISON!=='0'});
   console.log('mixed_selection_morning_saved',JSON.stringify({date,...result}));
    if(axisNextMorningEnabled(env,date)&&['saved_or_verified','already_saved'].includes(result.status))try{await axisFreezeNextMorning(env,date);}catch(e){console.warn('next_morning_freeze_failed',String(e?.name||'Error'));}
   return await report(result);
@@ -4336,6 +4336,22 @@ function axisSharedG2MorningSelection(data,names,onSelect,endpoint='/api/morning
     frame.append(button,detail);axisCopyControls(frame,[[label+' 朝10点',p.orders],[label+' 直前10点',add?.orders]],p,names);(p.source==='additional'?supplemental:group).append(frame);
    };for(const [i,p] of all.entries())if(p.source!=='additional')renderRace(i,p);if(extra.length){entry.supplemental=supplemental;let rendered=false;const expand=()=>{if(!supplemental.open||rendered)return;rendered=true;for(const [i,p] of all.entries())if(p.source==='additional')renderRace(i,p);axisMorningSortApply(supplemental);};supplemental.addEventListener('toggle',expand);group.append(supplemental);if(prior?.supplemental?.open){supplemental.open=true;expand();}}section.append(group);
   }root.append(section);
+  if(mixed.suppressComparisonVersion==='axis6_suppress_12_14_shadow_v1'){
+   const suppress=document.createElement('details'),st=document.createElement('summary'),description=document.createElement('p');
+   st.textContent='抑え付き12・14点（朝固定・比較研究）';description.textContent='基本10点と別集計。固定12点＝基本8＋抑え4、固定14点＝基本10＋抑え4、切替14点＝基本8＋6または10＋4。区分別集計・重複あり。候補不足時は確認できた点数のみ。';suppress.append(st,description);
+   const specs=[['fixed12','固定12点'],['fixed14','固定14点'],['adaptive14','切替14点']];
+   const hit=(p,orders)=>p.status==='settled'&&Array.isArray(p.actual)&&orders.some(t=>String(t)===String(p.actual));
+   const stat=(rows,mode)=>{const done=rows.filter(p=>p.status==='settled'),points=done.reduce((n,p)=>n+p.suppressComparison[mode].length,0),hits=done.filter(p=>hit(p,p.suppressComparison[mode])),paid=hits.reduce((n,p)=>n+p.payout,0);return hits.length+'/'+done.length+'R'+(done.length?' ／ 的中率 '+(100*hits.length/done.length).toFixed(1)+'% ／ 回収率 '+(paid/points).toFixed(1)+'%':' ／ 照合待ち');};
+   for(const [cat,label] of [['main','本命'],['hole','V4穴'],['rough','V4荒れ']]){
+    const rows=(mixed.groups[cat]||[]).filter(p=>p.suppressComparison&&specs.every(([mode])=>Array.isArray(p.suppressComparison[mode])&&p.suppressComparison[mode].length>0)),fold=document.createElement('details'),sum=document.createElement('summary'),metrics=document.createElement('p');
+    sum.textContent=label+' 抑え比較 '+rows.length+'R';metrics.style.whiteSpace='pre-wrap';metrics.textContent=specs.map(([mode,name])=>name+'：'+stat(rows,mode)).join(nl);fold.append(sum,metrics);
+    for(const [i,p] of rows.entries()){
+     const status=p.status==='settled'?(hit(p,p.suppressComparison.adaptive14)?'hit':'miss'):p.status,frame=axisSharedMorningRaceFrame(status),b=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race,p),d=document.createElement('p');b.onclick=()=>onSelect(p,b);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
+     d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+nl+specs.map(([mode,name])=>name+'（'+p.suppressComparison[mode].length+'点'+(mode==='adaptive14'?'・基本'+p.suppressComparison.adaptiveBase+'点':'')+'）：'+axisCompactBatchTickets(p.suppressComparison[mode])+(p.status==='settled'?(hit(p,p.suppressComparison[mode])?' 🎯':' 不的中'):'')).join(nl)+nl+'公式着順：'+(p.actual?.join('-')||'未確定')+' ／ 払戻：'+axisSharedMorningPayout(p.payout);
+     frame.append(b,d);axisCopyControls(frame,specs.map(([mode,name])=>[name,p.suppressComparison[mode]]),p,names);fold.append(frame);
+    }suppress.append(fold);
+   }root.append(suppress);
+  }
   // Current view has every active group (including V4/legacy-fit comparisons and one-hit); do not build retired DOM trees.
   if(String(data?.date||view?.date||'')>='20261228'){head.textContent='朝イチ 新方式';note.textContent=fit?'適合度厳選・各10点（朝固定・検証）':integrated?'4区分統合・各10点（朝固定）':'本命維持・穴荒れ融合（朝固定・検証）';legend.textContent='保存済み10点・結果照合（的中確率ではありません）。';return finish();}
  }
