@@ -2,7 +2,7 @@ import {freezeNextMorningCore,normalizeNextMorningRows} from './scripts/axis6-ne
 import {swapCategory,verifiedSwapRates,validatedSwap} from './scripts/axis6-validated-swap.mjs';
 export {axisValidatedSwapBefore};
 import {NEXT_MORNING_START,nextMorningKey,validateNextMorningSnapshot,settleNextMorningSnapshot} from './scripts/axis6-next-morning-store.mjs';
-import {FAVORITE46_VERSION,FAVORITE46_START,FAVORITE46_THRESHOLDS,favorite46FromRecord,favorite46Select} from './scripts/axis6-favorite-four-six.mjs';
+import {FAVORITE46_VERSION,FAVORITE46_START,FAVORITE46_THRESHOLDS,favorite46FromRecord,favorite46Select,FAVORITE46_RESEARCH_VERSION,buildFavorite46Research} from './scripts/axis6-favorite-four-six.mjs';
 import {freezeMixedFromMorningState,readMixedSelection,MIXED_VERSION,ROUGH_STRICT_VERSION,buildRoughStrictResearch} from './scripts/axis6-mixed-selection.mjs';
 import {freezePositionFromMorningState,readPositionSelection} from './scripts/axis6-position-selection.mjs';
 import {runIchigekiDaily} from './scripts/axis6-ichigeki-live.mjs';
@@ -2145,9 +2145,11 @@ async function axisFreezeFavorite46(env,state,clock=Date.now){
  const catchup=date==='20261230';
  if(!kv||!axisFavorite46Enabled(env,date)||!axisFavorite46Window(date,at)||!(axisCompleteMorningCohort(state,date,at)||((catchup||axisFinalMorningAttempt(date,at))&&axisPartialMorningCohort(state,date,at))))return;
  const key=axisFavorite46Key(date);if(await kv.get(key))return;
- const plan=favorite46Select(state.records,date,at,axisFavorite46Verified),end=clock();
+ const plan=favorite46Select(state.records,date,at,axisFavorite46Verified);let research=null;
+ if(date>='20270102'&&env.AXIS_FAVORITE46_ROLE_RESEARCH!=='0')try{research=buildFavorite46Research(plan,state.records);}catch{}
+ const end=clock();
  if(end<at||!axisFavorite46Window(date,end)||Object.values(plan.groups).flat().some(p=>Date.parse(p.deadlineAt)<=end)||await kv.get(key))return;
- const snap={version:FAVORITE46_VERSION,date,...(catchup?{mode:'same_day_catchup'}:{}),savedAt:new Date(end).toISOString(),selectionAt:new Date(at).toISOString(),complete:axisCompleteMorningCohort(state,date,at),collected:state.records.length,expected:state.venues.length*12,...plan};
+ const snap={version:FAVORITE46_VERSION,date,...(catchup?{mode:'same_day_catchup'}:{}),savedAt:new Date(end).toISOString(),selectionAt:new Date(at).toISOString(),complete:axisCompleteMorningCohort(state,date,at),collected:state.records.length,expected:state.venues.length*12,...plan,...(research?{research}:{})};
  await kv.put(key,JSON.stringify(snap),{expirationTtl:31536000});
  console.log('favorite46_frozen',JSON.stringify({date,four:snap.groups.four.length,six:snap.groups.six.length,eligible:snap.eligible,complete:snap.complete}));
 }
@@ -2177,7 +2179,22 @@ async function axisFavorite46View(env,state,date,archive,now=Date.now()){
    groups[k].push({...p,status:q.status,actual:q.actual,payout:q.payout,matched:q.status==='settled'?p.orders.some(o=>String(o)===String(q.actual)):null,exclusionReason:q.exclusionReason??null});
   }
  }
- return {version:snap.version,date,status:'saved',...(snap.mode?{mode:snap.mode}:{}),savedAt:snap.savedAt,eligible:snap.eligible,complete:snap.complete,collected:snap.collected,expected:snap.expected,groups};
+ let researchView=null;
+ if(snap.research!==undefined&&date>='20270102'){
+  researchView={version:FAVORITE46_RESEARCH_VERSION,status:'unverified'};
+  try{
+   const expected=buildFavorite46Research(snap,state.records);
+   if(expected&&JSON.stringify(expected)===JSON.stringify(snap.research)){
+    const rg={};
+    for(const [k,cat] of [['four02','four'],['four01','four'],['sixRank1','six']]){
+     const by=new Map(groups[cat].map(p=>[p.venue+':'+p.race,p]));
+     rg[k]=expected.groups[k].map(p=>{const b=by.get(p.venue+':'+p.race);return {...p,status:b.status,actual:b.actual,payout:b.payout,matched:b.status==='settled'?p.orders.some(t=>String(t)===String(b.actual)):null,exclusionReason:b.exclusionReason};});
+    }
+    researchView={version:FAVORITE46_RESEARCH_VERSION,status:'saved',counts:expected.counts,groups:rg};
+   }
+  }catch{}
+ }
+ return {version:snap.version,date,status:'saved',...(snap.mode?{mode:snap.mode}:{}),savedAt:snap.savedAt,eligible:snap.eligible,complete:snap.complete,collected:snap.collected,expected:snap.expected,groups,...(researchView?{researchView}:{})};
 }
 // Called immediately after successful morning persistence (and on unchanged complete-cohort retries).
 async function axisFreezeHybridOnMorningSaved(env,state,clock=Date.now){
@@ -4310,6 +4327,25 @@ function axisSharedG2MorningSelection(data,names,onSelect,endpoint='/api/morning
     }
     section.append(group);
    }
+  }
+
+  if(favorite.researchView?.version==='axis6_favorite_4_6_role_shadow_v1'){
+   const research=favorite.researchView,fold=document.createElement('details'),st=document.createElement('summary'),note=document.createElement('p');
+   st.textContent='本命4・6点追加精査（朝固定・独立研究）';fold.append(st,note);
+   if(research.status!=='saved'){note.textContent='保存根拠を確認できません。現行予想には影響しません。';}
+   else{
+    note.textContent='現行4・6点選定内の厳選比較。4点は1号艇と他艇最速の平均ST差を使用し、末尾1点を別1着候補に交換。6点は1号艇評価1位のみ。各方式別集計・重複あり。評価不足：4点 '+research.counts.missingFour+'R／6点 '+research.counts.missingSix+'R。';
+    for(const [k,n,label] of [['four02',4,'4点 ST差0.02秒以内＋補正'],['four01',4,'4点 ST差0.01秒以内＋補正'],['sixRank1',6,'6点 1号艇評価1位']]){
+     const rows=research.groups[k]||[],done=rows.filter(p=>p.status==='settled'),hits=done.filter(p=>p.matched===true),paid=hits.reduce((v,p)=>v+p.payout,0),box=document.createElement('details'),title=document.createElement('summary');
+     title.textContent=label+' '+rows.length+'R ／ '+hits.length+'/'+done.length+' 的中'+(done.length?' ／ '+(100*hits.length/done.length).toFixed(1)+'% ／ 回収率 '+(paid/(n*done.length)).toFixed(1)+'%':' ／ 照合待ち')+' ／ 除外 '+rows.filter(p=>p.status==='excluded').length+'R';box.append(title);
+     if(!rows.length){const p=document.createElement('p');p.textContent='適合レースなし';box.append(p);}
+     for(const [i,p] of rows.entries()){
+      const status=p.status==='settled'?(p.matched?'hit':'miss'):p.status,frame=axisSharedMorningRaceFrame(status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race,p),detail=document.createElement('p');
+      button.onclick=()=>onSelect(p,button);detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';detail.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+(k==='sixRank1'?' ／ 1号艇評価1位':' ／ ST差 '+p.oneSTGap.toFixed(3)+'秒')+nl+'予想'+n+'点：'+axisCompactBatchTickets(p.orders)+nl+'公式着順：'+(p.actual?.join('-')||'未確定')+' ／ 払戻：'+axisSharedMorningPayout(p.payout)+nl+axisSharedMorningVerdict(status);
+      frame.append(button,detail);axisCopyControls(frame,[[label,p.orders]],p,names);box.append(frame);
+     }fold.append(box);
+    }
+   }section.append(fold);
   }
   root.append(section);
  }
