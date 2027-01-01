@@ -36,3 +36,16 @@ export function buildRoughMorningShadow(records,date,now,verify,forecast){
  rows.sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)||a.venue-b.venue||a.race-b.race);
  return {version:ROUGH_INTEGRATED_VERSION,date,savedAt:new Date(now).toISOString(),rows};
 }
+
+
+export const roughMorningShadowKey=date=>ROUGH_INTEGRATED_VERSION+':'+date;
+export async function freezeRoughMorningShadow(kv,records,date,now,verify,forecast){
+ if(!kv||!/^\d{8}$/.test(date)||date<'20270102')return {status:'invalid_input'};
+ const key=roughMorningShadowKey(date);
+ if(await kv.get(key))return {status:'already_saved'};
+ const snapshot=buildRoughMorningShadow(records,date,now,verify,forecast);
+ if(!snapshot||!snapshot.rows.length)return {status:'no_candidates'};
+ if(await kv.get(key))return {status:'already_saved'};
+ await kv.put(key,JSON.stringify(snapshot),{expirationTtl:31536000});
+ return {status:'saved',selected:snapshot.rows.length};
+}
