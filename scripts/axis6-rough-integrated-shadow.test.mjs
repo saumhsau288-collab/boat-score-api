@@ -11,3 +11,14 @@ for(const [boats,group,max] of [[[2,1,3,4,5,6],'A',14],[[4,5,1,2,3,6],'B',14],[[
 assert.equal(build(base,rank([1,2,3,4,5,6])),null);
 assert.equal(build(base,[]),null);assert.equal(build([],rank([1,2,3,4,5,6])),null);
 console.log('ROUGH_INTEGRATED_SHADOW_TEST_OK');
+
+
+const {buildRoughMorningShadow}=await import('./axis6-rough-integrated-shadow.mjs');
+const now=Date.parse('2027-01-02T09:10:00+09:00'),date='20270102';
+const rows=Array.from({length:24},(_,i)=>({venue:1+Math.floor(i/12),race:1+i%12,collectionPhase:'morning_08',capturedAt:'2027-01-02T08:00:00+09:00',deadlineAt:'2027-01-02T12:00:00+09:00',rankedScores:rank([2,1,3,4,5,6])}));
+const verify=()=>true,forecast=()=>({scenarioOrders:base});
+assert.equal(buildRoughMorningShadow(rows,date,now,verify,forecast).rows.length,24);
+assert.equal(buildRoughMorningShadow([...rows,rows[0]],date,now,verify,forecast).rows.length,23);
+assert.equal(buildRoughMorningShadow(rows,date,now,()=>false,forecast).rows.length,0);
+assert.equal(buildRoughMorningShadow(rows,date,Date.parse('2027-01-02T11:55:00+09:00'),verify,forecast).rows.length,0);
+console.log('ROUGH_MORNING_SHADOW_TEST_OK');
