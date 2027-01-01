@@ -1,3 +1,4 @@
+import {buildRoughIntegratedShadow} from './axis6-rough-integrated-shadow.mjs';
 import assert from 'node:assert/strict';
 import {buildRoughStrictResearch,readMixedSelection} from './axis6-mixed-selection.mjs';
 const key=t=>t.join('-'),id=r=>r.venue+':'+r.race,B=[1,2,3,4,5,6],lex=(a,b)=>a<b?-1:a>b?1:0;
@@ -75,6 +76,8 @@ export function analyzeDay({date,state,archive,snapshot,now},w,aggregate={}){
  const variants=Object.fromEntries(Object.entries(methods).filter(([m])=>/^base(8|10)(_|$)/.test(m)));
  console.log('ROUGH_SWAP_STRATA '+JSON.stringify({date,features,payout:q.payout,methods:Object.fromEntries(Object.entries(variants).map(([m,t])=>[m,[t.length,+t.some(z=>key(z)===actual)]]))}));
  }
+ const integrated=buildRoughIntegratedShadow(f.scenarioOrders,x.ranked);
+ if(integrated){methods.integratedShadow=integrated.orders;add('integratedShadow', {integratedShadow:integrated.orders},q);}
  add('original',methods,q);for(const s of strata(r,x))add(s,{reverse10:methods.reverse10,base10:methods.base10},q);}
  }
  return {status:'ok',coverage,groups:fmt(day)};
