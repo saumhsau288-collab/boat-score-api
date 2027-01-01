@@ -74,7 +74,7 @@ try{
    const buttons=all(card).filter(x=>x.textContent==='本命コピー'||x.textContent==='穴コピー');
    assert.equal(buttons.length,2);
    const prior=copied.length;await buttons[0].onclick();await buttons[1].onclick();
-   assert.deepEqual(copied.slice(prior),[race.main.map(t=>t.join('-')).join('\n'),race.upset.map(t=>t.join('-')).join('\n')],label+' must copy only its own separate lists');
+   assert.deepEqual(copied.slice(prior),[race.main,race.upset].map(items=>label+' 締切 '+new Date(race.deadlineAt).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'})+'\n'+items.map(t=>t.join('-')).join('\n')),label+' must copy only its own separate lists');
   }
   const individual=new Element('div');m.axisSharedG2Cards(individual,{g2Comparison:p,g2BeforeReference:{...second,frozenBefore:true}});
   for(const [method,race] of [['g2Comparison',p],['g2BeforeReference',second]]){
