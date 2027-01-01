@@ -1,0 +1,19 @@
+name: SNS sharing offline validation
+on:
+  push:
+    branches:
+      - fix-boat-score-2-syntax-20261115
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  social:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.js
+      - run: node scripts/test-social-share.mjs
