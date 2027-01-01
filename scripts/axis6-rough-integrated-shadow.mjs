@@ -30,6 +30,8 @@ export function buildRoughMorningShadow(records,date,now,verify,forecast){
   if(counts.get(r.venue+':'+r.race)!==1||r.collectionPhase!=='morning_08'||!verify(r,date))continue;
   const c=Date.parse(r.capturedAt),d=Date.parse(r.deadlineAt);
   if(!Number.isFinite(c)||!Number.isFinite(d)||c>now||d<=now+480000)continue;
+  const local=new Date(c+32400000),hour=local.getUTCHours();
+  if(hour<5||hour>=9||local.toISOString().slice(0,10).replaceAll('-','')!==date)continue;
   const f=forecast(r,date,now),p=buildRoughIntegratedShadow(f?.scenarioOrders,r.rankedScores);
   if(p)rows.push({venue:r.venue,race:r.race,capturedAt:r.capturedAt,deadlineAt:r.deadlineAt,...p});
  }
