@@ -46,3 +46,5 @@ jobs:
 # Compare deduplicated additions to base eight and ten.
 
 # Run paired swap strata diagnostics.
+
+# Audit ordered leader pairs.
