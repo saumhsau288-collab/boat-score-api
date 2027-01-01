@@ -58,3 +58,5 @@ jobs:
 # Verify independent morning cohort guards.
 
 # Run isolated KV roundtrip tests.
+
+# Recheck worker after official settlement and UI integration.
