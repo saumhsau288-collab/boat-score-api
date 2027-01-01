@@ -2,8 +2,8 @@
 // Frozen card-only model (no class/grade because the verified morning snapshot does not reliably retain it).
 import model from './axis6-category-exclusion-model.mjs';
 export const CATEGORY_EXCLUSION_VERSION=model.version;
-export const EXCLUSION_SHADOW_POLICY_VERSION='axis6_exclusion_shadow_70_v2';
-const LOWER_TARGET_SHADOW=Object.freeze({main:Object.freeze({threshold:.35378432042374564,metric:'one_absent'}),hole:Object.freeze({threshold:.48922696489617595,metric:'trio_omit'})});
+export const EXCLUSION_SHADOW_POLICY_VERSION='axis6_exclusion_shadow_70_v3';
+const LOWER_TARGET_SHADOW=Object.freeze({main:Object.freeze({threshold:.35378432042374564,metric:'one_absent'}),hole:Object.freeze({threshold:.48922696489617595,metric:'trio_omit'}),rough:Object.freeze({threshold:.3952005440075675,metric:'trio_omit',oneAbsentMax:.09750866179437818})});
 const categories=['main','hole','rough'], B=[1,2,3,4,5,6];
 const fields=['nationalWin','nationalTwo','nationalThree','localWin','localTwo','localThree','motorTwo','motorThree','ST'];
 const validNum=(x,lo,hi)=>typeof x==='number'&&Number.isFinite(x)&&x>=lo&&x<=hi?x:null;
@@ -33,8 +33,8 @@ export function categoryExclusionDecision(category,venue,race,raw,orders){
  const score=category==='main'?sumIf(t=>!t.includes(1)):sumIf(t=>!present.has(key(t)));
  const winGap=raw.nationalWin[0]-Math.max(...raw.nationalWin.slice(1));
  const threshold=model.thresholds[category],wouldExclude=score>threshold&&(category!=='hole'||winGap<=model.holeWinGap);
- const candidate=LOWER_TARGET_SHADOW[category];
- return {category,score,threshold,winGap,wouldExclude,...(candidate?{candidate70:{metric:candidate.metric,threshold:candidate.threshold,flag:score>=candidate.threshold,status:'retrospective_only'}}:{})};
+ const candidate=LOWER_TARGET_SHADOW[category],oneAbsent=candidate?.oneAbsentMax!==undefined?sumIf(t=>!t.includes(1)):null;
+ return {category,score,threshold,winGap,wouldExclude,...(candidate?{candidate70:{metric:candidate.metric,threshold:candidate.threshold,flag:score>=candidate.threshold&&(oneAbsent===null||oneAbsent<=candidate.oneAbsentMax),...(oneAbsent!==null?{oneAbsent,oneAbsentMax:candidate.oneAbsentMax}:{}),status:'retrospective_only'}}:{})};
 }
 function rawFromRecord(r){
  const stats=r?.raceCard?.statsByBoat,roster=r?.raceCard?.racers;
