@@ -48,3 +48,5 @@ jobs:
 # Run paired swap strata diagnostics.
 
 # Audit ordered leader pairs.
+
+# Verify frozen integrated shadow generator.
