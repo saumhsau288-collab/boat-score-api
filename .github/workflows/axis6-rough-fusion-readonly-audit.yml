@@ -1,0 +1,42 @@
+name: AXIS6 rough fusion matched budget read-only audit
+on:
+  push:
+    branches: ['research/axis6-rough-paired-20270101']
+    paths: ['.github/workflows/axis6-rough-fusion-readonly-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/research/axis6-rough-paired-20270101'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify audit logic offline
+        run: node scripts/axis6-rough-fusion-audit.mjs --self-test
+      - name: Read existing morning states and official results only
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_POSITION_READ_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,writeFile,unlink} from 'node:fs/promises';
+          import {run} from './scripts/axis6-rough-fusion-audit.mjs';
+          const {ACCOUNT,TOKEN,KV}=process.env;
+          assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);assert.ok(TOKEN,'read-only token unavailable');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
+          const kv={async get(k){for(let i=0;i<3;i++){const r=await fetch(root+encodeURIComponent(k),{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;if(r.ok)return r.text();if(r.status!==429&&r.status<500)throw Error('read HTTP '+r.status);await r.body?.cancel();await new Promise(f=>setTimeout(f,1500*(i+1)));}throw Error('read retries exhausted');}};
+          const tmp='.axis-national-rough-shadow.mjs';
+          await writeFile(tmp,(await readFile('worker.js','utf8'))+'\nexport {validSavedMorningRecord,axisNewResearchSaved,axisNewResearchSettlement};\n',{flag:'wx'});
+          let w;try{w=await import('./'+tmp);}finally{await unlink(tmp);}
+          await run(w,kv,['20261220','20261221','20261222','20261223','20261224','20261225','20261226','20261227','20261228','20261229','20261230','20261231','20270101']);
+          NODE
