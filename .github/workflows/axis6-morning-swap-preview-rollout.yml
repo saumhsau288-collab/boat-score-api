@@ -1,0 +1,23 @@
+name: AXIS6 morning swap preview rollout
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-morning-swap-preview-rollout.yml']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  rollout:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/test-axis6-morning-swap-top3.mjs
+      - name: Dispatch authenticated preview only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run boat-score-2-preview-deploy.yml --ref fix-boat-score-2-syntax-20261115 -f authenticated_deploy_enable=true -f authenticated_deploy_prepare_only=true -f access_idp_audit_only=false -f payout_research_mode=none
