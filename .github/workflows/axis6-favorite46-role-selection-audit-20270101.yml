@@ -1,0 +1,27 @@
+name: AXIS6 favorite four six role selection review (read only)
+on:
+  push:
+    branches: [audit-favorite46-swap-20270101]
+    paths: ['.github/workflows/axis6-favorite46-role-selection-audit-20270101.yml','scripts/axis6-favorite46-role-selection-audit-20270101.mjs']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read verified snapshots and compare fixed count candidates
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --check scripts/axis6-favorite46-role-selection-audit-20270101.mjs
+          node scripts/axis6-favorite46-role-selection-audit-20270101.mjs
