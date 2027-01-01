@@ -110,6 +110,6 @@ try{
   const best=options[0]||null;
   const tickets=configs.map(c=>({config:c,...Object.fromEntries(Object.entries(split).map(([k,rs])=>[k,compareTickets(rs,cat,c)]))}));
   const viable=tickets.filter(t=>t.config.key!=='base'&&t.train.n>=10&&t.train.changed>=5&&t.train.gained>=2&&t.train.hits>=t.train.baseHits&&t.train.roi>tickets[0].train.roi).sort((a,b)=>b.train.hits-a.train.hits||b.train.roi-a.train.roi||a.config.key.localeCompare(b.config.key));
-  log('F46_TOTAL',{cat,split:Object.fromEntries(Object.entries(split).map(([k,rs])=>[k,result(rs,cat)])),selectionBest:best?{rule:best.q,...Object.fromEntries(Object.entries(split).map(([k,rs])=>[k,compare(rs,best.q,cat)]))}:null,ticketBest:viable[0]||null,tickets});
+  log('F46_TOTAL',{cat,split:Object.fromEntries(Object.entries(split).map(([k,rs])=>[k,result(rs,cat)])),selectionBest:best?{rule:best.q,...Object.fromEntries(Object.entries(split).map(([k,rs])=>[k,compare(rs,best.q,cat)]))}:null,ticketBest:viable[0]||null,combined:best?{rule:best.q,tickets:configs.filter(c=>['base','12_1','12_2'].includes(c.key)).map(c=>({config:c,...Object.fromEntries(Object.entries(split).map(([k,rs])=>[k,compareTickets(rs.filter(r=>pass(r,best.q)),cat,c)]))}))}:null,tickets});
  }
 }finally{if(made)unlinkSync(workerPath);}
