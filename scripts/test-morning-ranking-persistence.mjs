@@ -1446,11 +1446,24 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   assert.ok(html.includes('flex:0 0 calc((100% - 8px)/2)'),variant+' side-by-side layout');
   if(variant==='actual esbuild keepNames bundle')assert.ok((script.match(/__name\(/g)||[]).length>1,'bundle must exercise keepNames');
   const nodes=new Map();
-  function node(){return {style:{},dataset:{},children:[],options:[],value:'',textContent:'',append(...a){this.children.push(...a)},appendChild(x){this.append(x);return x},replaceChildren(...a){this.children=a},addEventListener(){},setAttribute(){},removeAttribute(){},querySelectorAll(){return []},scrollBy(){},scrollIntoView(){},click(){return this.onclick?.()},contains(){return true}}}
+  function node(){return {style:{},dataset:{},children:[],options:[],value:'',textContent:'',append(...a){this.children.push(...a)},appendChild(x){this.append(x);return x},insertBefore(x,b){const i=this.children.indexOf(b);if(i<0)this.children.push(x);else this.children.splice(i,0,x);return x},replaceChildren(...a){this.children=a},addEventListener(){},setAttribute(){},removeAttribute(){},querySelectorAll(){return []},scrollBy(){},scrollIntoView(){},click(){return this.onclick?.()},contains(){return true}}}
   const document={getElementById(n){if(!nodes.has(n))nodes.set(n,node());return nodes.get(n)},createElement:node,createTextNode:t=>t,createDocumentFragment:node,addEventListener(){},hidden:false};
   const calls=[],racers=[1,2,3,4,5,6].map(boat=>({boat,name:'fixture'+boat,national:6,local:5,motor:35})),date=()=>document.getElementById('day').value.replaceAll('-','');
   const fetch=async url=>{const u=String(url);calls.push(u);if(u.includes('/saved')&&!u.includes('cardOnly')&&mode==='network')throw new TypeError('fixture network');return {status:200,ok:true,json:async()=>u.includes('session')?{authenticated:true,role,expiresAt:null}:u.includes('cardOnly')?{ready:true,cardOnly:true,date:date(),venue:1,race:2,racers,cardSource:'recovery'}:u.includes('/saved')?mode==='unavailable'?{ready:false,reason:'official_fetch_failed'}:mode==='unified-only'?{ready:false,reason:'official_fetch_failed',date:date(),venue:1,race:2,newResearch:{individual:{order:[1,2,3],predictedOrder:[1,2,3,4,5,6],orders:[2,3,4,5,6].flatMap(b=>[2,3,4,5,6].filter(c=>c!==b).map(c=>[1,b,c])).slice(0,10)}}}:{ready:true,date:date(),venue:1,race:2,deadlineAt:new Date(Date.now()+100000).toISOString(),main:[[1,2,3]],upset:[[2,3,4]],racers}:u.includes('morning')?{status:'not_saved',date:date()}:{} }};
-  const api=vm.runInNewContext(script+'\n({load,venue,race,status,session});',{document,window:{addEventListener(){}},fetch,setInterval:()=>0,setTimeout,AbortController,AbortSignal,performance,URLSearchParams,Event});
+  const copied=[];
+  const api=vm.runInNewContext(script+'\n({load,venue,race,status,session,axisSharedG2MorningSelection,axisCopyMorningGroups});',{document,window:{addEventListener(){}},navigator:{clipboard:{writeText:async value=>{copied.push(value)}}},fetch,setInterval:()=>0,setTimeout,AbortController,AbortSignal,performance,URLSearchParams,Event});
+  if(mode==='ready'){
+   const orders=[2,3,4,5,6].flatMap(b=>[2,3,4,5,6].filter(c=>c!==b).map(c=>[1,b,c])).slice(0,10);
+   const row={venue:1,race:2,date:'20270101',deadlineAt:'2027-01-01T03:00:00Z',status:'pending',orders,source:'legacy_main'},names=['桐生'];
+   const mixedSelection={version:'axis6_mixed_selection_shadow_v1',policy:'axis6_fit_threshold_v4',savedAt:'2027-01-01T00:00:00Z',eligible:1,groups:{main:[row],hole:[],rough:[]},comparisonGroups:{hole:[],rough:[]}};
+   const root=api.axisSharedG2MorningSelection({date:row.date,mixedSelection,batchBefore:{groups:{main:{rows:[{venue:1,race:2,orders,savedAt:'2027-01-01T02:50:00Z',model:'fixture'}]}}}},names,()=>{});
+   const flat=n=>[n,...(n?.children||[]).flatMap(flat)];
+   const nodes=flat(root),morning=nodes.find(n=>n?.textContent==='本命 朝10点コピー'),before=nodes.find(n=>n?.textContent==='本命 直前10点コピー');
+   assert.ok(morning&&before,variant+' '+role+' actual morning render and copy buttons');
+   await morning.onclick();await before.onclick();
+   const bulk=node();api.axisCopyMorningGroups(bulk,[row],names,[['本命',p=>p.orders]]);const bulkButton=flat(bulk).find(n=>n?.textContent==='本命 一覧コピー');assert.ok(bulkButton);await bulkButton.onclick();
+   assert.equal(copied.length,3);for(const value of copied){assert.match(value,/桐生 2R 締切/);assert.ok(value.includes(orders.map(o=>o.join('-')).join('\n')));}
+  }
   await api.session();if(mode==='unified-only')document.getElementById('day').value='2026-12-28';api.venue.value='1';api.race.value='2';await api.load.onclick();
   assert.equal(document.getElementById('memberRacers').children.length,6,role+' '+mode+' verified rows');
   assert.equal(api.load.disabled,false,role+' '+mode+' button');
@@ -1461,6 +1474,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  }
  console.log('Generated common UI: admin/member prediction click, success, official failure, network failure and six verified rows passed. Variants: '+sources.map(x=>x[0]).join(', '));
  assert.ok(src.includes('</details></main><script>\nfunction __name('),'Legacy admin browser helper missing');
+ assert.equal(src.split('${axisCopyRaceText.toString()}').length-1,2,'Both browser entrypoints must serialize race-copy helper');
 }
 
  // Compact rates and historical G2 display must never promote reference to saved.
