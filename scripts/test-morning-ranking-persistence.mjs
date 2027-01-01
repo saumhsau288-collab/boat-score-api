@@ -156,12 +156,13 @@ const partialStore=new Map();
 partialStore.set('morning:'+fixtureDate,JSON.stringify({date:fixtureDate,venues:[1],records:Array.from({length:12},(_,i)=>({date:fixtureDate,venue:1,race:i+1,ready:true,deadlineAt:i===0?cutoff:new Date(fixtureNow+3600000).toISOString()}))}));
 const fixtureKV={async get(k){return partialStore.get(k)||null;},async put(k,v){partialStore.set(k,v);}};
 let fullCapture=false;
+const officialTimes=Array.from({length:12},(_,i)=>i===0?cutoff:new Date(fixtureNow+3600000+i*60000).toISOString());
 const resultCooldownStart=src.indexOf("const AXIS_RESULT_COOLDOWN_KEY="),resultCooldownEnd=src.indexOf('async function axisResultDurableLoad(',resultCooldownStart);
 assert.ok(resultCooldownStart>=0&&resultCooldownEnd>resultCooldownStart);
 const collectBefore=vm.runInNewContext(src.slice(resultCooldownStart,resultCooldownEnd)+'\n'+src.slice(exMergeStart,exMergeEnd)+'\n'+src.slice(beforeStart,beforeEnd)+'\nrunScheduledBeforeArchive;',{
  jstDateFromUtc:()=>fixtureDate,mapOfficialLimited:async(items,_limit,fn)=>Promise.all(items.map(fn)),
  fetch:async()=>({ok:true,text:async()=>'<fixture>'}),AbortSignal,
- extractOfficialRaceDeadline:()=>cutoff,extractOfficialBoatRows:()=>({verified:true}),
+ extractOfficialRaceDeadline:(_html,_date,race)=>officialTimes[race-1]||null,extractOfficialBoatRows:()=>({verified:true}),
  extractOfficialExhibition:()=>({verified:true,rows:boats.map(x=>({...x,exhibitionTime:6.8,tilt:0})),candidateCount:6}),
  extractOfficialStartExhibition:()=>({verified:fullCapture,rows:fullCapture?boats:[],candidateCount:fullCapture?6:0}),
  enrichGamagoriStart:async(_date,_venue,_race,start)=>start,
@@ -186,7 +187,25 @@ assert.equal(Object.keys(partialState.records).length,1,'Second full capture mus
 assert.equal(partialState.partialRecords['1:1'].exhibition.capturedAt,firstCapture);
 assert.equal(partialState.failures['1:1'],undefined);
 assert.equal(partialState.attempts['1:1'],2);
-console.log('Before archive retains independently verified partial data, retries, and promotes only complete captures.');
+// After a verified change, an already saved race must re-enter the bounded collector.
+const extended=new Date(fixtureNow+870000).toISOString();
+officialTimes[0]=extended;
+partialState.deadlineRefreshAt[1]=0;
+partialStore.set(beforeKey,JSON.stringify(partialState));
+await collectBefore({MORNING_KV:fixtureKV},fixtureNow);
+partialState=JSON.parse(partialStore.get(beforeKey));
+assert.equal(partialState.records['1:1'].deadlineAt,extended);
+assert.equal(partialState.previousDeadlineRecords['1:1'].deadlineAt,cutoff);
+assert.equal(partialState.attempts['1:1'],1);
+assert.equal(partialState.lastScan.deadlineChanges,1);
+// Verified cancellation excludes an otherwise due race from subsequent capture.
+partialStore.set('result-archive:v1:'+fixtureDate,JSON.stringify({date:fixtureDate,records:{},exclusions:{'1:1':{date:fixtureDate,venue:1,race:1,cancelled:true}}}));
+partialState.deadlineRefreshAt[1]=0;officialTimes[0]=cutoff;partialStore.set(beforeKey,JSON.stringify(partialState));
+await collectBefore({MORNING_KV:fixtureKV},fixtureNow);
+partialState=JSON.parse(partialStore.get(beforeKey));
+assert.equal(partialState.records['1:1'].deadlineAt,extended);
+assert.equal(partialState.lastScan.eligibleCount,0);
+console.log('Before archive retains verified partial data, retries, complete captures, revised cutoff history and cancellation guard.');
 
 
 // Inventory must distinguish old incomplete evidence, partial captures and
