@@ -266,6 +266,24 @@ function validRoughStrictResearch(p){
  return !!expected&&key(r)===key(expected);
 }
 
+
+// Independent hole selection research; preserve the already frozen V4 order ranking.
+export const HOLE_STRICT_VERSION='axis6_hole_strict_12_14_v1';
+export function buildHoleStrictResearch(base,rank){
+ if(!validOrders(base))return null;
+ if(!Array.isArray(rank)||rank.length!==6||new Set(rank.map(x=>x?.boat)).size!==6||!rank.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score)))return {status:'missing_scores',rankedScores:null,gap12:null,gap45:null,mode:null,orders:null};
+ const rankedScores=rank.map(x=>({boat:x.boat,score:x.score})).sort((a,b)=>b.score-a.score||a.boat-b.boat);
+ const gap12=rankedScores[0].score-rankedScores[1].score,gap45=rankedScores[3].score-rankedScores[4].score;
+ if(gap12>10)return {status:'not_selected',rankedScores,gap12,gap45,mode:null,orders:null};
+ const comparison=buildSuppressComparison(base,'hole'),mode=gap45>=5?'adaptive14':'fixed12',orders=comparison[mode],n=mode==='adaptive14'?14:12;
+ if(orders.length!==n||new Set(orders.map(key)).size!==n)return null;
+ return {status:'selected',rankedScores,gap12,gap45,mode,orders};
+}
+function validHoleStrictResearch(p){
+ const r=p.holeStrictResearch,expected=buildHoleStrictResearch(p.morningOriginalOrders??p.orders,r?.rankedScores);
+ return !!expected&&key(r)===key(expected);
+}
+
 function validMorningSwap(p){
  const rule=p.morningSwapVersion==='axis6_morning_swap_top3_v1'?applyMorningSwapTop3:p.morningSwapVersion==='axis6_morning_swap_next_v2'?applyMorningSwapNext:null;
  return !!rule&&validOrders(p.morningOriginalOrders)&&key(rule(p.morningOriginalOrders))===key(p.orders);
@@ -275,6 +293,7 @@ export function validateMixedSnapshot(s,date,now=Date.now()){
  // Explicit historical version allow-list: new models must not invalidate old frozen tickets.
  if(s?.version!==MIXED_VERSION||![m.version,'mixed_20261227_v1'].includes(s.modelVersion)||s.date!==date||date<'20261228'||!windowOK(date,at)||at>now||(!independent&&s.collectionComplete!==true)||(independent&&typeof s.collectionComplete!=='boolean')||!Number.isInteger(s.eligible)||s.eligible<(independent?0:30)||s.eligible>288||!s.groups)return null;
  if(s.policy!==undefined&&!hybrid)return null;
+ const holeStrict=s.holeStrictVersion!==undefined;if(holeStrict&&(!fit||date<'20270102'||s.holeStrictVersion!==HOLE_STRICT_VERSION))return null;
  const roughStrict=s.roughStrictVersion!==undefined;if(roughStrict&&(!fit||date<'20270102'||s.roughStrictVersion!==ROUGH_STRICT_VERSION))return null;
  const suppress=s.suppressComparisonVersion!==undefined;if(suppress&&(!fit||date<'20270102'||s.suppressComparisonVersion!==SUPPRESS_VERSION))return null;
  if(independent&&(!s.collectionComplete||!fit&&s.gradeComplete!==true)&&!(new Date(at+32400000).getUTCHours()===9&&new Date(at+32400000).getUTCMinutes()>=10))return null;
@@ -288,6 +307,7 @@ export function validateMixedSnapshot(s,date,now=Date.now()){
   for(const r of rows){
    if(suppress?!validSuppressComparison(r,cat):r.suppressComparison!==undefined)return null;
    if(roughStrict&&cat==='rough'?!validRoughStrictResearch(r):r.roughStrictResearch!==undefined)return null;
+   if(holeStrict&&cat==='hole'?!validHoleStrictResearch(r):r.holeStrictResearch!==undefined)return null;
    if(fit&&cat!=='main'&&(r.fitThreshold!==s.fitSelection[cat+'Threshold']||r.score<r.fitThreshold))return null;
    if(!identity(r)||local.has(r.raceId)||!validOrders(r.orders)||!validOrders(r.base)||!Number.isFinite(r.score)||!Number.isFinite(r.risk)||typeof r.switched!=='boolean'||r.switched!==(key(r.base)!==key(r.morningOriginalOrders??r.orders))||(r.morningSwapVersion!==undefined||r.morningOriginalOrders!==undefined?(!fit||date<'20270102'||!validMorningSwap(r)):false)||(r.morningOriginalOrders??r.orders).filter(o=>!r.base.some(b=>key(b)===key(o))).length>1||(prior&&(prior.score<r.score||(prior.score===r.score&&prior.raceId>r.raceId))))return null;
    const sig=ticketSetKey(r.orders),prev=seen.get(r.raceId);
@@ -338,6 +358,10 @@ export async function freezeMixedFromMorningState(kv,state,date,verify,clock=Dat
    if(options.roughStrictResearch===true&&date>='20270102'){
     const bySlot=new Map(rows.map(r=>[sid(r),r])),entries=snap.groups.rough.map(p=>buildRoughStrictResearch(p.morningOriginalOrders??p.orders,bySlot.get(sid(p))?.rankedScores));
     if(entries.every(Boolean)){snap.roughStrictVersion=ROUGH_STRICT_VERSION;snap.groups.rough.forEach((p,i)=>{p.roughStrictResearch=entries[i];});}
+   }
+   if(options.holeStrictResearch===true&&date>='20270102'){
+    const bySlot=new Map(rows.map(r=>[sid(r),r])),entries=snap.groups.hole.map(p=>buildHoleStrictResearch(p.morningOriginalOrders??p.orders,bySlot.get(sid(p))?.rankedScores));
+    if(entries.every(Boolean)){snap.holeStrictVersion=HOLE_STRICT_VERSION;snap.groups.hole.forEach((p,i)=>{p.holeStrictResearch=entries[i];});}
    }
    if(!validateMixedSnapshot(snap,date,end))return {status:'fit_deadline_or_validation_failed'};
    if(await kv.get(storageKey(date)))return {status:'already_saved'};
