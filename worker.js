@@ -4968,6 +4968,7 @@ ${axisSharedRacerCell.toString()}
 ${axisCopyOrderText.toString()}
 ${axisDuplicateColors.toString()}
 ${axisCompactBatchTickets.toString()}
+${axisCopyRaceText.toString()}
 ${axisCopyControls.toString()}
 ${axisCopyMorningGroups.toString()}
 ${axisCopyTextLists.toString()}
@@ -8030,6 +8031,7 @@ ${axisSharedRacerCell.toString()}
 ${axisCopyOrderText.toString()}
 ${axisDuplicateColors.toString()}
 ${axisCompactBatchTickets.toString()}
+${axisCopyRaceText.toString()}
 ${axisCopyControls.toString()}
 ${axisCopyMorningGroups.toString()}
 ${axisCopyTextLists.toString()}
