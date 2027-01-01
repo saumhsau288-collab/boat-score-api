@@ -75,6 +75,7 @@ try{
    const p=pp[cat],q=w.axisNewResearchSettlement({order:saved[0]},r,archive,date,now);
    return {cat,id:id(r),status:q.status,actual:q.actual,payout:q.payout,saved,soft:p.methods.auditSoft,strict:p.methods.auditStrict,keep7_strict:combine(saved,p.methods.auditStrict,7),keep5_strict:combine(saved,p.methods.auditStrict,5)};
   }
+  const independentUsed=new Map(snap.groups.main.map(x=>[id(x),new Set([sig(x.orders)])]));
   for(const cat of ['hole','rough']){
    const rows=snap.groups[cat];diag[cat].saved=rows.length;
    let aligned=0;for(const old of rows){
@@ -88,12 +89,17 @@ try{
    diag[cat].savedAlignedTickets=aligned;diag[cat].savedTotalTickets=rows.length*10;
    total[cat].push(...all[cat]);
    // Independent selection comparison only when prior profile coverage, saved baseline and cohort reproduce.
-   const sorted=qualified[cat].sort((a,b)=>b.score-a.score||a.r.venue-b.r.venue||a.r.race-b.r.race);
-   const oldPool=sorted.filter(x=>!oldMain.has(id(x.r)));
+   const rid=r=>date+':'+String(r.venue).padStart(2,'0')+':'+r.race;
+   const sorted=qualified[cat].sort((a,b)=>b.score-a.score||(rid(a.r)<rid(b.r)?-1:rid(a.r)>rid(b.r)?1:0));
+   const baselineOrders=r=>preds.get(id(r)).p[cat].methods[cat==='hole'?'exact':'adaptive'];
+   const oldHole=new Map(snap.groups.hole.map(x=>[id(x),sig(x.orders)]));
+   const oldPool=sorted.filter(x=>!oldMain.has(id(x.r))&&(cat!=='rough'||oldHole.get(id(x.r))!==sig(baselineOrders(x.r))));
+   const independentPool=sorted.filter(({r})=>!independentUsed.get(id(r))?.has(sig(baselineOrders(r)))).slice(0,20);
+   for(const {r} of independentPool){const z=independentUsed.get(id(r))||new Set();z.add(sig(baselineOrders(r)));independentUsed.set(id(r),z);}
    const actualIds=rows.map(id),replayIds=oldPool.slice(0,20).map(x=>id(x.r));
    const baselineSelectionExact=!!pair&&JSON.stringify(actualIds)===JSON.stringify(replayIds)&&diag[cat].replayed===rows.length&&profile.accepted===snap.fitSelection.profileRaces;
    if(baselineSelectionExact){
-    const independent=sorted.slice(0,20).map(({r})=>{const p=preds.get(id(r)).p;return variants(cat,r,p[cat].methods[cat==='hole'?'exact':'adaptive'],p);});
+    const independent=independentPool.map(({r})=>{const p=preds.get(id(r)).p;return variants(cat,r,p[cat].methods[cat==='hole'?'exact':'adaptive'],p);});
     selection[cat].push(...independent);
     diag[cat].independent={...report(independent),added:independent.filter(x=>!actualIds.includes(x.id)).length,removed:actualIds.filter(x=>!independent.some(y=>y.id===x)).length};
    }
