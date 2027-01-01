@@ -739,6 +739,7 @@ jobs:
           preview_urls = false
           [vars]
           AXIS_DEPLOYMENT_MODE = "preview"
+          AXIS_ROUGH_INTEGRATED_SHADOW = "1"
           AXIS_VALIDATED_SWAP_BEFORE = "1"
           AXIS_MORNING_SWAP_TOP3 = "1"
           AXIS_NEXT_MORNING_SHADOW = "1"
