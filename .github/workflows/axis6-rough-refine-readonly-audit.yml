@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check connected worker syntax
+        run: node --check worker.js
       - name: Verify audit logic offline
         run: node scripts/axis6-rough-refine-audit.mjs --self-test
       - name: Verify integrated shadow isolation
