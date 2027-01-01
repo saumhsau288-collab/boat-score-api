@@ -2081,7 +2081,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
   const card=frame(status),nav=button(0,'浜名湖',6),detail={textContent:'公式着順・払戻金'};card.append(nav,detail);
   assert.ok(card.style.cssText.includes('border:3px solid '+color));assert.ok(card.style.cssText.includes('color:#ffffff'));assert.equal(nav.textContent,'1位  浜名湖 6R');assert.equal(nav.style.backgroundColor,undefined);assert.equal(nav.style.color,undefined);assert.equal(card.children.length,2);
  }
- assert.ok(src.includes("frame.append(button,detail);axisCopyControls(frame,[['本命',p.main],['穴',p.upset]]);section.append(frame);"));
+ assert.ok(src.includes("frame.append(button,detail);axisCopyControls(frame,[['本命',p.main],['穴',p.upset]],p,names);section.append(frame);"));
  assert.ok(src.includes('article=axisSharedMorningRaceFrame(resultStatus)'));
  console.log('G2 whole-race outer frames: hit, miss, pending, upcoming and exclusion; unchanged button colors passed.');
 }
@@ -2165,7 +2165,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  const a=src.indexOf('function axisCopyOrderText('),b=src.indexOf('function axisSharedMorningRaceButton(',a);
  const node=()=>({children:[],style:{},textContent:'',append(...xs){this.children.push(...xs);}});
  const copied=[],ctx={document:{createElement:node},navigator:{clipboard:{writeText:async x=>copied.push(x)}}};
- const {order,controls,bulk,parse}=vm.runInNewContext(src.slice(a,b)+'\n({order:axisCopyOrderText,controls:axisCopyControls,bulk:axisCopyMorningGroups,parse:axisCopyTextLists});',ctx);
+ const {order,controls,bulk,parse}=vm.runInNewContext(src.slice(a,b)+'\n'+src.split('\n').find(l=>l.startsWith('function axisSharedMorningDeadline('))+'\n({order:axisCopyOrderText,controls:axisCopyControls,bulk:axisCopyMorningGroups,parse:axisCopyTextLists});',ctx);
  assert.equal(order([[1,2,3],[2,4,5]]),'1-2-3\n2-4-5');
  assert.equal(order([[1,1,2]]),'');assert.equal(order([]),'');
  const host=node();controls(host,[['本命',[[1,2,3]]],['穴',[[4,5,6]]],['未保存',null]]);
@@ -2174,7 +2174,7 @@ console.log('Recovery API: separate cohort, 10+4 picks, hit/miss/pending, duplic
  assert.deepEqual(copied,['1-2-3','4-5-6']);
  const section=node();bulk(section,[{venue:1,race:2,main:[[1,2,3]],upset:[[4,5,6]]},{venue:2,race:3,main:[[2,1,3]]}],['桐生','戸田'],[['本命',p=>p.main],['穴',p=>p.upset]]);
  await section.children[0].children[0].onclick();await section.children[0].children[1].onclick();
- assert.equal(copied[2],'桐生 2R\n1-2-3\n\n戸田 3R\n2-1-3');assert.equal(copied[3],'桐生 2R\n4-5-6');
+ assert.equal(copied[2],'桐生 2R 締切 未確認\n1-2-3\n\n戸田 3R 締切 未確認\n2-1-3');assert.equal(copied[3],'桐生 2R 締切 未確認\n4-5-6');
  const groups=parse('【本命2点】\n1-2-3\n2-1-3\n【穴1点】\n4-5-6\n公式着順：1-2-3');
  assert.equal(groups.length,2);assert.equal(order(groups[0][1]),'1-2-3\n2-1-3');assert.equal(order(groups[1][1]),'4-5-6');
  assert.equal(parse('【本命2点】\n1-2-3\n公式着順：1-2-3').length,0);
