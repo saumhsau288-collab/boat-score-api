@@ -3127,6 +3127,7 @@ async function runScheduledBeforeArchive(env,scheduledTime,shared=null){
    if(!confirmed)return {id,reason:'deadline_recheck_unverified'};
    deadline=Date.parse(confirmed);
    state.deadlines[id]={date,venue:row.venue,race:row.race,deadlineAt:confirmed};
+   if(Date.parse(row.deadlineAt)!==deadline){state.attempts[id]=0;delete state.failures[id];}
    }
    if(deadline-Date.now()>900000)return {id,deferred:true};
    stage='beforeinfo';
