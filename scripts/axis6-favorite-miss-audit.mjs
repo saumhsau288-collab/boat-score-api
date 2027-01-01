@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {readMixedSelection} from './axis6-mixed-selection.mjs';
-import {favorite46Select} from './axis6-favorite-four-six.mjs';
+import {favorite46Select,favorite46FromRecord,FAVORITE46_VERSION,FAVORITE46_THRESHOLDS} from './axis6-favorite-four-six.mjs';
 const {TOKEN,ACCOUNT,KV}=process.env;
 assert(TOKEN);assert.match(ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(KV||'',/^[a-f0-9]{32}$/i);
 const root='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/';
@@ -54,15 +54,24 @@ function diagnosis(rows){const settled=rows.filter(x=>x.status==='settled'),feat
  return Object.fromEntries(features.map(key=>[key,{hit:mean(s,key),miss:mean(m,key)}]));}
 let made=false;
 try{
- writeFileSync(workerPath,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {validSavedMorningRecord,axisNewResearchSettlement,axisPairBatchRead,axisFavorite46Verified,axisFavorite46View};\n',{flag:'wx'});made=true;
+ writeFileSync(workerPath,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {validSavedMorningRecord,axisNewResearchSettlement,axisPairBatchRead,axisFavorite46Verified,axisFavorite46View,axisFavorite46Window};\n',{flag:'wx'});made=true;
  const w=await import(workerPath.href),all=Object.fromEntries(baseCats.map(c=>[c,[]]));
- for(const date of Array.from({length:15},(_,i)=>day(Date.parse('2026-12-18T00:00:00+09:00')+i*86400000)).filter(d=>d<=day(now))){
+ for(const date of Array.from({length:15},(_,i)=>day(Date.parse('2026-12-18T00:00:00+09:00')+i*86400000)).filter(d=>d==='20270101'&&d<=day(now))){
   const [state,archive,pairRaw,mixed]=await Promise.all([get('morning:'+date),get('result-archive:v1:'+date),get('axis-pair-batch:v1:'+date),readMixedSelection(kv,date,now)]);
   if(state?.date!==date||archive?.date!==date||!Array.isArray(state.records)){log('FAVORITE_DAY',{date,status:'missing_state_or_result'});cache.clear();continue;}
   const pair=w.axisPairBatchRead(pairRaw,state.records,date,now),index=new Map();
   for(const r of state.records){index.set(id(r),index.has(id(r))?null:r);}
   const env={AXIS_DEPLOYMENT_MODE:'preview',MORNING_KV:kv};
   const favorite=date>='20261230'?await w.axisFavorite46View(env,state,date,archive,now):null;
+  if(date>='20261230'&&favorite?.status==='unverified'){
+   const z=await get('axis6-favorite46:v1:'+date),at=Date.parse(z?.selectionAt),saved=Date.parse(z?.savedAt);
+   const head={present:!!z,version:z?.version===FAVORITE46_VERSION,date:z?.date===date,mode:date!=='20261230'||z?.mode==='same_day_catchup',selectionWindow:w.axisFavorite46Window(date,at),saveWindow:w.axisFavorite46Window(date,saved),timestamp:at<=saved&&saved<=now,eligible:Number.isSafeInteger(z?.eligible)&&z.eligible>=0,selectionAt:z?.selectionAt,savedAt:z?.savedAt};
+   const groups={};for(const [cat,n,field] of [['four',4,'fit4'],['six',6,'mass6']]){
+    const list=z?.groups?.[cat],seen=new Set(),bad=[];if(Array.isArray(list))for(const p of list){const r=index.get(id(p)),v=r&&favorite46FromRecord(r);let reasons=[];if(!r)reasons.push('missing_or_duplicate_source');if(seen.has(id(p)))reasons.push('duplicate_prediction');if(r&&!w.axisFavorite46Verified(r,date,at))reasons.push('source_forecast_invalid');if(r&&p.capturedAt!==r.capturedAt)reasons.push('capture_mismatch');if(r&&p.deadlineAt!==r.deadlineAt)reasons.push('deadline_mismatch');if(r&&!(Date.parse(r.capturedAt)<=at&&saved<Date.parse(r.deadlineAt)))reasons.push('source_time');if(!v)reasons.push('forecast_missing');if(v&&p.score!==v[field])reasons.push('score_mismatch');if(p.score<FAVORITE46_THRESHOLDS[cat])reasons.push('threshold');if(v&&JSON.stringify(p.orders)!==JSON.stringify(v.orders.slice(0,n)))reasons.push('orders_mismatch');if(reasons.length)bad.push({race:id(p),reasons});seen.add(id(p));}
+    groups[cat]={count:Array.isArray(list)?list.length:null,listValid:Array.isArray(list)&&list.length<=20&&list.length<=z?.eligible,bad};
+   }
+   log('FAVORITE_INVALID_REASON',{date,head,groups});
+  }
   const source={main:mixed?.groups?.main||pair?.rows||[]},mode={main:mixed?.groups?.main?'saved_mixed':'saved_pair'};
   if(date>='20261230'){if(favorite?.status==='saved'){source.four=favorite.groups.four;source.six=favorite.groups.six;mode.four=mode.six='saved46';}}
   else{
