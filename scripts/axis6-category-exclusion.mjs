@@ -2,6 +2,8 @@
 // Frozen card-only model (no class/grade because the verified morning snapshot does not reliably retain it).
 import model from './axis6-category-exclusion-model.mjs';
 export const CATEGORY_EXCLUSION_VERSION=model.version;
+export const EXCLUSION_SHADOW_POLICY_VERSION='axis6_exclusion_shadow_70_v2';
+const LOWER_TARGET_SHADOW=Object.freeze({main:Object.freeze({threshold:.35378432042374564,metric:'one_absent'}),hole:Object.freeze({threshold:.48922696489617595,metric:'trio_omit'})});
 const categories=['main','hole','rough'], B=[1,2,3,4,5,6];
 const fields=['nationalWin','nationalTwo','nationalThree','localWin','localTwo','localThree','motorTwo','motorThree','ST'];
 const validNum=(x,lo,hi)=>typeof x==='number'&&Number.isFinite(x)&&x>=lo&&x<=hi?x:null;
@@ -31,7 +33,8 @@ export function categoryExclusionDecision(category,venue,race,raw,orders){
  const score=category==='main'?sumIf(t=>!t.includes(1)):sumIf(t=>!present.has(key(t)));
  const winGap=raw.nationalWin[0]-Math.max(...raw.nationalWin.slice(1));
  const threshold=model.thresholds[category],wouldExclude=score>threshold&&(category!=='hole'||winGap<=model.holeWinGap);
- return {category,score,threshold,winGap,wouldExclude};
+ const candidate=LOWER_TARGET_SHADOW[category];
+ return {category,score,threshold,winGap,wouldExclude,...(candidate?{candidate70:{metric:candidate.metric,threshold:candidate.threshold,flag:score>=candidate.threshold,status:'retrospective_only'}}:{})};
 }
 function rawFromRecord(r){
  const stats=r?.raceCard?.statsByBoat,roster=r?.raceCard?.racers;
@@ -48,16 +51,16 @@ export function buildCategoryExclusionAudit(groups,rows){
    const k=id(r),v=counts.get(k)===1?source.get(k):null,raw=v&&rawFromRecord(v);
    // Ticket identity and timing are frozen by caller; no result or external state accessed.
    const result=raw&&v.capturedAt===r.capturedAt&&v.deadlineAt===r.deadlineAt?categoryExclusionDecision(cat,r.venue,r.race,raw,r.orders):null;
-   return {raceId:r.raceId,status:result?(result.wouldExclude?'would_exclude':'retain'):'unavailable',...(result?{score:result.score,threshold:result.threshold,winGap:result.winGap}:{})};
+   return {raceId:r.raceId,status:result?(result.wouldExclude?'would_exclude':'retain'):'unavailable',...(result?{score:result.score,threshold:result.threshold,winGap:result.winGap,...(result.candidate70?{candidate70:result.candidate70}:{})}:{})};
   });
  }
- return {version:CATEGORY_EXCLUSION_VERSION,mode:'shadow',groups:decisions,counts:Object.fromEntries(categories.map(k=>[k,{evaluated:decisions[k].filter(v=>v.status!=='unavailable').length,wouldExclude:decisions[k].filter(v=>v.status==='would_exclude').length,unavailable:decisions[k].filter(v=>v.status==='unavailable').length}]))};
+ return {version:CATEGORY_EXCLUSION_VERSION,policyVersion:EXCLUSION_SHADOW_POLICY_VERSION,mode:'shadow',groups:decisions,counts:Object.fromEntries(categories.map(k=>[k,{evaluated:decisions[k].filter(v=>v.status!=='unavailable').length,wouldExclude:decisions[k].filter(v=>v.status==='would_exclude').length,unavailable:decisions[k].filter(v=>v.status==='unavailable').length}]))};
 }
 
 // Additional methods have not met the exclusion acceptance gate. All statuses here
 // are diagnostic; callers must never use them to alter membership or orders.
 export const ADDITIONAL_EXCLUSION_POLICIES=Object.freeze({
- four:Object.freeze({points:4,threshold:.39188977560092286,reason:'calibration_below_target'}),
+ four:Object.freeze({points:4,threshold:.46564394029797845,reason:'retrospective_70_pass_pending_live'}),
  six:Object.freeze({points:6,reason:'insufficient_calibration'}),
  comparisonHole:Object.freeze({points:10,reason:'not_validated_for_method'}),
  comparisonRough:Object.freeze({points:10,reason:'not_validated_for_method'}),
@@ -80,9 +83,9 @@ export function buildAdditionalExclusionAudit(groups,rows){
    const base={venue:r.venue,race:r.race,raceId:r.raceId??k,points:policy.points,reason:policy.reason};
    if(!p)return {...base,status:'unavailable'};
    const present=new Set(r.orders.map(key)),score=p.reduce((sum,v,i)=>sum+(!present.has(key(model.trios[i]))?v:0),0);
-   // The four-point threshold is only a rejected research candidate, not an exclusion decision.
-   return {...base,status:'unvalidated',score,...(policy.threshold!==undefined?{candidateThreshold:policy.threshold,candidateFlag:score>policy.threshold}:{})};
+   // The four-point threshold passed retrospective 70/90 criteria only; not an exclusion decision.
+   return {...base,status:'unvalidated',score,...(policy.threshold!==undefined?{candidateThreshold:policy.threshold,candidateFlag:score>=policy.threshold}:{})};
   });
  }
- return {version:CATEGORY_EXCLUSION_VERSION,mode:'shadow_only_unvalidated',groups:decisions,counts:Object.fromEntries(Object.entries(decisions).map(([k,v])=>[k,{evaluated:v.filter(x=>x.status==='unvalidated').length,unavailable:v.filter(x=>x.status==='unavailable').length,candidateFlags:v.filter(x=>x.candidateFlag===true).length}]))};
+ return {version:CATEGORY_EXCLUSION_VERSION,policyVersion:EXCLUSION_SHADOW_POLICY_VERSION,mode:'shadow_only_unvalidated',groups:decisions,counts:Object.fromEntries(Object.entries(decisions).map(([k,v])=>[k,{evaluated:v.filter(x=>x.status==='unvalidated').length,unavailable:v.filter(x=>x.status==='unavailable').length,candidateFlags:v.filter(x=>x.candidateFlag===true).length}]))};
 }
