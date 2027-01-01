@@ -3911,6 +3911,17 @@ function axisCopyControls(host,groups,race=null,names=null){
     try{if(navigator.share){const file=axisSocialImageFile(axisSocialImageKind(label,'LINE'));await navigator.share(file&&navigator.canShare?.({files:[file]})?{files:[file],text:message}:{text:message});return;}}catch(err){if(err?.name==='AbortError')return;}
     try{await navigator.clipboard.writeText(message);line.textContent='LINE投稿文 ✓ コピー済み';}catch{const area=document.createElement('textarea');area.value=message;area.readOnly=true;area.setAttribute('aria-label','LINE投稿文');area.style.cssText='width:100%;min-height:100px;font:inherit';row.append(area);area.focus();area.select();}
    };lineButtons.push(line);
+   if(race&&names&&['settled','hit','miss'].includes(race.status)&&!race.exclusionReason&&Number.isSafeInteger(race.payout)&&race.payout>0&&Array.isArray(race.actual)&&race.actual.length===3){
+    const actual=race.actual.join('-'),items=groups.find(g=>g[0]===label)?.[1];
+    if(Array.isArray(items)&&items.some(t=>Array.isArray(t)&&t.join('-')===actual)){
+     const hit=document.createElement('button');hit.type='button';hit.textContent=label+' 🎯的中報告';hit.style.cssText=b.style.cssText;
+     hit.onclick=async e=>{e?.stopPropagation?.();if(hit.isConnected===false)return;
+      const nl=String.fromCharCode(10),message=['🔥🔥🔥 的中報告 🎯🎯🎯','🚤 '+(names[Number(race.venue)-1]||'開催場未確認')+' '+race.race+'R','【'+label+'】','確定着順 '+actual,'3連単払戻金 '+race.payout.toLocaleString('ja-JP')+'円','🔥広夢の競艇予想部屋🔥','参加無料・予想は参考情報です。','https://line.me/ti/g2/vmVoOtpPElJh9BAMXnHA9MZYKr-R5txRtmiPpA'].join(nl);
+      try{const file=axisSocialImageFile('hit');if(navigator.share){await navigator.share(file&&navigator.canShare?.({files:[file]})?{files:[file],text:message}:{text:message});return;}}catch(err){if(err?.name==='AbortError')return;}
+      try{await navigator.clipboard.writeText(message);hit.textContent='🎯的中報告 コピー済み';}catch{const area=document.createElement('textarea');area.value=message;area.readOnly=true;row.append(area);area.focus();area.select();}
+     };lineButtons.push(hit);
+    }
+   }
    if(race&&names){
     for(const platform of ['Instagram','Threads']){
      const social=document.createElement('button');social.type='button';social.textContent=label+' '+platform+'無料予想';social.style.cssText=b.style.cssText;
