@@ -2247,11 +2247,11 @@ async function axisFavorite46View(env,state,date,archive,now=Date.now()){
 async function axisFreezeHybridOnMorningSaved(env,state,clock=Date.now){
  const date=state?.date,now=clock();
  if(date>='20261231')try{await axisFreezeFavorite46(env,state,clock);}catch(e){console.warn('favorite46_freeze_failed',String(e?.name||'Error'));}
- if(!(date>='20261228')||!axisHybridPreviewEnabled(env,date)||!axisLegacyFreezeWriteAllowed(env,state,date,now))return {status:'waiting_for_complete_collection'};
  if(date>='20270102'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ROUGH_INTEGRATED_SHADOW==='1'&&Array.isArray(state.venues)&&state.venues.length&&Array.isArray(state.records)&&(axisCompleteMorningCohort(state,date,now)||(axisFinalMorningAttempt(date,now)&&axisPartialMorningCohort(state,date,now))))try{
   const result=await freezeRoughMorningShadow(env.MORNING_KV,state.records.filter(r=>state.venues.includes(r.venue)),date,now,validSavedMorningRecord,(r,d,t)=>axisNewResearchSaved(r.morningNewResearch,r,d,'morning',null,null,t));
   console.log('rough_integrated_shadow_freeze',JSON.stringify({date,...result}));
  }catch(e){console.warn('rough_integrated_shadow_failed',String(e?.name||'Error'));}
+ if(!(date>='20261228')||!axisHybridPreviewEnabled(env,date)||!axisLegacyFreezeWriteAllowed(env,state,date,now))return {status:'waiting_for_complete_collection'};
  const report=async result=>{try{await env.MORNING_KV.put('axis6-mixed-selection:health:v1:'+date,JSON.stringify({date,at:new Date(clock()).toISOString(),...result}),{expirationTtl:2592000});}catch(e){console.warn('mixed_selection_health_failed',String(e?.name||'Error'));}return result;};
  try{
   const existing=await readMixedSelection(env.MORNING_KV,date,now);
