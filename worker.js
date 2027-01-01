@@ -1,3 +1,4 @@
+import {freezeRoughMorningShadow,roughMorningShadowKey,buildRoughIntegratedShadow,ROUGH_INTEGRATED_VERSION} from './scripts/axis6-rough-integrated-shadow.mjs';
 import {freezeNextMorningCore,normalizeNextMorningRows} from './scripts/axis6-next-morning-live.mjs';
 import {swapCategory,verifiedSwapRates,validatedSwap} from './scripts/axis6-validated-swap.mjs';
 export {axisValidatedSwapBefore};
@@ -1895,6 +1896,28 @@ function axisRoughStrictResultView(snap,sourceRecords,archive,date,now){
  return {status:'saved',version:ROUGH_STRICT_VERSION,counts,rows:selected};
 }
 
+async function axisRoughIntegratedResultView(env,date,sourceRecords,archive,now){
+ const raw=await env.MORNING_KV.get(roughMorningShadowKey(date));if(!raw)return null;
+ const snap=JSON.parse(raw),at=Date.parse(snap.savedAt);
+ const invalid={status:'unverified',version:ROUGH_INTEGRATED_VERSION};
+ if(snap.version!==ROUGH_INTEGRATED_VERSION||snap.date!==date||!Number.isFinite(at)||at>now||!Array.isArray(snap.rows)||!Array.isArray(sourceRecords))return invalid;
+ const rows=[],seen=new Set();
+ for(const p of snap.rows){
+  const k=p.venue+':'+p.race,rs=sourceRecords.filter(r=>r.venue===p.venue&&r.race===p.race),r=rs[0];
+  if(seen.has(k)||rs.length!==1||!validSavedMorningRecord(r,date)||r.capturedAt!==p.capturedAt||r.deadlineAt!==p.deadlineAt)return invalid;
+  seen.add(k);
+  const f=axisNewResearchSaved(r.morningNewResearch,r,date,'morning',null,null,at),x=buildRoughIntegratedShadow(f?.scenarioOrders,r.rankedScores);
+  if(!x||JSON.stringify(x.orders)!==JSON.stringify(p.orders)||x.group!==p.group)return invalid;
+  let q=axisNewResearchSettlement({order:p.orders[0]},r,archive,date,now);
+  if(q.status==='settled'){
+   const a=archive.records?.[k],ids=a?.racerIdentities,roster=r.raceCard?.racers;let ok=false;
+   try{const u=new URL(a.source);ok=u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===date&&u.searchParams.get('jcd')===String(p.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(p.race);}catch{}
+   if(!ok||!Array.isArray(ids)||ids.length!==6||new Set(ids.map(v=>v.boat)).size!==6||!Array.isArray(roster)||roster.length!==6||!roster.every(v=>ids.some(y=>y.boat===v.boat&&String(y.racerId)===String(v.racerId)))||!(Date.parse(a.capturedAt)>=Date.parse(p.deadlineAt)&&Date.parse(a.capturedAt)<=now))q={status:'pending',actual:null,payout:null,exclusionReason:null};
+  }
+  rows.push({...p,status:q.status,actual:q.actual,payout:q.payout,matched:q.status==='settled'?p.orders.some(o=>String(o)===String(q.actual)):null,exclusionReason:q.exclusionReason});
+ }
+ return {status:'saved',version:ROUGH_INTEGRATED_VERSION,rows};
+}
 async function axisMixedResultView(env,date,archive,now=Date.now(),includeReferences=false,sourceRecords=null){
  if(env?.AXIS_DEPLOYMENT_MODE!=='preview'||env.AXIS_PUBLIC_HOST_ONLY==='1'||env.AXIS_MIXED_SELECTION_SHADOW==='0'||!env.MORNING_KV)return null;
  const snap=await readMixedSelection(env.MORNING_KV,date,now);if(!snap)return null;
@@ -1908,7 +1931,8 @@ async function axisMixedResultView(env,date,archive,now=Date.now(),includeRefere
  })]));const groups=settleGroups(snap.groups);let roughStrictView=null,holeStrictView=null;
  try{roughStrictView=axisRoughStrictResultView(snap,sourceRecords,archive,date,now);}catch{if(snap.roughStrictVersion===ROUGH_STRICT_VERSION)roughStrictView={status:'unverified',version:ROUGH_STRICT_VERSION};}
  try{holeStrictView=axisHoleStrictResultView(snap,sourceRecords,archive,date,now);}catch{if(snap.holeStrictVersion===HOLE_STRICT_VERSION)holeStrictView={status:'unverified',version:HOLE_STRICT_VERSION};}
- return {version:MIXED_VERSION,date,savedAt:snap.savedAt,eligible:snap.eligible,generalCount:snap.generalCount,policy:snap.policy,...(snap.fitSelection?{fitSelection:snap.fitSelection}:{}),legacySavedAt:snap.legacySavedAt,collectionComplete:snap.collectionComplete,collected:snap.collected,expected:snap.expected,gradeComplete:snap.gradeComplete,groups,...(holeStrictView?{holeStrictView}:{}),...(roughStrictView?{roughStrictView}:{}),...(snap.suppressComparisonVersion?{suppressComparisonVersion:snap.suppressComparisonVersion}:{}),...(snap.comparisonGroups?{comparisonGroups:settleGroups(snap.comparisonGroups)}:{}),...(includeReferences&&snap.references?{references:snap.references}: {})};
+ let roughIntegratedView=null;try{roughIntegratedView=await axisRoughIntegratedResultView(env,date,sourceRecords,archive,now);}catch{};
+ return {version:MIXED_VERSION,date,savedAt:snap.savedAt,eligible:snap.eligible,generalCount:snap.generalCount,policy:snap.policy,...(roughIntegratedView?{roughIntegratedView}:{}),...(snap.fitSelection?{fitSelection:snap.fitSelection}:{}),legacySavedAt:snap.legacySavedAt,collectionComplete:snap.collectionComplete,collected:snap.collected,expected:snap.expected,gradeComplete:snap.gradeComplete,groups,...(holeStrictView?{holeStrictView}:{}),...(roughStrictView?{roughStrictView}:{}),...(snap.suppressComparisonVersion?{suppressComparisonVersion:snap.suppressComparisonVersion}:{}),...(snap.comparisonGroups?{comparisonGroups:settleGroups(snap.comparisonGroups)}:{}),...(includeReferences&&snap.references?{references:snap.references}: {})};
 }
 // Current authenticated morning view: avoid all retired ranking/pair/TRACE aggregation once the active frozen snapshot validates.
 // Keep legacy generation until replacement persistence and coverage are independently verified.
@@ -2224,6 +2248,10 @@ async function axisFreezeHybridOnMorningSaved(env,state,clock=Date.now){
  const date=state?.date,now=clock();
  if(date>='20261231')try{await axisFreezeFavorite46(env,state,clock);}catch(e){console.warn('favorite46_freeze_failed',String(e?.name||'Error'));}
  if(!(date>='20261228')||!axisHybridPreviewEnabled(env,date)||!axisLegacyFreezeWriteAllowed(env,state,date,now))return {status:'waiting_for_complete_collection'};
+ if(date>='20270102'&&env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_ROUGH_INTEGRATED_SHADOW==='1'&&Array.isArray(state.venues)&&state.venues.length&&Array.isArray(state.records)&&state.venues.every(v=>state.records.filter(r=>r.venue===v&&validSavedMorningRecord(r,date)).length===12))try{
+  const result=await freezeRoughMorningShadow(env.MORNING_KV,state.records.filter(r=>state.venues.includes(r.venue)),date,now,validSavedMorningRecord,(r,d,t)=>axisNewResearchSaved(r.morningNewResearch,r,d,'morning',null,null,t));
+  console.log('rough_integrated_shadow_freeze',JSON.stringify({date,...result}));
+ }catch(e){console.warn('rough_integrated_shadow_failed',String(e?.name||'Error'));}
  const report=async result=>{try{await env.MORNING_KV.put('axis6-mixed-selection:health:v1:'+date,JSON.stringify({date,at:new Date(clock()).toISOString(),...result}),{expirationTtl:2592000});}catch(e){console.warn('mixed_selection_health_failed',String(e?.name||'Error'));}return result;};
  try{
   const existing=await readMixedSelection(env.MORNING_KV,date,now);
@@ -4440,6 +4468,21 @@ function axisSharedG2MorningSelection(data,names,onSelect,endpoint='/api/morning
    }root.append(fold);
   }
 
+  if(mixed.roughIntegratedView?.version==='axis6_rough_integrated_shadow_v1'){
+   const v=mixed.roughIntegratedView,fold=document.createElement('details'),st=document.createElement('summary'),info=document.createElement('p');
+   st.textContent='荒れ統合A・B・C（朝固定・研究）';fold.open=true;fold.append(st,info);
+   if(v.status!=='saved'||!Array.isArray(v.rows)){info.textContent='保存根拠を確認できません。';}
+   else{
+    const rows=v.rows,done=rows.filter(p=>p.status==='settled'),hits=done.filter(p=>p.matched),points=done.reduce((n,p)=>n+p.orders.length,0),paid=hits.reduce((n,p)=>n+Number(p.payout||0),0),excluded=rows.filter(p=>p.status==='excluded').length;
+    info.style.whiteSpace='pre-wrap';info.textContent='選定 '+rows.length+'R ／ 除外 '+excluded+'R ／ 照合待ち '+(rows.length-done.length-excluded)+'R'+nl+'的中 '+hits.length+'/'+done.length+'R'+(points?' ／ 的中率 '+(100*hits.length/done.length).toFixed(1)+'% ／ 回収率 '+(paid/points).toFixed(1)+'%':' ／ 集計待ち')+nl+'過去検証に基づく研究比較。';
+    for(const [i,p] of rows.entries()){
+     const frame=axisSharedMorningRaceFrame(p.status==='settled'?(p.matched?'hit':'miss'):p.status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race,p),d=document.createElement('p');
+     button.onclick=()=>onSelect(p,button);d.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
+     d.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+' ／ 条件 '+p.group+' ／ '+p.orders.length+'点'+nl+axisCompactBatchTickets(p.orders)+(p.status==='settled'?(p.matched?' 🎯':' 不的中'):'')+nl+'公式着順：'+(p.actual?.join('-')||'未確定')+' ／ 払戻：'+axisSharedMorningPayout(p.payout);
+     frame.append(button,d);axisCopyControls(frame,[['荒れ統合',p.orders]],p,names);fold.append(frame);
+    }
+   }root.append(fold);
+  }
   if(mixed.roughStrictView?.version==='axis6_rough_strict_10_12_v1'){
    const strict=mixed.roughStrictView,fold=document.createElement('details'),st=document.createElement('summary'),info=document.createElement('p');
    st.textContent='荒れ厳選10点・12点（朝固定・独立研究）';fold.append(st,info);
