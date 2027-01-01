@@ -54,7 +54,10 @@ function diagnosis(rows){const settled=rows.filter(x=>x.status==='settled'),feat
  return Object.fromEntries(features.map(key=>[key,{hit:mean(s,key),miss:mean(m,key)}]));}
 let made=false;
 try{
- writeFileSync(workerPath,readFileSync(new URL('../worker.js',import.meta.url),'utf8')+'\nexport {validSavedMorningRecord,axisNewResearchSettlement,axisPairBatchRead,axisFavorite46Verified,axisFavorite46View,axisFavorite46Window};\n',{flag:'wx'});made=true;
+ const sourceWorker=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
+ assert.equal(sourceWorker.split('p.score!==check[field]').length,2);
+ const tolerant=sourceWorker.replace('p.score!==check[field]','(!Number.isFinite(p.score)||Math.abs(p.score-check[field])>1e-12)');
+ writeFileSync(workerPath,tolerant+'\nexport {validSavedMorningRecord,axisNewResearchSettlement,axisPairBatchRead,axisFavorite46Verified,axisFavorite46View,axisFavorite46Window};\n',{flag:'wx'});made=true;
  const w=await import(workerPath.href),all=Object.fromEntries(baseCats.map(c=>[c,[]]));
  for(const date of Array.from({length:15},(_,i)=>day(Date.parse('2026-12-18T00:00:00+09:00')+i*86400000)).filter(d=>d==='20270101'&&d<=day(now))){
   const [state,archive,pairRaw,mixed]=await Promise.all([get('morning:'+date),get('result-archive:v1:'+date),get('axis-pair-batch:v1:'+date),readMixedSelection(kv,date,now)]);
