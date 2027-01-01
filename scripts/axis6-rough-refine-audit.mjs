@@ -71,7 +71,7 @@ export function analyzeDay({date,state,archive,snapshot,now},w,aggregate={}){
  }
  if(q.status==='settled'){
  const base=f.scenarioOrders.slice(0,10),actual=key(q.actual);
- const features=[...strata(r,x),'venue_'+r.venue,'leaderBoat_'+x.ranked[0].boat,'leaderPair_'+(Math.abs(x.ranked[0].boat-x.ranked[1].boat)===1?'adjacent':'separated')];
+ const features=[...strata(r,x),'venue_'+r.venue,'leaderBoat_'+x.ranked[0].boat,'orderedLeaderPair_'+x.ranked[0].boat+'_'+x.ranked[1].boat,'leaderPair_'+(Math.abs(x.ranked[0].boat-x.ranked[1].boat)===1?'adjacent':'separated')];
  const variants=Object.fromEntries(Object.entries(methods).filter(([m])=>/^base(8|10)(_|$)/.test(m)));
  console.log('ROUGH_SWAP_STRATA '+JSON.stringify({date,features,payout:q.payout,methods:Object.fromEntries(Object.entries(variants).map(([m,t])=>[m,[t.length,+t.some(z=>key(z)===actual)]]))}));
  }
