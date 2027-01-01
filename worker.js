@@ -3923,13 +3923,15 @@ function axisCopyControls(host,groups,race=null,names=null){
    }
   }
  }
- for(const line of lineButtons)row.append(line);
+ if(lineButtons.length&&typeof window!=='undefined'&&typeof window.localStorage!=='undefined'){
+  const fold=document.createElement('details'),heading=document.createElement('summary');heading.textContent='SNS投稿';fold.append(heading);for(const line of lineButtons)fold.append(line);row.append(fold);
+ }
  host.append(row);
 }
 function axisCopyMorningGroups(host,rows,names,groups){
  const values=groups.map(([label,get])=>[label+' 一覧',rows.map(p=>axisCopyRaceText(p,names,get(p))).filter(Boolean).join(String.fromCharCode(10,10))]);
  axisCopyControls(host,values);
- axisSocialImageRegister(host);
+ if(typeof axisSocialImageRegister==='function'&&typeof window!=='undefined'&&typeof window.localStorage!=='undefined')axisSocialImageRegister(host);
 }
 function axisCopyTextLists(value){
  const result=[],lines=String(value||'').split(/\r?\n/);let active=null,items=[];
