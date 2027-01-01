@@ -3868,6 +3868,27 @@ function axisCopyRaceText(p,names,items){
  const value=axisCopyOrderText(items),v=Number(p?.venue),r=Number(p?.race);
  return value&&Number.isInteger(v)&&v>=1&&v<=24&&Number.isInteger(r)&&r>=1&&r<=12?(names[v-1]||v+'場')+' '+r+'R 締切 '+axisSharedMorningDeadline(p.deadlineAt)+String.fromCharCode(10)+value:'';
 }
+function axisSocialImageKind(label,platform){
+ if(platform==='Instagram'||platform==='Threads')return platform.toLowerCase();
+ if(label.includes('4点'))return '4';
+ if(label.includes('6点'))return '6';
+ if(label.includes('荒れ'))return 'are';
+ if(label.includes('穴'))return 'ana';
+ if(label.includes('本命'))return 'honmei';
+ return 'morning';
+}
+function axisSocialImageFile(kind){
+ try{const data=localStorage.getItem('axis_social_image_'+kind)||localStorage.getItem('axis_social_image_'+(['4','6'].includes(kind)?'honmei':kind));if(!data)return null;const bytes=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0));return new File([bytes],'boat-score-'+kind+'.jpg',{type:'image/jpeg'});}catch{return null;}
+}
+function axisSocialImageRegister(host){
+ const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='SNS投稿画像登録（端末保存）';details.append(summary);
+ const kinds=[['honmei','本命'],['ana','穴'],['are','荒れ'],['hit','的中'],['morning','朝イチ'],['analysis','データ解析'],['4','4点'],['6','6点'],['instagram','Instagram無料予想'],['threads','Threads無料予想']];
+ for(const [kind,label] of kinds){
+ const wrap=document.createElement('div'),input=document.createElement('input'),status=document.createElement('span');input.type='file';input.accept='image/png,image/jpeg,image/webp';input.setAttribute('aria-label',label+'画像');status.textContent=label+(axisSocialImageFile(kind)?'：利用可能':'：未登録');wrap.append(status,input);details.append(wrap);
+ input.onchange=async()=>{const f=input.files?.[0];if(!f)return;let url;try{if(f.size>15000000)throw Error('size');url=URL.createObjectURL(f);const im=new Image();im.src=url;await im.decode();const canvas=document.createElement('canvas'),scale=Math.min(1,720/Math.max(im.width,im.height));canvas.width=Math.max(1,Math.round(im.width*scale));canvas.height=Math.max(1,Math.round(im.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(im,0,0,canvas.width,canvas.height);localStorage.setItem('axis_social_image_'+kind,canvas.toDataURL('image/jpeg',0.85));status.textContent=label+'：登録済み';}catch{status.textContent=label+'：登録失敗';}finally{if(url)URL.revokeObjectURL(url);input.value='';}};
+ }
+ host.append(details);
+}
 function axisCopyControls(host,groups,race=null,names=null){
  const list=groups.map(([label,items])=>[label,typeof items==='string'?items:race&&names?axisCopyRaceText(race,names,items):axisCopyOrderText(items)]).filter(x=>x[1]);
  if(!list.length)return;
@@ -3884,7 +3905,7 @@ function axisCopyControls(host,groups,race=null,names=null){
    line.onclick=async e=>{
     e?.stopPropagation?.();if(line.isConnected===false)return;
     const nl=String.fromCharCode(10),message='🔥広夢の競艇予想部屋🔥'+nl+nl+'【'+label+'】'+nl+value;
-    try{if(navigator.share){await navigator.share({text:message});return;}}catch(err){if(err?.name==='AbortError')return;}
+    try{if(navigator.share){const file=axisSocialImageFile(axisSocialImageKind(label,'LINE'));await navigator.share(file&&navigator.canShare?.({files:[file]})?{files:[file],text:message}:{text:message});return;}}catch(err){if(err?.name==='AbortError')return;}
     try{await navigator.clipboard.writeText(message);line.textContent='LINE投稿文 ✓ コピー済み';}catch{const area=document.createElement('textarea');area.value=message;area.readOnly=true;area.setAttribute('aria-label','LINE投稿文');area.style.cssText='width:100%;min-height:100px;font:inherit';row.append(area);area.focus();area.select();}
    };lineButtons.push(line);
    if(race&&names){
@@ -3906,6 +3927,7 @@ function axisCopyControls(host,groups,race=null,names=null){
 function axisCopyMorningGroups(host,rows,names,groups){
  const values=groups.map(([label,get])=>[label+' 一覧',rows.map(p=>axisCopyRaceText(p,names,get(p))).filter(Boolean).join(String.fromCharCode(10,10))]);
  axisCopyControls(host,values);
+ axisSocialImageRegister(host);
 }
 function axisCopyTextLists(value){
  const result=[],lines=String(value||'').split(/\r?\n/);let active=null,items=[];
