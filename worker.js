@@ -3930,7 +3930,7 @@ function axisCopyControls(host,groups,race=null,names=null){
       const nl=String.fromCharCode(10);
       const headline=label.includes('荒れ')?'⚡🔥 荒れ無料予想 🔥⚡':label.includes('穴')?'⚡🔥 穴無料予想 🔥⚡':'🔥🔥🔥 無料競艇予想 🔥🔥🔥';
       const message=[headline,'🚤【'+label+'】',value,'','🔥広夢の競艇予想部屋🔥','参加無料・初心者歓迎',platform==='Instagram'?'LINEオープンチャットはプロフィールのリンクから。':'LINEオープンチャットはこちら：'+nl+'https://line.me/ti/g2/vmVoOtpPElJh9BAMXnHA9MZYKr-R5txRtmiPpA','予想は参考情報です。','#競艇予想 #競艇 #ボートレース #無料予想'].join(nl);
-      try{const file=axisSocialImageFile(axisSocialImageKind(label,platform))||axisSocialImageFile(axisSocialImageKind(label,'LINE'));if(file&&navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file],text:message});return;}}catch(err){if(err?.name==='AbortError')return;}
+      try{const file=axisSocialImageFile(axisSocialImageKind(label,platform))||axisSocialImageFile(axisSocialImageKind(label,'LINE'));if(file&&navigator.share&&navigator.canShare?.({files:[file]})){try{await navigator.clipboard?.writeText(message);}catch{}await navigator.share({files:[file],text:message});return;}}catch(err){if(err?.name==='AbortError')return;}
       try{await navigator.clipboard.writeText(message);social.textContent=platform+'投稿文 ✓ コピー済み';}catch{const area=document.createElement('textarea');area.value=message;area.readOnly=true;area.setAttribute('aria-label',platform+'投稿文');area.style.cssText='width:100%;min-height:120px;font:inherit';row.append(area);area.focus();area.select();}
      };lineButtons.push(social);
     }
