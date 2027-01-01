@@ -21,6 +21,8 @@ jobs:
           node-version: '22'
       - name: Verify audit logic offline
         run: node scripts/axis6-rough-refine-audit.mjs --self-test
+      - name: Verify integrated shadow isolation
+        run: node scripts/axis6-rough-integrated-shadow.test.mjs
       - name: Read existing morning states and official results only
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
