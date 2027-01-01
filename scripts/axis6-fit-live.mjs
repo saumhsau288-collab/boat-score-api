@@ -109,6 +109,21 @@ export async function loadFitIndex(kv,date){
  if(accepted<3000)return null;
  return {index:pooledIndex(profiles),accepted};
 }
+
+// Shadow-only common exclusion audit. All three candidate sets must exist.
+// Use the frozen morning evaluation points, never official ability as a substitute.
+export function commonExclusionAudit(row, candidateSets){
+ const scores=row?.rankedScores, stats=row?.raceCard?.statsByBoat;
+ if(!Array.isArray(scores)||scores.length!==6||!Array.isArray(stats)||stats.length!==6||
+    new Set(scores.map(x=>x.boat)).size!==6||new Set(stats.map(x=>x.boat)).size!==6||
+    !B.every(b=>scores.some(x=>x.boat===b&&Number.isFinite(x.score))&&stats.some(x=>x.boat===b&&num(x.averageST,.01,.5)!==null))||
+    !Array.isArray(candidateSets)||candidateSets.length!==3||!candidateSets.every(valid))return {status:'unknown',boats:[]};
+ const score=b=>scores.find(x=>x.boat===b).score,st=b=>num(stats.find(x=>x.boat===b).averageST,.01,.5);
+ const heads=new Set(candidateSets.flat().map(o=>o[0]));
+ const boats=B.filter(b=>b!==1&&score(b)-score(1)>=5-1e-9&&st(1)-st(b)>=.02-1e-9&&!heads.has(b));
+ return {status:boats.length>=2?'candidate':'pass',boats,heads:[...heads].sort((a,b)=>a-b)};
+}
+
 export function rankFit(rows,legacy,date,at,profile,cal=CALIBRATION){
  if(date<cal.date||day(at)!==date||!profile?.index||profile.accepted<3000||cal.trainingN<1000||!Number.isFinite(cal.holeThreshold)||!Number.isFinite(cal.roughThreshold)||!Array.isArray(cal.tables)||cal.tables.length!==5)return null;
  const groups={main:[],hole:[],rough:[]},seen=new Map(),main=new Set((legacy.main||[]).map(sid));
@@ -119,6 +134,16 @@ export function rankFit(rows,legacy,date,at,profile,cal=CALIBRATION){
  if(!groups.main.length)return null;
  const counts=new Map();for(const r of rows)counts.set(sid(r),(counts.get(sid(r))||0)+1);
  const candidates={hole:[],rough:[]};let eligible=0,profileComplete=0;
+ // Audit all unique pre-race records, including unselected and main races. No selection mutations.
+ const legacyMain=new Map((legacy.main||[]).filter(r=>good(r)&&valid(r.orders)).map(r=>[sid(r),r.orders]));
+ const audit=[];
+ for(const r of rows){
+  if(!good(r)||counts.get(sid(r))!==1||r.collectionPhase!=='morning_08')continue;
+  const f=features(r,profile.index),p=f?prediction(f):null;
+  const verdict=commonExclusionAudit(r,[legacyMain.get(sid(r))||r.morningG2?.main,p?.hole.methods.exact,p?.rough.methods.adaptive]);
+  audit.push({raceId:date+':'+String(r.venue).padStart(2,'0')+':'+r.race,...verdict});
+ }
+ const commonExclusion={version:'axis6_common_exclusion_shadow_v1',mode:'shadow',scoreSource:'rankedScores',candidateSource:'legacy_or_morning_main_fit_exact_fit_adaptive',evaluated:audit.length,flagged:audit.filter(r=>r.status==='candidate').length,unknown:audit.filter(r=>r.status==='unknown').length,rows:audit};
  for(const r of rows){
   if(!good(r)||main.has(sid(r))||counts.get(sid(r))!==1||r.collectionPhase!=='morning_08'||!valid(r.morningG2?.main))continue;
   const f=features(r,profile.index);if(!f)continue;
@@ -130,5 +155,5 @@ export function rankFit(rows,legacy,date,at,profile,cal=CALIBRATION){
   candidates[cat].sort((a,b)=>b.score-a.score||(a.raceId<b.raceId?-1:a.raceId>b.raceId?1:0));
   for(const p of candidates[cat])commit(cat,p);
  }
- return {groups,qualifiers:Object.fromEntries(['hole','rough'].map(cat=>[cat,candidates[cat].map(p=>({raceId:p.raceId,score:p.score,fitThreshold:p.fitThreshold}))])),references:[],eligible,fitSelection:{version:cal.version,date,trainingThrough:cal.trainingThrough,trainingN:cal.trainingN,profileRaces:profile.accepted,profileComplete,eligible,holeThreshold:cal.holeThreshold,roughThreshold:cal.roughThreshold,qualifying:{hole:candidates.hole.length,rough:candidates.rough.length}}};
+ return {groups,qualifiers:Object.fromEntries(['hole','rough'].map(cat=>[cat,candidates[cat].map(p=>({raceId:p.raceId,score:p.score,fitThreshold:p.fitThreshold}))])),references:[],eligible,fitSelection:{version:cal.version,date,trainingThrough:cal.trainingThrough,trainingN:cal.trainingN,profileRaces:profile.accepted,profileComplete,eligible,commonExclusion,holeThreshold:cal.holeThreshold,roughThreshold:cal.roughThreshold,qualifying:{hole:candidates.hole.length,rough:candidates.rough.length}}};
 }
