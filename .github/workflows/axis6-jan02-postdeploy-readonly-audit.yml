@@ -48,7 +48,10 @@ jobs:
           for(const [k,n,cap] of [['agreement5',5,null],['payout6',6,10],['payout12',12,10]])inspect('next.'+k,view.nextMorning?.groups?.[k],n,cap);
           for(const [k,n] of [['four',4],['six',6]])inspect('favorite.'+k,view.favorite46?.groups?.[k],n,20);
           if(view.ichigekiDaily?.rows)inspect('ichigeki',view.ichigekiDaily.rows,10);
-          for(const k of ['holeStrictView','roughStrictView','roughIntegratedView'])if(view.mixedSelection?.[k]?.rows)inspect(k,view.mixedSelection[k].rows,null);
+          for(const k of ['holeStrictView','roughIntegratedView'])if(view.mixedSelection?.[k]?.rows)inspect(k,view.mixedSelection[k].rows,null);
+          const strict=view.mixedSelection?.roughStrictView?.rows;
+          if(Array.isArray(strict)){for(const n of [10,12])inspect('roughStrictView.'+n,strict.map(p=>({...p,orders:p['orders'+n],matched:undefined})),n);}
+          for(const [k,rows] of Object.entries(view.favorite46?.researchView?.groups||{}))inspect('favoriteResearch.'+k,rows,k.startsWith('four')?4:k.startsWith('six')?6:null);
           const batch=Object.fromEntries(Object.entries(view.batchBefore?.groups||{}).map(([k,g])=>[k,{added:g.rows?.length||0,missing:g.summary?.missing,invalid:(g.rows||[]).filter(x=>!Array.isArray(x.orders)||x.orders.length!==10||!x.orders.every(ticket)||new Set(x.orders.map(String)).size!==10).length,outsideWindow:(g.rows||[]).filter(x=>{const d=stamp(g.deadlines?.[id(x)]||'')||deadlines.get(id(x));return Number.isFinite(d)&&Number.isFinite(stamp(x.savedAt))&&!(stamp(x.savedAt)<d&&d-stamp(x.savedAt)<=900000)}).length}]));
           const due=[...deadlines].filter(([k,d])=>Number.isFinite(d)&&now>=d+420000),waiting=due.filter(([k])=>!results.records?.[k]&&!results.exclusions?.[k]);
           const entries=Object.values(results.records||{}).map(x=>({k:id(x),delay:(stamp(x.capturedAt)-deadlines.get(id(x)))/60000,captured:stamp(x.capturedAt),first:stamp(results.resultRetryV2?.[id(x)]?.firstTodayAt),scheduled:stamp(results.resultRetryV2?.[id(x)]?.firstTodayScheduledAt)}));
