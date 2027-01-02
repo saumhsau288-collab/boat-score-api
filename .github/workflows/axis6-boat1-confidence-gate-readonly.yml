@@ -145,6 +145,13 @@ jobs:
           
           
           const allRows=all.filter(x=>x.phase==='morning'),refs=all.filter(x=>x.phase==='legacy');
+          const inventoryReport={};
+          for(const x of all){
+           const k=x.phase+'/'+x.name+'/'+x.keys.length;
+           const q=inventoryReport[k]??={n:0,h:0,yen:0,stake:0};
+           const hit=x.keys.includes(x.z);q.n++;q.h+=+hit;q.yen+=hit?x.yen:0;q.stake+=100*x.keys.length;
+          }
+          console.log('AXIS_INVENTORY '+JSON.stringify({errors,inventory,performance:inventoryReport}));
           const groups={};
           for(const ref of ['active','g2Reference']){
            const set=racesFor(allRows,ref==='g2Reference'?refs:[]);
