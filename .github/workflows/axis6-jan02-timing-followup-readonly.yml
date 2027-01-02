@@ -1,0 +1,55 @@
+name: AXIS6 before and result timing follow-up read only
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-jan02-timing-followup-readonly.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Inspect archived deadlines and collection telemetry only
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const e=process.env, now=Date.now(), stamp=Date.parse, deploy=stamp('2027-01-02T08:52:58.371Z');
+          const root='https://api.cloudflare.com/client/v4/accounts/'+e.ACCOUNT+'/storage/kv/namespaces/'+e.KV+'/values/';
+          assert.match(e.ACCOUNT||'',/^[a-f0-9]{32}$/i);assert.match(e.KV||'',/^[a-f0-9]{32}$/i);assert.ok(e.TOKEN);
+          async function get(key){const r=await fetch(root+encodeURIComponent(key),{method:'GET',headers:{Authorization:'Bearer '+e.TOKEN},signal:AbortSignal.timeout(30000),redirect:'error'});if(r.status===404)return null;assert.ok(r.ok,'KV read '+r.status);return r.json();}
+          const finite=Number.isFinite, id=x=>x.venue+':'+x.race;
+          function stats(v){const a=v.filter(finite).sort((a,b)=>a-b),r=x=>Math.round(x*10)/10;return {n:a.length,min:a.length?r(a[0]):null,median:a.length?r(a[Math.floor(a.length/2)]):null,p90:a.length?r(a[Math.ceil(a.length*.9)-1]):null,max:a.length?r(a.at(-1)):null};}
+          function tally(rows,fn){const o={};for(const row of rows){let k=fn(row)||'unknown';o[k]=(o[k]||0)+1;}return o;}
+          for(const date of ['20270101','20270102']){
+            const [m,b,a,h]=await Promise.all(['morning:','before-archive:v1:','result-archive:v1:','scheduler-health:v1:before:'].map(k=>get(k+date)));
+            assert.equal(m?.date,date);assert.equal(b?.date,date);assert.equal(a?.date,date);
+            const deadlines=new Map();
+            for(const x of [...(m.records||[]),...Object.values(b.records||{}),...Object.values(b.deadlines||{})])if(x?.date===date&&finite(stamp(x.deadlineAt)))deadlines.set(id(x),stamp(x.deadlineAt));
+            const beforeDue=[...deadlines].filter(([k,d])=>d<=now&&!a.exclusions?.[k]?.cancelled);
+            const beforeWindow=[...deadlines].filter(([k,d])=>d<=now+900000&&!a.exclusions?.[k]?.cancelled);
+            const validBefore=k=>{const x=b.records?.[k],d=stamp(x?.deadlineAt),c=stamp(x?.capturedAt);return x?.date===date&&finite(c)&&finite(d)&&c<d&&d-c<=900000&&x.exhibition?.verified===true&&x.start?.verified===true;};
+            const missed=beforeDue.filter(([k])=>!validBefore(k)),beforeSaved=beforeDue.filter(([k])=>validBefore(k)),beforeAll=beforeWindow.filter(([k])=>validBefore(k));
+            const lead=k=>(stamp(b.records[k].deadlineAt)-stamp(b.records[k].capturedAt))/60000;
+            const beforeStats={deadlines:deadlines.size,closedEligible:beforeDue.length,closedSaved:beforeSaved.length,inWindowEligible:beforeWindow.length,inWindowSaved:beforeAll.length,openWindow:beforeWindow.length-beforeDue.length,closedMissing:missed.length,missingReasons:tally(missed,([k])=>b.failures?.[k]?.reason||b.discoveryFailures?.[k]?.reason||(b.attempts?.[k]?'attempted_unknown':'no_recorded_attempt')),missingWithPartial:missed.filter(([k])=>b.partialRecords?.[k]).length,missingAttempts:tally(missed,([k])=>String(b.attempts?.[k]||0)),lead:stats(beforeAll.map(([k])=>lead(k))),leadBands:tally(beforeAll,([k])=>lead(k)>=12?'12-15min':lead(k)>=8?'8-12min':lead(k)>=4?'4-8min':'0-4min'),samples:missed.slice(0,15).map(([k])=>({id:k,attempts:b.attempts?.[k]||0,reason:b.failures?.[k]?.reason||null,partial:!!b.partialRecords?.[k]})),scan:{status:h?.status??null,finishedAt:h?.finishedAt??null,before:h?.beforeArchive?.status??null,cooldown:b.cooldownReason??null,lastScanAt:b.lastScan?.at??null,lastScanReasons:b.lastScan?.failureReasons??null}};
+            const due=[...deadlines].filter(([k,d])=>d+420000<=now);
+            const waiting=due.filter(([k])=>!a.records?.[k]&&!a.exclusions?.[k]);
+            const rows=due.flatMap(([k,d])=>{const x=a.records?.[k]||a.exclusions?.[k];if(!x)return [];const r=a.resultRetryV2?.[k]||{},c=stamp(x.capturedAt),f=stamp(r.firstTodayAt),s=stamp(r.firstTodayScheduledAt),last=stamp(r.lastTodayAt);return [{k,excluded:!!a.exclusions?.[k],delay:(c-d)/60000,first:(f-d)/60000,queue:(f-s)/60000,scheduled:(s-d)/60000,afterFirst:(c-f)/60000,afterLast:(c-last)/60000,post:f>=deploy,capture:c,attempts:r.today??null}];});
+            const summarize=x=>({n:x.length,capture:stats(x.map(v=>v.delay)),first:stats(x.map(v=>v.first)),scheduler:stats(x.map(v=>v.scheduled)),queue:stats(x.map(v=>v.queue)),firstToCapture:stats(x.map(v=>v.afterFirst)),lastToCapture:stats(x.map(v=>v.afterLast)),captureBands:tally(x.filter(v=>finite(v.delay)),v=>v.delay<7?'under7':v.delay<=10?'7-10':v.delay<=15?'10-15':v.delay<=20?'15-20':v.delay<=30?'20-30':'over30')});
+            const resultStats={due:due.length,settled:rows.length,verified:rows.filter(x=>!x.excluded).length,excluded:rows.filter(x=>x.excluded).length,waiting:waiting.length,waitingOver30:waiting.filter(([k,d])=>now-d>1800000).length,waitingDetails:waiting.map(([k,d])=>({id:k,minutes:Math.round((now-d)/60000),attempts:a.attempts?.[k]??0,reason:a.failures?.[k]??null})),all:summarize(rows),preRollout:summarize(rows.filter(x=>x.capture<deploy)),postFirst:summarize(rows.filter(x=>x.post)),postCaptureUnknownFirst:rows.filter(x=>x.capture>=deploy&&!x.post).length,lastScan:{cooldown:a.lastScan?.cooldownReason??null,due:a.lastScan?.dueCount??null,deferred:a.lastScan?.deferredCount??null}};
+            console.log('AXIS_TIMING_AUDIT '+JSON.stringify({date,asof:new Date(now).toISOString(),before:beforeStats,result:resultStats}));
+          }
+          const res=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/morning/snapshot?date=20270102',{method:'GET',headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(60000)});
+          assert.equal(res.status,200);const j=await res.json();assert.equal(j.date,'20270102');
+          const groups=Object.entries(j.g2MorningView?.batchBefore?.groups||{}).map(([k,g])=>{const rows=g.rows||[];const lead=rows.map(x=>(stamp(g.deadlines?.[id(x)]||x.deadlineAt)-stamp(x.savedAt))/60000);return {name:k,count:rows.length,summaryMissing:g.summary?.missing??null,invalidTicketCount:rows.filter(x=>!Array.isArray(x.orders)||x.orders.length!==10||new Set(x.orders.map(String)).size!==10).length,outsideWindow:lead.filter(x=>finite(x)&&(x<=0||x>15)).length,lead:stats(lead)};});
+          console.log('AXIS_BATCH_TIMING '+JSON.stringify({http:res.status,groups}));
+          NODE
