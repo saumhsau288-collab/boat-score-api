@@ -1,0 +1,64 @@
+name: AXIS6 preview login and storage read-only follow-up
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-jan02-preview-login-storage-readonly.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Inspect preview authentication configuration and saved snapshots without writes
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.CF_ACCESS_ADMIN_API_TOKEN }}
+          ADMIN: ${{ secrets.AXIS_ADMIN_EMAILS }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const e=process.env, host='boat-score-2-preview.saumh-sau-288.workers.dev';
+          const api='https://api.cloudflare.com/client/v4/accounts/'+e.ACCOUNT+'/access/';
+          assert.match(e.ACCOUNT||'',/^[a-f0-9]{32}$/i);
+          assert.ok(e.TOKEN&&e.ADMIN&&e.CF_ACCESS_CLIENT_ID&&e.CF_ACCESS_CLIENT_SECRET);
+          async function get(path,label){
+            const r=await fetch(api+path,{method:'GET',headers:{Authorization:'Bearer '+e.TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+            const j=await r.json().catch(()=>({}));
+            console.log('AXIS_PREVIEW_CONFIG_READ '+JSON.stringify({label,http:r.status,success:j.success===true}));
+            return r.ok&&j.success===true?j.result:null;
+          }
+          const apps=await get('apps?per_page=100&page=1','apps');
+          const a=apps?.filter(x=>x.domain===host&&x.type==='self_hosted')||[];
+          assert.equal(a.length,1,'Expected only one matching preview app');
+          const app=a[0],pol=await get('apps/'+encodeURIComponent(app.id)+'/policies','previewPolicies'),idps=await get('identity_providers','identityProviders');
+          const admin=pol?.find(x=>x.name==='AXIS6-Admin'&&x.decision==='allow');
+          const configured=e.ADMIN.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
+          const included=(admin?.include||[]).map(x=>x.email?.email?.toLowerCase()).filter(Boolean);
+          const duration=v=>typeof v==='string'&&/^(?:\d+[hms])+$/i.test(v)?v:null;
+          const allowed=Array.isArray(idps)?idps.filter(x=>!app.allowed_idps?.length||app.allowed_idps.includes(x.id)):[];
+          console.log('AXIS_PREVIEW_LOGIN '+JSON.stringify({appMatch:true,adminPolicy:!!admin,adminMatchesConfigured:configured.length>0&&configured.every(x=>included.includes(x)),adminRuleCount:included.length,adminRequireCount:admin?.require?.length??null,adminExcludeCount:admin?.exclude?.length??null,appSession:duration(app.session_duration),adminSession:duration(admin?.session_duration),otpAvailable:allowed.some(x=>x.type==='onetimepin'),identityProviderTypes:[...new Set(allowed.map(x=>x.type).filter(x=>typeof x==='string'&&/^[a-z0-9_-]+$/i.test(x)))],autoRedirect:app.auto_redirect_to_identity??null}));
+          const headers={'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET};
+          async function read(path,auth=true){
+            const now=Date.now();try{
+              const r=await fetch('https://'+host+path,{method:'GET',headers:auth?headers:{},redirect:'manual',signal:AbortSignal.timeout(60000)});
+              const ct=r.headers.get('content-type')||'';
+              let j=null;if(r.status===200&&ct.includes('application/json'))j=await r.json();else await r.body?.cancel();
+              return {http:r.status,ms:Date.now()-now,j};
+            }catch(e){return {http:0,ms:Date.now()-now,j:null};}
+          }
+          const anon=await read('/api/version',false),svc=await read('/api/version'),adminDenied=await read('/admin/access');
+          console.log('AXIS_PREVIEW_AUTH '+JSON.stringify({anon:anon.http,service:svc.http,serviceAdmin:adminDenied.http}));
+          for(const date of ['20270102','20270101']){
+            const q=await read('/api/morning/snapshot?date='+date),j=q.j,view=j?.g2MorningView;
+            const count=g=>Object.fromEntries(Object.entries(g||{}).map(([k,v])=>[k,Array.isArray(v)?v.length:null]));
+            console.log('AXIS_PREVIEW_SNAPSHOT '+JSON.stringify({date,http:q.http,ms:q.ms,dateMatches:j?.date===date,status:j?.status??null,verified:j?.evidence?.verifiedRecords??null,mixed:count(view?.mixedSelection?.groups),favorite:count(view?.favorite46?.groups),next:count(view?.nextMorning?.groups),nextStatus:view?.nextMorning?.status??null}));
+          }
+          const result=await read('/api/research/result-archive?date=20270102');
+          console.log('AXIS_PREVIEW_RESULTS '+JSON.stringify({http:result.http,verified:Object.keys(result.j?.records||{}).length,excluded:Object.keys(result.j?.exclusions||{}).length}));
+          NODE
