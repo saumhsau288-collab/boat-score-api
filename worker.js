@@ -2805,6 +2805,10 @@ async function runScheduledResultArchive(env,scheduledTime,today=false,shared=nu
  if(!res.ok)throw Error('result_archive_lock_'+res.status);
  return res.json();
 }
+// One bounded extra historical attempt for the four verified engine-status parser failures.
+function axisResultEngineRecoveryAllowed({freshRetry,today,date,id,history,reason,elapsed}){
+ return freshRetry===true&&!today&&date==='20270101'&&['8:12','16:9','21:7','23:4'].includes(id)&&history===6&&['result_rows_incomplete_or_nonstandard','http_403','http_429'].includes(reason)&&elapsed>=300000;
+}
 async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,daysAgo,storage){
  if(!env?.MORNING_KV)throw Error('MORNING_KV binding is required');
  const date=jstDateFromUtc(new Date(scheduledTime-daysAgo*86400000));
@@ -2853,7 +2857,7 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
   if(!freshRetry)return (state.attempts[id]||0)<(today?3:6)||(today&&(state.attempts[id]||0)===3&&state.failures?.[id]==='result_rows_incomplete_or_nonstandard');
   const r=state.resultRetryV2[id]||{};
   const elapsed=Date.now()-(Date.parse(r.lastAt||'')||0);
-  return today?(r.today||0)<18&&elapsed>=resultRetryInterval(state.failures?.[id],r.today||0):(r.history||0)<6&&elapsed>=300000;
+  return today?(r.today||0)<18&&elapsed>=resultRetryInterval(state.failures?.[id],r.today||0):((r.history||0)<6&&elapsed>=300000)||axisResultEngineRecoveryAllowed({freshRetry,today,date,id,history:r.history,reason:state.failures?.[id],elapsed});
  };
  const due=new Set(),dueDeadline=new Map(),unknownDeadlines=[];
  let settledVenuesSkipped=0;
@@ -7635,7 +7639,7 @@ if (u.pathname === '/api/research/yellow-daily-summary') {
       const result=resultRecords[id],order=result?.finishOrder;
       const matched=valid&&phase==='closed'&&result?.verified===true&&result.date===date&&result.venue===row.venue&&result.race===row.race&&Array.isArray(order)&&order.length===6&&new Set(order).size===6&&order.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
       const exclusion=resultArchive?.date===date?resultArchive.exclusions?.[id]:null;
-      const excluded=valid&&phase==='closed'&&!matched&&(excludedResult(id)||(!result&&exclusion?.date===date&&exclusion.venue===row.venue&&exclusion.race===row.race&&Array.isArray(exclusion.boats)&&exclusion.boats.length>0&&exclusion.boats.length<=5&&new Set(exclusion.boats.map(x=>x?.boat)).size===exclusion.boats.length&&exclusion.boats.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&/^(?:転|落|F|L|欠|失|妨|不|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/.test(x.status))));
+      const excluded=valid&&phase==='closed'&&!matched&&(excludedResult(id)||(!result&&exclusion?.date===date&&exclusion.venue===row.venue&&exclusion.race===row.race&&Array.isArray(exclusion.boats)&&exclusion.boats.length>0&&exclusion.boats.length<=5&&new Set(exclusion.boats.map(x=>x?.boat)).size===exclusion.boats.length&&exclusion.boats.every(x=>Number.isInteger(x?.boat)&&x.boat>=1&&x.boat<=6&&/^(?:転|落|F|L|欠|失|妨|不|エ|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/.test(x.status))));
       if(matched)addFrozenGMissAudit(independent.missAudit,record.prediction,order,row.venue,row.race);
       for(const q of [independent[phase],iv[phase]]){
        q.eligible++;q[valid?'saved':raw===null?'absent':'invalid']++;
@@ -12121,7 +12125,7 @@ function parseOfficialFinishOrder(html) {
     const numeric=found.filter(x=>/^[1-6]$/.test(x.rank)).map(x=>({rank:Number(x.rank),boat:Number(x.boat)}));
     const ranks=new Set(numeric.map(x=>x.rank)),boats=new Set(numeric.map(x=>x.boat));
     const nonFinish=found.filter(x=>!/^[1-6]$/.test(x.rank));
-    const recognized=/^(?:転|落|F|L|欠|失|妨|不|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/;
+    const recognized=/^(?:転|落|F|L|欠|失|妨|不|エ|転覆|落水|フライング|出遅れ|欠場|失格|妨害失格)$/;
     if(found.length===6&&new Set(found.map(x=>x.boat)).size===6&&nonFinish.length>0&&numeric.length>0&&ranks.size===numeric.length&&numeric.every(x=>x.rank<=numeric.length)&&nonFinish.every(x=>recognized.test(x.rank))){
       return {verified:false,finishOrder:[],podiumVerified:false,podium:[],displayPodium:numeric.length>=3?numeric.slice().sort((a,b)=>a.rank-b.rank).slice(0,3).map(x=>x.boat):null,reason:'official_nonfinish_excluded',excludedBoats:nonFinish.map(x=>({boat:Number(x.boat),status:x.rank})),parserDiagnostics:diagnostics};
     }
