@@ -30,11 +30,13 @@ jobs:
           const finite=Number.isFinite, id=x=>x.venue+':'+x.race;
           function stats(v){const a=v.filter(finite).sort((a,b)=>a-b),r=x=>Math.round(x*10)/10;return {n:a.length,min:a.length?r(a[0]):null,median:a.length?r(a[Math.floor(a.length/2)]):null,p90:a.length?r(a[Math.ceil(a.length*.9)-1]):null,max:a.length?r(a.at(-1)):null};}
           function tally(rows,fn){const o={};for(const row of rows){let k=fn(row)||'unknown';o[k]=(o[k]||0)+1;}return o;}
+          const deadlinesByDate=new Map();
           for(const date of ['20270101','20270102']){
             const [m,b,a,h]=await Promise.all(['morning:','before-archive:v1:','result-archive:v1:','scheduler-health:v1:before:'].map(k=>get(k+date)));
             assert.equal(m?.date,date);assert.equal(b?.date,date);assert.equal(a?.date,date);
             const deadlines=new Map();
             for(const x of [...(m.records||[]),...Object.values(b.records||{}),...Object.values(b.deadlines||{})])if(x?.date===date&&finite(stamp(x.deadlineAt)))deadlines.set(id(x),stamp(x.deadlineAt));
+            deadlinesByDate.set(date,deadlines);
             const beforeDue=[...deadlines].filter(([k,d])=>d<=now&&!a.exclusions?.[k]?.cancelled);
             const beforeWindow=[...deadlines].filter(([k,d])=>d<=now+900000&&!a.exclusions?.[k]?.cancelled);
             const validBefore=k=>{const x=b.records?.[k],d=stamp(x?.deadlineAt),c=stamp(x?.capturedAt);return x?.date===date&&finite(c)&&finite(d)&&c<d&&d-c<=900000&&x.exhibition?.verified===true&&x.start?.verified===true;};
@@ -47,9 +49,11 @@ jobs:
             const summarize=x=>({n:x.length,capture:stats(x.map(v=>v.delay)),first:stats(x.map(v=>v.first)),scheduler:stats(x.map(v=>v.scheduled)),queue:stats(x.map(v=>v.queue)),firstToCapture:stats(x.map(v=>v.afterFirst)),lastToCapture:stats(x.map(v=>v.afterLast)),captureBands:tally(x.filter(v=>finite(v.delay)),v=>v.delay<7?'under7':v.delay<=10?'7-10':v.delay<=15?'10-15':v.delay<=20?'15-20':v.delay<=30?'20-30':'over30')});
             const resultStats={due:due.length,settled:rows.length,verified:rows.filter(x=>!x.excluded).length,excluded:rows.filter(x=>x.excluded).length,waiting:waiting.length,waitingOver30:waiting.filter(([k,d])=>now-d>1800000).length,waitingDetails:waiting.map(([k,d])=>({id:k,minutes:Math.round((now-d)/60000),attempts:a.attempts?.[k]??0,reason:a.failures?.[k]??null})),all:summarize(rows),preRollout:summarize(rows.filter(x=>x.capture<deploy)),postFirst:summarize(rows.filter(x=>x.post)),postCaptureUnknownFirst:rows.filter(x=>x.capture>=deploy&&!x.post).length,lastScan:{cooldown:a.lastScan?.cooldownReason??null,due:a.lastScan?.dueCount??null,deferred:a.lastScan?.deferredCount??null}};
             console.log('AXIS_TIMING_AUDIT '+JSON.stringify({date,asof:new Date(now).toISOString(),before:beforeStats,result:resultStats}));
+            const partialDetail=missed.map(([k])=>{const p=b.partialRecords?.[k]||{},f=b.failures?.[k];return {id:k,venue:Number(k.split(':')[0]),exhibition:p.exhibition?.data?.verified===true,start:p.start?.data?.verified===true,weather:p.weather?.data?.verified===true,lastExhibition:f?.details?.exhibition??null,lastStart:f?.details?.start??null,exhibitionRows:f?.details?.exhibitionRows??null,startRows:f?.details?.startRows??null,exhibitionAt:p.exhibition?.capturedAt||null,startAt:p.start?.capturedAt||null};});
+            console.log('AXIS_TIMING_DETAIL '+JSON.stringify({date,missing:partialDetail,missingByVenue:tally(partialDetail,x=>String(x.venue)),verifiedOnly:summarize(rows.filter(x=>!x.excluded&&finite(x.delay)&&x.delay>=0)),excludedOnly:summarize(rows.filter(x=>x.excluded&&finite(x.delay)&&x.delay>=0)),negativeTime:rows.filter(x=>finite(x.delay)&&x.delay<0).length}));
           }
           const res=await fetch('https://boat-score-2-preview.saumh-sau-288.workers.dev/api/morning/snapshot?date=20270102',{method:'GET',headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET},redirect:'manual',signal:AbortSignal.timeout(60000)});
           assert.equal(res.status,200);const j=await res.json();assert.equal(j.date,'20270102');
-          const groups=Object.entries(j.g2MorningView?.batchBefore?.groups||{}).map(([k,g])=>{const rows=g.rows||[];const lead=rows.map(x=>(stamp(g.deadlines?.[id(x)]||x.deadlineAt)-stamp(x.savedAt))/60000);return {name:k,count:rows.length,summaryMissing:g.summary?.missing??null,invalidTicketCount:rows.filter(x=>!Array.isArray(x.orders)||x.orders.length!==10||new Set(x.orders.map(String)).size!==10).length,outsideWindow:lead.filter(x=>finite(x)&&(x<=0||x>15)).length,lead:stats(lead)};});
+          const groups=Object.entries(j.g2MorningView?.batchBefore?.groups||{}).map(([k,g])=>{const rows=g.rows||[];const lead=rows.map(x=>((stamp(g.deadlines?.[id(x)]||x.deadlineAt)||deadlinesByDate.get('20270102')?.get(id(x)))-stamp(x.savedAt))/60000);return {name:k,count:rows.length,summaryMissing:g.summary?.missing??null,invalidTicketCount:rows.filter(x=>!Array.isArray(x.orders)||x.orders.length!==10||new Set(x.orders.map(String)).size!==10).length,outsideWindow:lead.filter(x=>finite(x)&&(x<=0||x>15)).length,unknownTime:lead.filter(x=>!finite(x)).length,lead:stats(lead)};});
           console.log('AXIS_BATCH_TIMING '+JSON.stringify({http:res.status,groups}));
           NODE
