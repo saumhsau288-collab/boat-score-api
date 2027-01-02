@@ -152,6 +152,17 @@ jobs:
            const hit=x.keys.includes(x.z);q.n++;q.h+=+hit;q.yen+=hit?x.yen:0;q.stake+=100*x.keys.length;
           }
           console.log('AXIS_INVENTORY '+JSON.stringify({errors,inventory,performance:inventoryReport}));
+          const prefixReport={};
+          for(const x of all){
+           if(x.phase==='legacy')continue;
+           const k=x.phase+'/'+x.name+'/'+x.keys.length;
+           const q=prefixReport[k]??={};
+           for(const n of [4,6,8,10,12,15,18].filter(n=>n<=x.keys.length)){
+            const a=q[n]??={n:0,h:0,yen:0,stake:0};
+            const hit=x.keys.slice(0,n).includes(x.z);a.n++;a.h+=+hit;a.yen+=hit?x.yen:0;a.stake+=100*n;
+           }
+          }
+          console.log('AXIS_PREFIX '+JSON.stringify(prefixReport));
           const groups={};
           for(const ref of ['active','g2Reference']){
            const set=racesFor(allRows,ref==='g2Reference'?refs:[]);
