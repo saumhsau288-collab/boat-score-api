@@ -18,6 +18,14 @@ jobs:
       - run: node scripts/test-axis6-morning-swap-top3.mjs
       - run: node scripts/test-axis6-morning-sort.mjs
       - run: node scripts/test-morning-ranking-persistence.mjs
+      - name: Confirm reviewed Worker source and unchanged branch head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = '6c205e5e1ffa05436cf97a9297f0f098a9677c07'
+          test "$(git hash-object worker.js)" = "$(git rev-parse HEAD^:worker.js)"
+          test "$(gh api repos/${{ github.repository }}/branches/fix-boat-score-2-syntax-20261115 --jq .commit.sha)" = "$GITHUB_SHA"
       - name: Dispatch authenticated preview only
         env:
           GH_TOKEN: ${{ github.token }}
