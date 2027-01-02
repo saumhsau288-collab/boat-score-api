@@ -23,8 +23,8 @@ class El{
  emit(k){for(const fn of this.events[k]||[])fn();}
  querySelectorAll(q){const arr=[];for(const child of this.children){if(q==='button'&&child.tagName==='BUTTON'||q==='details[data-axis-morning-fold]'&&child.tagName==='DETAILS'&&child.dataset.axisMorningFold)arr.push(child);arr.push(...child.querySelectorAll(q));}return arr;}
 }
-const storage=new Map();let clipboard='',blocked=false;
-const ctx=vm.createContext({document:{createElement:t=>new El(t)},localStorage:{getItem:k=>{if(blocked)throw Error('blocked');return storage.get(k)||null;},setItem:(k,v)=>{if(blocked)throw Error('blocked');storage.set(k,v);}},navigator:{clipboard:{writeText:async v=>{clipboard=v;}}}});
+const storage=new Map();let clipboard='',blocked=false,writeBlocked=false;
+const ctx=vm.createContext({document:{createElement:t=>new El(t)},localStorage:{getItem:k=>{if(blocked)throw Error('blocked');return storage.get(k)||null;},setItem:(k,v)=>{if(blocked||writeBlocked)throw Error('blocked');storage.set(k,v);}},navigator:{clipboard:{writeText:async v=>{clipboard=v;}}}});
 vm.runInContext(s.slice(a,b),ctx);
 const render=(data,prev=null)=>ctx.axisSharedG2MorningSelection(data,Array.from({length:24},(_,i)=>'場'+(i+1)),p=>{selected=[p.venue,p.race];},'/api/morning/snapshot',prev);
 const getRanks=group=>group.children.filter(x=>x.tagName==='ARTICLE').map(x=>Number(x.children[0].textContent.split('位')[0]));
@@ -76,4 +76,49 @@ const p=data.mixedSelection.groups.main.slice(0,3).map(x=>({...x,g2Saved:true,ma
 root=render({date,earlyCollection:{complete:false,verified:3,expected:10},g2Categories:{main:p},g2PairMain:{rows:p}});
 assert.deepEqual(allDetails(root).map(g=>g.children.filter(x=>x.axisMorningSortBlock).map(x=>x.children[0].axisMorningSortMeta.rank)).filter(x=>x.length),[[1,2,0],[1,2,0]]);
 blocked=true;getButton(root,'上位順位順').onclick();root=render(data);assert(groups(root).every(g=>String(getRanks(g))==='1,2,3,4'));
+// The January 1+ independent groups are rendered and sorted with their own saved ranks.
+blocked=false;writeBlocked=true;storage.set('axis6_morning_display_order_v1','rank');
+getButton(root,'締切順').onclick();
+const independent=structuredClone(data);
+const more=orders.concat([[5,1,2],[6,1,2]]);
+independent.nextMorning={status:'saved',savedAt:'2026-12-30T05:00:00+09:00',trained:300,complete:true,groups:{
+ agreement5:rows().map(p=>({...p,score:null,orders:more.slice(0,5)})),
+ payout6:rows().map(p=>({...p,orders:more.slice(0,6)})),
+ payout12:rows().map(p=>({...p,orders:more,ticketFit:.8}))
+},totals:Object.fromEntries(['agreement5','payout6','payout12'].map(k=>[k,{hits:0,settled:0,excluded:0}]))};
+independent.batchBefore.groups.main.deadlines={'1:1':'2026-12-30T09:00:00+09:00','2:2':'invalid'};
+const independentSnapshot=JSON.stringify(independent);
+root=render(independent,root);
+assert.equal(groups(root).length,11);
+for(const k of ['agreement5','payout6','payout12'])assert.deepEqual(getRanks(fold(root,'next-'+k)),[2,3,1,4]);
+assert.deepEqual(getRanks(root.axisMorningGroups.get('main').group),[1,3,2,4]);
+fold(root,'next-payout12').open=true;getButton(root,'上位順位順').onclick();
+for(const k of ['agreement5','payout6','payout12'])assert.deepEqual(getRanks(fold(root,'next-'+k)),[1,2,3,4]);
+assert.deepEqual(getRanks(root.axisMorningGroups.get('main').group),[1,2,3,4]);
+root=render(independent,root);assert.equal(fold(root,'next-payout12').open,true);
+assert.equal(JSON.stringify(independent),independentSnapshot);
+writeBlocked=false;
+
+// Exercise the actual preview auto-refresh function, not just the sort helper.
+// A change restricted to the independent snapshot must repaint; an identical poll must not.
+const ps=s.indexOf('let adminMorningPollBusy=false,adminMorningPollKey=null;'),pe=s.indexOf('\nsetInterval(refreshAdminMorningToday',ps);
+assert(ps>=0&&pe>ps);
+const today=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-','');
+const links={dataset:{},querySelector:()=>null,replaceChildren(){renders++;}},section={hidden:false},status={textContent:''};
+let renders=0,reply={date:today,g2MorningView:{mixedSelection:{groups:{}},nextMorning:{status:'not_saved'}}};
+const poll=vm.createContext({document:{hidden:false,getElementById:k=>({morningRankingSection:section,morningLinks:links,morningRankingStatus:status}[k])},location:{hostname:'boat-score-2-preview.saumh-sau-288.workers.dev'},dateCode:()=>today,morningSavedController:null,morningViewGeneration:1,AbortSignal,fetch:async()=>({ok:true,json:async()=>structuredClone(reply)}),axisSharedG2MorningSelection:()=>({}),names:[]});
+vm.runInContext(s.slice(ps,pe),poll);
+await poll.refreshAdminMorningToday();assert.equal(renders,1);
+await poll.refreshAdminMorningToday();assert.equal(renders,1);
+reply.g2MorningView.nextMorning={status:'saved',groups:{payout6:[]}};
+await poll.refreshAdminMorningToday();assert.equal(renders,2);
+reply.g2MorningView.nextMorning.payoutRevisionAt='2027-01-02T01:00:00Z';
+await poll.refreshAdminMorningToday();assert.equal(renders,3);
+reply.g2MorningView.earlyCollection={verified:12};
+await poll.refreshAdminMorningToday();assert.equal(renders,4);
+reply.g2MorningView.roughIntegratedView={status:'saved',rows:[]};
+await poll.refreshAdminMorningToday();assert.equal(renders,5);
+delete reply.g2MorningView.mixedSelection;
+await poll.refreshAdminMorningToday();assert.equal(renders,6);
+console.log('AXIS6 independent 3 groups and admin refresh: changed deadline, invalid end last, original ranks, folds, write-only storage failure and independent revision repaint PASS');
 console.log('AXIS6 morning sort PASS: 8 active groups, ties, invalid deadline, original rank/selection, morning + before clipboard callbacks, lazy cards, folds, refresh reuse/redraw, provisional rows, unchanged data, storage failure, unique race/ticket totals, conflicting outcomes, pending settlement');
