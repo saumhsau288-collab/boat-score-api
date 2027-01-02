@@ -108,3 +108,36 @@ assert.equal(stored.has('axis_social_image_4'),false);
 assert.equal(bulkReport.textContent,'登録 1件／登録済・重複 2件／対象外 1件／失敗 1件（既存画像は個別登録で変更）');
 assert.equal(bulkInput.disabled,false);
 console.log('SNS batch registration: exact ten filenames, preserves previous choices, handles duplicates and errors');
+
+ // Validate the actual two browser script export blocks, not only server-side function extraction.
+const copyExport='${axisCopyControls.toString()}';
+const exportsAt=[...src.matchAll(/\$\{axisCopyControls\.toString\(\)\}/g)].map(m=>m.index);
+assert.equal(exportsAt.length,2);
+const browserHelpers=['axisSocialImageKind','axisSocialImageFile','axisSocialStorageAvailable','axisSocialImageRegister'];
+for(const name of browserHelpers){
+ const token='${'+name+'.toString()}';
+ assert.equal(src.split(token).length,2,name+' must be exported exactly once');
+ const at=src.indexOf(token);
+ assert.ok(at>exportsAt[0]&&at<exportsAt[1],name+' is admin-only');
+}
+assert.equal(src.split('id="axisAdminSocialImages"').length,2);
+assert.ok(src.indexOf('id="axisAdminSocialImages"')>exportsAt[0]);
+const hookAt=src.indexOf('try{const imageHost=document.getElementById("axisAdminSocialImages")');
+assert.ok(hookAt>exportsAt[0]&&hookAt<exportsAt[1]);
+assert.ok(!extract('axisCopyMorningGroups').includes('axisSocialImageRegister(host)'));
+const adminBlock=src.slice(src.indexOf('${axisSocialImageKind.toString()}'),exportsAt[1]+copyExport.length);
+const adminScript=adminBlock.replace(/\$\{(\w+)\.toString\(\)\}/g,(_,name)=>extract(name));
+const adminHost=node(),adminCtx={...ctx,document:{...ctx.document,getElementById:id=>id==='axisAdminSocialImages'?adminHost:null}};
+vm.runInNewContext(adminScript,adminCtx);
+assert.equal(adminHost.children.length,1);
+assert.equal(adminHost.children[0].children[0].textContent,'SNS投稿画像登録（端末保存）');
+const actualCard=node();
+vm.runInNewContext('axisCopyControls',adminCtx)(actualCard,[['本命4点',[[1,2,3]]]],base,['桐生']);
+assert.ok(buttons(actualCard).some(b=>b.textContent==='本命4点 LINE投稿用'));
+assert.ok(buttons(actualCard).some(b=>b.textContent==='本命4点 Instagram無料予想'));
+assert.ok(buttons(actualCard).some(b=>b.textContent==='本命4点 Threads無料予想'));
+// Same shared copy helper in member script deliberately does not export SNS functions.
+const memberCtx={document:{createElement:node},axisCopyOrderText:ctx.axisCopyOrderText,axisCopyRaceText:ctx.axisCopyRaceText};
+const memberCard=node();vm.runInNewContext(extract('axisCopyControls')+'\naxisCopyControls',memberCtx)(memberCard,[['本命4点',[[1,2,3]]]],base,['桐生']);
+assert.equal(buttons(memberCard).length,1);
+console.log('Actual admin export block, registration mount, 4-point SNS controls, member isolation passed');
