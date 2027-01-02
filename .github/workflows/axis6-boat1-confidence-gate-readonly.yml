@@ -85,6 +85,29 @@ jobs:
            console.log('AXIS_MISSING_REASONS '+JSON.stringify({date:d,asof:new Date(auditAt).toISOString(),methods:Object.fromEntries(Object.entries(day.methods).map(([name,q])=>[name,{noResult:q.noResult,archiveExcluded:q.archiveExcluded,archiveRecordRejected:q.archiveRecordRejected,notYetClosed:q.notYetClosed,withinSettlementGrace:q.withinSettlementGrace,overdueNoArchive:q.overdueNoArchive,pending:q.pending,invalid:q.invalid,notFrozen:q.notFrozen}]))}));
            console.log('AXIS_OVERDUE_DETAIL '+JSON.stringify({date:d,status:a.status??null,updatedAt:a.updatedAt??null,targetCount:a.targetCount??null,verifiedCount:a.verifiedCount??null,rows:[...overdue.values()]}));
            if(d==='20270101'){
+            // One bounded, read-only source check of historical unresolved races. Never write archive data.
+            const clean=v=>String(v).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|&#xA0;/gi,' ').replace(/\s+/g,' ').trim().normalize('NFKC');
+            const cases=[...overdue.values()].filter(x=>x.failure==='result_rows_incomplete_or_nonstandard').slice(0,4);
+            for(const e of cases){
+             const url='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+e.race+'&jcd='+String(e.venue).padStart(2,'0')+'&hd='+d;
+             try{
+              const response=await fetch(url,{redirect:'manual',headers:{Accept:'text/html','Cache-Control':'no-cache, no-store','Pragma':'no-cache'},cache:'no-store',signal:AbortSignal.timeout(18000)});
+              if(!response.ok){console.log('AXIS_OFFICIAL_SHAPE '+JSON.stringify({date:d,venue:e.venue,race:e.race,http:response.status}));if(response.status===403||response.status===429)break;continue;}
+              const html=await response.text();if(html.length>1000000)throw Error('response_too_large');
+              const tables=[];
+              for(const [table] of html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)){
+               const rows=[...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(m=>[...m[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x=>clean(x[1])));
+               const h=rows.findIndex(x=>x.some(v=>v==='着'||v==='着順')&&x.some(v=>v==='枠'||v==='艇番'));if(h<0)continue;
+               const rank=rows[h].findIndex(v=>v==='着'||v==='着順'),boat=rows[h].findIndex(v=>v==='枠'||v==='艇番');
+               tables.push({header:rows[h],rows:rows.slice(h+1).map(x=>({rank:String(x[rank]??'').slice(0,24),boat:String(x[boat]??'').slice(0,24),cells:x.length})).slice(0,12)});
+              }
+              const headings=[...html.matchAll(/<h3\b[^>]*>([\s\S]*?)<\/h3>/gi)].map(x=>clean(x[1])).filter(x=>/中止|不成立|同着|レース結果/.test(x)).slice(0,8);
+              console.log('AXIS_OFFICIAL_SHAPE '+JSON.stringify({date:d,venue:e.venue,race:e.race,http:response.status,bytes:html.length,headings,tables}));
+             }catch(error){console.log('AXIS_OFFICIAL_SHAPE '+JSON.stringify({date:d,venue:e.venue,race:e.race,error:String(error)}));}
+             await new Promise(r=>setTimeout(r,2000));
+            }
+           }
+           if(d==='20270101'){
             const previousAudit=Date.parse('2027-01-02T07:41:18.148Z');
             const recovered=(v.positionSelection?.rows||[]).flatMap(x=>{const k=id(x),r=a.records?.[k]||a.exclusions?.[k];return r&&Date.parse(r.capturedAt)>=previousAudit?[{venue:x.venue,race:x.race,capturedAt:r.capturedAt,excluded:!!a.exclusions?.[k],verified:actual.has(k)}]:[];});
             console.log('AXIS_POSITION_LATE_RECOVERY '+JSON.stringify({date:d,recovered}));
