@@ -1,4 +1,4 @@
-name: AXIS6 one-time morning sorting admin preview request
+name: AXIS6 one-time result retry admin preview request
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dispatch:
-    if: github.run_attempt == 1 && github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request validated morning sorting admin preview rollout'
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115' && github.event.head_commit.message == 'AXIS6 request validated result retry admin preview rollout'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -25,7 +25,7 @@ jobs:
       - name: Verify exact preview-only follow-up and suppress snapshot regressions
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = '5073728bc4c4318bfbd03002e55e7a641049d967'
+          test "$(git rev-parse HEAD^)" = 'ccf4d1410483777d06a4cbc84c5192021ac18c6a'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/axis6-jan01-morning-preview-dispatch-once.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --check worker.js
@@ -46,13 +46,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for id in 53242037033 53242037030 53242037096; do
-            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = '5073728bc4c4318bfbd03002e55e7a641049d967'
+          for id in 53248193761 53248193754 53248193801; do
+            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = 'ccf4d1410483777d06a4cbc84c5192021ac18c6a'
             gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
             test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
           done
-          for id in 53241984797 53241984822 53241984876 53241984865 53241984897 53241984882 53241984861 53241984862 53241984859; do
-            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = '77c00a70b5b986d9589cb602d3d6cda73621cdd5'
+          for id in 53248177247 53248177195 53248177259 53248177213 53248177208 53248177257 53248177266 53248177250 53248177230; do
+            test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = '83963cca2e4ecad8703302af6f1ddf70c802eae9'
             gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
             test "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
           done
