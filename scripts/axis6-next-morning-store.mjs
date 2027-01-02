@@ -1,5 +1,5 @@
 // Independent append-only experiment snapshot. Does not read or alter existing forecast keys.
-import {researchMorningPlan} from './axis6-next-morning-models.mjs';
+import {researchMorningPlan,PAYOUT_SELECTION_START,PAYOUT_SELECTION_POLICY,PAYOUT_SELECTION_LIMIT} from './axis6-next-morning-models.mjs';
 export const NEXT_MORNING_VERSION='axis6_next_morning_research_v1';
 export const NEXT_MORNING_START='20270101';
 export const NEXT_MORNING_POINTS=Object.freeze({agreement5:5,payout6:6,payout12:12});
@@ -22,7 +22,7 @@ export function buildNextMorningSnapshot({date,history,current,selectionAt,saved
  const plan=researchMorningPlan(date,history,eligible.map(({actual,payout,status,...r})=>r));
  if(plan.status!=='research_only')return {status:plan.status,trained:plan.trained};
  const groups=Object.fromEntries(Object.entries(plan.groups).map(([k,rows])=>[k,rows.map(p=>{const r=index.get(id(p));return {...p,date,capturedAt:r.capturedAt,deadlineAt:r.deadlineAt};})]));
- const candidate={version:NEXT_MORNING_VERSION,date,savedAt:new Date(savedAt).toISOString(),selectionAt:new Date(selectionAt).toISOString(),complete,expected,collected:current.length,eligible:eligible.length,trained:plan.trained,trainedHigh:plan.trainedHigh,trainingThrough:history.filter(r=>r.date<date).map(r=>r.date).sort().at(-1)||null,groups};
+ const candidate={version:NEXT_MORNING_VERSION,date,savedAt:new Date(savedAt).toISOString(),selectionAt:new Date(selectionAt).toISOString(),complete,expected,collected:current.length,eligible:eligible.length,trained:plan.trained,trainedHigh:plan.trainedHigh,trainingThrough:history.filter(r=>r.date<date).map(r=>r.date).sort().at(-1)||null,...(plan.payoutSelection?{payoutSelection:plan.payoutSelection}:{}),groups};
  if(!validateNextMorningSnapshot(candidate,date,savedAt,current))throw Error('invalid generated snapshot');
  return {status:'ready',snapshot:candidate};
 }
@@ -30,12 +30,17 @@ export function validateNextMorningSnapshot(s,date,now,source){
  if(!validDate(date)||date<NEXT_MORNING_START||s?.version!==NEXT_MORNING_VERSION||s.date!==date||!validDate(s.trainingThrough)||s.trainingThrough>=date||!Number.isInteger(s.trained)||s.trained<100||!Number.isInteger(s.trainedHigh)||s.trainedHigh<0||s.trainedHigh>s.trained||!Number.isInteger(s.expected)||s.expected<1||s.expected>288||!Number.isInteger(s.collected)||s.collected<0||s.collected>s.expected||s.complete!==(s.collected===s.expected)||!Number.isInteger(s.eligible)||s.eligible<0||s.eligible>s.collected)return null;
  const at=stamp(s.selectionAt),saved=stamp(s.savedAt);
  if(!clockOK(date,at)||!clockOK(date,saved)||at>saved||saved>now||!s.groups||Object.keys(s.groups).sort().join(',')!==Object.keys(NEXT_MORNING_POINTS).sort().join(','))return null;
+ const capped=date>=PAYOUT_SELECTION_START;
+ if(capped?s.payoutSelection!==PAYOUT_SELECTION_POLICY:s.payoutSelection!==undefined)return null;
  const index=Array.isArray(source)?uniqueIndex(source):null;
  for(const [k,n] of Object.entries(NEXT_MORNING_POINTS)){
-  const rows=s.groups[k];if(!Array.isArray(rows)||rows.length>s.eligible)return null;const seen=new Set();
+  const rows=s.groups[k];if(!Array.isArray(rows)||rows.length>s.eligible||(capped&&k!=='agreement5'&&rows.length>PAYOUT_SELECTION_LIMIT))return null;const seen=new Set();let prior=null;
   for(const p of rows){
    if(!sourceOK(p,date,at)||saved>=stamp(p.deadlineAt)||seen.has(id(p))||!picks(p.orders,n)||('actual' in p)||('payout' in p)||('status' in p))return null;
    if(k==='agreement5'?p.score!==null:!Number.isFinite(p.score)||p.score<(k==='payout6'?.7:.5)||p.score>1)return null;
+   if(capped&&k==='payout12'){if(!Number.isFinite(p.ticketFit)||p.ticketFit<=0||p.ticketFit>1)return null;}else if(p.ticketFit!==undefined)return null;
+   if(capped&&prior&&k!=='agreement5'){const order=(k==='payout12'?prior.ticketFit-p.ticketFit:0)||prior.score-p.score||p.venue-prior.venue||p.race-prior.race;if(order<0)return null;}
+   prior=p;
    if(index){const r=index.get(id(p));if(!r||r.date!==date||r.capturedAt!==p.capturedAt||r.deadlineAt!==p.deadlineAt)return null;}
    seen.add(id(p));
   }

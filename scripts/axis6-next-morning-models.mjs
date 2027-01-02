@@ -24,12 +24,18 @@ function fit(train){
  for(const r of train){for(const b of boats){const i=r.rank.indexOf(b),p=r.actual.indexOf(b);for(const [m,k] of [[joint,b+':'+i],[adj,b+':'+neighbor(r,b,-1)+':'+neighbor(r,b,1)]]){const g=m.get(k)||{n:0,p:[0,0,0]};g.n++;if(p>=0)g.p[p]++;m.set(k,g);}}r.actual.forEach((b,p)=>{rank[p][r.rank.indexOf(b)]++;lane[p][b-1]++;});}
  return {rank,lane,joint,adj,n:train.length};
 }
-function payoutPicks(r,f,adjacent,n){
+export const PAYOUT_SELECTION_START='20270103';
+export const PAYOUT_SELECTION_POLICY='payout_top10_ticket_fit_v1';
+export const PAYOUT_SELECTION_LIMIT=10;
+function payoutPickPlan(r,f,adjacent,n){
  const pRank=(b,p)=>f.rank[p][r.rank.indexOf(b)]/(f.n+6),pLane=(b,p)=>f.lane[p][b-1]/(f.n+6);
  const pJoint=(b,p)=>{const prior=Math.sqrt(pRank(b,p)*pLane(b,p)),g=f.joint.get(b+':'+r.rank.indexOf(b));return g?(g.p[p]+30*prior)/(g.n+30):prior;};
  const pAdj=(b,p)=>{const prior=pJoint(b,p),g=f.adj.get(b+':'+neighbor(r,b,-1)+':'+neighbor(r,b,1));return g&&g.n>=20?prior*Math.sqrt((g.p[p]+30*pLane(b,p))/(g.n+30)/pLane(b,p)):prior;};
- return orders.map(o=>({o,s:o.reduce((s,b,p)=>s+Math.log(adjacent?pAdj(b,p):pLane(b,p)),0)})).sort((a,b)=>b.s-a.s||compare(a.o,b.o)).slice(0,n).map(x=>x.o.slice());
+ const ranked=orders.map(o=>({o,s:o.reduce((s,b,p)=>s+Math.log(adjacent?pAdj(b,p):pLane(b,p)),0)})).sort((a,b)=>b.s-a.s||compare(a.o,b.o));
+ const chosen=ranked.slice(0,n),total=ranked.reduce((v,x)=>v+Math.exp(x.s),0);
+ return {orders:chosen.map(x=>x.o.slice()),ticketFit:chosen.reduce((v,x)=>v+Math.exp(x.s),0)/total};
 }
+function payoutPicks(r,f,adjacent,n){return payoutPickPlan(r,f,adjacent,n).orders;}
 function agreement(r,train){
  if(r.selected||[3,4].includes(r.rank[0])||r.scores[0]-r.scores[1]<3||r.scores[0]-r.scores[1]>=5)return null;
  const placement=(t,o)=>Number(o.includes(t.rank[0]))+2*Number(o.includes(t.rank[1])),mask=(t,o)=>t.rank.slice(0,3).reduce((s,b,i)=>s+(o.includes(b)?1<<i:0),0);
@@ -46,8 +52,9 @@ export function researchMorningPlan(date,history,rows){
  if(!rows.every(r=>validRow(r)&&r.date===date)||new Set(rows.map(id)).size!==rows.length)throw Error('invalid current rows');
  const groups={agreement5:[],payout6:[],payout12:[]};
  if(train.length<100)return {date,status:'insufficient_history',trained:train.length,groups};
- const p2=payoutModel(train,2000),p3=payoutModel(train,3000),full=fit(train),hi=fit(train.filter(r=>r.payout>=3000));
- for(const r of rows){const item=(picks,score)=>({venue:r.venue,race:r.race,orders:picks,score});const a=agreement(r,train);if(a)groups.agreement5.push(item(a,null));const q2=p2(r),q3=p3(r);if(q2>=.7)groups.payout6.push(item(payoutPicks(r,full,false,6),q2));if(q3>=.5&&hi.n>0)groups.payout12.push(item(payoutPicks(r,hi,true,12),q3));}
+ const capped=date>=PAYOUT_SELECTION_START,p2=payoutModel(train,2000),p3=payoutModel(train,3000),full=fit(train),hi=fit(train.filter(r=>r.payout>=3000));
+ for(const r of rows){const item=(picks,score)=>({venue:r.venue,race:r.race,orders:picks,score});const a=agreement(r,train);if(a)groups.agreement5.push(item(a,null));const q2=p2(r),q3=p3(r);if(q2>=.7)groups.payout6.push(item(payoutPickPlan(r,full,false,6).orders,q2));if(q3>=.5&&hi.n>0){const p=payoutPickPlan(r,hi,true,12);groups.payout12.push({...item(p.orders,q3),...(capped?{ticketFit:p.ticketFit}:{})});}}
  const rank=(a,b)=>(b.score??0)-(a.score??0)||a.venue-b.venue||a.race-b.race;for(const x of Object.values(groups))x.sort(rank);
- return {date,status:'research_only',trained:train.length,trainedHigh:hi.n,groups};
+ if(capped){groups.payout6=groups.payout6.slice(0,PAYOUT_SELECTION_LIMIT);groups.payout12=groups.payout12.sort((a,b)=>b.ticketFit-a.ticketFit||rank(a,b)).slice(0,PAYOUT_SELECTION_LIMIT);}
+ return {date,status:'research_only',trained:train.length,trainedHigh:hi.n,...(capped?{payoutSelection:PAYOUT_SELECTION_POLICY}:{}),groups};
 }

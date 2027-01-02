@@ -1,0 +1,23 @@
+name: AXIS6 payout top ten validation
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths:
+      - 'scripts/axis6-next-morning-models.mjs'
+      - 'scripts/axis6-next-morning-store.mjs'
+      - 'scripts/test-axis6-payout-top10.mjs'
+      - '.github/workflows/axis6-payout-top10-validation.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.js
+      - run: node scripts/test-axis6-payout-top10.mjs
