@@ -31,7 +31,7 @@ jobs:
           const observations=await read('observations','/api/research/before-observations'+q);
           const full=await read('fullAdminSnapshot','/api/morning/snapshot'+q);
           const results=await read('results','/api/research/result-archive'+q);
-          const now=Date.now(),deploy=stamp('2027-01-02T04:29:58.803Z'),view=full.g2MorningView||{},deadlines=new Map(morning.records.map(x=>[id(x),stamp(x.deadlineAt)]));
+          const now=Date.now(),deploy=stamp('2027-01-02T08:52:58.371Z'),view=full.g2MorningView||{},deadlines=new Map(morning.records.map(x=>[id(x),stamp(x.deadlineAt)]));
           for(const x of observations.records)if(Number.isFinite(stamp(x.deadlineAt)))deadlines.set(id(x),stamp(x.deadlineAt));
           const stats=a=>{const v=a.filter(Number.isFinite).sort((x,y)=>x-y);return {n:v.length,min:v.length?Math.round(v[0]*10)/10:null,median:v.length?Math.round(v[Math.floor(v.length/2)]*10)/10:null,max:v.length?Math.round(v.at(-1)*10)/10:null};};
           const groups=[],issues=[],unknown=[],ticket=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(n=>Number.isInteger(n)&&n>=1&&n<=6);
