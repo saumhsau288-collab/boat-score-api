@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const src=fs.readFileSync('worker.js','utf8');
 const cut=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i);return src.slice(i,j);};
 const code=cut('function officialResultCancelled(','function parseOfficialResultIdentities(')+cut('async function mapOfficialLimited(','// Never share in-flight fetch promises')+cut('function summarizeResultScan(','// Preserve verified individual exhibition readings')+cut('export class YellowRaceLock {','// Strict result-table extraction.').replace('export class','class')+cut('async function axisMorningLiveSettlement(','async function axisMemberMorning(')+'\n({runScheduledResultArchive,YellowRaceLock,axisResultRetryDelay,axisResultDurableLoad,axisMorningLiveSettlement})';
-const date='20261229',first=Date.parse('2026-12-29T01:00:00Z'),resultKey='result-archive:v1:'+date;
+const date='20270102',first=Date.parse('2027-01-02T01:00:00Z'),resultKey='result-archive:v1:'+date;
 const times=Array.from({length:12},(_,i)=>new Date(first+i*60000).toISOString());
 const jstDateFromUtc=t=>new Date(t.getTime()+32400000).toISOString().slice(0,10).replaceAll('-','');
 let now=first+7*60000;
@@ -48,9 +48,19 @@ assert.equal(w.api.axisResultRetryDelay({status:429,headers:new Headers({'Retry-
 const q=make();now=first+6*60000;await q.scan();assert.equal(q.calls.length,0);now+=60000;q.mode('pending');await q.scan();assert.equal(q.state().resultFailureDetails['1:1'].reason,'result_rows_incomplete_or_nonstandard');assert.equal(q.state().attempts['1:1'],1);
 now+=60000;await q.scan();assert.equal(q.calls.filter(n=>n===1).length,1);
 now+=240000;q.mode('accident');await q.scan();assert(q.state().exclusions['1:1']);assert(!q.state().records['1:1']);assert(!q.state().resultFailureDetails['1:1']);
+// Jan 02 preview: retry only unpublished results at two minutes for the first three retries.
+const fast=make();now=first+7*60000;fast.mode('pending');await fast.scan();
+const retry1=fast.state().resultRetryV2['1:1'];assert.equal(retry1.firstTodayAt,new Date(now).toISOString());assert.equal(retry1.firstTodayScheduledAt,new Date(now).toISOString());assert.equal(Date.parse(fast.state().resultFailureDetails['1:1'].retryAt),now+120000);
+now+=60000;await fast.scan();assert.equal(fast.calls.filter(n=>n===1).length,1);
+now+=60000;await fast.scan();assert.equal(fast.calls.filter(n=>n===1).length,2);
+now+=120000;await fast.scan();assert.equal(fast.calls.filter(n=>n===1).length,3);
+now+=120000;await fast.scan();assert.equal(fast.calls.filter(n=>n===1).length,4);assert.equal(Date.parse(fast.state().resultFailureDetails['1:1'].retryAt),now+300000);
+now+=120000;await fast.scan();assert.equal(fast.calls.filter(n=>n===1).length,4);
+now+=180000;fast.mode('ok');await fast.scan();assert.equal(fast.calls.filter(n=>n===1).length,5);assert(fast.state().records['1:1']);assert.equal(fast.state().resultRetryV2['1:1'].firstTodayAt,retry1.firstTodayAt);
+// Existing historical/legacy behavior, retry caps, request budgets and 429 guards remain covered.
 // A missing display timetable must not make a verified official deadline inaccessible.
 const f=make();now=first+6*60000;f.map.delete('display-timetable:v1:'+date+':1');
-f.map.set('before-archive:v1:'+date,JSON.stringify({date,venues:[1],deadlines:{'1:1':{date,venue:1,race:1,deadlineAt:times[0]},'1:2':{date,venue:1,race:2,deadlineAt:times[1]},'1:3':{date:'20261228',venue:1,race:3,deadlineAt:times[0]}}}));
+f.map.set('before-archive:v1:'+date,JSON.stringify({date,venues:[1],deadlines:{'1:1':{date,venue:1,race:1,deadlineAt:times[0]},'1:2':{date,venue:1,race:2,deadlineAt:times[1]},'1:3':{date:'20270101',venue:1,race:3,deadlineAt:times[0]}}}));
 f.map.set('morning:'+date,JSON.stringify({date,venues:[1],records:[{date,venue:1,race:1,deadlineAt:new Date(first+60000).toISOString()}]}));
 await f.scan();assert.equal(f.calls.length,0);assert(f.state().deadlineUnverified.includes('1:3'));
 now+=60000;await f.scan();assert.deepEqual(f.calls,[1]);now+=60000;await f.scan();assert.deepEqual(f.calls,[1,2]);
