@@ -40,7 +40,7 @@ ctx.document.createElement=tag=>{
 };
 const registration=node();
 api.axisSocialImageRegister(registration);
-const entries=registration.children[0].children.slice(1);
+const entries=registration.children[0].children.slice(1,11);
 const kinds=['honmei','ana','are','hit','morning','analysis','4','6','instagram','threads'];
 assert.equal(entries.length,10);
 for(let i=0;i<entries.length;i++){
@@ -58,7 +58,7 @@ for(let i=0;i<entries.length;i++){
 }
 assert.equal(revoked.length,10);
 const next=node();api.axisSocialImageRegister(next);
-assert.ok(next.children[0].children.slice(1).every(x=>x.children[0].textContent.endsWith('登録済み')));
+assert.ok(next.children[0].children.slice(1,11).every(x=>x.children[0].textContent.endsWith('登録済み')));
 const [firstStatus,firstInput]=entries[0].children;
 firstInput.files=[{name:'oversize.png',size:15000001}];await firstInput.onchange();
 assert.ok(firstStatus.textContent.endsWith('登録失敗'));assert.equal(stored.get('axis_social_image_honmei'),jpeg);
@@ -84,3 +84,27 @@ const count=shared.length;
 await button('本命4点 Threads無料予想').onclick();
 assert.equal(shared.length,count);assert.ok(copied.at(-1).includes('1-2-3'));
 console.log('SNS 10 registration slots, resizing, existing-image protection, registered attachments, platform captions, and fallback passed');
+
+ // The distributed ten-file pack must map to all ten slots in one selection.
+stored.clear();
+const bulkHost=node();api.axisSocialImageRegister(bulkHost);
+const bulkDetails=bulkHost.children[0],bulkEntries=bulkDetails.children.slice(1,11);
+const [bulkLabel,bulkInput,bulkReport]=bulkDetails.children[11].children;
+assert.equal(bulkInput.multiple,true);
+const pack=['line_honmei.png','line_ana.png','line_are.png','line_hit.png','line_morning.png','line_analysis.png','line_4.png','line_6.png','instagram.png','threads.png'];
+bulkInput.files=pack.map(name=>({name,size:2000000}));
+await bulkInput.onchange();
+assert.equal(stored.size,10);
+assert.ok(kinds.every(k=>stored.get('axis_social_image_'+k)===jpeg));
+assert.ok(bulkEntries.every(x=>x.children[0].textContent.endsWith('登録済み')));
+assert.ok(bulkReport.textContent.includes('登録 10件'));
+assert.equal(bulkInput.disabled,false);
+const custom='data:image/jpeg;base64,YQ==';stored.set('axis_social_image_honmei',custom);stored.delete('axis_social_image_6');stored.delete('axis_social_image_4');
+bulkInput.files=[{name:'line_honmei.png',size:100},{name:'LINE_6.PNG',size:100},{name:'line_6.png',size:100},{name:'line_4.png',size:15000001},{name:'not-an-image.zip',size:100}];
+await bulkInput.onchange();
+assert.equal(stored.get('axis_social_image_honmei'),custom);
+assert.equal(stored.get('axis_social_image_6'),jpeg);
+assert.equal(stored.has('axis_social_image_4'),false);
+assert.equal(bulkReport.textContent,'登録 1件／登録済・重複 2件／対象外 1件／失敗 1件（既存画像は個別登録で変更）');
+assert.equal(bulkInput.disabled,false);
+console.log('SNS batch registration: exact ten filenames, preserves previous choices, handles duplicates and errors');

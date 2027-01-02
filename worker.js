@@ -3886,11 +3886,45 @@ function axisSocialStorageAvailable(){
 function axisSocialImageRegister(host){
  const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='SNS投稿画像登録（端末保存）';details.append(summary);
  const kinds=[['honmei','本命'],['ana','穴'],['are','荒れ'],['hit','的中'],['morning','朝イチ'],['analysis','データ解析'],['4','4点'],['6','6点'],['instagram','Instagram無料予想'],['threads','Threads無料予想']];
+ const inputs=[],statuses=new Map();let busy=false;
+ const accept='image/png,image/jpeg,image/webp';
+ const save=async(kind,f)=>{
+  const {label,status}=statuses.get(kind);let url;
+  try{
+   if(!f||f.size>15000000||f.size===0)throw Error('size');
+   url=URL.createObjectURL(f);const im=new Image();im.src=url;await im.decode();
+   if(!im.width||!im.height)throw Error('dimension');
+   const canvas=document.createElement('canvas'),scale=Math.min(1,720/Math.max(im.width,im.height));canvas.width=Math.max(1,Math.round(im.width*scale));canvas.height=Math.max(1,Math.round(im.height*scale));
+   const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(im,0,0,canvas.width,canvas.height);
+   const data=canvas.toDataURL('image/jpeg',0.85);if(!data.startsWith('data:image/jpeg;base64,'))throw Error('encode');
+   localStorage.setItem('axis_social_image_'+kind,data);status.textContent=label+'：登録済み';return true;
+  }catch{status.textContent=label+'：登録失敗';return false;}finally{if(url)URL.revokeObjectURL(url);}
+ };
+ const lock=state=>{busy=state;for(const input of inputs)input.disabled=state;};
  for(const [kind,label] of kinds){
- const wrap=document.createElement('div'),input=document.createElement('input'),status=document.createElement('span');input.type='file';input.accept='image/png,image/jpeg,image/webp';input.setAttribute('aria-label',label+'画像');status.textContent=label+(localStorage.getItem('axis_social_image_'+kind)?'：登録済み':'：未登録');wrap.append(status,input);details.append(wrap);
- input.onchange=async()=>{const f=input.files?.[0];if(!f)return;let url;try{if(f.size>15000000)throw Error('size');url=URL.createObjectURL(f);const im=new Image();im.src=url;await im.decode();const canvas=document.createElement('canvas'),scale=Math.min(1,720/Math.max(im.width,im.height));canvas.width=Math.max(1,Math.round(im.width*scale));canvas.height=Math.max(1,Math.round(im.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(im,0,0,canvas.width,canvas.height);localStorage.setItem('axis_social_image_'+kind,canvas.toDataURL('image/jpeg',0.85));status.textContent=label+'：登録済み';}catch{status.textContent=label+'：登録失敗';}finally{if(url)URL.revokeObjectURL(url);input.value='';}};
+  const wrap=document.createElement('div'),input=document.createElement('input'),status=document.createElement('span');input.type='file';input.accept=accept;input.setAttribute('aria-label',label+'画像');status.textContent=label+(localStorage.getItem('axis_social_image_'+kind)?'：登録済み':'：未登録');wrap.append(status,input);details.append(wrap);
+  statuses.set(kind,{label,status});inputs.push(input);
+  input.onchange=async()=>{const f=input.files?.[0];if(!f||busy)return;lock(true);try{await save(kind,f);}finally{input.value='';lock(false);}};
  }
- host.append(details);
+ const bulkWrap=document.createElement('div'),bulkLabel=document.createElement('label'),bulk=document.createElement('input'),report=document.createElement('div');
+ bulkLabel.textContent='画像一括登録（ZIPを解凍して画像をまとめて選択）';bulk.type='file';bulk.multiple=true;bulk.accept=accept;bulk.setAttribute('aria-label','SNS画像一括登録');report.setAttribute('role','status');bulkWrap.append(bulkLabel,bulk,report);
+ const names=new Map(kinds.flatMap(([kind])=>[[kind,kind],['line_'+kind,kind],['boat-score-'+kind,kind]]));
+ inputs.push(bulk);
+ bulk.onchange=async()=>{
+  const files=Array.from(bulk.files||[]);if(!files.length||busy)return;lock(true);
+  let ok=0,skipped=0,unknown=0,failed=0;const seen=new Set();
+  try{
+   for(const f of files){
+    const match=String(f.name||'').toLowerCase().match(/^(.+)\.(png|jpe?g|webp)$/);const kind=match&&names.get(match[1]);
+    if(!kind){unknown++;continue;}
+    if(seen.has(kind)||localStorage.getItem('axis_social_image_'+kind)){skipped++;continue;}
+    seen.add(kind);report.textContent='画像登録中… '+(ok+failed+1)+'件目';if(await save(kind,f))ok++;else failed++;
+   }
+   report.textContent='登録 '+ok+'件／登録済・重複 '+skipped+'件／対象外 '+unknown+'件／失敗 '+failed+'件（既存画像は個別登録で変更）';
+  }catch{report.textContent='一括登録を中断しました。登録済み画像は個別欄で確認してください。';}
+  finally{bulk.value='';lock(false);}
+ };
+ details.append(bulkWrap);host.append(details);
 }
 function axisCopyControls(host,groups,race=null,names=null){
  const list=groups.map(([label,items])=>[label,typeof items==='string'?items:race&&names?axisCopyRaceText(race,names,items):axisCopyOrderText(items)]).filter(x=>x[1]);
