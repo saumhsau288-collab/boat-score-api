@@ -1,4 +1,4 @@
-name: AXIS6 Jan 02 post-deploy read-only health audit
+name: AXIS6 Jan 02 deadline timing and batch read-only audit
 on:
   push:
     branches: [fix-boat-score-2-syntax-20261115]
@@ -21,35 +21,24 @@ jobs:
           import assert from 'node:assert/strict';
           const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
           const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
-          const date='20270102';
-          const endpoints={version:'/api/version',health:'/api/research/scheduler-health?date='+date,quality:'/api/research/archive-quality?date='+date,snapshot:'/api/morning/snapshot?date='+date+'&memberCompact=1'};
-          const output={};
-          for(const [name,path] of Object.entries(endpoints)){
-            try{
-              const r=await fetch(base+path,{headers,method:'GET',redirect:'error',signal:AbortSignal.timeout(45000)});
-              if(!r.ok){output[name]={http:r.status};await r.body?.cancel();continue;}
-              const d=await r.json();
-              if(name==='version'){output[name]={http:r.status,app:d.app,sourceBranch:d.sourceBranch};continue;}
-              assert.equal(d.date,date);
-              if(name==='health'){
-                const compact=x=>x&&typeof x==='object'?Object.fromEntries(Object.entries(x).filter(([k,v])=>typeof v==='number'||typeof v==='boolean'||v===null||['status','date','mode','scheduledAt','finishedAt','reason','cooldownUntil'].includes(k))):x;
-                output[name]={http:r.status,modes:Object.fromEntries(Object.entries(d.modes||{}).map(([k,v])=>[k,v?{...compact(v),morningCollection:compact(v.morningCollection),beforeArchive:compact(v.beforeArchive),resultArchive:compact(v.resultArchive),mixedSelection:compact(v.mixedSelection)}:null]))};
-              }else if(name==='quality'){output[name]={http:r.status,expected:d.expected,archivesPresent:d.archivesPresent,morning:d.morning,before:d.before,results:d.results,matched:d.matched};}
-              else {
-                const view=d.g2MorningView||{},groups=[];
-                function visit(v,path,depth=0){
-                  if(!v||typeof v!=='object'||depth>6)return;
-                  if(Array.isArray(v)){if(v.length&&v.every(p=>p&&Number.isInteger(p.venue)&&Number.isInteger(p.race))){const settled=v.filter(p=>p.status==='settled');groups.push({path,count:v.length,settled:settled.length,hit:settled.filter(p=>p.matched===true||p.hit===true).length,excluded:v.filter(p=>p.status==='excluded').length,deadlineMissing:v.filter(p=>!Number.isFinite(Date.parse(p.deadlineAt))).length,unique:new Set(v.map(p=>p.venue+':'+p.race)).size});return;}return;}
-                  for(const [k,x] of Object.entries(v))if(typeof x==='object')visit(x,path+'.'+k,depth+1);
-                }
-                visit(view,'view');
-                output[name]={http:r.status,status:d.status,viewKeys:Object.keys(view),earlyCollection:view.earlyCollection,groups:groups.slice(0,55),batchStatus:view.batchBefore?.status};
-              }
-            }catch(e){output[name]={error:e.name||'Error'};}
-          }
-          console.log('AXIS_POSTDEPLOY_READONLY '+JSON.stringify(output));
-          assert.equal(output.version?.http,200);
-          assert.equal(output.health?.http,200);
-          assert.equal(output.quality?.http,200);
-          assert.equal(output.snapshot?.http,200);
+          const date='20270102',stamp=x=>Date.parse(x),id=x=>x.venue+':'+x.race;
+          const fetchJSON=async path=>{const r=await fetch(base+path,{headers,method:'GET',redirect:'error',signal:AbortSignal.timeout(60000)});assert.equal(r.status,200,path);const d=await r.json();assert.equal(d.date,date,path);return d;};
+          const suffix='?date='+date;
+          const m=await fetchJSON('/api/research/morning-records'+suffix);
+          const b=await fetchJSON('/api/research/before-observations'+suffix);
+          const r=await fetchJSON('/api/research/result-archive'+suffix);
+          const s=await fetchJSON('/api/morning/snapshot'+suffix+'&memberCompact=1');
+          const now=Date.now(),deadlines=new Map(m.records.map(x=>[id(x),{time:stamp(x.deadlineAt),basis:'morning'}]));
+          for(const x of b.records)if(Number.isFinite(stamp(x.deadlineAt)))deadlines.set(id(x),{time:stamp(x.deadlineAt),basis:'before'});
+          const valid=x=>Number.isFinite(x),count=(a,p)=>a.filter(p).length,stats=a=>{const x=a.filter(valid).sort((a,b)=>a-b);return {n:x.length,min:x.length?Math.round(x[0]*10)/10:null,median:x.length?Math.round(x[Math.floor(x.length/2)]*10)/10:null,max:x.length?Math.round(x.at(-1)*10)/10:null};};
+          const groups={},byId=new Map();
+          for(const x of b.records){const delta=(stamp(x.deadlineAt)-stamp(x.capturedAt))/60000;(groups[x.kind]??=[]).push(delta);const p=byId.get(id(x))||{};p[x.kind]=delta;byId.set(id(x),p);}
+          const obs=Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,{...stats(v),within15:count(v,x=>x>0&&x<=15),outside:count(v,x=>!(x>0&&x<=15))}]));
+          const elapsed=Object.values(r.records||{}).map(x=>({key:id(x),minutes:(stamp(x.capturedAt)-deadlines.get(id(x))?.time)/60000,basis:deadlines.get(id(x))?.basis||'none',refund:x.refundStatus}));
+          const dues=[...deadlines.entries()].filter(([k,d])=>valid(d.time)&&now>=d.time+7*60000);
+          const waiting=dues.filter(([k])=>!r.records?.[k]&&!r.exclusions?.[k]);
+          const failures={};for(const [k] of waiting){const why=r.failures?.[k]||'no_failure_record';failures[why]=(failures[why]||0)+1;}
+          const sg=s.g2MorningView?.batchBefore?.groups||{};
+          const batch=Object.fromEntries(Object.entries(sg).map(([k,g])=>[k,{summary:g.summary,appended:g.rows?.length||0,saveDelta:stats((g.rows||[]).map(x=>(deadlines.get(id(x))?.time-stamp(x.savedAt))/60000)),savedOutsideWindow:(g.rows||[]).filter(x=>{const d=(deadlines.get(id(x))?.time-stamp(x.savedAt))/60000;return valid(d)&&!(d>0&&d<=15)}).length}]));
+          console.log('AXIS_TIMING_READONLY '+JSON.stringify({asof:new Date(now).toISOString(),morning:m.records.length,observationRaces:byId.size,allThree:[...byId.values()].filter(x=>['exhibition','start','weather'].every(k=>valid(x[k]))).length,obs,result:{verified:elapsed.length,excluded:Object.keys(r.exclusions||{}).length,due:dues.length,waiting:waiting.length,waitingOver15:waiting.filter(([k,d])=>now>=d.time+15*60000).length,waitingOver30:waiting.filter(([k,d])=>now>=d.time+30*60000).length,failures,timing:stats(elapsed.map(x=>x.minutes)),before7:count(elapsed,x=>valid(x.minutes)&&x.minutes<7),at7to12:count(elapsed,x=>x.minutes>=7&&x.minutes<=12),over12:count(elapsed,x=>x.minutes>12),over30:count(elapsed,x=>x.minutes>30),unknown:count(elapsed,x=>!valid(x.minutes)),basisBefore:count(elapsed,x=>x.basis==='before'),basisMorning:count(elapsed,x=>x.basis==='morning'),refundUnknown:count(elapsed,x=>x.refund==='unknown'),lateExamples:elapsed.filter(x=>x.minutes>30).sort((a,b)=>b.minutes-a.minutes).slice(0,5).map(x=>({key:x.key,minutes:Math.round(x.minutes),basis:x.basis}))},batch}));
           NODE
