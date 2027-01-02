@@ -145,7 +145,6 @@ jobs:
           
           
           const allRows=all.filter(x=>x.phase==='morning'),refs=all.filter(x=>x.phase==='legacy');
-          const modes=['base','C','gateE','gateTop','gate25','gate50','gateE_local','gate25_local','gate50_local'];
           const groups={};
           for(const ref of ['active','g2Reference']){
            const set=racesFor(allRows,ref==='g2Reference'?refs:[]);
