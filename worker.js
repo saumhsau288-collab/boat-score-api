@@ -4005,8 +4005,9 @@ function axisInstallLegacyCopy(){
 }
 // Presentation-only order: keep the original rank and move complete race cards.
 function axisMorningSortRead(){
+ const choice=axisMorningSortRead.choice;if(choice==='deadline'||choice==='rank')return choice;
  try{const saved=localStorage.getItem('axis6_morning_display_order_v1');if(saved==='deadline'||saved==='rank')return saved;}catch{}
- return axisMorningSortRead.choice==='deadline'?'deadline':'rank';
+ return 'rank';
 }
 function axisMorningSortApply(root,mode=axisMorningSortRead()){
  const parents=new Map();
@@ -4019,7 +4020,7 @@ function axisMorningSortApply(root,mode=axisMorningSortRead()){
   const children=Array.from(parent.children);let run=[];
   const flush=anchor=>{
    if(run.length>1){
-    const ordered=run.slice().sort((a,b)=>{const x=meta.get(a),y=meta.get(b);if(mode==='deadline'&&x.deadline!==y.deadline)return x.deadline<y.deadline?-1:1;return x.rank-y.rank;});
+    const ordered=run.slice().sort((a,b)=>{const x=meta.get(a),y=meta.get(b),dx=Number.isFinite(x.deadline)?x.deadline:Infinity,dy=Number.isFinite(y.deadline)?y.deadline:Infinity;if(mode==='deadline'&&dx!==dy)return dx<dy?-1:1;return x.rank-y.rank;});
     if(ordered.some((el,i)=>el!==run[i]))for(const el of ordered)parent.insertBefore(el,anchor);
    }run=[];
   };
@@ -9112,8 +9113,9 @@ async function refreshAdminMorningToday(){
  try{
   const res=await fetch('/api/morning/snapshot?date='+requestedDate,{cache:'no-store',signal:AbortSignal.timeout(30000)});
   if(!res.ok)return;const d=await res.json(),mixed=d.g2MorningView?.mixedSelection;
-  if((!mixed&&!d.g2MorningView?.favorite46)||d.date!==requestedDate||dateCode()!==requestedDate||generation!==morningViewGeneration||section.hidden)return;
-  const k=JSON.stringify([mixed,d.g2MorningView?.ichigekiDaily,d.g2MorningView?.batchBefore,d.g2MorningView?.favorite46]);if(adminMorningPollKey===k&&links.dataset.savedDate===requestedDate)return;
+  const morning=d.g2MorningView;
+  if((!mixed&&!morning?.favorite46&&!morning?.nextMorning&&!morning?.earlyCollection&&!morning?.roughIntegratedView)||d.date!==requestedDate||dateCode()!==requestedDate||generation!==morningViewGeneration||section.hidden)return;
+  const k=JSON.stringify([mixed,morning?.ichigekiDaily,morning?.batchBefore,morning?.favorite46,morning?.nextMorning,morning?.earlyCollection,morning?.roughIntegratedView]);if(adminMorningPollKey===k&&links.dataset.savedDate===requestedDate)return;
   const view=axisSharedG2MorningSelection(d,names,async(p,button)=>{
    clearSelectedPrediction();const status=document.getElementById('predictStatus');venue.value=String(p.venue);status.textContent=button.textContent+' の公式レース一覧を確認しています…';await refreshVerifiedRaces();
    if(dateCode()!==requestedDate||venue.value!==String(p.venue)||!Array.from(race.options).some(o=>o.value===String(p.race)))return;
