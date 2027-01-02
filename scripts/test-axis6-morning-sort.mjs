@@ -101,12 +101,12 @@ writeBlocked=false;
 
 // Exercise the actual preview auto-refresh function, not just the sort helper.
 // A change restricted to the independent snapshot must repaint; an identical poll must not.
-const ps=s.indexOf('let adminMorningPollBusy=false,adminMorningPollKey=null;'),pe=s.indexOf('\nsetInterval(refreshAdminMorningToday',ps);
+const ps=s.indexOf('let adminMorningPollBusy=false,adminMorningPollKey=null,adminMorningPollController=null;'),pe=s.indexOf('\nsetInterval(refreshAdminMorningToday',ps);
 assert(ps>=0&&pe>ps);
 const today=new Date(Date.now()+32400000).toISOString().slice(0,10).replaceAll('-','');
 const links={dataset:{},querySelector:()=>null,replaceChildren(){renders++;}},section={hidden:false},status={textContent:''};
 let renders=0,reply={date:today,g2MorningView:{mixedSelection:{groups:{}},nextMorning:{status:'not_saved'}}};
-const poll=vm.createContext({document:{hidden:false,getElementById:k=>({morningRankingSection:section,morningLinks:links,morningRankingStatus:status}[k])},location:{hostname:'boat-score-2-preview.saumh-sau-288.workers.dev'},dateCode:()=>today,morningSavedController:null,morningViewGeneration:1,AbortSignal,fetch:async()=>({ok:true,json:async()=>structuredClone(reply)}),axisSharedG2MorningSelection:()=>({}),names:[]});
+const poll=vm.createContext({document:{hidden:false,getElementById:k=>({morningRankingSection:section,morningLinks:links,morningRankingStatus:status}[k])},location:{hostname:'boat-score-2-preview.saumh-sau-288.workers.dev'},dateCode:()=>today,morningSavedController:null,morningDeadlineController:null,morningViewGeneration:1,AbortSignal,AbortController,console,fetch:async()=>({ok:true,json:async()=>structuredClone(reply)}),axisSharedG2MorningSelection:()=>({}),names:[]});
 vm.runInContext(s.slice(ps,pe),poll);
 await poll.refreshAdminMorningToday();assert.equal(renders,1);
 await poll.refreshAdminMorningToday();assert.equal(renders,1);
@@ -120,5 +120,7 @@ reply.g2MorningView.roughIntegratedView={status:'saved',rows:[]};
 await poll.refreshAdminMorningToday();assert.equal(renders,5);
 delete reply.g2MorningView.mixedSelection;
 await poll.refreshAdminMorningToday();assert.equal(renders,6);
+poll.morningDeadlineController=new AbortController();reply.g2MorningView.earlyCollection={verified:13};await poll.refreshAdminMorningToday();assert.equal(renders,6);poll.morningDeadlineController=null;await poll.refreshAdminMorningToday();assert.equal(renders,7);
+poll.morningSavedController=new AbortController();reply.g2MorningView.earlyCollection={verified:14};await poll.refreshAdminMorningToday();assert.equal(renders,7);poll.morningSavedController=null;await poll.refreshAdminMorningToday();assert.equal(renders,8);
 console.log('AXIS6 independent 3 groups and admin refresh: changed deadline, invalid end last, original ranks, folds, write-only storage failure and independent revision repaint PASS');
 console.log('AXIS6 morning sort PASS: 8 active groups, ties, invalid deadline, original rank/selection, morning + before clipboard callbacks, lazy cards, folds, refresh reuse/redraw, provisional rows, unchanged data, storage failure, unique race/ticket totals, conflicting outcomes, pending settlement');
