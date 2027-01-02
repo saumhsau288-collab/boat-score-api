@@ -1,0 +1,154 @@
+name: AXIS6 confidence chronological validation
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-confidence-walkforward-readonly.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 12
+    steps:
+      - name: Fit earlier dates and replay later frozen predictions
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
+          const dates=['20261228','20261229','20261230','20261231','20270101','20270102'];
+          const get=async(p,d)=>{const r=await fetch(base+p+'?date='+d,{headers,redirect:'manual',signal:AbortSignal.timeout(45000)});if(r.status!==200)throw Error(p+':'+r.status);const a=await r.json();if(a.date!==d)throw Error('date mismatch');return a;};
+          const id=x=>x.venue+':'+x.race, t=Date.parse, key=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6)?x.join('-'):null;
+          const cat=k=>/rough|chaos|荒/.test(k)?'rough':/hole|upset|穴|ichigeki/.test(k)?'hole':/main|favorite|four|six|agreement|joint|本命/.test(k)?'main':'other';
+          const all=[], inventory={}, errors=[], days={}; 
+          for(const d of dates){
+           try{
+           const retry=async(p)=>{let error;for(let i=0;i<3;i++){try{return await get(p,d)}catch(e){error=e;await new Promise(r=>setTimeout(r,4000*(i+1)));}}throw error;};const s=await retry('/api/morning/snapshot'), a=await retry('/api/research/result-archive'), v=s.g2MorningView||{}, g2=s.morningG2||[];
+           const deadlines=new Map(g2.map(x=>[id(x),t(x.deadlineAt)]));
+           const actual=new Map();
+           for(const [k,r] of Object.entries(a.records||{})){const z=key(r.finishOrder?.slice(0,3)),p=r.payouts?.[0];if(r.verified===true&&r.refundStatus==='none'&&r.finishOrder?.length===6&&new Set(r.finishOrder).size===6&&z&&r.payouts?.length===1&&Number.isFinite(p?.yen)&&p.yen>0&&!a.exclusions?.[k])actual.set(k,{z,yen:p.yen});}
+           const day={archive:Object.keys(a.records||{}).length,verified:actual.size,excluded:Object.keys(a.exclusions||{}).length,methods:{},viewKeys:Object.keys(v)};days[d]=day;
+           const add=(name,family,category,phase,rows,opts={})=>{
+           if(!Array.isArray(rows))return;
+           const q={rows:rows.length,valid:0,hit:0,pending:0,invalid:0,notFrozen:0,noResult:0};day.methods[name]=q;
+           const seen=new Set();
+           for(const x of rows){
+           const k=id(x), rr=actual.get(k), arr=opts.orders?opts.orders(x):x.orders, keys=Array.isArray(arr)?arr.map(key):[];
+           if(!keys.length||keys.some(z=>!z)||new Set(keys).size!==keys.length||seen.has(k)){q.invalid++;continue;}seen.add(k);
+           const deadline=t(x.deadlineAt||opts.deadlines?.[k])||deadlines.get(k), saved=t(phase==='before'?(x.savedAt||x.beforeCapturedAt):(opts.savedAt||x.savedAt||x.capturedAt));
+           if(!Number.isFinite(deadline)||!Number.isFinite(saved)||saved>=deadline||(phase==='before'&&deadline-saved>900000)){q.notFrozen++;continue;}
+           if(!rr){q.noResult++;continue;}
+           if(phase==='before'&&opts.batch){if(typeof x.matched!=='boolean'){q.pending++;continue;}}
+           else if(!['settled','match','different'].includes(x.status)){q.pending++;continue;}
+           if(x.actual!=null&&(key(x.actual)||String(x.actual).replaceAll(',','-'))!==rr.z){q.invalid++;continue;}
+           if(x.payout!=null&&Number.isFinite(x.payout)&&x.payout!==rr.yen){q.invalid++;continue;}
+           const hit=keys.includes(rr.z);
+           if(!opts.noMatched&&typeof x.matched==='boolean'&&x.matched!==hit){q.invalid++;continue;}
+           q.valid++;q.hit+=+hit;all.push({d,k,name,family,category,phase,keys,...rr});
+           }
+           const u=inventory[name]??={rows:0,valid:0,hit:0,pending:0,invalid:0,notFrozen:0,noResult:0,phase,family,category};
+           for(const k of Object.keys(q))u[k]+=q[k];
+           };
+           const groups=(o,prefix,family,phase='morning')=>{for(const [k,rows] of Object.entries(o?.groups||{}))if(Array.isArray(rows))add(prefix+'.'+k,family,cat(k),phase,rows,{savedAt:o.savedAt});};
+           groups(v.mixedSelection,'mixed','mixed');
+           for(const [k,rows] of Object.entries(v.mixedSelection?.comparisonGroups||{}))add('mixedComparison.'+k,'mixed',cat(k),'morning',rows,{savedAt:v.mixedSelection?.savedAt});
+           const m=v.mixedSelection||{};
+           for(const [o,n,c,f] of [[m.holeStrictView,'holeStrict','hole','mixed'],[m.roughIntegratedView,'roughIntegratedMixed','rough','roughIntegrated'],[v.roughIntegratedView,'roughIntegrated','rough','roughIntegrated'],[v.jointFavorite,'jointFavorite','main','joint'],[v.positionSelection,'position','other','position'],[v.ichigekiDaily,'ichigeki','hole','ichigeki']])if(o)add(n,f,c,'morning',o.rows,{savedAt:o.savedAt});
+           for(const n of [10,12])if(m.roughStrictView)add('roughStrict.'+n,'mixed','rough','morning',m.roughStrictView.rows,{orders:x=>x['orders'+n],savedAt:m.roughStrictView.savedAt,noMatched:true});
+           groups(v.favorite46,'favorite','favorite');
+           groups(v.favorite46?.researchView,'favoriteResearch','favorite');
+           for(const [k,rows] of Object.entries(v.nextMorning?.groups||{})){const revised=k.startsWith('payout')&&v.nextMorning.payoutRevisionAt;add('next.'+k+(revised?'.revised':''),k==='agreement5'?'agreementDerived':'nextPayout',k==='agreement5'?'main':'other',revised?'revised':'morning',rows,{savedAt:revised||v.nextMorning.savedAt});}
+           const legacy=Array.isArray(g2)?g2.filter(x=>x.g2Saved===true||x.extensionVersion==='g2_order_20_v1'):[];
+           for(const k of ['main','upset'])add('g2.'+k,'g2',cat(k),'legacy',legacy,{orders:x=>x[k],noMatched:true});
+           for(const [k,g] of Object.entries(v.batchBefore?.groups||{}))add('before.'+k,'batch',cat(k),'before',g.rows,{deadlines:g.deadlines,batch:true});
+           for(const [rows,n,f] of [[v.g2BeforeTenRows,'g2Before','g2'],[v.g2BeforeTenTraceRows,'g2BeforeTrace','g2']])for(const k of ['main','upset'])add(n+'.'+k,f,cat(k),'before',rows,{orders:x=>x[k],noMatched:true});
+           console.log('AXIS_CONF_DAY '+JSON.stringify({date:d,...day}));
+           }catch(e){errors.push({date:d,error:String(e)});console.log('AXIS_CONF_ERROR '+JSON.stringify(errors.at(-1)));}
+          }
+          
+          const priority=x=>x.name.startsWith('mixed.')?0:x.name.startsWith('favorite.')?1:x.name.startsWith('before.')?2:3;
+          function makeRaces(rows){
+           const by=new Map();
+           for(const x of rows){const k=x.d+'/'+x.k;if(!by.has(k))by.set(k,[]);by.get(k).push(x);}
+           let duplicates=0,insufficient=0;
+           const races=[];
+           for(const raw of by.values()){
+            const sigs=new Set(),list=[];
+            raw.sort((a,b)=>priority(a)-priority(b)||a.name.localeCompare(b.name));
+            for(const x of raw){if(x.family==='agreementDerived')continue;const sig=[...x.keys].sort().join('|');if(sigs.has(sig)){duplicates++;continue;}sigs.add(sig);list.push(x);}
+            const families=new Set(list.map(x=>x.family));
+            if(families.size<2){insufficient++;continue;}
+            const votes=new Map();
+            for(const x of list)for(const [i,z] of x.keys.entries()){
+             if(!votes.has(z))votes.set(z,new Map());const m=votes.get(z),r=i/x.keys.length;
+             m.set(x.family,Math.min(m.get(x.family)??1,r));
+            }
+            const candidates=[...votes].map(([z,m])=>{const r=[...m.values()].reduce((a,b)=>a+b,0)/m.size;return {z,n:m.size,r,rankBin:Math.min(3,Math.floor(r*4)),support:[...m],y:+(z===list[0].z)};});
+            races.push({d:list[0].d,k:list[0].k,actual:list[0].z,yen:list[0].yen,candidates,list});
+           }
+           return {races,duplicates,insufficient};
+          }
+          const add=(m,k,y)=>{const s=m.get(k)||{n:0,h:0};s.n++;s.h+=y;m.set(k,s);};
+          const stat=(m,k,p,w)=>{const s=m.get(k)||{n:0,h:0};return (s.h+w*p)/(s.n+w);};
+          function fit(races){
+           const count=new Map(),rank=new Map(),family=new Map(),familyRank=new Map();let all=0,hits=0;
+           for(const race of races)for(const c of race.candidates){
+             all++;hits+=c.y;const v=Math.min(c.n,3);add(count,v,c.y);add(rank,v+'/'+c.rankBin,c.y);
+             for(const [f,r] of c.support){add(family,f,c.y);add(familyRank,f+'/'+Math.min(3,Math.floor(r*4)),c.y);}
+           }
+           const p0=(hits+2)/(all+120);
+           return {n:races.length,all,hits,p0,count,rank,family,familyRank};
+          }
+          function scores(c,model){
+           const v=Math.min(c.n,3),pVote=stat(model.count,v,model.p0,30),pRank=stat(model.rank,v+'/'+c.rankBin,pVote,20);
+           const rel=c.support.map(([f,r])=>{const p=stat(model.family,f,model.p0,40);return stat(model.familyRank,f+'/'+Math.min(3,Math.floor(r*4)),p,20)/Math.max(model.p0,0.001);});
+           const relative=rel.reduce((a,b)=>a+b,0)/rel.length;
+           return {...c,pVote,pRank,pWeighted:Math.min(0.99,pRank*Math.sqrt(Math.max(0.2,Math.min(5,relative))))};
+          }
+          const modes=['baseline','agreement','voteCal','confidence','weighted'];
+          function calc(races,model){
+           const totals={}, calib={}, paired={}, byDate={}; let racesN=0;
+           for(const r of races){
+            racesN++;
+            const cs=r.candidates.map(c=>scores(c,model));
+            const tie=(a,b)=>b.n-a.n||a.r-b.r||a.z.localeCompare(b.z);
+            const ranked={agreement:[...cs].sort(tie),voteCal:[...cs].sort((a,b)=>b.pVote-a.pVote||tie(a,b)),confidence:[...cs].sort((a,b)=>b.pRank-a.pRank||tie(a,b)),weighted:[...cs].sort((a,b)=>b.pWeighted-a.pWeighted||tie(a,b))};
+            for(const c of cs){const bin=c.pRank<0.03?'under3':c.pRank<0.06?'3to6':c.pRank<0.10?'6to10':'10plus';const b=calib[bin]??={n:0,h:0,sum:0,brier:0};b.n++;b.h+=c.y;b.sum+=c.pRank;b.brier+=(c.pRank-c.y)**2;}
+            for(const n of [4,6,8,10,12,15,18]){
+             const base=r.list.find(x=>x.keys.length>=n);if(!base||cs.length<n)continue;
+             const hit={baseline:base.keys.slice(0,n).includes(r.actual)};
+             for(const k of modes.slice(1))hit[k]=ranked[k].slice(0,n).some(x=>x.z===r.actual);
+             const q=totals[n]??={n:0};q.n++;
+             for(const k of modes){const p=q[k]??={h:0,yen:0,gain:0,loss:0};p.h+=+hit[k];p.yen+=hit[k]?r.yen:0;p.gain+=+(!hit.baseline&&hit[k]);p.loss+=+(hit.baseline&&!hit[k]);}
+            }
+           }
+           return {races:racesN,totals,calib};
+          }
+          function combine(out,x){
+           out.races+=x.races;
+           for(const [n,q] of Object.entries(x.totals)){const a=out.totals[n]??={n:0};a.n+=q.n;for(const k of modes){const v=a[k]??={h:0,yen:0,gain:0,loss:0};for(const f of Object.keys(v))v[f]+=q[k][f];}}
+           for(const [k,b] of Object.entries(x.calib)){const a=out.calib[k]??={n:0,h:0,sum:0,brier:0};for(const f of Object.keys(a))a[f]+=b[f];}
+          }
+          const output={};
+          for(const phase of ['morning','before'])for(const cat of ['all','main','hole','rough']){
+           const set=makeRaces(all.filter(x=>x.phase===phase&&(cat==='all'||x.category===cat)));
+           const daily={},holdout={races:0,totals:{},calib:{}},walk={races:0,totals:{},calib:{}};
+           // First two historical dates precede all reported evaluation dates. Walk-forward fit uses strictly earlier dates.
+           const fixedTrain=set.races.filter(r=>r.d<'20261230'),frozen=fit(fixedTrain);
+           for(const d of dates.filter(x=>x>='20261230')){
+            const train=set.races.filter(r=>r.d<d),test=set.races.filter(r=>r.d===d);
+            if(train.length<10||!test.length){daily[d]={train:train.length,test:test.length,reason:'insufficient'};continue;}
+            const m=fit(train),w=calc(test,m);combine(walk,w);
+            const f=fixedTrain.length>=10?calc(test,frozen):null;if(f)combine(holdout,f);
+            daily[d]={train:train.length,test:test.length,walk:w,fixed:f};
+           }
+           output[phase+'.'+cat]={total:set.races.length,duplicates:set.duplicates,insufficient:set.insufficient,fixedTrain:fixedTrain.length,walk,holdout,daily};
+          }
+          console.log('AXIS_CONF_WALK '+JSON.stringify({asof:new Date().toISOString(),dates,errors,observations:all.length,output}));
+          
+          NODE
