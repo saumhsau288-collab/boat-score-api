@@ -1,0 +1,37 @@
+name: AXIS6 storage availability read-only check
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-storage-availability-readonly.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 3
+    steps:
+      - name: Diagnose authenticated preview read availability
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
+          async function check(path,date){
+            try{
+              const url=base+path+(date?'?date='+date:'');
+              const r=await fetch(url,{headers,redirect:'manual',signal:AbortSignal.timeout(45000)});
+              let j=null;try{j=await r.json()}catch{}
+              const modes=j?.modes?Object.fromEntries(Object.entries(j.modes).map(([k,v])=>[k,v?{status:v.status??null,finishedAt:v.finishedAt??null,startedAt:v.startedAt??null,error:typeof v.error==='string'?v.error.slice(0,250):null}:null])):null;
+              console.log('AXIS_STORAGE_STATUS '+JSON.stringify({path,date,http:r.status,app:j?.app??null,build:j?.build??null,status:j?.status??null,error:typeof j?.error==='string'?j.error.slice(0,250):null,message:typeof j?.message==='string'?j.message.slice(0,250):null,records:Array.isArray(j?.records)?j.records.length:null,viewKeys:Object.keys(j?.g2MorningView||{}),modes}));
+              return r.status;
+            }catch(e){console.log('AXIS_STORAGE_STATUS '+JSON.stringify({path,date,error:String(e)}));return 0;}
+          }
+          const version=await check('/api/version');
+          if(version===200){
+            const current=await check('/api/morning/snapshot','20270102');
+            if(current===503){await check('/api/research/scheduler-health','20270102');await check('/api/research/morning-records','20270101');}
+          }
+          NODE
