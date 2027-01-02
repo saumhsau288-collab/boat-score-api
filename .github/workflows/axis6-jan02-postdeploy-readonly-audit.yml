@@ -1,0 +1,55 @@
+name: AXIS6 Jan 02 post-deploy read-only health audit
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-jan02-postdeploy-readonly-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/fix-boat-score-2-syntax-20261115'
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 5
+    steps:
+      - name: Read approved preview diagnostic endpoints only
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
+          const date='20270102';
+          const endpoints={version:'/api/version',health:'/api/research/scheduler-health?date='+date,quality:'/api/research/archive-quality?date='+date,snapshot:'/api/morning/snapshot?date='+date+'&memberCompact=1'};
+          const output={};
+          for(const [name,path] of Object.entries(endpoints)){
+            try{
+              const r=await fetch(base+path,{headers,method:'GET',redirect:'error',signal:AbortSignal.timeout(45000)});
+              if(!r.ok){output[name]={http:r.status};await r.body?.cancel();continue;}
+              const d=await r.json();
+              if(name==='version'){output[name]={http:r.status,app:d.app,sourceBranch:d.sourceBranch};continue;}
+              assert.equal(d.date,date);
+              if(name==='health'){
+                const compact=x=>x&&typeof x==='object'?Object.fromEntries(Object.entries(x).filter(([k,v])=>typeof v==='number'||typeof v==='boolean'||v===null||['status','date','mode','scheduledAt','finishedAt','reason','cooldownUntil'].includes(k))):x;
+                output[name]={http:r.status,modes:Object.fromEntries(Object.entries(d.modes||{}).map(([k,v])=>[k,v?{...compact(v),morningCollection:compact(v.morningCollection),beforeArchive:compact(v.beforeArchive),resultArchive:compact(v.resultArchive),mixedSelection:compact(v.mixedSelection)}:null]))};
+              }else if(name==='quality'){output[name]={http:r.status,expected:d.expected,archivesPresent:d.archivesPresent,morning:d.morning,before:d.before,results:d.results,matched:d.matched};}
+              else {
+                const view=d.g2MorningView||{},groups=[];
+                function visit(v,path,depth=0){
+                  if(!v||typeof v!=='object'||depth>6)return;
+                  if(Array.isArray(v)){if(v.length&&v.every(p=>p&&Number.isInteger(p.venue)&&Number.isInteger(p.race))){const settled=v.filter(p=>p.status==='settled');groups.push({path,count:v.length,settled:settled.length,hit:settled.filter(p=>p.matched===true||p.hit===true).length,excluded:v.filter(p=>p.status==='excluded').length,deadlineMissing:v.filter(p=>!Number.isFinite(Date.parse(p.deadlineAt))).length,unique:new Set(v.map(p=>p.venue+':'+p.race)).size});return;}return;}
+                  for(const [k,x] of Object.entries(v))if(typeof x==='object')visit(x,path+'.'+k,depth+1);
+                }
+                visit(view,'view');
+                output[name]={http:r.status,status:d.status,viewKeys:Object.keys(view),earlyCollection:view.earlyCollection,groups:groups.slice(0,55),batchStatus:view.batchBefore?.status};
+              }
+            }catch(e){output[name]={error:e.name||'Error'};}
+          }
+          console.log('AXIS_POSTDEPLOY_READONLY '+JSON.stringify(output));
+          assert.equal(output.version?.http,200);
+          assert.equal(output.health?.http,200);
+          assert.equal(output.quality?.http,200);
+          assert.equal(output.snapshot?.http,200);
+          NODE
