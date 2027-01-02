@@ -58,3 +58,21 @@ export function researchMorningPlan(date,history,rows){
  if(capped){groups.payout6=groups.payout6.slice(0,PAYOUT_SELECTION_LIMIT);groups.payout12=groups.payout12.sort((a,b)=>b.ticketFit-a.ticketFit||rank(a,b)).slice(0,PAYOUT_SELECTION_LIMIT);}
  return {date,status:'research_only',trained:train.length,trainedHigh:hi.n,...(capped?{payoutSelection:PAYOUT_SELECTION_POLICY}:{}),groups};
 }
+
+// Re-rank only the original frozen payout tickets. Never regenerate or substitute a ticket.
+export function rankSavedPayoutRevision(date,history,rows,original){
+ const train=history.filter(r=>r.date<date),hi=train.filter(r=>r.payout>=3000);
+ if(train.length!==original.trained||hi.length!==original.trainedHigh||train.map(r=>r.date).sort().at(-1)!==original.trainingThrough)return null;
+ if(!train.every(r=>validRow(r)&&validOrder(r.actual)&&Number.isSafeInteger(r.payout)&&r.payout>0&&r.status==='settled')||new Set(train.map(id)).size!==train.length)return null;
+ const source=new Map(rows.map(r=>[r.venue+':'+r.race,r]));if(source.size!==rows.length||!rows.every(validRow))return null;
+ const f=fit(train),h=fit(hi),p2=payoutModel(train,2000),p3=payoutModel(train,3000),out={payout6:[],payout12:[]};
+ for(const k of ['payout6','payout12'])for(const p of original.groups[k]){
+  const r=source.get(p.venue+':'+p.race);if(!r||r.capturedAt!==p.capturedAt||r.deadlineAt!==p.deadlineAt)return null;
+  const adj=k==='payout12',q=(adj?p3:p2)(r),plan=payoutPickPlan(r,adj?h:f,adj,adj?12:6);
+  if(Math.abs(q-p.score)>1e-12||JSON.stringify(plan.orders)!==JSON.stringify(p.orders))return null;
+  out[k].push({...p,...(adj?{ticketFit:plan.ticketFit}:{})});
+ }
+ const rank=(a,b)=>b.score-a.score||a.venue-b.venue||a.race-b.race;
+ out.payout6.sort(rank);out.payout12.sort((a,b)=>b.ticketFit-a.ticketFit||rank(a,b));
+ return out;
+}

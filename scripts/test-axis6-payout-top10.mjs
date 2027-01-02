@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {researchMorningPlan,PAYOUT_SELECTION_POLICY} from './axis6-next-morning-models.mjs';
-import {buildNextMorningSnapshot,validateNextMorningSnapshot,settleNextMorningSnapshot} from './axis6-next-morning-store.mjs';
+import {researchMorningPlan,PAYOUT_SELECTION_POLICY,rankSavedPayoutRevision} from './axis6-next-morning-models.mjs';
+import {buildNextMorningSnapshot,validateNextMorningSnapshot,settleNextMorningSnapshot,buildPayoutRevision,validatePayoutRevision} from './axis6-next-morning-store.mjs';
 const scenario=[];for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++)if(new Set([a,b,c]).size===3)scenario.push([a,b,c]);
 const mk=(date,i)=>{const rank=Array.from({length:6},(_,j)=>(i+j)%6+1);return {date,venue:Math.floor(i/12)+1,race:i%12+1,rank,scores:[80,65,54,45,38,24],main:scenario.slice(0,10),scenario,selected:true,avg:[.15,.16,.17,.18,.19,.20],capturedAt:'2027-01-'+date.slice(-2)+'T05:20:00+09:00',deadlineAt:'2027-01-'+date.slice(-2)+'T10:30:00+09:00'};};
 const history=Array.from({length:144},(_,i)=>({...mk('20270101',i),actual:scenario[i%12],payout:4000,status:'settled'}));
@@ -20,3 +20,14 @@ assert.equal(a.s.payoutSelection,undefined);
 for(const mutate of [x=>delete x.payoutSelection,x=>x.groups.payout12[0].ticketFit=-1,x=>x.groups.payout12.reverse(),x=>x.groups.payout6.push({...x.groups.payout6[0],venue:24})]){const z=structuredClone(b.s);mutate(z);assert.equal(validateNextMorningSnapshot(z,'20270103',b.at,newRows),null);}
 const settled=settleNextMorningSnapshot(b.s,p=>({status:'settled',actual:p.orders[0],payout:3000}));assert.equal(settled.totals.payout12.settled,10);assert.equal(settled.totals.payout12.hits,10);assert.equal(settled.totals.payout12.tickets,120);
 console.log('payout top-10 selection, legacy frozen compatibility, fixed-ticket and settlement checks passed');
+
+const ranked=rankSavedPayoutRevision('20270102',history,oldRows,a.s);
+assert.ok(ranked);
+const late=Date.parse('2027-01-02T10:00:00+09:00'),revision=buildPayoutRevision(a.s,ranked,late);
+assert.equal(revision.groups.payout6.length,10);assert.equal(revision.groups.payout12.length,10);
+assert.ok(validatePayoutRevision(revision,a.s,late));
+assert.equal(a.s.groups.payout12.length,24);
+const expired=buildPayoutRevision(a.s,ranked,Date.parse('2027-01-02T11:00:00+09:00'));assert.equal(expired.groups.payout12.length,0);
+const forged=structuredClone(revision);forged.groups.payout12[0].orders[0]=[6,5,4];assert.equal(validatePayoutRevision(forged,a.s,late),null);
+assert.equal(rankSavedPayoutRevision('20270102',history.slice(1),oldRows,a.s),null);
+console.log('intraday fixed sidecar, preserved original, no expired races, no substituted tickets checks passed');

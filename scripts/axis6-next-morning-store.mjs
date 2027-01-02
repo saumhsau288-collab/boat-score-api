@@ -59,3 +59,28 @@ export function settleNextMorningSnapshot(s,settle){
  }
  return {...s,groups,totals};
 }
+
+export const PAYOUT_REVISION_DATE='20270102';
+export const payoutRevisionKey=date=>'axis6-next-morning:payout-revision:v1:'+date;
+export function buildPayoutRevision(original,ranked,at){
+ const date=original.date;
+ if(date!==PAYOUT_REVISION_DATE||!Number.isFinite(at)||day(at)!==date||at<=stamp(original.savedAt))return null;
+ const groups={};for(const k of ['payout6','payout12'])groups[k]=ranked[k].filter(p=>stamp(p.deadlineAt)>at+120000).slice(0,PAYOUT_SELECTION_LIMIT);
+ const s={version:'axis6_payout_intraday_revision_v1',date,originalSavedAt:original.savedAt,savedAt:new Date(at).toISOString(),groups};
+ return validatePayoutRevision(s,original,at);
+}
+export function validatePayoutRevision(s,original,now){
+ const date=original?.date,at=stamp(s?.savedAt);
+ if(date!==PAYOUT_REVISION_DATE||s?.version!=='axis6_payout_intraday_revision_v1'||s.date!==date||s.originalSavedAt!==original.savedAt||!Number.isFinite(at)||day(at)!==date||at<=stamp(original.savedAt)||at>now||Object.keys(s.groups||{}).sort().join(',')!=='payout12,payout6')return null;
+ for(const [k,n] of [['payout6',6],['payout12',12]]){
+  const rows=s.groups[k],by=new Map(original.groups[k].map(p=>[id(p),p])),seen=new Set();let prior=null;
+  if(!Array.isArray(rows)||rows.length>PAYOUT_SELECTION_LIMIT)return null;
+  for(const p of rows){
+   const b=by.get(id(p));if(!b||seen.has(id(p))||stamp(p.deadlineAt)<=at+120000||!picks(p.orders,n)||('actual'in p)||('payout'in p)||('status'in p)||p.date!==b.date||p.capturedAt!==b.capturedAt||p.deadlineAt!==b.deadlineAt||p.score!==b.score||JSON.stringify(p.orders)!==JSON.stringify(b.orders))return null;
+   if(k==='payout12'?(!Number.isFinite(p.ticketFit)||p.ticketFit<=0||p.ticketFit>1):p.ticketFit!==undefined)return null;
+   if(prior&&((k==='payout12'?prior.ticketFit-p.ticketFit:0)||prior.score-p.score||p.venue-prior.venue||p.race-prior.race)<0)return null;
+   seen.add(id(p));prior=p;
+  }
+ }
+ return s;
+}

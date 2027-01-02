@@ -1,5 +1,6 @@
 // Reads existing archives; only the new independent key may be written.
-import {buildNextMorningSnapshot,validateNextMorningSnapshot,nextMorningKey} from './axis6-next-morning-store.mjs';
+import {buildNextMorningSnapshot,validateNextMorningSnapshot,nextMorningKey,PAYOUT_REVISION_DATE,payoutRevisionKey,buildPayoutRevision,validatePayoutRevision} from './axis6-next-morning-store.mjs';
+import {rankSavedPayoutRevision} from './axis6-next-morning-models.mjs';
 const dateOf=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
 const cutoff=d=>Date.parse(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6)+'T09:00:00+09:00');
 const valid=(a,n)=>Array.isArray(a)&&a.length===n&&new Set(a.map(String)).size===n&&a.every(t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(b=>Number.isInteger(b)&&b>=1&&b<=6));
@@ -55,7 +56,9 @@ export async function nextMorningHistory(env,date,now,api){
 }
 export async function freezeNextMorningCore(env,date,storage,api,clock=Date.now){
  const now=clock(),kv=env.MORNING_KV,key=nextMorningKey(date);
- if(!kv||!api.enabled(env,date)||!api.window(date,now))return {status:'disabled_or_outside_window'};
+ if(!kv||!api.enabled(env,date))return {status:'disabled_or_outside_window'};
+ if(date===PAYOUT_REVISION_DATE&&!api.window(date,now)&&dateOf(now)===date&&new Date(now+32400000).getUTCHours()>=10)return freezePayoutRevisionCore(env,date,storage,api,clock);
+ if(!api.window(date,now))return {status:'disabled_or_outside_window'};
  const state=JSON.parse(await kv.get('morning:'+date)||'null');
  if(!api.complete(state,date,now))return {status:'waiting_for_complete_collection'};
  const durable=await storage.get('nextMorningSnapshot'),existing=await kv.get(key);
@@ -75,4 +78,22 @@ export async function freezeNextMorningCore(env,date,storage,api,clock=Date.now)
  if(await kv.get(key))return {status:'already_saved'};
  await storage.put('nextMorningSnapshot',snap);await kv.put(key,JSON.stringify(snap),{expirationTtl:31536000});
  return {status:'saved',trained:h.history.length,days:h.days,missingDays:h.missingDays,coverage:h.coverage,counts:Object.fromEntries(Object.entries(snap.groups).map(([k,v])=>[k,v.length]))};
+}
+
+export async function freezePayoutRevisionCore(env,date,storage,api,clock=Date.now){
+ const now=clock(),kv=env.MORNING_KV;if(date!==PAYOUT_REVISION_DATE||dateOf(now)!==date||!api.enabled(env,date)||new Date(now+32400000).getUTCHours()<10)return {status:'disabled'};
+ const key=payoutRevisionKey(date),read=async k=>JSON.parse(await kv.get(k)||'null');
+ const [state,raw,existing]=await Promise.all([read('morning:'+date),read(nextMorningKey(date)),read(key)]);
+ const original=state?.date===date&&Array.isArray(state.records)?validateNextMorningSnapshot(raw,date,now,state.records):null;
+ if(!original)return {status:'original_unverified'};
+ if(existing)return {status:validatePayoutRevision(existing,original,now)?'already_saved':'invalid_existing'};
+ const durable=await storage.get('payoutRevision');
+ if(durable){if(!validatePayoutRevision(durable,original,now))return {status:'invalid_durable_revision'};await kv.put(key,JSON.stringify(durable),{expirationTtl:31536000});return {status:'mirrored'};}
+ const h=await nextMorningHistory(env,date,now,api);if(!h||h.coverage<.8)return {status:'history_unavailable'};
+ const at=Math.min(Date.parse(original.selectionAt),cutoff(date));
+ const current=normalizeNextMorningRows(state,date,new Set(),at,null,at,api,false);
+ const ranked=rankSavedPayoutRevision(date,h.history,current,original);if(!ranked)return {status:'original_replay_mismatch'};
+ if(await kv.get(key))return {status:'already_saved'};
+ const revision=buildPayoutRevision(original,ranked,clock());if(!revision)return {status:'revision_invalid'};
+ await storage.put('payoutRevision',revision);await kv.put(key,JSON.stringify(revision),{expirationTtl:31536000});return {status:'saved',savedAt:revision.savedAt,counts:Object.fromEntries(Object.entries(revision.groups).map(([k,v])=>[k,v.length]))};
 }

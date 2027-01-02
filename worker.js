@@ -2,7 +2,7 @@ import {freezeRoughMorningShadow,roughMorningShadowKey,buildRoughIntegratedShado
 import {freezeNextMorningCore,normalizeNextMorningRows} from './scripts/axis6-next-morning-live.mjs';
 import {swapCategory,verifiedSwapRates,validatedSwap} from './scripts/axis6-validated-swap.mjs';
 export {axisValidatedSwapBefore};
-import {NEXT_MORNING_START,nextMorningKey,validateNextMorningSnapshot,settleNextMorningSnapshot} from './scripts/axis6-next-morning-store.mjs';
+import {NEXT_MORNING_START,nextMorningKey,validateNextMorningSnapshot,settleNextMorningSnapshot,PAYOUT_REVISION_DATE,payoutRevisionKey,validatePayoutRevision} from './scripts/axis6-next-morning-store.mjs';
 import {FAVORITE46_VERSION,FAVORITE46_START,FAVORITE46_THRESHOLDS,favorite46FromRecord,favorite46Select,FAVORITE46_RESEARCH_VERSION,buildFavorite46Research} from './scripts/axis6-favorite-four-six.mjs';
 import {freezeMixedFromMorningState,readMixedSelection,MIXED_VERSION,ROUGH_STRICT_VERSION,buildRoughStrictResearch,HOLE_STRICT_VERSION,buildHoleStrictResearch} from './scripts/axis6-mixed-selection.mjs';
 import {freezePositionFromMorningState,readPositionSelection} from './scripts/axis6-position-selection.mjs';
@@ -1941,7 +1941,7 @@ function axisMorningPruneViewEnabled(env,date,view){return axisNextMorningEnable
 function axisNextMorningEnabled(env,date){return date>=NEXT_MORNING_START&&env?.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&env.AXIS_NEXT_MORNING_SHADOW==='1';}
 function axisNextMorningApi(){return {enabled:axisNextMorningEnabled,window:axisG2MorningFreezeWindow,complete:axisCompleteMorningCohort,saved:axisNewResearchSaved,settle:axisNewResearchSettlement,main:axisPolicyMain,policy:axisPolicyForDate,pair:axisPairBatchRead,morning:axisG2MorningRows,focus:axisFocusRead,mixed:axisMixedResultView,ichigeki:readIchigekiSnapshot};}
 async function axisFreezeNextMorning(env,date){
- if(!axisNextMorningEnabled(env,date)||!axisG2MorningFreezeWindow(date,Date.now())||!env.YELLOW_RACE_LOCK)return {status:'disabled_or_outside_window'};
+ if(!axisNextMorningEnabled(env,date)||(!axisG2MorningFreezeWindow(date,Date.now())&&date!==PAYOUT_REVISION_DATE)||!env.YELLOW_RACE_LOCK)return {status:'disabled_or_outside_window'};
  const stub=env.YELLOW_RACE_LOCK.get(env.YELLOW_RACE_LOCK.idFromName('axis6-next-morning:'+date));
  const r=await stub.fetch(new Request('https://yellow.internal/internal/next-morning?date='+date,{method:'POST'}));if(!r.ok)throw Error('next morning lock failed');return r.json();
 }
@@ -1950,7 +1950,10 @@ async function axisNextMorningView(env,state,date,archive,now=Date.now()){
  const raw=await env.MORNING_KV.get(nextMorningKey(date));if(!raw)return {date,status:'not_saved'};
  const snap=validateNextMorningSnapshot(JSON.parse(raw),date,now,state.records);if(!snap)return {date,status:'unverified'};
  const by=new Map();for(const r of state.records){const k=r.venue+':'+r.race;by.set(k,by.has(k)?null:r);}
- return {...settleNextMorningSnapshot(snap,p=>{const r=by.get(p.venue+':'+p.race);return r&&validSavedMorningRecord(r,date)?axisNewResearchSettlement({order:p.orders[0]},r,archive,date,now):{status:'pending'};}),status:'saved'};
+ const settle=p=>{const r=by.get(p.venue+':'+p.race);return r&&validSavedMorningRecord(r,date)?axisNewResearchSettlement({order:p.orders[0]},r,archive,date,now):{status:'pending'};};
+ const original=settleNextMorningSnapshot(snap,settle);
+ if(date===PAYOUT_REVISION_DATE){const raw=await env.MORNING_KV.get(payoutRevisionKey(date));const revision=raw&&validatePayoutRevision(JSON.parse(raw),snap,now);if(revision){const revised=settleNextMorningSnapshot({...snap,groups:{...snap.groups,...revision.groups}},settle);return {...revised,status:'saved',payoutRevisionAt:revision.savedAt,originalPayoutTotals:{payout6:original.totals.payout6,payout12:original.totals.payout12}};}}
+ return {...original,status:'saved'};
 }
 async function axisCurrentMixedCompactView(env,state,date,archive,completion,now=Date.now()){
  if(date<'20261228'||!Array.isArray(state?.records)||state.date!==date||!(env.AXIS_MEMBER_DATA_APPROVED==='1'||(env.AXIS_MEMBER_MORNING_APPROVED==='1'&&env.AXIS_MEMBER_OFFICIAL_CARD_APPROVED==='1')))return null;
@@ -4442,11 +4445,12 @@ function axisSharedNextMorning(data,names,onSelect){
  const s=(data?.g2MorningView||data)?.nextMorning;if(!s)return null;
  const root=document.createElement('section'),h=document.createElement('h4'),note=document.createElement('p'),nl=String.fromCharCode(10);h.textContent='新方式・独立研究';root.append(h,note);
  if(s.status!=='saved'){note.textContent=s.status==='not_saved'?'締切前の固定保存待ち':'保存確認不可';return root;}
- note.textContent='朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 前日までの資料 '+s.trained+'R ／ 既存区分とは別集計'+(s.complete?'':' ／ 収集不足 '+s.collected+'/'+s.expected+'R');
+ note.textContent='朝固定 '+axisSharedMorningDeadline(s.savedAt)+' ／ 前日までの資料 '+s.trained+'R ／ 既存区分とは別集計'+(s.complete?'':' ／ 収集不足 '+s.collected+'/'+s.expected+'R')+(s.payoutRevisionAt?' ／ 高配当のみ当日修正 '+axisSharedMorningDeadline(s.payoutRevisionAt)+'・未締切から各最大10R（朝固定の成績は別保存）':'');
+ if(s.originalPayoutTotals){const old=document.createElement('details'),sum=document.createElement('summary');sum.textContent='朝固定の高配当予想（修正前・別集計）';old.append(sum);for(const [k,label] of [['payout6','6点'],['payout12','12点']]){const t=s.originalPayoutTotals[k],p=document.createElement('p');p.textContent=label+' '+t.selected+'R ／ '+t.hits+'/'+t.settled+' 的中';old.append(p);}root.append(old);}
  for(const [k,n,label] of [['agreement5',5,'3方式一致5点'],['payout6',6,'高配当厳選6点'],['payout12',12,'高配当・隣接統合12点']]){
   const list=s.groups?.[k],t=s.totals?.[k];if(!Array.isArray(list)||!t)continue;const group=document.createElement('details'),title=document.createElement('summary');group.dataset.axisMorningFold='next-'+k;title.textContent=label+' '+list.length+'R ／ '+t.hits+'/'+t.settled+' 的中'+(t.settled?' ／ '+t.hitRate.toFixed(1)+'% ／ 回収率 '+t.roi.toFixed(1)+'%':' ／ 照合待ち')+' ／ 除外 '+t.excluded+'R';group.append(title);
   if(!list.length){const empty=document.createElement('p');empty.textContent='適合レースなし';group.append(empty);}
-  for(const [i,p] of list.entries()){const status=p.status==='settled'?(p.matched?'hit':'miss'):p.status==='excluded'?'excluded':Date.now()<Date.parse(p.deadlineAt)?'upcoming':'pending',frame=axisSharedMorningRaceFrame(status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race,p),detail=document.createElement('p');button.onclick=()=>onSelect(p,button);detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';detail.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+(p.score===null?'':' ／ 高配当予測 '+(100*p.score).toFixed(1)+'%')+nl+'予想'+n+'点：'+axisCompactBatchTickets(p.orders)+nl+'公式着順：'+(p.actual?.join('-')||'未確定')+' ／ 払戻：'+axisSharedMorningPayout(p.payout)+nl+axisSharedMorningVerdict(status);frame.append(button,detail);axisCopyControls(frame,[[label,p.orders]],p,names);group.append(frame);}
+  for(const [i,p] of list.entries()){const status=p.status==='settled'?(p.matched?'hit':'miss'):p.status==='excluded'?'excluded':Date.now()<Date.parse(p.deadlineAt)?'upcoming':'pending',frame=axisSharedMorningRaceFrame(status),button=axisSharedMorningRaceButton(i,names[p.venue-1]||p.venue+'場',p.race,p),detail=document.createElement('p');button.onclick=()=>onSelect(p,button);detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';detail.textContent='締切 '+axisSharedMorningDeadline(p.deadlineAt)+(p.score===null?'':' ／ 高配当予測 '+(100*p.score).toFixed(1)+'%')+(Number.isFinite(p.ticketFit)?' ／ 着順適合度 '+(100*p.ticketFit).toFixed(1)+'%（的中率ではない）':'')+nl+'予想'+n+'点：'+axisCompactBatchTickets(p.orders)+nl+'公式着順：'+(p.actual?.join('-')||'未確定')+' ／ 払戻：'+axisSharedMorningPayout(p.payout)+nl+axisSharedMorningVerdict(status);frame.append(button,detail);axisCopyControls(frame,[[label,p.orders]],p,names);group.append(frame);}
   root.append(group);
  }
  return root;
@@ -6633,6 +6637,7 @@ const workerHandler = {
     const scheduledTime=event.scheduledTime;
     const hour=new Date(scheduledTime).getUTCHours();
     const scheduledDate=jstDateFromUtc(new Date(scheduledTime));
+    if(scheduledDate===PAYOUT_REVISION_DATE&&axisNextMorningEnabled(env,scheduledDate)&&hour<15&&new Date(scheduledTime).getUTCMinutes()%5===0)ctx.waitUntil(axisFreezeNextMorning(env,scheduledDate).then(r=>console.log('payout_revision',JSON.stringify(r))).catch(e=>console.warn('payout_revision_failed',String(e?.name||'Error'))));
     if(new Date(scheduledTime).getUTCMinutes()%5!==0){
       if(axisBatchBeforeEnabled(env,scheduledDate))ctx.waitUntil((async()=>{let status;try{status=await runScheduledBatchBeforeMinute(env,scheduledTime);console.log('batch_before_minute',JSON.stringify({date:scheduledDate,...status}));}catch(e){console.warn('batch_before_minute_failed',String(e?.name||'Error'));}if(!['cooldown','access_denied'].includes(status?.status)&&!status?.cooling&&!status?.denied){const result=await runScheduledResultArchive(env,scheduledTime,true);console.log('result_archive_minute',JSON.stringify({date:scheduledDate,...result}));}})().catch(e=>console.warn('batch_before_or_result_minute_failed',String(e?.name||'Error'))));
       return;
