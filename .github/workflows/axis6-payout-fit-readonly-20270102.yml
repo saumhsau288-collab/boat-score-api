@@ -1,0 +1,110 @@
+name: AXIS6 payout and ticket fit audit (read only)
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-payout-fit-readonly-20270102.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: ${{ github.event.head_commit.message == 'AXIS6 audit payout and ticket fit read only' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: boat-score-2-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Chronological rank comparison (GET only)
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.AXIS6_DEV_API_TOKEN }}
+          KV: ${{ secrets.BOAT_SCORE_2_KV_NAMESPACE_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {readFileSync} from 'node:fs';
+          import {validateNextMorningSnapshot} from './scripts/axis6-next-morning-store.mjs';
+          // Import exactly the existing pure experimental functions without editing the module.
+          const src=readFileSync('scripts/axis6-next-morning-models.mjs','utf8');
+          const helper="\nfunction ticketMass(r,f,adjacent,picks){\n const pRank=(b,p)=>f.rank[p][r.rank.indexOf(b)]/(f.n+6),pLane=(b,p)=>f.lane[p][b-1]/(f.n+6);\n const pJoint=(b,p)=>{const prior=Math.sqrt(pRank(b,p)*pLane(b,p)),g=f.joint.get(b+':'+r.rank.indexOf(b));return g?(g.p[p]+30*prior)/(g.n+30):prior;};\n const pAdj=(b,p)=>{const prior=pJoint(b,p),g=f.adj.get(b+':'+neighbor(r,b,-1)+':'+neighbor(r,b,1));return g&&g.n>=20?prior*Math.sqrt((g.p[p]+30*pLane(b,p))/(g.n+30)/pLane(b,p)):prior;};\n const weights=orders.map(o=>({o,w:o.reduce((s,b,p)=>s*(adjacent?pAdj(b,p):pLane(b,p)),1)}));\n const keys=new Set(picks.map(key));return weights.filter(x=>keys.has(key(x.o))).reduce((s,x)=>s+x.w,0)/weights.reduce((s,x)=>s+x.w,0);\n}\nexport {payoutModel,fit,payoutPicks,ticketMass};\n";
+          const {payoutModel,fit,payoutPicks,ticketMass}=await import('data:text/javascript;base64,'+Buffer.from(src+'\n'+helper).toString('base64'));
+          const {ACCOUNT,KV,TOKEN}=process.env;
+          if(!ACCOUNT||!KV||!TOKEN)throw Error('read-only credentials unavailable');
+          const now=Date.now(), days=['20261221','20261222','20261223','20261224','20261225','20261226','20261227','20261228','20261229','20261230','20261231','20270101','20270102'];
+          const day=t=>new Date(t+32400000).toISOString().slice(0,10).replaceAll('-','');
+          const id=r=>r.venue+':'+r.race;
+          const triple=t=>Array.isArray(t)&&t.length===3&&new Set(t).size===3&&t.every(v=>Number.isInteger(v)&&v>=1&&v<=6);
+          const picks=a=>Array.isArray(a)&&a.length>0&&a.every(triple)&&new Set(a.map(String)).size===a.length;
+          async function read(key){
+           const url='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/storage/kv/namespaces/'+KV+'/values/'+encodeURIComponent(key);
+           for(let i=0;i<3;i++){const r=await fetch(url,{method:'GET',headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});if(r.status===404)return null;if(r.ok)return r.json();if(r.status===429||r.status>=500){await new Promise(q=>setTimeout(q,1000*(i+1)));continue;}throw Error('KV read HTTP '+r.status);}
+           throw Error('KV read retries exhausted');
+          }
+          function validSource(r,d){const c=Date.parse(r?.capturedAt),t=Date.parse(r?.deadlineAt),s=r?.rankedScores;return r?.date===d&&r.ready===true&&r.officialVerified===true&&r.statsVerified===true&&Number.isFinite(c)&&Number.isFinite(t)&&c<t&&day(c)===d&&day(t)===d&&Array.isArray(s)&&s.length===6&&new Set(s.map(x=>x.boat)).size===6&&s.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&Number.isFinite(x.score))&&JSON.stringify(r.predictedOrder)===JSON.stringify(s.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat).map(x=>x.boat));}
+          function sourceMatches(p,r,d,saved){return validSource(r,d)&&r.capturedAt===p.capturedAt&&r.deadlineAt===p.deadlineAt&&Date.parse(p.capturedAt)<=saved&&saved<Date.parse(p.deadlineAt);}
+          function settle(p,a,d,r,strict){
+           if(a?.date!==d)return {status:'pending'};
+           const f=a.records?.[id(p)],e=a.exclusions?.[id(p)],same=x=>x?.date===d&&x.venue===p.venue&&x.race===p.race;
+           if(e?.cancelled===true&&!f&&same(e))return {status:'excluded'};
+           if(now<Date.parse(p.deadlineAt))return {status:'pending'};
+           if(e&&f||e&&!same(e)||f&&!same(f))return {status:'pending'};
+           if(e||f?.refundStatus==='yes'||f?.excluded===true||f?.excludedBoats?.length||f?.boats?.some(b=>/転覆|フライング|返還|^F$/.test(String(b?.status))))return {status:'excluded'};
+           const o=f?.finishOrder, pay=f?.payouts?.length===1?f.payouts[0]:null;
+           if(!(f?.verified===true&&f.refundStatus==='none'&&Array.isArray(o)&&o.length===6&&new Set(o).size===6&&o.every(v=>Number.isInteger(v)&&v>=1&&v<=6)&&pay?.combination===o.slice(0,3).join('-')&&Number.isSafeInteger(pay.yen)&&pay.yen>0))return {status:'pending'};
+           if(strict){let ok=false;try{const u=new URL(f.source);ok=u.origin==='https://www.boatrace.jp'&&u.pathname==='/owpc/pc/race/raceresult'&&u.searchParams.get('hd')===d&&u.searchParams.get('jcd')===String(p.venue).padStart(2,'0')&&u.searchParams.get('rno')===String(p.race);}catch{}const ids=f.racerIdentities,roster=r.raceCard?.racers;if(!ok||!Array.isArray(roster)||roster.length!==6||!Array.isArray(ids)||ids.length!==6||new Set(ids.map(v=>v.boat)).size!==6||!roster.every(v=>ids.some(y=>y.boat===v.boat&&String(y.racerId)===String(v.racerId)))||!(Date.parse(f.capturedAt)>=Date.parse(r.deadlineAt)&&Date.parse(f.capturedAt)<=now))return {status:'pending'};}
+           const hit=p.orders.some(x=>String(x)===String(o.slice(0,3)));return {status:'settled',hit,paid:hit?pay.yen:0,tickets:p.orders.length,actual:o.slice(0,3),payout:pay.yen};
+          }
+          
+          const cutoff=d=>Date.parse(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6)+'T09:00:00+09:00');
+          function features(r,d,at){
+           if(!validSource(r,d)||!(Date.parse(r.capturedAt)<=at&&Date.parse(r.deadlineAt)>at+120000))return null;
+           const s=r.rankedScores.slice().sort((a,b)=>b.score-a.score||a.boat-b.boat);
+           if(s.some(x=>x.score<0)||s.reduce((a,b)=>a+b.score,0)<=0)return null;
+           const roster=r.raceCard?.racers,raw=r.raceCard?.statsByBoat;
+           if(!Array.isArray(roster)||roster.length!==6||new Set(roster.map(v=>v.boat)).size!==6||new Set(roster.map(v=>String(v.racerId))).size!==6||!roster.every(v=>Number.isInteger(v.boat)&&v.boat>=1&&v.boat<=6&&/^\d{4}$/.test(String(v.racerId))))return null;
+           const avg=Array.isArray(raw)&&raw.length===6&&new Set(raw.map(x=>x.boat)).size===6&&raw.every(x=>Number.isInteger(x.boat)&&x.boat>=1&&x.boat<=6&&typeof x.averageST==='number'&&x.averageST>0&&x.averageST<=.5&&roster.some(y=>y.boat===x.boat&&String(y.racerId)===String(x.racerId)))?raw.slice().sort((a,b)=>a.boat-b.boat).map(x=>x.averageST):null;
+           return {date:d,venue:r.venue,race:r.race,capturedAt:r.capturedAt,deadlineAt:r.deadlineAt,rank:s.map(x=>x.boat),scores:s.map(x=>x.score),avg};
+          }
+          const training=[], total=new Map(), blank=()=>({selected:0,settled:0,hits:0,high:0,highHits:0,paid:0,tickets:0,pending:0,excluded:0});
+          function summarize(t){return {...t,hitRate:t.settled?+(100*t.hits/t.settled).toFixed(2):null,highRate:t.settled?+(100*t.high/t.settled).toFixed(2):null,highHitRate:t.settled?+(100*t.highHits/t.settled).toFixed(2):null,roi:t.tickets?+(t.paid/t.tickets).toFixed(2):null};}
+          function report(d,cohort,g,rows,archive,idx,threshold){
+           for(const strategy of ['payout','mass','product','unconditional','all']){
+            const ranked=rows.slice().sort((a,b)=>b[strategy]-a[strategy]||b.payout-a.payout||a.venue-b.venue||a.race-b.race);
+            const caps=strategy==='all'?['all']:[5,10];
+            for(const cap of caps){
+             const t=blank();
+             for(const p of cap==='all'?ranked:ranked.slice(0,cap)){
+              t.selected++;const q=settle(p,archive,d,idx.get(id(p)),false);
+              t[q.status]++;if(q.status==='settled'){const high=q.payout>=threshold;t.hits+=+q.hit;t.high+=+high;t.highHits+=+(high&&q.hit);t.paid+=q.paid;t.tickets+=q.tickets;}
+             }
+             const k=[cohort,g,strategy,cap].join('|'),v=total.get(k)||blank();for(const field of Object.keys(v))v[field]+=t[field];total.set(k,v);
+             console.log('DAY',JSON.stringify({date:d,key:k,...summarize(t)}));
+            }
+           }
+          }
+          for(const d of days){
+           const [s,a,snap]=await Promise.all(['morning:','result-archive:v1:','axis6-next-morning:v1:'].map(k=>read(k+d)));
+           if(s?.date!==d||!Array.isArray(s.records)||a?.date!==d){console.log('MISSING',d);continue;}
+           const idx=new Map();for(const r of s.records)if(r)idx.set(id(r),idx.has(id(r))?null:r);
+           const rows=[...idx.values()].filter(Boolean).map(r=>features(r,d,cutoff(d))).filter(Boolean);
+           const trained=training.filter(r=>r.date<d),hi=trained.filter(r=>r.payout>=3000);
+           console.log('COVER',JSON.stringify({date:d,records:s.records.length,rows:rows.length,trained:trained.length,trainedHigh:hi.length,frozen:!!snap}));
+           if(trained.length>=300&&hi.length>=100){
+            const full=fit(trained),high=fit(hi);
+            for(const [g,n,threshold,min,adj] of [['payout6',6,2000,.7,false],['payout12',12,3000,.5,true]]){
+             const model=payoutModel(trained,threshold),f=adj?high:full;
+             const score=(r,orders,q)=>{const m=ticketMass(r,f,adj,orders);return {...r,orders,payout:q,mass:m,product:q*m,unconditional:ticketMass(r,full,adj,orders)};};
+             if(d<'20270101'){
+              const candidates=rows.map(r=>({r,q:model(r)})).filter(x=>x.q>=min).map(({r,q})=>score(r,payoutPicks(r,f,adj,n),q));
+              report(d,'replay',g,candidates,a,idx,threshold);
+             }else if(validateNextMorningSnapshot(snap,d,now,s.records)){
+              const candidates=snap.groups[g].map(p=>{const raw=idx.get(id(p)),r=raw&&features(raw,d,Math.min(cutoff(d),Date.parse(snap.selectionAt)));return r&&sourceMatches(p,raw,d,Date.parse(snap.savedAt))?score(r,p.orders,p.score):null;});
+              if(candidates.every(Boolean))report(d,d==='20270101'?'frozen_prior':'frozen_today',g,candidates,a,idx,threshold);else console.log('SKIP',d,g,'frozen source missing');
+             }
+            }
+           }
+           // Add this day's archived, pre-deadline rows only AFTER that day's evaluation.
+           for(const r of rows){const q=settle({...r,orders:[[1,2,3]]},a,d,idx.get(id(r)),false),rt=Date.parse(a.records?.[id(r)]?.capturedAt);if(q.status==='settled'&&Number.isFinite(rt)&&rt>=Date.parse(r.deadlineAt)&&rt<=now)training.push({...r,actual:q.actual,payout:q.payout});}
+          }
+          for(const [k,t] of total)console.log('TOTAL',JSON.stringify({key:k,...summarize(t)}));
+          NODE
