@@ -1,0 +1,159 @@
+name: AXIS6 partial agreement January retry
+on:
+  push:
+    branches: [fix-boat-score-2-syntax-20261115]
+    paths: ['.github/workflows/axis6-partial-agreement-jan-retry.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: boat-score-2-preview
+    timeout-minutes: 8
+    steps:
+      - name: Retry January snapshots without modifying predictions
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          
+          const base='https://boat-score-2-preview.saumh-sau-288.workers.dev';
+          const headers={'CF-Access-Client-Id':process.env.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.CF_ACCESS_CLIENT_SECRET};
+          const dates=['20270101','20270102'];
+          const get=async(p,d)=>{const r=await fetch(base+p+'?date='+d,{headers,redirect:'manual',signal:AbortSignal.timeout(45000)});if(r.status!==200)throw Error(p+':'+r.status);const a=await r.json();if(a.date!==d)throw Error('date mismatch');return a;};
+          const id=x=>x.venue+':'+x.race, t=Date.parse, key=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6)?x.join('-'):null;
+          const cat=k=>/rough|chaos|荒/.test(k)?'rough':/hole|upset|穴|ichigeki/.test(k)?'hole':/main|favorite|four|six|agreement|joint|本命/.test(k)?'main':'other';
+          const all=[], inventory={}, errors=[], days={}; 
+          for(const d of dates){
+           try{
+           const retry=async(p)=>{let error;for(let i=0;i<2;i++){try{return await get(p,d)}catch(e){error=e;await new Promise(r=>setTimeout(r,4000*(i+1)));}}throw error;};const s=await retry('/api/morning/snapshot'), a=await retry('/api/research/result-archive'), v=s.g2MorningView||{}, g2=s.morningG2||[];
+           const deadlines=new Map(g2.map(x=>[id(x),t(x.deadlineAt)]));
+           const actual=new Map();
+           for(const [k,r] of Object.entries(a.records||{})){const z=key(r.finishOrder?.slice(0,3)),p=r.payouts?.[0];if(r.verified===true&&r.refundStatus==='none'&&r.finishOrder?.length===6&&new Set(r.finishOrder).size===6&&z&&r.payouts?.length===1&&Number.isFinite(p?.yen)&&p.yen>0&&!a.exclusions?.[k])actual.set(k,{z,yen:p.yen});}
+           const day={archive:Object.keys(a.records||{}).length,verified:actual.size,excluded:Object.keys(a.exclusions||{}).length,methods:{},viewKeys:Object.keys(v)};days[d]=day;
+           const add=(name,family,category,phase,rows,opts={})=>{
+           if(!Array.isArray(rows))return;
+           const q={rows:rows.length,valid:0,hit:0,pending:0,invalid:0,notFrozen:0,noResult:0};day.methods[name]=q;
+           const seen=new Set();
+           for(const x of rows){
+           const k=id(x), rr=actual.get(k), arr=opts.orders?opts.orders(x):x.orders, keys=Array.isArray(arr)?arr.map(key):[];
+           if(!keys.length||keys.some(z=>!z)||new Set(keys).size!==keys.length||seen.has(k)){q.invalid++;continue;}seen.add(k);
+           const deadline=t(x.deadlineAt||opts.deadlines?.[k])||deadlines.get(k), saved=t(phase==='before'?(x.savedAt||x.beforeCapturedAt):(opts.savedAt||x.savedAt||x.capturedAt));
+           if(!Number.isFinite(deadline)||!Number.isFinite(saved)||saved>=deadline||(phase==='before'&&deadline-saved>900000)){q.notFrozen++;continue;}
+           if(!rr){q.noResult++;continue;}
+           if(phase==='before'&&opts.batch){if(typeof x.matched!=='boolean'){q.pending++;continue;}}
+           else if(!['settled','match','different'].includes(x.status)){q.pending++;continue;}
+           if(x.actual!=null&&(key(x.actual)||String(x.actual).replaceAll(',','-'))!==rr.z){q.invalid++;continue;}
+           if(x.payout!=null&&Number.isFinite(x.payout)&&x.payout!==rr.yen){q.invalid++;continue;}
+           const hit=keys.includes(rr.z);
+           if(!opts.noMatched&&typeof x.matched==='boolean'&&x.matched!==hit){q.invalid++;continue;}
+           q.valid++;q.hit+=+hit;all.push({d,k,name,family,category,phase,keys,...rr});
+           }
+           const u=inventory[name]??={rows:0,valid:0,hit:0,pending:0,invalid:0,notFrozen:0,noResult:0,phase,family,category};
+           for(const k of Object.keys(q))u[k]+=q[k];
+           };
+           const groups=(o,prefix,family,phase='morning')=>{for(const [k,rows] of Object.entries(o?.groups||{}))if(Array.isArray(rows))add(prefix+'.'+k,family,cat(k),phase,rows,{savedAt:o.savedAt});};
+           groups(v.mixedSelection,'mixed','mixed');
+           for(const [k,rows] of Object.entries(v.mixedSelection?.comparisonGroups||{}))add('mixedComparison.'+k,'mixed',cat(k),'morning',rows,{savedAt:v.mixedSelection?.savedAt});
+           const m=v.mixedSelection||{};
+           for(const [o,n,c,f] of [[m.holeStrictView,'holeStrict','hole','mixed'],[m.roughIntegratedView,'roughIntegratedMixed','rough','roughIntegrated'],[v.roughIntegratedView,'roughIntegrated','rough','roughIntegrated'],[v.jointFavorite,'jointFavorite','main','joint'],[v.positionSelection,'position','other','position'],[v.ichigekiDaily,'ichigeki','hole','ichigeki']])if(o)add(n,f,c,'morning',o.rows,{savedAt:o.savedAt});
+           for(const n of [10,12])if(m.roughStrictView)add('roughStrict.'+n,'mixed','rough','morning',m.roughStrictView.rows,{orders:x=>x['orders'+n],savedAt:m.roughStrictView.savedAt,noMatched:true});
+           groups(v.favorite46,'favorite','favorite');
+           groups(v.favorite46?.researchView,'favoriteResearch','favorite');
+           for(const [k,rows] of Object.entries(v.nextMorning?.groups||{})){const revised=k.startsWith('payout')&&v.nextMorning.payoutRevisionAt;add('next.'+k+(revised?'.revised':''),k==='agreement5'?'agreementDerived':'nextPayout',k==='agreement5'?'main':'other',revised?'revised':'morning',rows,{savedAt:revised||v.nextMorning.savedAt});}
+           const legacy=Array.isArray(g2)?g2.filter(x=>x.g2Saved===true||x.extensionVersion==='g2_order_20_v1'):[];
+           for(const k of ['main','upset'])add('g2.'+k,'g2',cat(k),'legacy',legacy,{orders:x=>x[k],noMatched:true});
+           for(const [k,g] of Object.entries(v.batchBefore?.groups||{}))add('before.'+k,'batch',cat(k),'before',g.rows,{deadlines:g.deadlines,batch:true});
+           for(const [rows,n,f] of [[v.g2BeforeTenRows,'g2Before','g2'],[v.g2BeforeTenTraceRows,'g2BeforeTrace','g2']])for(const k of ['main','upset'])add(n+'.'+k,f,cat(k),'before',rows,{orders:x=>x[k],noMatched:true});
+           console.log('AXIS_CONF_DAY '+JSON.stringify({date:d,...day}));
+           }catch(e){errors.push({date:d,error:String(e)});console.log('AXIS_CONF_ERROR '+JSON.stringify(errors.at(-1)));}
+          }
+          
+          
+          const priority=x=>x.name.startsWith('mixed.')?0:x.name.startsWith('favorite.')?1:x.name.startsWith('before.')?2:3;
+          const patterns={A:[0,1,2],B:[0,1],C:[0,2],D:[1,2],E:[0],F:[1],G:[2]};
+          const modes=['base',...Object.keys(patterns),'H'];
+          const proj=(z,ix)=>{const b=z.split('-');return ix.map(i=>b[i]).join('-');};
+          function racesFor(rows,legacy){
+           const by=new Map();
+           for(const x of rows){const k=x.d+'/'+x.k;if(!by.has(k))by.set(k,[]);by.get(k).push(x);}
+           let duplicates=0,insufficient=0;const races=[];
+           const refs=new Map();for(const x of legacy){const k=x.d+'/'+x.k;const a=refs.get(k)||[];a.push(x);refs.set(k,a);}
+           for(const [key,raw] of by){
+            const sigs=new Set(),list=[];
+            for(const x of [...raw.sort((a,b)=>priority(a)-priority(b)||a.name.localeCompare(b.name)),...(refs.get(key)||[])]){
+              if(x.family==='agreementDerived')continue;
+              const sig=[...x.keys].sort().join('|');if(sigs.has(sig)){duplicates++;continue;}sigs.add(sig);list.push(x);
+            }
+            if(new Set(list.map(x=>x.family)).size<2){insufficient++;continue;}
+            // Candidate universe remains the existing saved orders; each family contributes at most one vote per projection.
+            const allZ=[...new Set(list.flatMap(x=>x.keys))],maps={},ranked={},partial={};
+            for(const [name,ix] of Object.entries(patterns)){
+             const m=new Map();
+             for(const x of list)for(const [i,z] of x.keys.entries()){
+              const p=proj(z,ix),rank=i/x.keys.length;if(!m.has(p))m.set(p,new Map());const f=m.get(p);f.set(x.family,Math.min(rank,f.get(x.family)??1));
+             }
+             maps[name]=m;
+             const stat=p=>{const f=m.get(p);return {p,v:f.size,r:[...f.values()].reduce((a,b)=>a+b,0)/f.size};};
+             const ss=[...m.keys()].map(stat).sort((a,b)=>b.v-a.v||a.r-b.r||a.p.localeCompare(b.p));
+             partial[name]={hit:+(ss[0].p===proj(list[0].z,ix)),v:ss[0].v,choices:ss.length};
+            }
+            const candidates=allZ.map(z=>({z,s:Object.fromEntries(Object.entries(patterns).map(([name,ix])=>{const f=maps[name].get(proj(z,ix));return [name,{v:f.size,r:[...f.values()].reduce((a,b)=>a+b,0)/f.size}];}))}));
+            const exact=(a,b)=>b.s.A.v-a.s.A.v||a.s.A.r-b.s.A.r||a.z.localeCompare(b.z);
+            for(const name of Object.keys(patterns))ranked[name]=[...candidates].sort((a,b)=>b.s[name].v-a.s[name].v||a.s[name].r-b.s[name].r||exact(a,b));
+            // Hybrid never overrides full-agreement count; partial supports are tie-breakers only. Fixed prior to replay.
+            const tie=c=>2*(c.s.B.v+c.s.C.v+c.s.D.v)+c.s.E.v+c.s.F.v+c.s.G.v;
+            ranked.H=[...candidates].sort((a,b)=>b.s.A.v-a.s.A.v||tie(b)-tie(a)||exact(a,b));
+            const active=list.filter(x=>x.phase!=='legacy'),top=ranked.A.slice(0,6);
+            const families=new Set(list.map(x=>x.family)).size;
+            const quality={share:top.reduce((s,c)=>s+c.s.A.v/families,0)/Math.max(1,top.length),agree:top.filter(c=>c.s.A.v>=2).length,top:top[0]?.s.A.v||0};
+            races.push({d:list[0].d,k:list[0].k,actual:list[0].z,yen:list[0].yen,active,ranked,partial,quality,families});
+           }
+           return {races,duplicates,insufficient};
+          }
+          const add=(out,n,hit,yen,base)=>{const a=out[n]??={n:0,h:0,yen:0,gain:0,loss:0};a.n++;a.h+=+hit;a.yen+=hit?yen:0;a.gain+=+(!base&&hit);a.loss+=+(base&&!hit);};
+          function compare(races){
+           const totals={},partial={};
+           for(const r of races){
+            for(const k of Object.keys(patterns)){const p=partial[k]??={n:0,h:0,votes:0,choices:0};p.n++;p.h+=r.partial[k].hit;p.votes+=r.partial[k].v;p.choices+=r.partial[k].choices;}
+            for(const n of [4,6,8,10,12,15,18]){const base=r.active.find(x=>x.keys.length>=n);if(!base||r.ranked.A.length<n)continue;const b=base.keys.slice(0,n).includes(r.actual);
+             for(const k of modes){const q=totals[k]??={};const h=k==='base'?b:r.ranked[k].slice(0,n).some(x=>x.z===r.actual);add(q,n,h,r.yen,b);}
+            }
+           }
+           return {n:races.length,totals,partial};
+          }
+          function raceSelect(races){
+           const days={},total={},bins={};
+           for(const d of dates.filter(x=>x>='20261230')){
+            const rows=races.filter(r=>r.d===d&&r.active.some(x=>x.keys.length>=6)&&r.ranked.A.length>=6);
+            const earlier=races.filter(r=>r.d<d&&r.active.some(x=>x.keys.length>=6)&&r.ranked.A.length>=6);
+            if(!rows.length||earlier.length<10)continue;
+            // Smoothed prior hit rate by count of top-six orders with >= 2 family votes, only earlier dates.
+            const hit=r=>r.ranked.A.slice(0,6).some(x=>x.z===r.actual);
+            const prior=(earlier.filter(hit).length+1)/(earlier.length+2);
+            const bin=r=>Math.min(3,Math.floor(r.quality.agree/2));
+            const learned=r=>{const a=earlier.filter(x=>bin(x)===bin(r));return (a.filter(hit).length+8*prior)/(a.length+8);};
+            rows.sort((a,b)=>learned(b)-learned(a)||b.quality.share-a.quality.share||b.quality.top-a.quality.top||a.k.localeCompare(b.k));
+            const result={available:rows.length,earlier:earlier.length,allHits:rows.filter(hit).length,selected:{}};
+            for(const r of rows){const k=bin(r);const b=bins[k]??={n:0,h:0};b.n++;b.h+=+hit(r);}
+            for(const n of [5,10,15,20]){const matches=rows.slice(0,n),h=matches.filter(hit).length,base=matches.filter(r=>r.active.find(x=>x.keys.length>=6).keys.slice(0,6).includes(r.actual)).length;const q={n:matches.length,h,base,yen:matches.reduce((s,r)=>s+(hit(r)?r.yen:0),0)};result.selected[n]=q;const t=total[n]??={n:0,h:0,base:0,yen:0,days:0};for(const k of ['n','h','base','yen'])t[k]+=q[k];t.days++;}
+            days[d]=result;
+           }
+           return {days,total,bins};
+          }
+          const output={};
+          for(const phase of ['morning','before'])for(const c of ['all','main','hole','rough']){
+           const rows=all.filter(x=>x.phase===phase&&(c==='all'||x.category===c));
+           for(const ref of phase==='morning'?['active','g2Reference']:['active']){
+            // Legacy G2 only used on an already selected active race, never counted as independent evidence or used as baseline.
+            const legacy=ref==='g2Reference'?all.filter(x=>x.phase==='legacy'&&(c==='all'||x.category===c)):[];
+            const set=racesFor(rows,legacy);
+            const earlier=set.races.filter(r=>r.d<'20261230'),later=set.races.filter(r=>r.d>='20261230');
+            output[phase+'.'+c+'.'+ref]={total:set.races.length,duplicates:set.duplicates,insufficient:set.insufficient,earlier:compare(earlier),later:compare(later),daily:Object.fromEntries(dates.filter(d=>d>='20261230').map(d=>[d,compare(later.filter(r=>r.d===d))])),selection:raceSelect(set.races)};
+           }
+          }
+          console.log('AXIS_PARTIAL_RESULT '+JSON.stringify({asof:new Date().toISOString(),dates,errors,observations:all.length,output}));
+          
+          NODE
