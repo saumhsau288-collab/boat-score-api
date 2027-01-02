@@ -37,7 +37,7 @@ jobs:
            try{
            const retry=async(p)=>{let error;for(let i=0;i<3;i++){try{return await get(p,d)}catch(e){error=e;await new Promise(r=>setTimeout(r,4000*(i+1)));}}throw error;};const s=await retry('/api/morning/snapshot'), a=await retry('/api/research/result-archive'), v=s.g2MorningView||{}, g2=s.morningG2||[];
            const deadlines=new Map(g2.map(x=>[id(x),t(x.deadlineAt)]));
-           const actual=new Map();
+           const actual=new Map(),overdue=new Map();
            for(const [k,r] of Object.entries(a.records||{})){const z=key(r.finishOrder?.slice(0,3)),p=r.payouts?.[0];if(r.verified===true&&r.refundStatus==='none'&&r.finishOrder?.length===6&&new Set(r.finishOrder).size===6&&z&&r.payouts?.length===1&&Number.isFinite(p?.yen)&&p.yen>0&&!a.exclusions?.[k])actual.set(k,{z,yen:p.yen});}
            const day={archive:Object.keys(a.records||{}).length,verified:actual.size,excluded:Object.keys(a.exclusions||{}).length,methods:{},viewKeys:Object.keys(v)};days[d]=day;
            const add=(name,family,category,phase,rows,opts={})=>{
@@ -49,7 +49,14 @@ jobs:
            if(!keys.length||keys.some(z=>!z)||new Set(keys).size!==keys.length||seen.has(k)){q.invalid++;continue;}seen.add(k);
            const deadline=t(x.deadlineAt||opts.deadlines?.[k])||deadlines.get(k), saved=t(phase==='before'?(x.savedAt||x.beforeCapturedAt):(opts.savedAt||x.savedAt||x.capturedAt));
            if(!Number.isFinite(deadline)||!Number.isFinite(saved)||saved>=deadline||(phase==='before'&&deadline-saved>900000)){q.notFrozen++;continue;}
-           if(!rr){q.noResult++;q[missingReason(k,deadline,a)]++;continue;}
+           if(!rr){
+            q.noResult++;const reason=missingReason(k,deadline,a);q[reason]++;
+            if(reason==='overdueNoArchive'){
+             const e=overdue.get(k)??{date:d,venue:x.venue,race:x.race,deadlineAt:new Date(deadline).toISOString(),methods:[],attempts:a.attempts?.[k]??0,retry:a.resultRetryV2?.[k]??null,failure:a.failures?.[k]??null,failureDetail:a.resultFailureDetails?.[k]??null,deadlineUnverified:(a.deadlineUnverified||[]).includes(k),venueInArchive:Array.isArray(a.venues)?a.venues.includes(x.venue):null};
+             e.methods.push(name);overdue.set(k,e);
+            }
+            continue;
+           }
            if(phase==='before'&&opts.batch){if(typeof x.matched!=='boolean'){q.pending++;continue;}}
            else if(!['settled','match','different'].includes(x.status)){q.pending++;continue;}
            if(x.actual!=null&&(key(x.actual)||String(x.actual).replaceAll(',','-'))!==rr.z){q.invalid++;continue;}
@@ -76,6 +83,12 @@ jobs:
            for(const [rows,n,f] of [[v.g2BeforeTenRows,'g2Before','g2'],[v.g2BeforeTenTraceRows,'g2BeforeTrace','g2']])for(const k of ['main','upset'])add(n+'.'+k,f,cat(k),'before',rows,{orders:x=>x[k],noMatched:true});
            for(const [name,q] of Object.entries(day.methods)){if(q.noResult!==q.archiveExcluded+q.archiveRecordRejected+q.notYetClosed+q.withinSettlementGrace+q.overdueNoArchive)throw Error('missing count mismatch: '+name);}
            console.log('AXIS_MISSING_REASONS '+JSON.stringify({date:d,asof:new Date(auditAt).toISOString(),methods:Object.fromEntries(Object.entries(day.methods).map(([name,q])=>[name,{noResult:q.noResult,archiveExcluded:q.archiveExcluded,archiveRecordRejected:q.archiveRecordRejected,notYetClosed:q.notYetClosed,withinSettlementGrace:q.withinSettlementGrace,overdueNoArchive:q.overdueNoArchive,pending:q.pending,invalid:q.invalid,notFrozen:q.notFrozen}]))}));
+           console.log('AXIS_OVERDUE_DETAIL '+JSON.stringify({date:d,status:a.status??null,updatedAt:a.updatedAt??null,targetCount:a.targetCount??null,verifiedCount:a.verifiedCount??null,rows:[...overdue.values()]}));
+           if(d==='20270101'){
+            const previousAudit=Date.parse('2027-01-02T07:41:18.148Z');
+            const recovered=(v.positionSelection?.rows||[]).flatMap(x=>{const k=id(x),r=a.records?.[k]||a.exclusions?.[k];return r&&Date.parse(r.capturedAt)>=previousAudit?[{venue:x.venue,race:x.race,capturedAt:r.capturedAt,excluded:!!a.exclusions?.[k],verified:actual.has(k)}]:[];});
+            console.log('AXIS_POSITION_LATE_RECOVERY '+JSON.stringify({date:d,recovered}));
+           }
            console.log('AXIS_CONF_DAY '+JSON.stringify({date:d,...day}));
            }catch(e){errors.push({date:d,error:String(e)});console.log('AXIS_CONF_ERROR '+JSON.stringify(errors.at(-1)));}
           }
