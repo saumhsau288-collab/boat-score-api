@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {PAYOUT_REVISION_DATE} from './axis6-next-morning-store.mjs';
 
 const src=fs.readFileSync(new URL('../worker.js',import.meta.url),'utf8');
 const from=src.indexOf('function classifyDailyRaceCandidates(');
@@ -55,7 +56,7 @@ const payoutTrialStart=src.match(/^const AXIS_PAYOUT_TRIAL_START='(\d{8})';$/m)?
 assert.ok(payoutTrialStart,'Production payout trial start date must be present');
 const scheduler=vm.runInNewContext('({'+schedulerSource+'}).scheduled',{
  AXIS_PAYOUT_TRIAL_START:payoutTrialStart,
- PAYOUT_REVISION_DATE:'20270102',axisNextMorningEnabled:()=>false,
+ PAYOUT_REVISION_DATE,axisNextMorningEnabled:()=>false,
  axisFreezeNextMorning:async()=>{throw Error('unexpected intraday revision in historical scheduler fixture');},
  freezeAxisG2PayoutTrial:async()=>{throw Error('unexpected payout trial freeze in historical scheduler fixture');},
  jstDateFromUtc:d=>new Date(d.getTime()+9*3600000).toISOString().slice(0,10).replace(/-/g,''),
@@ -2233,6 +2234,8 @@ await import('./test-axis6-focused-orders.mjs');
  assert.equal(freeze('20261229',at('2026-12-29','09:15')),false);
  assert.equal(capture('20261229',at('2026-12-28','05:00')),false);
  const seen=[],health=new Map(),runEarly=vm.runInNewContext('({'+schedulerSource+'}).scheduled',{
+   PAYOUT_REVISION_DATE,
+   axisFreezeNextMorning:async()=>{throw Error('unexpected intraday revision in early historical scheduler fixture');},
    jstDateFromUtc:d=>new Date(d.getTime()+32400000).toISOString().slice(0,10).replace(/-/g,''),
    runScheduledMorning:async()=>{seen.push('morning');return {status:'partial'};},
    runScheduledBeforeArchive:async()=>{seen.push('before');return {status:'partial'};},
