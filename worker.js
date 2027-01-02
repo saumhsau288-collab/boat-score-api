@@ -2844,14 +2844,18 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
  // Preview result retries must not be exhausted during the first few minutes.
  const freshRetry=env.AXIS_DEPLOYMENT_MODE==='preview'&&env.AXIS_PUBLIC_HOST_ONLY!=='1'&&date>='20261229';
  state.resultRetryV2??={};
+ // Only a confirmed not-yet-published result gets a short initial retry in the admin preview.
+ // Keep the existing per-scan request budget, historical pacing and upstream cooldown protections.
+ const fastResultRetry=freshRetry&&today&&date>='20270102';
+ const resultRetryInterval=(reason,count)=>fastResultRetry&&count>=1&&count<=3&&['result_table_missing','result_rows_incomplete_or_nonstandard'].includes(reason)?120000:300000;
  const retryAllowed=id=>{
   if(state.records[id]||state.exclusions[id])return false;
   if(!freshRetry)return (state.attempts[id]||0)<(today?3:6)||(today&&(state.attempts[id]||0)===3&&state.failures?.[id]==='result_rows_incomplete_or_nonstandard');
   const r=state.resultRetryV2[id]||{};
   const elapsed=Date.now()-(Date.parse(r.lastAt||'')||0);
-  return today?(r.today||0)<18&&elapsed>=5*60000:(r.history||0)<6&&elapsed>=5*60000;
+  return today?(r.today||0)<18&&elapsed>=resultRetryInterval(state.failures?.[id],r.today||0):(r.history||0)<6&&elapsed>=300000;
  };
- const due=new Set(),unknownDeadlines=[];
+ const due=new Set(),dueDeadline=new Map(),unknownDeadlines=[];
  let settledVenuesSkipped=0;
  if(today){
   for(const venue of venues){
@@ -2868,13 +2872,13 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
      };
      if(before?.date===date){for(const row of Object.values(before.deadlines||{}))consider(row);for(const row of Object.values(before.records||{}))consider(row);}
      for(const row of (Array.isArray(morning?.records)?morning.records:[]))if(validSavedMorningRecord(row,date))consider(row);
-     for(let race=1;race<=12;race++){const id=venue+':'+race;if(!retryAllowed(id))continue;const live=before?.date===date?before.deadlines?.[id]:null;const t=live?.date===date&&live.venue===venue&&live.race===race&&Number.isFinite(Date.parse(live.deadlineAt))&&jstDateFromUtc(new Date(live.deadlineAt))===date?Date.parse(live.deadlineAt):deadlines.get(race);if(t===undefined)unknownDeadlines.push(id);else if(t+7*60000<=scheduledTime)due.add(id);}
+     for(let race=1;race<=12;race++){const id=venue+':'+race;if(!retryAllowed(id))continue;const live=before?.date===date?before.deadlines?.[id]:null;const t=live?.date===date&&live.venue===venue&&live.race===race&&Number.isFinite(Date.parse(live.deadlineAt))&&jstDateFromUtc(new Date(live.deadlineAt))===date?Date.parse(live.deadlineAt):deadlines.get(race);if(t===undefined)unknownDeadlines.push(id);else if(t+7*60000<=scheduledTime){due.add(id);dueDeadline.set(id,t);}}
     continue;
    }
-   table.times.forEach((t,i)=>{const id=venue+':'+(i+1),live=before?.date===date?before.deadlines?.[id]:null;const effective=live?.date===date&&live.venue===venue&&live.race===i+1&&Number.isFinite(Date.parse(live.deadlineAt))&&jstDateFromUtc(new Date(live.deadlineAt))===date?live.deadlineAt:t;if(Date.parse(effective)+7*60000<=scheduledTime)due.add(id);});
+   table.times.forEach((t,i)=>{const id=venue+':'+(i+1),live=before?.date===date?before.deadlines?.[id]:null;const effective=live?.date===date&&live.venue===venue&&live.race===i+1&&Number.isFinite(Date.parse(live.deadlineAt))&&jstDateFromUtc(new Date(live.deadlineAt))===date?live.deadlineAt:t;if(Date.parse(effective)+7*60000<=scheduledTime){due.add(id);dueDeadline.set(id,Date.parse(effective));}});
   }
  }
- const pendingCandidates=targets.filter(({venue,race})=>{const id=venue+':'+race;return retryAllowed(id)&&(!today||due.has(id));}).sort((a,b)=>(state.attempts[a.venue+':'+a.race]||0)-(state.attempts[b.venue+':'+b.race]||0));
+ const pendingCandidates=targets.filter(({venue,race})=>{const id=venue+':'+race;return retryAllowed(id)&&(!today||due.has(id));}).sort((a,b)=>{const ak=a.venue+':'+a.race,bk=b.venue+':'+b.race;return (state.attempts[ak]||0)-(state.attempts[bk]||0)||(fastResultRetry?(dueDeadline.get(ak)??Infinity)-(dueDeadline.get(bk)??Infinity):0);});
  // Bounded settlement enrichment for already archived results. Never replace verified finish evidence.
  const settlementProblem=r=>r&&!r.cancelled?(axisResultPayoutProblem(r)||(!['yes','none'].includes(r.refundStatus)?'refund_unverified':null)):null;
  const settlementMissing=r=>!!settlementProblem(r);
@@ -2898,8 +2902,10 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
  const pending=pendingCandidates.slice(0,12-enrichment.length);
  const enrichedIds=new Set(enrichment.map(x=>x.venue+':'+x.race));
  let denied=null;
+ const requestStarted=new Map();
  const rows=await mapOfficialLimited([...pending,...enrichment],2,async ({venue,race})=>{
   const id=venue+':'+race;if(denied)return {id,deferred:true};
+  requestStarted.set(id,new Date().toISOString());
   const source='https://www.boatrace.jp/owpc/pc/race/raceresult?rno='+race+'&jcd='+String(venue).padStart(2,'0')+'&hd='+date;
   try{const response=await fetch(source,{headers:{Accept:'text/html',...(freshRetry?{'Cache-Control':'no-cache, no-store','Pragma':'no-cache'}:{})},...(freshRetry?{cache:'no-store'}:{}),signal:AbortSignal.timeout(18000)});
    if(!response.ok){
@@ -2960,7 +2966,8 @@ async function runScheduledResultArchiveCore(env,scheduledTime,today,shared,days
    continue;
   }
   state.attempts[row.id]=(state.attempts[row.id]||0)+1;
-  if(freshRetry){const r=state.resultRetryV2[row.id]??={today:0,history:0};const field=today?'today':'history';r[field]=(r[field]||0)+1;r.lastAt=new Date().toISOString();}
+  if(freshRetry){const r=state.resultRetryV2[row.id]??={today:0,history:0};const field=today?'today':'history';const previous=r[field]||0;r[field]=previous+1;r.lastAt=new Date().toISOString();if(fastResultRetry){const started=requestStarted.get(row.id);if(previous===0&&started){r.firstTodayAt=started;r.firstTodayScheduledAt=new Date(scheduledTime).toISOString();}if(started)r.lastTodayAt=started;r.lastTodayScheduledAt=new Date(scheduledTime).toISOString();}}
+  if(fastResultRetry&&!row.record&&!row.exclusion)failure.retryAt=new Date(Date.parse(state.resultRetryV2[row.id].lastAt)+resultRetryInterval(row.reason,state.resultRetryV2[row.id].today)).toISOString();
   if(row.record){state.records[row.id]=row.record;delete state.failures[row.id];delete state.resultFailureDetails[row.id];if(settlementMissing(row.record))state.settlementFailureDetails[row.id]={reason:settlementProblem(row.record),at:row.record.capturedAt,retryAt:null};else delete state.settlementFailureDetails[row.id];}
   else if(row.exclusion){state.exclusions[row.id]=row.exclusion;delete state.failures[row.id];delete state.resultFailureDetails[row.id];if(settlementMissing(row.exclusion))state.settlementFailureDetails[row.id]={reason:settlementProblem(row.exclusion),at:row.exclusion.capturedAt,retryAt:null};else delete state.settlementFailureDetails[row.id];}
   else {state.failures[row.id]=row.reason;state.resultFailureDetails[row.id]=failure;}
