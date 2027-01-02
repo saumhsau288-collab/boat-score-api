@@ -2255,6 +2255,42 @@ await import('./test-axis6-focused-orders.mjs');
  console.log('AXIS6 05:00 scheduler and historical time boundaries passed.');
  }
 
+// Exercise the new date-scoped revision alongside the existing minute and settlement routes.
+{
+ const start=src.indexOf('function axisMorningPruneEnabled('),end=src.indexOf('function axisNextMorningApi(',start);
+ assert.ok(start>=0&&end>start);
+ const flags=vm.runInNewContext(src.slice(start,end)+'\n({axisMorningPruneEnabled,axisNextMorningEnabled})',{NEXT_MORNING_START:'20270101'});
+ const beforeStart=src.indexOf('function axisBatchBeforeEnabled('),beforeEnd=src.indexOf('\n',beforeStart);
+ const batchEnabled=vm.runInNewContext(src.slice(beforeStart,beforeEnd)+';axisBatchBeforeEnabled');
+ const seen=[],warnings=[],health=new Map();let failRevision=false;
+ const record=name=>async()=>{seen.push(name);return {status:'finished'};};
+ const scheduled=vm.runInNewContext('({'+schedulerSource+'}).scheduled',{
+  PAYOUT_REVISION_DATE,AXIS_PAYOUT_TRIAL_START:payoutTrialStart,...flags,axisBatchBeforeEnabled:batchEnabled,
+  axisFreezeNextMorning:async(env,date)=>{seen.push('revision:'+date);if(failRevision)throw Error('fixture revision failure');return {status:'saved'};},
+  axisG2MorningFreezeWindow:()=>false,
+  jstDateFromUtc:d=>new Date(d.getTime()+32400000).toISOString().slice(0,10).replace(/-/g,''),
+  runScheduledMorning:record('morning'),runScheduledBeforeArchive:record('before'),runScheduledResultArchive:record('result'),
+  runScheduledMorningRecovery:record('recovery'),runScheduledBatchBeforeMinute:record('minute'),
+  console:{log(){},error(){},warn(...args){warnings.push(args[0]);}}
+ });
+ const run=async(iso,mode='preview',shadow='1',publicOnly='0')=>{
+  seen.length=warnings.length=0;const pending=[];
+  await scheduled({scheduledTime:Date.parse(iso)},{AXIS_DEPLOYMENT_MODE:mode,AXIS_NEXT_MORNING_SHADOW:shadow,AXIS_PUBLIC_HOST_ONLY:publicOnly,MORNING_KV:{async put(k,v){health.set(k,JSON.parse(v));}}},{waitUntil(p){pending.push(p);}});
+  await Promise.all(pending);return seen.slice();
+ };
+ assert.deepEqual(await run('2027-01-02T01:00:00Z'),['revision:'+PAYOUT_REVISION_DATE,'before','result','recovery']);
+ assert.deepEqual(await run('2027-01-02T01:01:00Z'),['minute','result']);
+ assert.deepEqual(await run('2027-01-02T01:05:00Z','public'),['before','result']);
+ assert.deepEqual(await run('2027-01-02T01:05:00Z','preview','0'),['before','result']);
+ assert.deepEqual(await run('2027-01-02T01:05:00Z','preview','1','1'),['before','result']);
+ assert.deepEqual(await run('2027-01-03T01:05:00Z'),['before','result']);
+ failRevision=true;
+ assert.deepEqual(await run('2027-01-02T01:05:00Z'),['revision:'+PAYOUT_REVISION_DATE,'before','result']);
+ assert.ok(warnings.includes('payout_revision_failed'));
+ assert.equal(health.get('scheduler-health:v1:before:20270102').status,'finished');
+ console.log('AXIS6 intraday revision: date, admin-only flags, minute routing and independent result recovery PASS');
+}
+
 // Regression: real DOM movement semantics, not just mocked append semantics.
 {
 const start=src.indexOf('function axisSharedG2Cards('), end=src.indexOf('\n}',start)+2;
