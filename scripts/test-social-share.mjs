@@ -141,3 +141,21 @@ const memberCtx={document:{createElement:node},axisCopyOrderText:ctx.axisCopyOrd
 const memberCard=node();vm.runInNewContext(extract('axisCopyControls')+'\naxisCopyControls',memberCtx)(memberCard,[['本命4点',[[1,2,3]]]],base,['桐生']);
 assert.equal(buttons(memberCard).length,1);
 console.log('Actual admin export block, registration mount, 4-point SNS controls, member isolation passed');
+
+ // Prediction captions are intentionally method-free; labels remain on controls and image mapping.
+ctx.navigator.share=async x=>shared.push(x);ctx.navigator.canShare=()=>true;
+for(const kind of ['honmei','ana','are','4','6','instagram','threads','morning'])stored.set('axis_social_image_'+kind,jpeg);
+for(const label of ['本命4点（60.8%以上）','本命6点（43%以上）','本命 朝10点','穴','荒れ専用','一撃 朝10点','高配当・隣接統合12点']){
+ const root=node();api.axisCopyControls(root,[[label,[[1,2,3]]]],base,['桐生']);
+ const find=suffix=>buttons(root).find(b=>b.textContent===label+suffix);
+ await find(' LINE投稿用').onclick();
+ assert.equal(shared.at(-1).text,'🔥広夢の競艇予想部屋🔥\n\n1-2-3');
+ for(const platform of ['Instagram','Threads']){
+  await find(' '+platform+'無料予想').onclick();
+  const msg=shared.at(-1).text;
+  assert.ok(msg.startsWith('🔥🔥🔥 無料競艇予想 🔥🔥🔥\n1-2-3\n'));
+  assert.ok(!msg.includes(label),label);assert.ok(!msg.includes('60.8%以上'));assert.ok(!msg.includes('43%以上'));
+  assert.equal(copied.at(-1),msg);
+ }
+}
+console.log('Method-free prediction captions preserve controls, race text, clipboard and attachments');
