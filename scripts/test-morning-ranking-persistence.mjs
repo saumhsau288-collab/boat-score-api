@@ -55,6 +55,8 @@ const payoutTrialStart=src.match(/^const AXIS_PAYOUT_TRIAL_START='(\d{8})';$/m)?
 assert.ok(payoutTrialStart,'Production payout trial start date must be present');
 const scheduler=vm.runInNewContext('({'+schedulerSource+'}).scheduled',{
  AXIS_PAYOUT_TRIAL_START:payoutTrialStart,
+ PAYOUT_REVISION_DATE:'20270102',axisNextMorningEnabled:()=>false,
+ axisFreezeNextMorning:async()=>{throw Error('unexpected intraday revision in historical scheduler fixture');},
  freezeAxisG2PayoutTrial:async()=>{throw Error('unexpected payout trial freeze in historical scheduler fixture');},
  jstDateFromUtc:d=>new Date(d.getTime()+9*3600000).toISOString().slice(0,10).replace(/-/g,''),
  runScheduledMorning:run('morning'),runScheduledBeforeArchive:run('before'),runScheduledResultArchive:run('result'),
