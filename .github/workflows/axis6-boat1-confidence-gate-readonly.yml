@@ -24,6 +24,14 @@ jobs:
           const get=async(p,d)=>{const r=await fetch(base+p+'?date='+d,{headers,redirect:'manual',signal:AbortSignal.timeout(45000)});if(r.status!==200)throw Error(p+':'+r.status);const a=await r.json();if(a.date!==d)throw Error('date mismatch');return a;};
           const id=x=>x.venue+':'+x.race, t=Date.parse, key=x=>Array.isArray(x)&&x.length===3&&new Set(x).size===3&&x.every(n=>Number.isInteger(n)&&n>=1&&n<=6)?x.join('-'):null;
           const cat=k=>/rough|chaos|荒/.test(k)?'rough':/hole|upset|穴|ichigeki/.test(k)?'hole':/main|favorite|four|six|agreement|joint|本命/.test(k)?'main':'other';
+          const auditAt=Date.now();
+          const missingReason=(k,deadline,archive,now=auditAt)=>{
+           if(Object.hasOwn(archive.exclusions||{},k))return 'archiveExcluded';
+           if(Object.hasOwn(archive.records||{},k))return 'archiveRecordRejected';
+           if(now<deadline)return 'notYetClosed';
+           if(now<deadline+7*60000)return 'withinSettlementGrace';
+           return 'overdueNoArchive';
+          };
           const all=[], inventory={}, errors=[], days={}; 
           for(const d of dates){
            try{
@@ -34,14 +42,14 @@ jobs:
            const day={archive:Object.keys(a.records||{}).length,verified:actual.size,excluded:Object.keys(a.exclusions||{}).length,methods:{},viewKeys:Object.keys(v)};days[d]=day;
            const add=(name,family,category,phase,rows,opts={})=>{
            if(!Array.isArray(rows))return;
-           const q={rows:rows.length,valid:0,hit:0,pending:0,invalid:0,notFrozen:0,noResult:0};day.methods[name]=q;
+           const q={rows:rows.length,valid:0,hit:0,pending:0,invalid:0,notFrozen:0,noResult:0,archiveExcluded:0,archiveRecordRejected:0,notYetClosed:0,withinSettlementGrace:0,overdueNoArchive:0};day.methods[name]=q;
            const seen=new Set();
            for(const x of rows){
            const k=id(x), rr=actual.get(k), arr=opts.orders?opts.orders(x):x.orders, keys=Array.isArray(arr)?arr.map(key):[];
            if(!keys.length||keys.some(z=>!z)||new Set(keys).size!==keys.length||seen.has(k)){q.invalid++;continue;}seen.add(k);
            const deadline=t(x.deadlineAt||opts.deadlines?.[k])||deadlines.get(k), saved=t(phase==='before'?(x.savedAt||x.beforeCapturedAt):(opts.savedAt||x.savedAt||x.capturedAt));
            if(!Number.isFinite(deadline)||!Number.isFinite(saved)||saved>=deadline||(phase==='before'&&deadline-saved>900000)){q.notFrozen++;continue;}
-           if(!rr){q.noResult++;continue;}
+           if(!rr){q.noResult++;q[missingReason(k,deadline,a)]++;continue;}
            if(phase==='before'&&opts.batch){if(typeof x.matched!=='boolean'){q.pending++;continue;}}
            else if(!['settled','match','different'].includes(x.status)){q.pending++;continue;}
            if(x.actual!=null&&(key(x.actual)||String(x.actual).replaceAll(',','-'))!==rr.z){q.invalid++;continue;}
@@ -50,7 +58,7 @@ jobs:
            if(!opts.noMatched&&typeof x.matched==='boolean'&&x.matched!==hit){q.invalid++;continue;}
            q.valid++;q.hit+=+hit;all.push({d,k,name,family,category,phase,keys,...rr});
            }
-           const u=inventory[name]??={rows:0,valid:0,hit:0,pending:0,invalid:0,notFrozen:0,noResult:0,phase,family,category};
+           const u=inventory[name]??={rows:0,valid:0,hit:0,pending:0,invalid:0,notFrozen:0,noResult:0,archiveExcluded:0,archiveRecordRejected:0,notYetClosed:0,withinSettlementGrace:0,overdueNoArchive:0,phase,family,category};
            for(const k of Object.keys(q))u[k]+=q[k];
            };
            const groups=(o,prefix,family,phase='morning')=>{for(const [k,rows] of Object.entries(o?.groups||{}))if(Array.isArray(rows))add(prefix+'.'+k,family,cat(k),phase,rows,{savedAt:o.savedAt});};
@@ -66,6 +74,8 @@ jobs:
            for(const k of ['main','upset'])add('g2.'+k,'g2',cat(k),'legacy',legacy,{orders:x=>x[k],noMatched:true});
            for(const [k,g] of Object.entries(v.batchBefore?.groups||{}))add('before.'+k,'batch',cat(k),'before',g.rows,{deadlines:g.deadlines,batch:true});
            for(const [rows,n,f] of [[v.g2BeforeTenRows,'g2Before','g2'],[v.g2BeforeTenTraceRows,'g2BeforeTrace','g2']])for(const k of ['main','upset'])add(n+'.'+k,f,cat(k),'before',rows,{orders:x=>x[k],noMatched:true});
+           for(const [name,q] of Object.entries(day.methods)){if(q.noResult!==q.archiveExcluded+q.archiveRecordRejected+q.notYetClosed+q.withinSettlementGrace+q.overdueNoArchive)throw Error('missing count mismatch: '+name);}
+           console.log('AXIS_MISSING_REASONS '+JSON.stringify({date:d,asof:new Date(auditAt).toISOString(),methods:Object.fromEntries(Object.entries(day.methods).map(([name,q])=>[name,{noResult:q.noResult,archiveExcluded:q.archiveExcluded,archiveRecordRejected:q.archiveRecordRejected,notYetClosed:q.notYetClosed,withinSettlementGrace:q.withinSettlementGrace,overdueNoArchive:q.overdueNoArchive,pending:q.pending,invalid:q.invalid,notFrozen:q.notFrozen}]))}));
            console.log('AXIS_CONF_DAY '+JSON.stringify({date:d,...day}));
            }catch(e){errors.push({date:d,error:String(e)});console.log('AXIS_CONF_ERROR '+JSON.stringify(errors.at(-1)));}
           }
